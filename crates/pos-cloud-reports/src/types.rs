@@ -52,7 +52,8 @@ pub struct DailyRevenue {
     pub tax: i64,
     /// Sum of `total_due` — what guests owed — minor units. The headline "revenue" figure.
     pub net: i64,
-    /// Gross ordered mix, keyed by `menu_item_id`, ordered by key for determinism.
+    /// Gross ordered mix, and what of it the day's bills sold, keyed by `menu_item_id`, ordered by
+    /// key for determinism.
     pub by_item: BTreeMap<String, ItemMix>,
     /// The fees the day's settled bills charged, keyed by the fee's `code` and ordered by it
     /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 4).
@@ -200,7 +201,8 @@ pub struct FeeTotal {
     pub tax: i64,
 }
 
-/// One menu item's gross ordered contribution on a trading day (part of [`DailyRevenue`]).
+/// One menu item's gross ordered contribution on a trading day, and what of it the day's bills sold
+/// (part of [`DailyRevenue`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, ToSchema)]
 pub struct ItemMix {
     /// The most recent display name seen for the item, for a human-readable report.
@@ -209,6 +211,22 @@ pub struct ItemMix {
     pub ordered_qty_milli: i64,
     /// Sum of ordered line totals, minor units — gross, before voids/comps.
     pub ordered_value: i64,
+    /// What the day's bills sold of it ("Đã bán",
+    /// [ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 3), in thousandths of a unit: each line of it on a bill settled that day, at the
+    /// quantity it last had; a bill voided after payment takes its lines back. Items on a bill
+    /// voided before payment, and a line voided alone, are on no settled bill. Left out while none
+    /// sold, so a day with none serialises as before, and `#[serde(default)]`, so a day stored
+    /// before it loads with none until the rollup is reset.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sold_qty_milli: i64,
+    /// What those lines charged, minor units, at line prices as `ordered_value` is: before the
+    /// bill's reductions and fees, and with the tax the prices hold. So on a day whose every line
+    /// the rollup saw and that had no reduction or fee, the items' `sold_value` sums to the day's
+    /// `gross` where prices exclude tax, and to its `net` where they include it, as in Vietnam.
+    /// Left out while zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sold_value: i64,
 }
 
 /// A day's **cash-drawer** summary for one store, folded from the shift and drawer events
