@@ -15,7 +15,14 @@ import { printOutcomeKey } from "../lib/print";
 import { holdsOwn } from "../state/permissions";
 import { formatAmount, state } from "../state/store";
 import type { Money } from "../lib/money";
-import { channelName, groupChannels, orderTypeName, tenderRows, type ChannelLine } from "../lib/x-channels";
+import {
+  baseKindName,
+  channelName,
+  groupChannels,
+  orderTypeName,
+  tenderRows,
+  type ChannelLine,
+} from "../lib/x-channels";
 import { createPrint } from "../state/print-writes";
 
 /** Whether the person signed in reads an X: by their own role, as the edge asks. */
@@ -48,6 +55,7 @@ export function XFiguresList(props: { figures: XFigures }) {
     ),
     grouped("x.by_channel", channelName),
     grouped("x.by_order_type", (line) => orderTypeName(line.order_type, line.order_type_names)),
+    grouped("x.by_base_kind", baseKindName),
   ];
   return (
     <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums" data-outcome="x-figures">

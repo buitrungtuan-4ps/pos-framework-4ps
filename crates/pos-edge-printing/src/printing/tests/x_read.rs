@@ -178,6 +178,7 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         name: None,
         order_type_names: BTreeMap::new(),
         source_names: BTreeMap::new(),
+        base_order_type_names: BTreeMap::new(),
         bills,
         sales: vnd(sales),
     };

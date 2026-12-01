@@ -41,6 +41,14 @@ export function orderTypeName(orderType: string, names?: Readonly<Record<string,
   return localName(names) ?? t(ORDER_TYPES[orderType] ?? "x.type_unspecified");
 }
 
+/**
+ * A line's base-kind group (ADR-0261 decision 2): its base kind's name, the store's for the built-in
+ * else the till's words, and "(all)", as "Mang về (gộp)".
+ */
+export function baseKindName(line: ChannelLine): string {
+  return t("x.base_kind_all", { name: orderTypeName(line.base_order_type, line.base_order_type_names) });
+}
+
 /** The edge's lines summed by `label`, in the order each label first appears. */
 export function groupChannels(
   lines: readonly ChannelLine[],
