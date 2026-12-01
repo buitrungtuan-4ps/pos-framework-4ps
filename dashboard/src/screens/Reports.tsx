@@ -1,6 +1,6 @@
 // Reports & analytics for the store in context (ADR-0081, Track O4). A windowed view over the
 // materialised rollups: activity counts (everyone), and — for Owner/Admin, because prices are T2 —
-// revenue, its tax by component, its fees by code, product mix, an X/Z report, and a cross-store
+// revenue, its tax by component, its fees by code, product mix ordered and sold, an X/Z report, and a cross-store
 // comparison. Charts are hand-rolled inline SVG (no chart library, so nothing to load past the
 // CSP). The operator sets the tenant/store in the top bar; the date-range window defaults to the
 // server's most recent 90 trading days.
@@ -23,6 +23,7 @@ import { DateField, DateRange, Toolbar } from "../components/kit";
 import { DrawerTable } from "./reports/DrawerTable";
 import { XzCash } from "./reports/XzCash";
 import { XzChannels } from "./reports/XzChannels";
+import { ProductMix } from "./reports/ProductMix";
 import { DeliveryReconciliation } from "./reports/Delivery";
 import { apiMessage } from "../lib/errors";
 import type {
@@ -204,21 +205,6 @@ export function Reports() {
       .slice(0, 3)
       .map(([type, count]) => `${type} ${formatCount(count)}`)
       .join(", ");
-
-  // Optimization: Memoize the aggregated product mix calculation with createMemo to avoid
-  // re-aggregating and sorting O(D * I) product items across all days on every render / state update.
-  const productMix = createMemo(() => {
-    const totals = new Map<string, { name: string; value: number }>();
-    for (const day of revenue()) {
-      for (const [id, mix] of Object.entries(day.by_item)) {
-        const current = totals.get(id) ?? { name: mix.name, value: 0 };
-        current.name = mix.name || current.name;
-        current.value += mix.ordered_value;
-        totals.set(id, current);
-      }
-    }
-    return [...totals.values()].sort((a, b) => b.value - a.value).slice(0, 10);
-  });
 
   // Each fee over the window, by code (ADR-0159): the days' totals summed, under the latest day's
   // name, and in code order as the export lists them.
@@ -550,34 +536,9 @@ export function Reports() {
               <p class="mt-2 text-sm text-ink-muted">{t("reports.feesHint")}</p>
             </Card>
 
-            {/* Product mix */}
+            {/* Product mix: ordered and sold (ADR-0261) */}
             <Card title={t("reports.productMixTitle")}>
-              <Show
-                when={productMix().length > 0}
-                fallback={<p class="text-sm text-ink-muted">{t("reports.productMixEmpty")}</p>}
-              >
-                <div class="flex flex-col gap-2">
-                  <For each={productMix()}>
-                    {(item) => {
-                      const max = productMix()[0]?.value || 1;
-                      return (
-                        <div class="flex items-center gap-3">
-                          <span class="w-40 shrink-0 truncate text-sm text-ink">{item.name}</span>
-                          <span class="h-3 flex-1 rounded-token bg-surface-raised">
-                            <span
-                              class="block h-3 rounded-token bg-accent"
-                              style={{ width: `${Math.round((item.value / max) * 100)}%` }}
-                            />
-                          </span>
-                          <span class="w-28 shrink-0 text-right text-sm text-ink-muted">
-                            {money(item.value, revenueCurrency())}
-                          </span>
-                        </div>
-                      );
-                    }}
-                  </For>
-                </div>
-              </Show>
+              <ProductMix days={revenue()} currency={revenueCurrency()} />
             </Card>
 
             {/* X/Z report */}
