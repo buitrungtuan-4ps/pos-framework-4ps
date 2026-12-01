@@ -89,13 +89,18 @@ describe("QR ordering's one switch", () => {
     cleanup();
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true, qr: GUARDRAILS });
     render(() => <Channels />);
-    expect((await qrSwitch()).getAttribute("aria-checked")).toBe("true");
+    const on = await qrSwitch();
+    await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("true"));
   });
 
   it("publishes the switch as the capability flag it is", async () => {
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true });
     render(() => <Channels />);
-    fireEvent.click(await qrSwitch());
+    const on = await qrSwitch();
+    // Each card settles its own read, so the switch takes the store's value a few ticks after the
+    // read is sent; clicking before then would toggle the default.
+    await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(on);
     fireEvent.click(screen.getByRole("button", { name: "Publish QR ordering" }));
     await waitFor(() =>
       expect(publishCapabilities).toHaveBeenCalledWith(TENANT.id, STORE.id, {

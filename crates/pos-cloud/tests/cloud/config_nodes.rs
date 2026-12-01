@@ -975,3 +975,109 @@ async fn a_store_whose_country_has_no_rule_is_not_allocated_a_symbol() {
         "E_INVOICE_SYMBOL_NO_RULE"
     );
 }
+
+/// The `vendors` node has two writers: the vendor policies here (ADR-0080, `{"policies": [...]}`)
+/// and the delivery connections the integrations publish writes (ADR-0215, `{"vendors": [...]}`).
+/// The read used to answer the node whole, which the console read as policies and threw on, and a
+/// policy publish replaced the node, which the edge reads as a store taking no vendor at all.
+#[tokio::test]
+async fn a_vendor_policy_publish_keeps_the_store_s_delivery_connections() {
+    use pos_cloud::config_tree::{CapabilityValidator, ConfigLevel, ConfigTree};
+    use pos_cloud::version::Versioned;
+    use pos_proto::ids::ConfigVersionId;
+    use pos_proto::vendors::PublishedVendors;
+
+    let admin = provisioned_admin();
+    let trees = FakeConfigTrees::default();
+    // The store as an integrations publish leaves it.
+    let connections = serde_json::json!([{
+        "vendor_id": "00000000000000000000000001",
+        "display_name": "Sandbox delivery",
+        "staff_confirm": true,
+        "prep_minutes": 20
+    }]);
+    let mut tree = ConfigTree::new(store_id(), CapabilityValidator);
+    tree.publish(
+        ConfigLevel::Store,
+        serde_json::json!({ "vendors": { "vendors": connections } }),
+        ConfigVersionId::new(Ulid::from_u128(1)),
+        vec!["vendors".to_owned()],
+    )
+    .expect("the integrations publish");
+    let version = trees.mint();
+    trees.rows.lock().expect("lock").insert(
+        (tenant(), store_id()),
+        Versioned::new(tree.state(), version),
+    );
+
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        trees.clone(),
+        FakeWebhooks::default(),
+    ))
+    .merge(http::config_channels_router(
+        trees.clone(),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    ));
+    let cookie = admin_cookie(&router).await;
+    let read_path = format!(
+        "/admin/config/vendors?tenant_id={}&store_id={}",
+        tenant().as_ulid(),
+        store_id().as_ulid()
+    );
+
+    // The connections are not policies: the read answers none rather than a shape it does not document.
+    let before = router
+        .clone()
+        .oneshot(get_with_cookie(&read_path, &cookie))
+        .await
+        .expect("route the read");
+    assert_eq!(before.status(), StatusCode::OK);
+    assert!(json_body(before).await.is_null());
+
+    let policies = serde_json::json!([{
+        "vendor": "Sandbox delivery",
+        "enabled": true,
+        "availability": "VENDOR_AVAILABILITY_BUSY",
+        "prep_minutes": 25,
+        "suppressed_items": []
+    }]);
+    let body = serde_json::json!({
+        "tenant_id": tenant().as_ulid().to_string(),
+        "store_id": store_id().as_ulid().to_string(),
+        "policies": policies,
+    });
+    let published = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/config/vendors", &body, &cookie))
+        .await
+        .expect("route the publish");
+    assert_eq!(published.status(), StatusCode::OK);
+
+    let read = router
+        .oneshot(get_with_cookie(&read_path, &cookie))
+        .await
+        .expect("route the read");
+    assert_eq!(
+        json_body(read).await,
+        serde_json::json!({ "policies": policies })
+    );
+
+    // The store still takes the vendor it took: the edge's reading of the node is unchanged.
+    let state = trees
+        .load(tenant(), store_id())
+        .await
+        .expect("load")
+        .expect("a tree")
+        .record;
+    let node = state.effective()["vendors"].clone();
+    assert_eq!(node["vendors"], connections);
+    let run: PublishedVendors = serde_json::from_value(node).expect("the edge's shape");
+    assert_eq!(run.vendors().len(), 1);
+    assert!(run.is_valid());
+}

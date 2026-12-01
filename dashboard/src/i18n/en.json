@@ -3442,5 +3442,7 @@
   "reports.deliveryGross": "Paid (gross)",
   "reports.deliveryCommission": "Commission",
   "reports.deliveryNet": "Net to be paid out",
-  "provider.field.commission_bps": "This app's commission (basis points, 100 = 1%), for reconciliation only; bills stay gross"
+  "provider.field.commission_bps": "This app's commission (basis points, 100 = 1%), for reconciliation only; bills stay gross",
+  "channels.readFailed": "This setting could not be read for this store, so it is not shown here and cannot be published from this card. The other settings on this page are not affected. Reload the page to try again.",
+  "channels.vendorsFromIntegrations": "This store's delivery apps are set on the Integrations screen, so vendor policies cannot be published from here: a publish would replace them."
 }

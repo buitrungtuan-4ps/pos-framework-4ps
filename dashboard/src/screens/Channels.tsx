@@ -18,6 +18,12 @@
 // second front-end is a way orders reach the box. The serving origin is never listed and never needs
 // to be: the edge compares it against the request's own Host, so a store that publishes nothing keeps
 // serving its own UI.
+//
+// Each card is primed from its own read, and a read that fails, or answers a shape this screen does
+// not author, takes down that card alone: it says so in plain words and will not publish, while the
+// other cards still show what the store runs. One `Promise.all` and one effect used to prime them
+// all, so a `vendors` node in ADR-0215's shape (`{vendors:[...]}`, written by Integrations) threw a
+// raw TypeError and left every card after it on defaults a publish would then have pushed.
 
 import { createEffect, createSignal, For, Show } from "solid-js";
 
@@ -123,6 +129,111 @@ function QrPriceWarning(props: { on: boolean; effective: Json | null }) {
   );
 }
 
+/** The cards this screen primes from a read of their own. */
+type Card = "channels" | "tender" | "qrSwitch" | "qr" | "vendors" | "origins";
+
+/** One card's read: what it answered, `null` for a node the store does not run, or why it is unusable. */
+export type CardRead<T> = { ok: true; value: T | null } | { ok: false; reason: MessageKey };
+
+const UNREADABLE: CardRead<never> = { ok: false, reason: "channels.readFailed" };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The strings in `value` when it is an array of them, else `undefined`. */
+function strings(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
+    ? [...value]
+    : undefined;
+}
+
+/** A node read as `{ <field>: string[] }`, or unreadable. */
+function listNode(value: unknown, field: string): CardRead<string[]> {
+  if (value === null || value === undefined) {
+    return { ok: true, value: null };
+  }
+  const list = isObject(value) ? strings(value[field]) : undefined;
+  return list ? { ok: true, value: list } : UNREADABLE;
+}
+
+/**
+ * The vendor policies `GET /admin/config/vendors` answered (ADR-0080, `{policies:[...]}`).
+ *
+ * The store's `vendors` node also carries ADR-0215's delivery connections (`{vendors:[...]}`),
+ * which the Integrations screen writes and the store runs. A cloud from before the read route
+ * answered only its own shape can hand that one over whole; it is not a policy list, and this card
+ * must not offer to publish over it, so it says where those are set instead.
+ */
+export function vendorPoliciesOf(value: unknown): CardRead<VendorPolicy[]> {
+  if (value === null || value === undefined) {
+    return { ok: true, value: null };
+  }
+  if (isObject(value) && Array.isArray(value["policies"])) {
+    const policies = value["policies"].filter(isObject);
+    if (policies.length === value["policies"].length) {
+      return { ok: true, value: policies.map((policy) => ({ ...(policy as unknown as VendorPolicy) })) };
+    }
+  }
+  if (isObject(value) && Array.isArray(value["vendors"])) {
+    return { ok: false, reason: "channels.vendorsFromIntegrations" };
+  }
+  return UNREADABLE;
+}
+
+/** What a card's read answered, or `null` for a node the store does not run or a failed read. */
+function valueOf<T>(read: CardRead<T> | undefined): T | null {
+  return read?.ok ? read.value : null;
+}
+
+/** Why a card's read failed, or `null` when it did not. */
+function reasonOf(read: CardRead<unknown> | undefined): MessageKey | null {
+  return read && !read.ok ? read.reason : null;
+}
+
+/** Runs one card's read and shapes it; a refusal or a throw is that card's alone. */
+async function settle<T>(
+  read: () => Promise<unknown>,
+  shape: (value: unknown) => CardRead<T>,
+): Promise<CardRead<T>> {
+  try {
+    return shape(await read());
+  } catch {
+    return UNREADABLE;
+  }
+}
+
+/** Every card's read for one store, each settled on its own. */
+async function readCards(tenant: string, store: string) {
+  const [channels, tender, qr, vendors, origins, effective] = await Promise.all([
+    settle(() => api.readChannels(tenant, store), (value) => listNode(value, "enabled")),
+    settle(() => api.readTender(tenant, store), (value) => listNode(value, "accepted")),
+    settle(
+      () => api.readQrGuardrails(tenant, store),
+      (value): CardRead<QrGuardrails> =>
+        value === null || value === undefined
+          ? { ok: true, value: null }
+          : isObject(value)
+            ? { ok: true, value: value as unknown as QrGuardrails }
+            : UNREADABLE,
+    ),
+    settle(() => api.readVendorPolicies(tenant, store), vendorPoliciesOf),
+    settle(() => api.readOrigins(tenant, store), (value) => listNode(value, "allowed")),
+    settle(
+      () => api.effectiveConfig(tenant, store),
+      (value): CardRead<Json> => ({ ok: true, value: (value ?? null) as Json | null }),
+    ),
+  ]);
+  return { channels, tender, qr, vendors, origins, qrSwitch: effective };
+}
+
+/** A card's own banner when its read failed: plain words, never the raw error. */
+function UnreadBanner(props: { reason: MessageKey | null }) {
+  return (
+    <Show when={props.reason}>{(reason) => <Banner tone="danger" message={t(reason())} />}</Show>
+  );
+}
+
 /** The QR guardrail defaults, matching the server's `QrConfig::default` (ADR-0057). */
 const QR_DEFAULTS: QrGuardrails = {
   staff_confirmation_required: true,
@@ -159,19 +270,14 @@ export function Channels() {
       if (!store) {
         return null;
       }
-      const [channels, tender, qr, vendors, origins, effective] = await Promise.all([
-        api.readChannels(tenant, store),
-        api.readTender(tenant, store),
-        api.readQrGuardrails(tenant, store),
-        api.readVendorPolicies(tenant, store),
-        api.readOrigins(tenant, store),
-        api.effectiveConfig(tenant, store),
-      ]);
-      return { channels, tender, qr, vendors, origins, effective };
+      return readCards(tenant, store);
     },
     { scope: "tenant" },
   );
   const published = usePublishedNodes();
+
+  const unread = (card: Card) => reasonOf(nodes.value()?.[card]);
+  const effective = () => valueOf(nodes.value()?.qrSwitch);
 
   const fail = (caught: unknown) => {
     const message = apiMessage(caught);
@@ -197,22 +303,23 @@ export function Channels() {
       setOrigins([]);
       return;
     }
-    setChannels(read.channels ? [...read.channels.enabled] : [...SALES_CHANNELS]);
-    setTender(read.tender ? [...read.tender.accepted] : [...PAYMENT_METHODS]);
-    const switchedOn = qrSwitchOf(read.effective);
+    // A card whose read failed is left on its defaults, but it shows why and will not publish.
+    setChannels([...((valueOf(read.channels) as KnownSalesChannel[] | null) ?? SALES_CHANNELS)]);
+    setTender([...(valueOf(read.tender) ?? PAYMENT_METHODS)]);
+    const switchedOn = qrSwitchOf(effective());
     setQrOn(switchedOn);
     setQrPublished(switchedOn);
-    const guardrails = read.qr ?? { ...QR_DEFAULTS };
+    const guardrails = valueOf(read.qr) ?? { ...QR_DEFAULTS };
     setQr(guardrails);
     setQrHoursOn(Boolean(guardrails.business_hours));
     setQrOpen(String(guardrails.business_hours?.open_hour ?? 0));
     setQrClose(String(guardrails.business_hours?.close_hour ?? 0));
     setQrOffset(String(guardrails.business_hours?.tz_offset_minutes ?? 0));
-    setVendors(read.vendors ? read.vendors.policies.map((policy) => ({ ...policy })) : []);
+    setVendors(valueOf(read.vendors) ?? []);
     // An absent node is *not* "no restriction" here, unlike the four above: it means same-origin
     // only, which is how every store behaved before ADR-0111. So the empty list is the truth, and
     // the card must not pre-fill anything an operator did not publish.
-    setOrigins(read.origins ? [...read.origins.allowed] : []);
+    setOrigins([...(valueOf(read.origins) ?? [])]);
   });
 
 
@@ -413,6 +520,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.channelsHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-4">
+                <UnreadBanner reason={unread("channels")} />
                 <div class="flex flex-wrap gap-3">
                   <For each={SALES_CHANNELS}>
                     {(channel) => (
@@ -442,7 +550,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("channels")}
                   describe={describePublish}
                   publishLabel={t("channels.publishChannels")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("channels") !== null}
                   preview={previewNode("channels", tenantId(), storeId(), { enabled: channels() })}
                   onPublish={() => void publishChannels()}
                 />
@@ -455,6 +563,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.tenderHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-4">
+                <UnreadBanner reason={unread("tender")} />
                 <div class="flex flex-wrap gap-3">
                   <For each={PAYMENT_METHODS}>
                     {(method) => (
@@ -471,7 +580,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("tender")}
                   describe={describePublish}
                   publishLabel={t("channels.publishTender")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("tender") !== null}
                   preview={previewNode("tender", tenantId(), storeId(), { accepted: tender() })}
                   onPublish={() => void publishTender()}
                 />
@@ -484,6 +593,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.qrSwitchHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-4">
+                <UnreadBanner reason={unread("qrSwitch")} />
                 <SwitchField
                   label={t("channels.qrSwitch")}
                   checked={qrOn()}
@@ -491,13 +601,13 @@ export function Channels() {
                   onLabel={t("channels.qrSwitchOn")}
                   offLabel={t("channels.qrSwitchOff")}
                   disabled={busy()}
-                /><QrPriceWarning on={qrOn()} effective={nodes.value()?.effective ?? null} />
+                /><QrPriceWarning on={qrOn()} effective={effective()} />
                 <PublishBar
                   label={t("channels.publishTo", { store: storeName() })}
                   publishedAtMs={published.publishedAtMs(QR_ORDERING_SWITCH)}
                   describe={describePublish}
                   publishLabel={t("channels.publishQrSwitch")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("qrSwitch") !== null}
                   preview={previewNode("capabilities", tenantId(), storeId(), {
                     flags: { [QR_ORDERING_SWITCH]: qrOn() },
                   })}
@@ -512,6 +622,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.qrHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-3">
+                <UnreadBanner reason={unread("qr")} />
                 <CheckboxField
                   label={t("channels.qrStaffConfirm")}
                   checked={qr().staff_confirmation_required}
@@ -563,7 +674,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("qr")}
                   describe={describePublish}
                   publishLabel={t("channels.publishQr")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("qr") !== null}
                   preview={previewNode("qr", tenantId(), storeId(), buildQr() ?? {})}
                   onPublish={() => void publishQr()}
                 />
@@ -575,7 +686,7 @@ export function Channels() {
           <Card
             title={t("channels.vendorsTitle")}
             actions={
-              <Button variant="secondary" disabled={busy() || !storeId()} onClick={addVendor}>
+              <Button variant="secondary" disabled={busy() || !storeId() || unread("vendors") !== null} onClick={addVendor}>
                 {t("channels.vendorAdd")}
               </Button>
             }
@@ -583,6 +694,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.vendorsHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-3">
+                <UnreadBanner reason={unread("vendors")} />
                 <Show
                   when={vendors().length > 0}
                   fallback={<p class="text-sm text-ink-muted">{t("channels.vendorsEmpty")}</p>}
@@ -637,7 +749,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("vendors")}
                   describe={describePublish}
                   publishLabel={t("channels.publishVendors")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("vendors") !== null}
                   preview={previewNode("vendor_policies", tenantId(), storeId(), {
                     policies: vendors().map((policy) => ({
                       ...policy,
@@ -666,6 +778,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.originsHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-3">
+                <UnreadBanner reason={unread("origins")} />
                 <Show
                   when={origins().length > 0}
                   fallback={<p class="text-sm text-ink-muted">{t("channels.originsEmpty")}</p>}
@@ -703,7 +816,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("origins")}
                   describe={describePublish}
                   publishLabel={t("channels.publishOrigins")}
-                  busy={busy()}
+                  busy={busy()} disabled={unread("origins") !== null}
                   onPublish={() => void publishOrigins()}
                 />
               </div>

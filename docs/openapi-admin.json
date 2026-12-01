@@ -10523,7 +10523,7 @@
         "tags": [
           "config nodes"
         ],
-        "summary": "A super-admin reads a store's current `vendors` policy node, or `null`.",
+        "summary": "A super-admin reads a store's current vendor policies, or `null`.",
         "operationId": "admin_read_vendors",
         "parameters": [
           {
@@ -10547,7 +10547,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The store's `vendors` node as the store runs it — its policy for each delivery marketplace — composed from all four layers, or `null` when it has none",
+            "description": "The vendor policies in the store's `vendors` node as the store runs it — its policy for each delivery marketplace — composed from all four layers, or `null` when it has none. The node's delivery connections (ADR-0215), which the integrations publish writes, are left out",
             "content": {
               "application/json": {
                 "schema": {
@@ -10630,7 +10630,7 @@
         },
         "responses": {
           "200": {
-            "description": "Published as the store's `vendors` node on its Store layer. The body carries `config_version_id`, which the store pulls on its next sync. Audited with the node's value",
+            "description": "Published as the store's `vendors` node on its Store layer. The body carries `config_version_id`, which the store pulls on its next sync. The node's delivery connections (ADR-0215) are kept. Audited with the node's value",
             "content": {
               "application/json": {
                 "schema": {
