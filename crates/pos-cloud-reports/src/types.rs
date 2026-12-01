@@ -212,8 +212,11 @@ pub struct ItemMix {
     /// before it loads with none until the rollup is reset.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sold_qty_milli: i64,
-    /// What those lines charged, minor units, before the bill's reductions: on a day whose every
-    /// line the rollup saw, the items' `sold_value` sums to the day's `gross`. Left out while zero.
+    /// What those lines charged, minor units, at line prices as `ordered_value` is: before the
+    /// bill's reductions and fees, and with the tax the prices hold. So on a day whose every line
+    /// the rollup saw and that had no reduction or fee, the items' `sold_value` sums to the day's
+    /// `gross` where prices exclude tax, and to its `net` where they include it, as in Vietnam.
+    /// Left out while zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sold_value: i64,
 }
