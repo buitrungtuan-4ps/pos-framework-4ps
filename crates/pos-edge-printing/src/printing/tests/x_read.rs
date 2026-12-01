@@ -147,7 +147,8 @@ fn an_x_names_each_delivery_apps_payments_apart_from_other() {
 
 /// ADR-0259 decision 4 and ADR-0260 decision 6: the printed X lists its bills by channel and order
 /// type, a type or source the store named by its name in the paper's language, a built-in it left
-/// unnamed by the paper's word, then the same summed by type. Fake configuration only.
+/// unnamed by the paper's word, then the same summed by type and by base kind. Fake configuration
+/// only.
 #[test]
 fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
     use std::collections::BTreeMap;
@@ -232,6 +233,11 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         "Giao hàng (3)  VND 598,000",
         "Tự đến lấy (3)  VND 190,000",
         "Ăn tại chỗ (1)  VND 195,000",
+        // ADR-0261: pick-up is take-away's, so "Mang về (gộp)" holds it.
+        "THEO LOẠI GỐC",
+        "Giao hàng (gộp) (3)  VND 598,000",
+        "Mang về (gộp) (3)  VND 190,000",
+        "Ăn tại chỗ (gộp) (1)  VND 195,000",
     ] {
         assert!(lines.contains(&expected), "{expected}: {lines:?}");
     }
@@ -243,8 +249,10 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         XPaper::Shift(&read),
     );
     let english = lines_of(&english_paper);
-    assert!(
-        english.contains(&"Hotline - Pick-up (1)  VND 70,000"),
-        "{english:?}"
-    );
+    for expected in [
+        "Hotline - Pick-up (1)  VND 70,000",
+        "Take-away (all) (3)  VND 190,000",
+    ] {
+        assert!(english.contains(&expected), "{expected}: {english:?}");
+    }
 }

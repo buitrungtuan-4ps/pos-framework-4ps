@@ -9,7 +9,7 @@ use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
 use pos_proto::store_profile::StoreProfile;
 
-use crate::app::{ShiftX, StoreX, XFigures};
+use crate::app::{ChannelLine, ShiftX, StoreX, XFigures};
 use crate::paper_labels::PaperLabels;
 use crate::printing::blocks::{MoneyStyle, amount_line, short_reference};
 use crate::printing::documents::centred;
@@ -153,7 +153,9 @@ fn token_name(
 }
 
 /// An X's settled bills by channel and order type, "GrabFood - Giao hàng (3)", then summed by
-/// order type, as the till's X screen lists them (ADR-0259 decision 4, ADR-0260 decision 6).
+/// order type and by base kind, "Mang về (gộp) (4)", as the till's X screen lists them (ADR-0259
+/// decision 4, ADR-0260 decision 6, ADR-0261 decision 2). Each sum adds up to the X's bills and
+/// sales.
 fn channel_blocks(
     blocks: &mut Vec<PrintBlock>,
     money: &MoneyStyle,
@@ -165,6 +167,7 @@ fn channel_blocks(
     }
     blocks.push(centred(labels.x_by_channel, true));
     let mut by_type: Vec<(String, u32, pos_proto::money::Money)> = Vec::new();
+    let mut by_base: Vec<(String, u32, pos_proto::money::Money)> = Vec::new();
     for line in &figures.channels {
         let source = match (&line.name, line.channel.vendor_id) {
             (Some(app), Some(_)) => app.as_str().to_owned(),
@@ -179,20 +182,40 @@ fn channel_blocks(
         // A hyphen, not a middle dot: a printer that cannot rasterise prints ASCII only.
         let label = format!("{source} - {order_type} ({})", line.bills);
         blocks.push(amount_line(&label, line.sales, money));
-        match by_type.iter_mut().find(|(kept, _, _)| *kept == order_type) {
-            Some(row) => {
-                row.1 = row.1.saturating_add(line.bills);
-                row.2 = row.2.checked_add(line.sales).unwrap_or(row.2);
-            }
-            None => by_type.push((order_type, line.bills, line.sales)),
+        let base = token_name(
+            labels,
+            line.channel.base_order_type.as_str(),
+            &line.base_order_type_names,
+        );
+        add_row(&mut by_type, order_type, line);
+        add_row(
+            &mut by_base,
+            format!("{base} {}", labels.x_base_kind_all),
+            line,
+        );
+    }
+    for (heading, rows) in [
+        (labels.x_by_order_type, by_type),
+        (labels.x_by_base_kind, by_base),
+    ] {
+        blocks.push(centred(heading, true));
+        for (name, bills, sales) in rows {
+            blocks.push(amount_line(&format!("{name} ({bills})"), sales, money));
         }
     }
-    blocks.push(centred(labels.x_by_order_type, true));
-    for (order_type, bills, sales) in by_type {
-        blocks.push(amount_line(
-            &format!("{order_type} ({bills})"),
-            sales,
-            money,
-        ));
+}
+
+/// Adds `line` to `name`'s row of `rows`, in the order each name first appears.
+fn add_row(
+    rows: &mut Vec<(String, u32, pos_proto::money::Money)>,
+    name: String,
+    line: &ChannelLine,
+) {
+    match rows.iter_mut().find(|(kept, _, _)| *kept == name) {
+        Some(row) => {
+            row.1 = row.1.saturating_add(line.bills);
+            row.2 = row.2.checked_add(line.sales).unwrap_or(row.2);
+        }
+        None => rows.push((name, line.bills, line.sales)),
     }
 }
