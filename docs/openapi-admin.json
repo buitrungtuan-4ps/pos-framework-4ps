@@ -30873,7 +30873,7 @@
           },
           "by_item": {
             "type": "object",
-            "description": "Gross ordered mix, keyed by `menu_item_id`, ordered by key for determinism.",
+            "description": "Gross ordered mix, and what of it the day's bills sold, keyed by `menu_item_id`, ordered by\nkey for determinism.",
             "additionalProperties": {
               "$ref": "#/components/schemas/ItemMix"
             },
@@ -33025,7 +33025,7 @@
       },
       "ItemMix": {
         "type": "object",
-        "description": "One menu item's gross ordered contribution on a trading day (part of [`DailyRevenue`]).",
+        "description": "One menu item's gross ordered contribution on a trading day, and what of it the day's bills sold\n(part of [`DailyRevenue`]).",
         "required": [
           "name",
           "ordered_qty_milli",
@@ -33045,6 +33045,16 @@
             "type": "integer",
             "format": "int64",
             "description": "Sum of ordered line totals, minor units — gross, before voids/comps."
+          },
+          "sold_qty_milli": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the day's bills sold of it (\"Đã bán\",\n[ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)\ndecision 3), in thousandths of a unit: each line of it on a bill settled that day, at the\nquantity it last had; a bill voided after payment takes its lines back. Items on a bill\nvoided before payment, and a line voided alone, are on no settled bill. Left out while none\nsold, so a day with none serialises as before, and `#[serde(default)]`, so a day stored\nbefore it loads with none until the rollup is reset."
+          },
+          "sold_value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What those lines charged, minor units, before the bill's reductions: on a day whose every\nline the rollup saw, the items' `sold_value` sums to the day's `gross`. Left out while zero."
           }
         }
       },
