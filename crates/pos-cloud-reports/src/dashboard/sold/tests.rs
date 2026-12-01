@@ -114,7 +114,8 @@ fn figures(day: &DailyRevenue, item: u128) -> (i64, i64, i64, i64) {
 /// Five orders: one paid (with a line voided before its bill), one voided after payment, one whose
 /// bill was voided before payment and billed again, one whose bill was voided before payment and
 /// never paid, and one split in two and both parts paid. "Đã gọi" keeps every line; "Đã bán" keeps
-/// the lines of the bills that stayed paid, and sums to the day's gross.
+/// the lines of the bills that stayed paid, and, with no tax, reduction or fee here, sums to the
+/// day's gross.
 #[test]
 fn sold_counts_the_lines_of_bills_that_stayed_paid() {
     let day = fold(&[
