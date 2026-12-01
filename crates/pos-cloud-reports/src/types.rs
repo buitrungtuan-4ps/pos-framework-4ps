@@ -117,7 +117,7 @@ pub struct DailyRevenue {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub by_tender: BTreeMap<String, i64>,
     /// The day's bills and sales by channel, delivery app and order type, one line each, in order of
-    /// source, app and type
+    /// source, app, type and base kind
     /// ([ADR-0259](../../../docs/adr/0259-a-sale-is-reported-by-its-channel-and-its-order-type.md)
     /// decision 4). The lines sum to [`bills`](Self::bills) and [`net`](Self::net) on a day folded
     /// since this field; a bill voided after payment leaves its line as it leaves them. Left out
@@ -144,6 +144,14 @@ pub struct ChannelSales {
     /// How they were served, an `ORDER_TYPE_*` token; `ORDER_TYPE_UNSPECIFIED` where the order did
     /// not say.
     pub order_type: String,
+    /// The base kind they were served as, which the X/Z groups by
+    /// ([ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 1): `ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED`
+    /// where the order did not say. Empty on a line of a day stored before this field, until the
+    /// rollup is reset; the console then groups a built-in type under itself.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub base_order_type: String,
     /// Settled bills.
     pub bills: u64,
     /// What they took, `total_due` summed, minor units.

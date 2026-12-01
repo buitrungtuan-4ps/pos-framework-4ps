@@ -746,6 +746,7 @@ async fn the_xz_report_names_each_delivery_app_from_the_vendors_node() {
         source: "SALE_SOURCE_APP".to_owned(),
         vendor_id: Some(grab.clone()),
         order_type: "ORDER_TYPE_DELIVERY".to_owned(),
+        base_order_type: "ORDER_TYPE_DELIVERY".to_owned(),
         bills: 1,
         sales: 188_000,
     }];
@@ -826,6 +827,7 @@ async fn the_xz_report_names_the_stores_order_types_and_sources() {
         source: source.to_owned(),
         vendor_id: None,
         order_type: order_type.to_owned(),
+        base_order_type: "ORDER_TYPE_TAKEAWAY".to_owned(),
         bills: 1,
         sales,
     };

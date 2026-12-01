@@ -194,6 +194,13 @@ pub struct SaleChannel {
     /// How it is served: an `ORDER_TYPE_*` token, built in or published;
     /// `ORDER_TYPE_UNSPECIFIED` where the order did not say.
     pub order_type: SaleToken,
+    /// The base kind it is served as, which reports group by
+    /// ([ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 1): `ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED`
+    /// where the order's type is not recorded. Read off the order's `channel` and table by
+    /// [`derived_order_type`], the `SalesChannel` a published type's base set when the order opened,
+    /// so a base kind HQ edits later does not move an order already open.
+    pub base_order_type: SaleToken,
 }
 
 impl SaleChannel {
@@ -203,6 +210,7 @@ impl SaleChannel {
         source: SaleToken::POS,
         vendor_id: None,
         order_type: SaleToken::TYPE_NOT_RECORDED,
+        base_order_type: SaleToken::TYPE_NOT_RECORDED,
     };
 }
 
@@ -257,11 +265,12 @@ pub fn derived_source(channel: Option<SalesChannel>, vendor_id: Option<VendorId>
 /// `SALE_SOURCE_APP` with its connection.
 #[must_use]
 pub fn sale_channel(opening: Opening<'_>) -> SaleChannel {
+    let base_order_type = SaleToken::of(derived_order_type(opening.channel, opening.table_id));
     let order_type = opening
         .order_type
         .filter(|token| token.is_order_type())
         .cloned()
-        .unwrap_or_else(|| SaleToken::of(derived_order_type(opening.channel, opening.table_id)));
+        .unwrap_or_else(|| base_order_type.clone());
     let derived = derived_source(opening.channel, opening.vendor_id);
     let source = match (derived, opening.sale_source) {
         (SaleSource::App, _) | (_, None) => SaleToken::of(derived),
@@ -272,6 +281,7 @@ pub fn sale_channel(opening: Opening<'_>) -> SaleChannel {
         source,
         vendor_id: opening.vendor_id,
         order_type,
+        base_order_type,
     }
 }
 
@@ -379,6 +389,7 @@ mod tests {
                 source: SaleToken::of(SaleSource::App),
                 vendor_id: grab,
                 order_type: SaleToken::of(OrderType::Delivery),
+                base_order_type: SaleToken::of(OrderType::Delivery),
             }
         );
         assert_eq!(
@@ -433,6 +444,41 @@ mod tests {
         assert_eq!(
             (crossed.source, crossed.order_type),
             (SaleToken::POS, SaleToken::of(OrderType::DineIn))
+        );
+    }
+
+    /// ADR-0261 decision 1: a published type keeps the base kind its order opened with, which is
+    /// what its `channel` and table say, and an order whose type is not recorded has none.
+    #[test]
+    fn the_base_kind_is_the_one_the_order_opened_with() {
+        let pickup = SaleToken::order_type("ORDER_TYPE_PICKUP").expect("a token");
+        let base = |channel, table_id, order_type| {
+            sale_channel(Opening {
+                channel: Some(channel),
+                table_id,
+                order_type,
+                ..Opening::default()
+            })
+            .base_order_type
+        };
+        let takeaway = SaleToken::of(OrderType::Takeaway);
+        assert_eq!(base(SalesChannel::Takeaway, None, Some(&pickup)), takeaway);
+        assert_eq!(base(SalesChannel::Takeaway, None, None), takeaway);
+        assert_eq!(
+            base(SalesChannel::Qr, Some(table()), Some(&pickup)),
+            SaleToken::of(OrderType::DineIn)
+        );
+        assert_eq!(
+            base(SalesChannel::Delivery, None, None),
+            SaleToken::of(OrderType::Delivery)
+        );
+        assert_eq!(
+            base(SalesChannel::Unspecified, None, None),
+            SaleToken::TYPE_NOT_RECORDED
+        );
+        assert_eq!(
+            SaleChannel::NOT_RECORDED.base_order_type,
+            SaleToken::TYPE_NOT_RECORDED
         );
     }
 

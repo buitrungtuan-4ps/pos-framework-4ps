@@ -163,10 +163,16 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
             ("vi".to_owned(), DisplayName::new(vi)),
         ])
     };
+    // Pick-up is a published type on the take-away base; a built-in is its own base.
+    let base_of = |order_type: &SaleToken| match order_type.as_str() {
+        "ORDER_TYPE_PICKUP" => SaleToken::of(OrderType::Takeaway),
+        _ => order_type.clone(),
+    };
     let line = |source: SaleToken, vendor_id, order_type: SaleToken, bills, sales| ChannelLine {
         channel: SaleChannel {
             source,
             vendor_id,
+            base_order_type: base_of(&order_type),
             order_type,
         },
         name: None,

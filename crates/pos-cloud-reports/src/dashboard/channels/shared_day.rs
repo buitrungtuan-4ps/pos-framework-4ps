@@ -34,6 +34,14 @@ struct Expected {
     by_channel: Vec<ChannelSales>,
     by_app_tender: BTreeMap<String, i64>,
     by_tender: BTreeMap<String, i64>,
+    by_base_order_type: BTreeMap<String, Group>,
+}
+
+/// The lines of one base kind, summed (ADR-0261 decision 2).
+#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
+struct Group {
+    bills: u64,
+    sales: i64,
 }
 
 #[test]
@@ -53,4 +61,14 @@ fn the_shared_store_day_folds_to_the_figures_the_till_shows_too() {
     assert_eq!(folded.by_channel, expected.by_channel);
     assert_eq!(folded.by_app_tender, expected.by_app_tender);
     assert_eq!(folded.by_tender, expected.by_tender);
+    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    for line in &folded.by_channel {
+        let group = groups.entry(line.base_order_type.clone()).or_default();
+        group.bills += line.bills;
+        group.sales += line.sales;
+    }
+    assert_eq!(
+        groups, expected.by_base_order_type,
+        "the lines by base kind"
+    );
 }

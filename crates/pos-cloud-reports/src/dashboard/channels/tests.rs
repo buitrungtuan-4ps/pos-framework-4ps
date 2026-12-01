@@ -94,6 +94,8 @@ fn line(
         source: source.to_owned(),
         vendor_id: vendor.map(str::to_owned),
         order_type: order_type.to_owned(),
+        // Every order here records no type, so its type is its base kind (ADR-0261).
+        base_order_type: order_type.to_owned(),
         bills,
         sales,
     }
