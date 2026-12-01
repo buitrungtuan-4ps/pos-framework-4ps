@@ -1,5 +1,6 @@
 // The X/Z report's sales by channel and order type (ADR-0259 decision 4): each line the day's
-// figures carry, "Grab · Delivery", then the same lines grouped by channel and by order type. A
+// figures carry, "Grab · Delivery", then the same lines grouped by channel, by order type and by
+// base kind, "Take-away (all)" (ADR-0261 decision 2). A
 // delivery app is named by its connection, from the report's `vendor_names`; a type or source the
 // store named by `order_type_names` and `source_names` (ADR-0260); the rest by a key.
 
@@ -41,6 +42,20 @@ export function channelName(report: XzReport, line: ChannelSales): string {
 /** How a line's orders were served: the store's name for the type, or ours. */
 export function orderTypeName(orderType: string, report?: XzReport): string {
   return storeName(report?.order_type_names?.[orderType]) ?? t(ORDER_TYPES[orderType] ?? "reports.orderTypeUnspecified");
+}
+
+/**
+ * The base kind a line's orders were served as (ADR-0261 decision 1). A line of a day stored before
+ * the rollup recorded it has none: a built-in type is its own base, any other reads as not recorded.
+ */
+export function baseKindOf(line: ChannelSales): string {
+  if (line.base_order_type) return line.base_order_type;
+  return line.order_type in ORDER_TYPES ? line.order_type : "ORDER_TYPE_UNSPECIFIED";
+}
+
+/** A base kind's group: its type's name, "(all)", as "Take-away (all)". */
+export function baseKindName(line: ChannelSales, report?: XzReport): string {
+  return t("reports.baseKindAll", { name: orderTypeName(baseKindOf(line), report) });
 }
 
 /** One row: what it is called, its bills, its sales. */
@@ -111,6 +126,12 @@ export function XzChannels(props: { report: XzReport }) {
         rows={groupLines(lines(), (line) => orderTypeName(line.order_type, props.report))}
         currency={currency()}
         outcome="xz-by-order-type"
+      />
+      <Rows
+        heading="reports.byBaseKind"
+        rows={groupLines(lines(), (line) => baseKindName(line, props.report))}
+        currency={currency()}
+        outcome="xz-by-base-kind"
       />
     </Show>
   );

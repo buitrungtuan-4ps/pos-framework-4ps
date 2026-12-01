@@ -29192,10 +29192,15 @@
         "required": [
           "source",
           "order_type",
+          "base_order_type",
           "bills",
           "sales"
         ],
         "properties": {
+          "base_order_type": {
+            "type": "string",
+            "description": "The base kind they were served as, which the X/Z groups by\n([ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)\ndecision 1): `ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED`\nwhere the order did not say. Empty on a line of a day stored before this field, until the\nrollup is reset; the console then groups a built-in type under itself."
+          },
           "bills": {
             "type": "integer",
             "format": "int64",
@@ -30859,7 +30864,7 @@
             "items": {
               "$ref": "#/components/schemas/ChannelSales"
             },
-            "description": "The day's bills and sales by channel, delivery app and order type, one line each, in order of\nsource, app and type\n([ADR-0259](../../../docs/adr/0259-a-sale-is-reported-by-its-channel-and-its-order-type.md)\ndecision 4). The lines sum to [`bills`](Self::bills) and [`net`](Self::net) on a day folded\nsince this field; a bill voided after payment leaves its line as it leaves them. Left out\nwhile empty, and `#[serde(default)]`, so a day stored before it loads with none until the\nrollup is reset."
+            "description": "The day's bills and sales by channel, delivery app and order type, one line each, in order of\nsource, app, type and base kind\n([ADR-0259](../../../docs/adr/0259-a-sale-is-reported-by-its-channel-and-its-order-type.md)\ndecision 4). The lines sum to [`bills`](Self::bills) and [`net`](Self::net) on a day folded\nsince this field; a bill voided after payment leaves its line as it leaves them. Left out\nwhile empty, and `#[serde(default)]`, so a day stored before it loads with none until the\nrollup is reset."
           },
           "by_fee": {
             "type": "object",

@@ -3419,6 +3419,8 @@
   "reports.channelAndType": "Kênh · loại đơn",
   "reports.byChannel": "Theo kênh",
   "reports.byOrderType": "Theo loại đơn",
+  "reports.byBaseKind": "Theo loại gốc",
+  "reports.baseKindAll": "{name} (gộp)",
   "reports.sourcePos": "POS tại quầy",
   "reports.sourceQr": "Gọi món QR",
   "reports.sourceKiosk": "Kiosk",

@@ -3419,6 +3419,8 @@
   "reports.channelAndType": "Channel · order type",
   "reports.byChannel": "By channel",
   "reports.byOrderType": "By order type",
+  "reports.byBaseKind": "By base kind",
+  "reports.baseKindAll": "{name} (all)",
   "reports.sourcePos": "Store POS",
   "reports.sourceQr": "QR order",
   "reports.sourceKiosk": "Kiosk",
