@@ -25,6 +25,13 @@ ignore = [
     # advisory matches; the roots it serves are the fixed ones. No 0.26 release newer than 0.26.11
     # exists, and async-nats 0.50.0, the latest, reaches it through tokio-websockets 0.10.1.
     { id = "RUSTSEC-2026-0381", reason = "webpki-roots 0.26.11 is a re-export of webpki-roots 1.0.10, which is fixed" },
+    # Expires 2027-03-31, or as soon as nkeys moves to an ed25519-dalek that pulls
+    # curve25519-dalek >= 5.1.0. The advisory is the AVX-512 backend only. On the 4.1.3 this
+    # lockfile pins, that backend exists only on a nightly compiler run on an avx512ifma CPU. We
+    # build with the pinned stable toolchain (rust-toolchain.toml), and nothing in the repository
+    # sets `curve25519_dalek_backend`, `simd_backend` or `target-cpu=native`, so the serial backend
+    # is the one compiled.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3's AVX-512 backend is nightly-only; we build on the pinned stable toolchain" },
 ]
 
 [licenses]
