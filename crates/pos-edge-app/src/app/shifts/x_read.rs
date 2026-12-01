@@ -162,6 +162,7 @@ impl<S: EventStore> Edge<S> {
                             name: self.vendor_name(channel.vendor_id),
                             order_type_names: names_of(&channel.order_type),
                             source_names: names_of(&channel.source),
+                            base_order_type_names: names_of(&channel.base_order_type),
                             bills: *bills,
                             sales: *sales,
                         })

@@ -754,6 +754,8 @@
   "x.channel_and_type": "Channel · order type",
   "x.by_channel": "By channel",
   "x.by_order_type": "By order type",
+  "x.by_base_kind": "By base kind",
+  "x.base_kind_all": "{name} (all)",
   "x.source_pos": "Store POS",
   "x.source_qr": "QR order",
   "x.source_kiosk": "Kiosk",

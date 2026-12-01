@@ -39,6 +39,14 @@ struct Expected {
     by_channel: Vec<Line>,
     by_app_tender: BTreeMap<String, i64>,
     by_tender: BTreeMap<String, i64>,
+    by_base_order_type: BTreeMap<String, Group>,
+}
+
+/// The lines of one base kind, summed (ADR-0261 decision 2).
+#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
+struct Group {
+    bills: u32,
+    sales: i64,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -47,6 +55,7 @@ struct Line {
     #[serde(default)]
     vendor_id: Option<String>,
     order_type: String,
+    base_order_type: String,
     bills: u32,
     sales: i64,
 }
@@ -85,6 +94,7 @@ fn the_shared_store_day_rebuilds_to_the_figures_the_console_shows_too() {
                 source: line.channel.source.as_str().to_owned(),
                 vendor_id: line.channel.vendor_id.map(|app| app.to_string()),
                 order_type: line.channel.order_type.as_str().to_owned(),
+                base_order_type: line.channel.base_order_type.as_str().to_owned(),
                 bills: line.bills,
                 sales: line.sales.amount_minor,
             })
@@ -92,6 +102,18 @@ fn the_shared_store_day_rebuilds_to_the_figures_the_console_shows_too() {
         assert_eq!(
             lines, expected.by_channel,
             "the console's lines, in its order"
+        );
+        let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+        for line in &x.channels {
+            let group = groups
+                .entry(line.channel.base_order_type.as_str().to_owned())
+                .or_default();
+            group.bills += line.bills;
+            group.sales += line.sales.amount_minor;
+        }
+        assert_eq!(
+            groups, expected.by_base_order_type,
+            "the lines by base kind"
         );
         let apps: BTreeMap<String, i64> = x
             .tenders

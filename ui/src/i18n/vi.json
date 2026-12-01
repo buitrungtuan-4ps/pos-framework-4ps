@@ -754,6 +754,8 @@
   "x.channel_and_type": "Kênh · loại đơn",
   "x.by_channel": "Theo kênh",
   "x.by_order_type": "Theo loại đơn",
+  "x.by_base_kind": "Theo loại gốc",
+  "x.base_kind_all": "{name} (gộp)",
   "x.source_pos": "POS tại quầy",
   "x.source_qr": "Gọi món QR",
   "x.source_kiosk": "Kiosk",
