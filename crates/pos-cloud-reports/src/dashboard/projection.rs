@@ -31,6 +31,7 @@ use super::drops::fold_drops;
 use super::floats::{KeptFloats, fold_closed_floats};
 use super::handovers::{KeptHandovers, fold_handovers};
 use super::mix::{KeptLines, fold_line_updates};
+use super::sold::{KeptSold, fold_sold};
 use super::tenders::fold_tenders;
 use super::vendors::{KeptVendors, VendorDay, fold_vendors};
 use super::voids::{KeptBills, fold_voids};
@@ -118,6 +119,13 @@ pub struct StoredRollups {
     /// [`fold_channels`]. `#[serde(default)]` for the same forward-compatible reason as `revenue`.
     #[serde(default)]
     pub channels: KeptChannels,
+    /// Each open bill's lines and what each settled bill sold, kept so a settle and a void after
+    /// payment reach the product mix's sold figures
+    /// ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 3); see [`fold_sold`]. `#[serde(default)]` for the same forward-compatible reason as
+    /// `revenue`.
+    #[serde(default)]
+    pub sold: KeptSold,
 }
 
 /// The store that persists materialised rollups (a table in `store-postgres`; a fake in tests).
@@ -212,6 +220,7 @@ where
             fold_revenue(&mut state.revenue, event);
             fold_tenders(&mut state.revenue, event);
             fold_line_updates(&mut state.lines, &mut state.revenue, event);
+            fold_sold(&mut state.sold, &state.lines, &mut state.revenue, event);
             fold_cash(&mut state.cash, event);
             fold_closed_floats(&mut state.floats, &mut state.cash, event);
             fold_drops(&mut state.cash, event);
