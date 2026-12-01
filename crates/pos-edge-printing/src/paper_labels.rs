@@ -140,6 +140,12 @@ pub struct PaperLabels {
     pub x_by_channel: &'static str,
     /// The heading over the same lines summed by order type.
     pub x_by_order_type: &'static str,
+    /// The heading over the same lines summed by base kind
+    /// ([ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 2).
+    pub x_by_base_kind: &'static str,
+    /// After a base kind's name, for its group: "Mang về (gộp)".
+    pub x_base_kind_all: &'static str,
     /// The built-in sources and order types by token, for a line the store's lists leave unnamed;
     /// the last entry of each, under the empty token, names any other.
     pub sale_tokens: &'static [(&'static str, &'static str)],
@@ -219,6 +225,8 @@ pub static ENGLISH: PaperLabels = PaperLabels {
     tender_paid_via: "Paid via",
     x_by_channel: "BY CHANNEL AND TYPE",
     x_by_order_type: "BY ORDER TYPE",
+    x_by_base_kind: "BY BASE KIND",
+    x_base_kind_all: "(all)",
     sale_tokens: &[
         ("SALE_SOURCE_POS", "Store POS"),
         ("SALE_SOURCE_QR", "QR order"),
@@ -298,6 +306,8 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     tender_paid_via: "Trả qua",
     x_by_channel: "THEO KÊNH VÀ LOẠI ĐƠN",
     x_by_order_type: "THEO LOẠI ĐƠN",
+    x_by_base_kind: "THEO LOẠI GỐC",
+    x_base_kind_all: "(gộp)",
     sale_tokens: &[
         ("SALE_SOURCE_POS", "POS tại quầy"),
         ("SALE_SOURCE_QR", "Gọi món QR"),
@@ -418,6 +428,8 @@ mod tests {
             ENGLISH.tender_paid_via,
             ENGLISH.x_by_channel,
             ENGLISH.x_by_order_type,
+            ENGLISH.x_by_base_kind,
+            ENGLISH.x_base_kind_all,
             ENGLISH.handover,
             ENGLISH.counted_out,
             ENGLISH.counted_in,
