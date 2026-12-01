@@ -1,7 +1,8 @@
 # ADR-0260 — Order types and sale sources are published lists
 
 **Status** Accepted 2026-11-27 under the owner's request; the points marked "to confirm" wait for the
-owner · **Owner** @maintainers-architecture · **Date** 2026-11-27 · Phase 11 · Supersedes in part
+owner; decision 6 amended by [ADR-0261](0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+(reports also group by base kind) · **Owner** @maintainers-architecture · **Date** 2026-11-27 · Phase 11 · Supersedes in part
 [ADR-0259](0259-a-sale-is-reported-by-its-channel-and-its-order-type.md) decisions 2 and 3 · Details
 [ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md)
 
