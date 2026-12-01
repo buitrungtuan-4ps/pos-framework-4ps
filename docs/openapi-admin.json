@@ -33054,7 +33054,7 @@
           "sold_value": {
             "type": "integer",
             "format": "int64",
-            "description": "What those lines charged, minor units, before the bill's reductions: on a day whose every\nline the rollup saw, the items' `sold_value` sums to the day's `gross`. Left out while zero."
+            "description": "What those lines charged, minor units, at line prices as `ordered_value` is: before the\nbill's reductions and fees, and with the tax the prices hold. So on a day whose every line\nthe rollup saw and that had no reduction or fee, the items' `sold_value` sums to the day's\n`gross` where prices exclude tax, and to its `net` where they include it, as in Vietnam.\nLeft out while zero."
           }
         }
       },
