@@ -43,3 +43,25 @@ describe("the publish verb", () => {
     expect(en["action.publish"]).toBe("Publish");
   });
 });
+
+// The other words docs/languages.md fixes (UX Phase 1): one word for take-away, one spelling of
+// "Hủy", and the base-kind section in everyday words. "mang đi" stays once, where a device is
+// carried away rather than an order taken away.
+describe("the console's other fixed words", () => {
+  const values = Object.entries(vi as Record<string, string>);
+
+  it("says Mang về and spells Hủy", () => {
+    expect(values.filter(([, text]) => /Huỷ|huỷ/.test(text)).map(([key]) => key)).toEqual([]);
+    expect(
+      values
+        .filter(([key, text]) => /mang đi/i.test(text) && key !== "settings.item.session.sign_in_idle_timeout_minutes.help")
+        .map(([key]) => key),
+    ).toEqual([]);
+  });
+
+  it("names the base-kind section in everyday words", () => {
+    expect(vi["reports.byBaseKind"]).toBe("Tổng theo Ăn tại chỗ / Mang về / Giao hàng");
+    expect(en["reports.byBaseKind"]).toBe("Totals by dine-in / take-away / delivery");
+    expect(vi["reports.baseKindAll"]).toBe("{name}");
+  });
+});
