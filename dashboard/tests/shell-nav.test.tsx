@@ -79,7 +79,7 @@ describe("the readiness marker", () => {
     // No tenant and no store: the tenant-scoped and store-scoped entries in the open group are all
     // blocked, and each carries the marker naming the piece it is waiting on.
     expect(screen.getAllByLabelText("Needs a store").length).toBeGreaterThan(0);
-    expect(screen.getAllByLabelText("Needs a tenant").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("Needs a chain").length).toBeGreaterThan(0);
   });
 
   it("marks nothing once the context is there", async () => {
@@ -90,7 +90,7 @@ describe("the readiness marker", () => {
     // The state that used to be painted brand-red on every scoped entry is now unremarkable and
     // carries nothing at all.
     expect(screen.queryAllByLabelText("Needs a store")).toHaveLength(0);
-    expect(screen.queryAllByLabelText("Needs a tenant")).toHaveLength(0);
+    expect(screen.queryAllByLabelText("Needs a chain")).toHaveLength(0);
   });
 
   it("never announces that a screen is fine", async () => {

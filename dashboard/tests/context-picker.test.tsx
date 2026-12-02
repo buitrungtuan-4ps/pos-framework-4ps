@@ -55,9 +55,9 @@ function mountPicker(path = "/") {
 
 /** Open the picker, name the first tenant, and create it — the operator's three actions. */
 async function createFirstTenant() {
-  fireEvent.click(screen.getByLabelText("Change tenant or store"));
+  fireEvent.click(screen.getByLabelText("Change chain or store"));
   await waitFor(() => expect(listTenants).toHaveBeenCalled());
-  fireEvent.input(screen.getByLabelText("New tenant name"), { target: { value: TENANT.name } });
+  fireEvent.input(screen.getByLabelText("New chain name"), { target: { value: TENANT.name } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   // The language the console is shown in names the tenant's six starting roles (ADR-0158).
   await waitFor(() => expect(createTenant).toHaveBeenCalledWith(TENANT.name, locale()));
@@ -111,7 +111,7 @@ describe("the context picker on a cell that already has tenants", () => {
     // then focuses correctly from the *second* open onward, which is the one nobody notices is
     // broken. Asserting on a reopen would pass against exactly that bug.
     mountPicker();
-    fireEvent.click(screen.getByLabelText("Change tenant or store"));
+    fireEvent.click(screen.getByLabelText("Change chain or store"));
 
     const box = await screen.findByLabelText("Search…");
     await waitFor(() => expect(document.activeElement).toBe(box));
@@ -119,7 +119,7 @@ describe("the context picker on a cell that already has tenants", () => {
 
   it("closes when a pointer goes down outside it", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change tenant or store");
+    const trigger = screen.getByLabelText("Change chain or store");
     fireEvent.click(trigger);
     await screen.findByRole("dialog");
 
@@ -132,19 +132,19 @@ describe("the context picker on a cell that already has tenants", () => {
     // Without these the panel is an unnamed `div`: a screen reader reads its contents with nothing
     // to say what opened or what it is for.
     mountPicker();
-    const trigger = screen.getByLabelText("Change tenant or store");
+    const trigger = screen.getByLabelText("Change chain or store");
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
 
     fireEvent.click(trigger);
 
     // Asked for by its accessible name, so the assertion is what a screen reader would announce
     // rather than which attribute happens to carry it.
-    expect(await screen.findByRole("dialog", { name: "Change tenant or store" })).toBeDefined();
+    expect(await screen.findByRole("dialog", { name: "Change chain or store" })).toBeDefined();
   });
 
   it("closes on Escape and restores focus to the trigger button", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change tenant or store");
+    const trigger = screen.getByLabelText("Change chain or store");
     fireEvent.click(trigger);
 
     const box = await screen.findByLabelText("Search…");
@@ -157,7 +157,7 @@ describe("the context picker on a cell that already has tenants", () => {
 
   it("closes on Close button and restores focus to the trigger button", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change tenant or store");
+    const trigger = screen.getByLabelText("Change chain or store");
     fireEvent.click(trigger);
 
     const closeBtn = await screen.findByRole("button", { name: "Close" });
@@ -173,7 +173,7 @@ describe("the context picker on a cell that already has tenants", () => {
     setTenantId(TENANT.tenant_id);
 
     mountPicker();
-    const trigger = screen.getByLabelText("Change tenant or store");
+    const trigger = screen.getByLabelText("Change chain or store");
     fireEvent.click(trigger);
 
     const storeBtn = await screen.findByRole("button", { name: /Ben Thanh/ });
