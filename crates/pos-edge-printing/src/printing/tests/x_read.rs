@@ -233,11 +233,12 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         "Giao hàng (3)  VND 598,000",
         "Tự đến lấy (3)  VND 190,000",
         "Ăn tại chỗ (1)  VND 195,000",
-        // ADR-0261: pick-up is take-away's, so "Mang về (gộp)" holds it.
-        "THEO LOẠI GỐC",
-        "Giao hàng (gộp) (3)  VND 598,000",
-        "Mang về (gộp) (3)  VND 190,000",
-        "Ăn tại chỗ (gộp) (1)  VND 195,000",
+        // ADR-0261: pick-up is take-away's, so "Mang về" holds it. The section and its rows are in
+        // everyday words (UX Phase 1): no "loại gốc", no "(gộp)".
+        "TỔNG THEO ĂN TẠI CHỖ / MANG VỀ / GIAO HÀNG",
+        "Giao hàng (3)  VND 598,000",
+        "Mang về (3)  VND 190,000",
+        "Ăn tại chỗ (1)  VND 195,000",
     ] {
         assert!(lines.contains(&expected), "{expected}: {lines:?}");
     }
@@ -251,7 +252,8 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
     let english = lines_of(&english_paper);
     for expected in [
         "Hotline - Pick-up (1)  VND 70,000",
-        "Take-away (all) (3)  VND 190,000",
+        "TOTALS BY DINE-IN / TAKE-AWAY / DELIVERY",
+        "Take-away (3)  VND 190,000",
     ] {
         assert!(english.contains(&expected), "{expected}: {english:?}");
     }
