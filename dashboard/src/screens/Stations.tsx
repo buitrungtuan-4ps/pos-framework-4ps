@@ -39,10 +39,10 @@ import {
   Drawer,
   EmptyState,
   PublishBar,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
+import { technicalColumn } from "../components/technical-column";
 
 /**
  * The seconds a station's "Late after" field asks for: `null` for an empty field, which leaves the
@@ -388,13 +388,7 @@ export function Stations() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.station_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.station_id),
   ];
 
   return (

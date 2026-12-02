@@ -40,7 +40,6 @@ import {
   FormPanel,
   PublishBar,
   Tabs,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { PlanView, type Placement } from "./floor/PlanView";
@@ -49,6 +48,7 @@ import { AreaTree } from "./floor/AreaTree";
 import { inOperatorWords, useAreaTreeWrites } from "./floor/area-writes";
 import { areaTree, breadcrumb, MAX_AREA_LEVELS } from "../lib/area-tree";
 import { apiMessage, isStale } from "../lib/errors";
+import { technicalColumn } from "../components/technical-column";
 
 export function Floor() {
   // Areas and the tables that sit in them: one state, because a table list that cannot name its
@@ -417,13 +417,7 @@ export function Floor() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.area_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.area_id),
   ];
 
 

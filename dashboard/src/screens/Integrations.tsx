@@ -42,7 +42,6 @@ import {
   EmptyState,
   FormPanel,
   RowActions,
-  TechnicalDetails,
 } from "../components/kit";
 import { ConnectionSettings } from "../components/ConnectionSettings";
 import { processingHint } from "../lib/cell-country";
@@ -50,6 +49,7 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { PublishIntegrations } from "./integrations/PublishIntegrations";
 import type { Connection, Provider } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /** The families in the order the screen lists them, each with its name and what it is for. */
 const FAMILIES: readonly {
@@ -361,15 +361,7 @@ export function Integrations() {
         </span>
       ),
     },
-    {
-      key: "id",
-      header: t("integrations.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.connection_id}
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.connection_id, t("integrations.id")),
   ];
 
   return (

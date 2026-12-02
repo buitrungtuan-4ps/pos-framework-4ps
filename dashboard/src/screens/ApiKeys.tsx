@@ -35,12 +35,12 @@ import {
   EmptyState,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import type { ApiKeySummary, Store } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 // The scopes that gate a live route. `relay_orders` belongs here because a store key without it
 // leaves the order relay answering 403 on every poll while config-pull works fine — a half-connected
@@ -203,13 +203,7 @@ export function ApiKeys() {
       // Never-expiring keys sort last: a key with an end date is the one an operator is looking for.
       sortValue: (row) => row.expires_at_ms ?? Number.MAX_SAFE_INTEGER,
     },
-    {
-      key: "id",
-      header: t("apiKeys.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id, t("apiKeys.id")),
   ];
 
   return (

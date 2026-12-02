@@ -57,6 +57,7 @@ import { HandoffFiles } from "../components/HandoffFiles";
 import { toast } from "../components/Toast";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import type { Brand, CreateApiKeyResponse, Store, Tenant } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 export function Stores() {
   const [stores, setStores] = createSignal<Store[] | null>(null);
@@ -372,13 +373,7 @@ export function Stores() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.brand_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.brand_id),
   ];
 
   const columns = (): Column<Store>[] => [
@@ -411,13 +406,7 @@ export function Stores() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.store_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.store_id),
   ];
 
   return (

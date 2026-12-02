@@ -55,7 +55,6 @@ import {
   DataTable,
   EmptyState,
   FormPanel,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
@@ -64,6 +63,7 @@ import { apiMessage, withStaleReload } from "../lib/errors";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { createTerminalClass } from "./devices/terminal-class";
+import { technicalColumn } from "../components/technical-column";
 
 // What each paper is called on screen (ADR-0160). 80 mm at 42 characters a line is what every
 // printer was taken to be before an operator could say, so it is what a printer nobody set shows.
@@ -136,15 +136,7 @@ const DEVICE_CLASS_SINCE = "0.14.1";
 
 /** A terminal's ids, folded away. */
 function terminalIdColumn(): Column<DeviceProposalSummary> {
-  return {
-    key: "id",
-    header: t("devices.id"),
-    cell: (row) => (
-      <TechnicalDetails label={t("common.technicalDetails")}>
-        <div>{row.id}</div>
-      </TechnicalDetails>
-    ),
-  };
+  return technicalColumn((row) => row.id, t("devices.id"));
 }
 
 export function Devices() {
@@ -579,16 +571,9 @@ export function Devices() {
       header: t("devices.kind"),
       cell: (row) => row.kind,
     },
-    {
-      key: "id",
-      header: t("devices.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          <div>{row.id}</div>
-          <div>{row.store_id}</div>
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => (
+        <><div>{row.id}</div><div>{row.store_id}</div></>
+      ), t("devices.id")),
   ];
 
   const terminalColumns = (): Column<DeviceProposalSummary>[] => [
