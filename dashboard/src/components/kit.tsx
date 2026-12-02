@@ -22,6 +22,7 @@ import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
 import { Banner, Button, TextField } from "./ui";
+import { useTechnicalColumns } from "./technical-column";
 import type { NodePreview } from "../api/schemas";
 
 // --- Pager --------------------------------------------------------------------------------------
@@ -111,6 +112,8 @@ export type Column<T> = {
   sortField?: string;
   /** Extra classes for the header and cells (e.g. `font-mono`). */
   class?: string;
+  /** An identifier column, hidden until asked for (`components/technical-column.tsx`). */
+  technical?: boolean;
 };
 
 /**
@@ -328,10 +331,7 @@ export function DataTable<T>(props: {
       return base;
     }
     const value = props.columns.find((column) => column.key === key)?.sortValue;
-    if (!value) {
-      return base;
-    }
-    return sortRows(base, value, ascending());
+    return value ? sortRows(base, value, ascending()) : base;
   });
 
   // Server mode needs both halves: a total to count with and a way to ask for the next page. One
@@ -366,6 +366,7 @@ export function DataTable<T>(props: {
   };
 
   const isWide = createIsWide();
+  const technical = useTechnicalColumns(() => props.columns);
   /** Vertical padding for a header cell and a body cell, from `density`. */
   const rowPadding = () => (props.density === "compact" ? "py-1" : "py-2");
 
@@ -428,7 +429,7 @@ export function DataTable<T>(props: {
                 <For each={visible()}>
                   {(row) => (
                     <li class="flex flex-col gap-1 rounded-token border border-line bg-surface p-3 text-sm text-ink">
-                      <For each={props.columns}>
+                      <For each={technical.columns()}>
                         {(column) => (
                           <div class="flex items-baseline justify-between gap-3">
                             <span class="shrink-0 text-xs font-medium text-ink-muted">
@@ -453,7 +454,7 @@ export function DataTable<T>(props: {
               <table class="w-full text-left text-sm">
                 <thead>
                   <tr class="border-b border-line text-ink-muted">
-                    <For each={props.columns}>
+                    <For each={technical.columns()}>
                       {(column) => (
                         <th
                           class={`${rowPadding()} pr-4 font-medium ${column.class ?? ""}`}
@@ -483,7 +484,7 @@ export function DataTable<T>(props: {
                   <For each={visible()}>
                     {(row) => (
                       <tr class="border-b border-line text-ink">
-                        <For each={props.columns}>
+                        <For each={technical.columns()}>
                           {(column) => (
                             <td class={`${rowPadding()} pr-4 ${column.class ?? ""}`}>
                               {column.cell(row)}
@@ -500,6 +501,7 @@ export function DataTable<T>(props: {
               </table>
             </div>
           </Show>
+          <technical.Toggle />
           <Pager
             offset={current() * perPage()}
             limit={perPage()}

@@ -32,11 +32,11 @@ import {
   ConfirmDialog,
   DataTable,
   EmptyState,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import type { FleetStore, HostedArtifact } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /** How often the progress pane re-reads the fleet, so "installed" and "reported" stay current. */
 const POLL_MS = 15_000;
@@ -323,13 +323,7 @@ export function Ota() {
         );
       },
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.store_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.store_id),
   ];
 
   // The publish form cannot submit without a target, a ring, a percent, and a signing key.

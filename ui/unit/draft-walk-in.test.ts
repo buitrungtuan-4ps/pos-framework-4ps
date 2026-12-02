@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../src/api/client";
 import { t } from "../src/i18n";
 import { errorMessage } from "../src/lib/errors";
-import { DRAFT, draftWalkIn, keyToAddTo } from "../src/state/draft-walk-in";
+import { DRAFT, draftWalkIn, keyToAddTo, walkInHeading } from "../src/state/draft-walk-in";
+import { queueNumberFor, refreshQueueNumbers } from "../src/state/queue-numbers";
 
 const OPENED = { order_id: "01JDRAFTORDER0000000000001", business_date: "2026-11-04", queue_number: 7 };
 
@@ -63,5 +64,28 @@ describe("a draft walk-in's first open", () => {
     draftWalkIn();
     await tap();
     expect(sent).toHaveBeenCalledTimes(2);
+  });
+});
+
+// UX Phase 1, ux-store #9 and #10: a walk-in's heading read "Counter order" whatever type was
+// chosen, with no number, and the kitchen called a paid counter order by its id's last characters.
+describe("a walk-in's heading", () => {
+  it("names the type chosen, then the number the guest is called by", async () => {
+    draftWalkIn("SALES_CHANNEL_TAKEAWAY", { order_type: "ORDER_TYPE_TAKEAWAY" });
+    expect(walkInHeading(DRAFT)).toBe("Take away");
+    opens(null);
+    await tap();
+    expect(walkInHeading(OPENED.order_id)).toBe("Take away · No. 7");
+  });
+});
+
+describe("the kitchen's number for a counter order", () => {
+  it("is read from today's settled bills once the order has left the open list", async () => {
+    vi.spyOn(api, "openOrders").mockResolvedValue([]);
+    vi.spyOn(api, "settledBills").mockResolvedValue([
+      { order_id: "01JPAIDCOUNTER000000000008", queue_number: 8 } as never,
+    ]);
+    await refreshQueueNumbers(["01JPAIDCOUNTER000000000008"]);
+    expect(queueNumberFor("01JPAIDCOUNTER000000000008")).toBe(8);
   });
 });

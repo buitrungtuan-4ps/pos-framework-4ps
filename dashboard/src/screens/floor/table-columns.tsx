@@ -1,9 +1,10 @@
 // The floor's table list: the form view of the plan, and its accessible fallback (D17).
 
 import type { FloorTable } from "../../api/schemas";
-import { type Column, TechnicalDetails } from "../../components/kit";
+import type { Column } from "../../components/kit";
 import { StatusBadge } from "../../components/ui";
 import { t } from "../../i18n";
+import { technicalColumn } from "../../components/technical-column";
 
 /** The table list's columns, naming each table's area by `areaName`. */
 export function tableColumns(areaName: (id: string) => string): Column<FloorTable>[] {
@@ -47,12 +48,6 @@ export function tableColumns(areaName: (id: string) => string): Column<FloorTabl
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.table_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.table_id),
   ];
 }

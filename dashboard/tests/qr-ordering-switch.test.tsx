@@ -139,8 +139,10 @@ describe("QR ordering's one switch", () => {
   it("leaves the switch out of the Config screen's capability form and its presets", async () => {
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true, tables_enabled: true });
     render(() => <Config />);
-    await screen.findByText("tables_enabled");
+    // Each switch by its name (UX Phase 1): Table service is drawn, QR ordering is not.
+    await screen.findByRole("checkbox", { name: "Table service" });
     expect(screen.queryByText("qr_ordering_enabled")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "QR ordering" })).toBeNull();
     expect(screen.getByText(/QR ordering is switched on Channels & payments/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Full service" }));

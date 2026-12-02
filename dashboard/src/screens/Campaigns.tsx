@@ -46,11 +46,11 @@ import {
   Modal,
   PublishBar,
   RowActions,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
 import type { ScheduledPublish } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /** The five kinds, mapped to their labels. */
 const KIND_LABEL: Record<CampaignKind, MessageKey> = {
@@ -526,13 +526,7 @@ export function Campaigns() {
         </span>
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   return (

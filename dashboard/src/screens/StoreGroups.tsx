@@ -51,6 +51,7 @@ import {
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { ConfigBatchReport, Menu, StoreGroup } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /**
  * How a node kind gets its arguments — the shape of the second question the operator is asked.
@@ -490,13 +491,7 @@ export function StoreGroups() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("storeGroups.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.group_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.group_id, t("storeGroups.id")),
   ];
 
   const reportRows = (shown: ConfigBatchReport) => (

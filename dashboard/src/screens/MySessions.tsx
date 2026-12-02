@@ -16,12 +16,12 @@ import {
   ConfirmDialog,
   DataTable,
   EmptyState,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { formatInstant } from "../lib/format";
 import { createAdminResource, failureOf } from "../lib/resource";
+import { technicalColumn } from "../components/technical-column";
 
 export function MySessions() {
   const [revoking, setRevoking] = createSignal(false);
@@ -99,13 +99,7 @@ export function MySessions() {
         </span>
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   return (
