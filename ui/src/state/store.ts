@@ -1236,6 +1236,10 @@ export async function startWalkIn(channel?: string, recording?: OrderRecording):
     reread: () => void loadLiveOrders(),
   });
   holdWalkIn(opened.order_id);
+  // The number the guest is called by, for the order screen's heading (UX Phase 1, ux-store #9).
+  if (typeof opened.queue_number === "number") {
+    setState("queueNumbers", opened.order_id, opened.queue_number);
+  }
   if (channel !== undefined) {
     setState("walkInChannels", opened.order_id, channel);
     noteWalkInOpened(opened.order_id);

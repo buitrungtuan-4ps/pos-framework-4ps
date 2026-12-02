@@ -4631,12 +4631,45 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await signIn(page, edge);
     await startWalkIn(page);
     await addItem(page);
+    // The order screen's heading names the order the same way (UX Phase 1, ux-store #9).
+    await expect(page.locator('[data-outcome="order-open"]')).toContainText("No. 1");
     await sendOrder(page);
 
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A counter order is paid before it is cooked, so by the time the kitchen has it the order has left
+// the open list, and the board called it "…AQ08" while the counter said "No. 8" (ux-store #10). The
+// board finds its number on today's settled bills. Here the open list is answered empty and the
+// order's own number is moved onto the settled list, which is where a paid order's number lives.
+test("a paid counter order on the kitchen board is still called by the guest's number", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+    let open = [];
+    await page.route(/\/api\/orders\/open$/, async (route) => {
+      open = await (await route.fetch()).json();
+      await route.fulfill({ json: [] });
+    });
+    await page.route(/\/api\/bills\/settled$/, async (route) => {
+      await route.fulfill({
+        json: open.map((order) => ({ order_id: order.order_id, queue_number: order.queue_number })),
+      });
+    });
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
+    await page.unrouteAll({ behavior: "wait" });
   } finally {
     await edge.stop();
   }

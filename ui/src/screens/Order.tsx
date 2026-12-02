@@ -63,7 +63,7 @@ import { OpenPricePrompt } from "../components/OpenPricePrompt";
 import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell";
 import { RepriceLine } from "../components/RepriceLine";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
-import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder } from "../state/draft-walk-in";
+import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
 
 // The action a void of one line cites, so the picker offers what the store holds *for voiding* and
@@ -598,7 +598,7 @@ export function Order() {
         </a>
         {/* Seating a table, or starting a walk-in, ends here (ADR-0109, ADR-0146). */}
         <h1 class="text-lg font-semibold" data-outcome="order-open">
-          {walkIn() ? t("order.walk_in") : t("common.table", { label: label() })}
+          {walkIn() ? walkInHeading(params.id) : t("common.table", { label: label() })}
         </h1>
         {/* What the guest answered, where the store asks each walk-in (ADR-0160 decision 2). */}
         <Show when={walkIn() && walkInAsks() && eatenIn(params.id) !== undefined}>
