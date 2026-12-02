@@ -1513,6 +1513,7 @@
   "nav.scopeNeedsTenant": "Cần chọn tenant",
   "nav.settings": "Cài đặt chung",
   "nav.settingsHistory": "Lịch sử cài đặt",
+  "notices.hiddenSummary": "{count, plural, other {# mục đang bị ẩn}} cho đến khi {store} cập nhật phần mềm. Mở ra để xem mục nào.",
   "settings.orderChannels.active": "Đang dùng",
   "settings.orderChannels.addSource": "Thêm nguồn",
   "settings.orderChannels.addType": "Thêm loại đơn",
