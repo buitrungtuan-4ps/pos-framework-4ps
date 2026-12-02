@@ -98,6 +98,7 @@ import type {
   SettingPublishReport,
   SettingPublishResult,
 } from "../api/schemas";
+import { HiddenNotices } from "../components/hidden-notices";
 
 const TENANT: SettingScope = "SETTING_SCOPE_TENANT";
 const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
@@ -1172,7 +1173,7 @@ export function Settings() {
               </div>
             </Card>
 
-            <Notice lines={hiddenLines()} />
+            <HiddenNotices lines={hiddenLines()} store={storeName(target())} />
 
             <Show
               when={chosen()}

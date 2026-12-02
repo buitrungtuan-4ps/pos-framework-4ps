@@ -1,6 +1,6 @@
 // The X/Z report's sales by channel and order type (ADR-0259 decision 4): each line the day's
 // figures carry, "Grab · Delivery", then the same lines grouped by channel, by order type and by
-// base kind, "Take-away (all)" (ADR-0261 decision 2). A
+// base kind, "Take-away" (ADR-0261 decision 2). A
 // delivery app is named by its connection, from the report's `vendor_names`; a type or source the
 // store named by `order_type_names` and `source_names` (ADR-0260); the rest by a key.
 
@@ -53,7 +53,7 @@ export function baseKindOf(line: ChannelSales): string {
   return line.order_type in ORDER_TYPES ? line.order_type : "ORDER_TYPE_UNSPECIFIED";
 }
 
-/** A base kind's group: its type's name, "(all)", as "Take-away (all)". */
+/** A base kind's group, named as the type itself: "Take-away" (UX Phase 1 dropped "(all)"). */
 export function baseKindName(line: ChannelSales, report?: XzReport): string {
   return t("reports.baseKindAll", { name: orderTypeName(baseKindOf(line), report) });
 }
