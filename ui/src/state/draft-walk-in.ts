@@ -15,10 +15,11 @@
 import { createSignal } from "solid-js";
 
 import { ApiError } from "../api/client";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { Unconfirmed } from "../lib/errors";
-import type { OrderRecording } from "./order-channels";
-import { DINE_IN, startWalkIn, walkInEatenIn, walkInKey, walkInSalesChannel } from "./store";
+import { offeredTypes, type OrderRecording, typeLabel } from "./order-channels";
+import { queueNumberFor, refreshQueueNumbers } from "./queue-numbers";
+import { DINE_IN, startWalkIn, walkInEatenIn, walkInKey, walkInOrderChannel, walkInSalesChannel } from "./store";
 
 /** The order screen's id for a walk-in not opened yet. Never a real order's, which are ULIDs. */
 export const DRAFT = "new";
@@ -27,6 +28,8 @@ const [channel, setChannel] = createSignal<string | undefined>(undefined);
 // The type and source staff picked from the store's lists (ADR-0260), recorded when the draft opens.
 const [recording, setRecording] = createSignal<OrderRecording | undefined>(undefined);
 let opening: Promise<string> | null = null;
+// The type each walk-in this till opened was given, for its heading.
+const openedTypes = new Map<string, string>();
 let unconfirmed = false;
 
 /** Starts a draft walk-in on `chosen` (the guest's answer, or none) and answers where it opens. */
@@ -84,6 +87,10 @@ export async function keyToAddTo(
     unconfirmed = true;
     throw new Unconfirmed(t("order.draft_unconfirmed"));
   }
+  const type = recording()?.order_type;
+  if (type !== undefined) {
+    openedTypes.set(opened, type);
+  }
   moveTo(`/order/${opened}`);
   return walkInKey(opened);
 }
@@ -107,4 +114,30 @@ export async function openDraftOrder(
     navigate(path, { replace: true });
   });
   return opened;
+}
+
+/** The till's words for each sales channel a walk-in can be on. */
+const CHANNEL_WORDS: Readonly<Record<string, MessageKey>> = {
+  SALES_CHANNEL_DINE_IN: "counter.eat_in",
+  SALES_CHANNEL_TAKEAWAY: "counter.take_away",
+  SALES_CHANNEL_DELIVERY: "x.type_delivery",
+};
+
+/**
+ * A walk-in's heading (UX Phase 1, ux-store #9): the type it was opened as — HQ's name for a type
+ * the store lists, else its channel in the till's words — and the number the guest is called by
+ * once it has one, "Mang về · Số 9". It read "Counter order" whatever was chosen, with no number.
+ */
+export function walkInHeading(orderId: string): string {
+  const type = orderId === DRAFT ? recording()?.order_type : openedTypes.get(orderId);
+  const offered = offeredTypes().find((candidate) => candidate.order_type === type);
+  const channelKey = CHANNEL_WORDS[orderId === DRAFT ? draftChannel() : walkInOrderChannel(orderId)];
+  const name = offered !== undefined ? typeLabel(offered) : channelKey !== undefined ? t(channelKey) : t("order.walk_in");
+  const number = orderId === DRAFT ? undefined : queueNumberFor(orderId);
+  // A walk-in reopened after a reload has lost the number its open returned: the counter list has
+  // it. The read is throttled and keeps what it holds, so asking from a heading costs one request.
+  if (orderId !== DRAFT && number === undefined) {
+    void refreshQueueNumbers([orderId]);
+  }
+  return number === undefined ? name : t("order.walk_in_numbered", { type: name, number });
 }

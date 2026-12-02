@@ -22,8 +22,8 @@ calling it from outside.
 
 ### Getting a key
 
-Keys are minted by an operator in the back-office console, not self-served: **Settings → API keys →
-Issue**. Ask for the **scopes** you need (below) and you are handed a token **once**. It is shown a
+Keys are minted by an operator in the back-office console, not self-served: **Access & integrations →
+API keys → Create a key** (in Vietnamese, **Truy cập & tích hợp → Khóa API → Tạo khóa**). Ask for the **scopes** you need (below) and you are handed a token **once**. It is shown a
 single time and stored only as a hash, so if it is lost it is replaced, never recovered.
 
 A token looks like this, and the three parts matter:

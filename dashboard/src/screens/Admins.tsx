@@ -35,13 +35,13 @@ import {
   EmptyState,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import type { AdminIdentity, AdminInvite } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 const ROLE_LABEL: Record<AdminRole, MessageKey> = {
   owner: "role.owner",
@@ -215,13 +215,7 @@ export function Admins() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   return (
