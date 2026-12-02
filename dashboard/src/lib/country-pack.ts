@@ -9,7 +9,8 @@
 // because an airport store that rounds its own way must not lose that to a select. A field counts
 // as set when it holds something and that something is not merely the framework's default on a
 // store that has never published its locale. Whatever is filled and whatever is kept is named, so
-// nothing changes silently. "Start from a country" stays the deliberate way to take all of it.
+// nothing changes silently. "Fill every field from this country", a button beside the one Country
+// select, stays the deliberate way to take all of it.
 //
 // A pack also gives a new store some *settings* in its own units (ADR-0183): Vietnam's 20,000 ₫
 // over/short past which a drawer close asks a reason. Those are written once the locale naming a
@@ -34,6 +35,8 @@ export interface PackFields {
   readonly notes: string;
   /** The notes and coins a drawer is counted by (ADR-0186), comma-separated minor units. */
   readonly countNotes: string;
+  /** The store's IANA timezone, which fixes its business date. */
+  readonly timezone: string;
   readonly registrationLabel: string;
 }
 
@@ -47,6 +50,7 @@ export const FRAMEWORK_DEFAULTS: PackFields = {
   rounding: "",
   notes: "",
   countNotes: "",
+  timezone: "Asia/Ho_Chi_Minh",
   registrationLabel: "",
 };
 
@@ -58,6 +62,7 @@ export const PACK_FIELD_LABEL: Readonly<Record<PackField, MessageKey>> = {
   rounding: "storeSettings.cashRounding",
   notes: "storeSettings.cashNotes",
   countNotes: "storeSettings.cashCountNotes",
+  timezone: "storeSettings.timezone",
   registrationLabel: "storeSettings.registrationLabel",
 };
 
@@ -74,8 +79,35 @@ const REGISTRATION_LABEL: Record<string, string> = {
   IN: "GSTIN",
 };
 
-/** A country pack's values in the form's shape. `registrationLabel` is the paper's, per country. */
-export function packFields(country: Country, registrationLabel: string): PackFields {
+/**
+ * The timezone a store in each country most likely keeps its business date in — a *suggestion*,
+ * overwritable, for the same reason as the label above: the compiled pack (`LocalePack`) carries no
+ * timezone, and carrying one is a protocol change. Each of these countries has one civil time; a
+ * country with several would leave the field to the operator rather than guess. A code with no row
+ * leaves the field as it is.
+ */
+const TIMEZONE: Record<string, string> = {
+  VN: "Asia/Ho_Chi_Minh",
+  JP: "Asia/Tokyo",
+  IN: "Asia/Kolkata",
+};
+
+/**
+ * The fields where an empty pack value means "this pack has no suggestion", not "set it blank".
+ * A blank rounding is an answer (do not round); a blank timezone or label is the absence of one.
+ */
+const SUGGESTION_ONLY: readonly PackField[] = ["timezone", "registrationLabel"];
+
+/** A country's pack in the form's shape, with the console's suggestions for label and timezone. */
+export function packOfCountry(country: Country): PackFields {
+  return packFields(country, REGISTRATION_LABEL[country.code] ?? "", TIMEZONE[country.code] ?? "");
+}
+
+/**
+ * A country pack's values in the form's shape. `registrationLabel` is the paper's and `timezone`
+ * the country's civil time, both per country.
+ */
+export function packFields(country: Country, registrationLabel: string, timezone = ""): PackFields {
   return {
     currency: country.currency_code,
     displayLanguage: country.default_language,
@@ -83,6 +115,7 @@ export function packFields(country: Country, registrationLabel: string): PackFie
     rounding: country.cash_rounding_increment === null ? "" : String(country.cash_rounding_increment),
     notes: country.cash_denominations.join(", "),
     countNotes: country.cash_count_denominations.join(", "),
+    timezone,
     registrationLabel,
   };
 }
@@ -102,22 +135,28 @@ export interface PackFill {
  * `localePublished` is whether the store has a published locale. Without one, a field still at
  * the framework default was not chosen by anybody, so the pack replaces it; with one, only a blank
  * field is open, because a published value is the store's answer even when it equals the default.
+ *
+ * `previous` is the pack of the country the form named before, if any. A field that still holds
+ * that pack's value came from the pack, not from a person, so moving a store from Vietnam to Japan
+ * replaces Vietnam's timezone and "MST" rather than keeping them as if somebody had typed them.
  */
 export function fillFromPack(
   current: PackFields,
   pack: PackFields,
   localePublished: boolean,
+  previous?: PackFields,
 ): PackFill {
   const next: Record<PackField, string | boolean> = { ...current };
   const filled: PackField[] = [];
   const kept: PackField[] = [];
   for (const field of Object.keys(PACK_FIELD_LABEL) as PackField[]) {
     const value = current[field];
-    if (value === pack[field]) {
+    if (value === pack[field] || (SUGGESTION_ONLY.includes(field) && pack[field] === "")) {
       continue;
     }
     const blank = typeof value === "string" && value.trim() === "";
-    if (blank || (!localePublished && value === FRAMEWORK_DEFAULTS[field])) {
+    const fromPreviousPack = previous !== undefined && value === previous[field];
+    if (blank || fromPreviousPack || (!localePublished && value === FRAMEWORK_DEFAULTS[field])) {
       next[field] = pack[field];
       filled.push(field);
     } else {
@@ -211,7 +250,7 @@ export type PackSignals = { readonly [K in PackField]: FieldSignal<PackFields[K]
  * The two ways a country pack reaches the store-settings form.
  *
  * `choose` is the Country select: it records the country and fills the pack into the fields nobody
- * has set ([`fillFromPack`]), saying what it filled and kept. `applyAll` is "Start from a country":
+ * has set ([`fillFromPack`]), saying what it filled and kept. `applyAll` is "Fill every field from this country":
  * the whole pack over what the form holds, except a registration label someone typed.
  * `published` follows a locale publish: when it names a country other than the one the store
  * had, the pack's settings are written ([`applyPackSettings`]) — so a store the new-store wizard
@@ -222,6 +261,8 @@ export function useCountryPack(options: {
   readonly countries: () => readonly Country[];
   /** The store's published locale node as the screen read it, or `null` when it has none. */
   readonly publishedLocale: () => Readonly<Record<string, Json>> | null;
+  /** The country the form names now, before a choice changes it. */
+  readonly country: () => string;
   readonly setCountry: (code: string) => void;
 }) {
   const { fields } = options;
@@ -232,6 +273,7 @@ export function useCountryPack(options: {
     rounding: fields.rounding[0](),
     notes: fields.notes[0](),
     countNotes: fields.countNotes[0](),
+    timezone: fields.timezone[0](),
     registrationLabel: fields.registrationLabel[0](),
   });
   const write = (values: PackFields) => {
@@ -241,20 +283,22 @@ export function useCountryPack(options: {
     fields.rounding[1](values.rounding);
     fields.notes[1](values.notes);
     fields.countNotes[1](values.countNotes);
+    fields.timezone[1](values.timezone);
     fields.registrationLabel[1](values.registrationLabel);
   };
   // The label the paper uses is the country's, and the operator can overwrite it — a closed set
   // here would make the fourth country a code change (ADR-0106).
   const packOf = (code: string) => {
     const country = options.countries().find((candidate) => candidate.code === code);
-    return country && { country, pack: packFields(country, REGISTRATION_LABEL[country.code] ?? "") };
+    return country && { country, pack: packOfCountry(country) };
   };
 
   const choose = (code: string) => {
+    const previous = packOf(options.country())?.pack;
     options.setCountry(code);
     const found = packOf(code);
     if (found) {
-      const fill = fillFromPack(read(), found.pack, options.publishedLocale() !== null);
+      const fill = fillFromPack(read(), found.pack, options.publishedLocale() !== null, previous);
       write(fill.next);
       packFillMessages(found.country.display_name, fill).forEach((message) => toast.ok(message));
     }
@@ -265,8 +309,16 @@ export function useCountryPack(options: {
     if (!found) {
       return;
     }
-    const label = read().registrationLabel.trim();
-    write({ ...found.pack, registrationLabel: label || found.pack.registrationLabel });
+    // A label somebody typed survives; one that is merely another country's suggestion ("MST" on a
+    // store moving to Japan) does not. A pack with no timezone suggestion leaves the field alone.
+    const current = read();
+    const label = current.registrationLabel.trim();
+    const typed = label !== "" && !Object.values(REGISTRATION_LABEL).includes(label);
+    write({
+      ...found.pack,
+      timezone: found.pack.timezone || current.timezone,
+      registrationLabel: typed || found.pack.registrationLabel === "" ? label : found.pack.registrationLabel,
+    });
     options.setCountry(found.country.code);
     toast.ok(t("storeSettings.filledFrom", { country: found.country.display_name }));
   };
