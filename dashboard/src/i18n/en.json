@@ -1513,6 +1513,7 @@
   "nav.scopeNeedsTenant": "Needs a tenant",
   "nav.settings": "Shared settings",
   "nav.settingsHistory": "Settings history",
+  "notices.hiddenSummary": "{count, plural, one {# item is hidden} other {# items are hidden}} until {store} updates its software. Open to see which.",
   "settings.orderChannels.active": "Offered",
   "settings.orderChannels.addSource": "Add a source",
   "settings.orderChannels.addType": "Add an order type",
