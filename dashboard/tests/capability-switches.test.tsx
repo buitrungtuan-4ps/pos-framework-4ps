@@ -49,6 +49,17 @@ const CATALOGUE = {
 
 const HIDDEN = ["tabs_enabled", "pay_first_enabled", "barcode_enabled", "queue_number_enabled"];
 
+/** Each switch by the name the console gives it (UX Phase 1): an owner reads words, not keys. */
+const NAME: Record<string, string> = {
+  tables_enabled: "Table service",
+  tabs_enabled: "Tabs",
+  pay_first_enabled: "Pay before cooking",
+  barcode_enabled: "Barcode scanning",
+  queue_number_enabled: "Queue numbers",
+  tips_enabled: "Tips",
+};
+const named = (key: string) => NAME[key] ?? key;
+
 const capabilityCatalogue = vi.fn();
 const effectiveConfig = vi.fn();
 const publishCapabilities = vi.fn();
@@ -69,7 +80,7 @@ vi.mock("../src/api/client", () => ({
 async function mount(document: Record<string, boolean>) {
   effectiveConfig.mockResolvedValue(document);
   render(() => <Config />);
-  return (await screen.findByRole("checkbox", { name: "tables_enabled" })) as HTMLInputElement;
+  return (await screen.findByRole("checkbox", { name: named("tables_enabled") })) as HTMLInputElement;
 }
 
 /** What the last capability publish sent. */
@@ -93,10 +104,11 @@ describe("the capability switches the console offers", () => {
 
   it("draws no switch for a flag no release reads", async () => {
     await mount({});
-    expect(screen.getByRole("checkbox", { name: "tips_enabled" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: named("tips_enabled") })).toBeTruthy();
     for (const hidden of HIDDEN) {
-      expect(screen.queryByRole("checkbox", { name: hidden })).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: named(hidden) })).toBeNull();
       expect(screen.queryByText(hidden)).toBeNull();
+      expect(screen.queryByText(named(hidden))).toBeNull();
     }
     expect(screen.queryByText(/set but not used/)).toBeNull();
   });
@@ -106,9 +118,9 @@ describe("the capability switches the console offers", () => {
     const lines = screen.getAllByText(/set but not used by this release/);
     expect(lines).toHaveLength(1);
     expect(lines[0]?.textContent).toBe(
-      "pay_first_enabled, queue_number_enabled: set but not used by this release.",
+      "Pay before cooking, Queue numbers: set but not used by this release.",
     );
-    expect(screen.queryByRole("checkbox", { name: "pay_first_enabled" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: named("pay_first_enabled") })).toBeNull();
 
     // The counter preset names pay-first and a queue number: the form sets the switch it offers.
     fireEvent.click(screen.getByRole("button", { name: "Counter" }));
@@ -119,12 +131,12 @@ describe("the capability switches the console offers", () => {
   it("turns a stored pay-first off when table service goes on, says so, and is accepted", async () => {
     const tables = await mount({ tables_enabled: false, pay_first_enabled: true });
     expect(
-      screen.getByText("pay_first_enabled: set but not used by this release."),
+      screen.getByText("Pay before cooking: set but not used by this release."),
     ).toBeTruthy();
 
     fireEvent.click(tables);
     expect(
-      screen.getByText("pay_first_enabled will be turned off because table service excludes it."),
+      screen.getByText("Pay before cooking will be turned off because table service excludes it."),
     ).toBeTruthy();
     expect(screen.queryByText(/set but not used/)).toBeNull();
     expect(screen.queryByText(/Resolve these conflicts/)).toBeNull();
@@ -151,7 +163,7 @@ describe("the capability switches the console offers", () => {
 
   it("leaves a stored pay-first unwritten while table service stays off", async () => {
     await mount({ tables_enabled: false, pay_first_enabled: true });
-    fireEvent.click(screen.getByRole("checkbox", { name: "tips_enabled" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: named("tips_enabled") }));
     fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
     expect(await published()).toEqual({ tables_enabled: false, tips_enabled: false });
   });
@@ -167,7 +179,7 @@ describe("the capability switches the console offers", () => {
     const tables = await mount({ tables_enabled: true });
     expect(tables.checked).toBe(true);
     fireEvent.click(tables);
-    fireEvent.click(screen.getByRole("checkbox", { name: "tips_enabled" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: named("tips_enabled") }));
     fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
     expect(await published()).toEqual({ tables_enabled: false, tips_enabled: false });
   });
@@ -179,8 +191,50 @@ describe("the capability switches the console offers", () => {
     });
     await mount({});
     for (const flag of HIDDEN) {
-      expect(screen.getByRole("checkbox", { name: flag })).toBeTruthy();
+      expect(screen.getByRole("checkbox", { name: named(flag) })).toBeTruthy();
     }
     expect(screen.getByRole("button", { name: "Retail" })).toBeTruthy();
   });
 });
+
+describe("the words the Configuration screen uses", () => {
+  // ux-hq #5, ux-global #10: the switches read `tables_enabled` and an English sentence in the
+  // Vietnamese console, and the whole effective tree sat open as raw JSON.
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    capabilityCatalogue.mockResolvedValue(CATALOGUE);
+    selectTenant(TENANT.id, TENANT.name);
+    selectStore(STORE.id, STORE.name);
+  });
+  afterEach(cleanup);
+
+  it("names each switch and says what it does in words, never by its key", async () => {
+    await mount({});
+    expect(screen.queryByText("tables_enabled")).toBeNull();
+    expect(screen.getByText("A floor plan, one open order per table, payment after the meal.")).toBeTruthy();
+  });
+
+  it("names a broken rule in words", async () => {
+    // A catalogue that offers pay-first, so the rule can be broken by hand over table service.
+    capabilityCatalogue.mockResolvedValue({
+      ...CATALOGUE,
+      flags: FLAGS.map((flag) => ({ ...flag, offered: true })),
+    });
+    await mount({ tables_enabled: true });
+    fireEvent.click(screen.getByRole("checkbox", { name: named("pay_first_enabled") }));
+    expect(
+      await screen.findByText(
+        "Pay before cooking cannot be on with table service: they are opposite ways of serving.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("folds the raw effective tree under Technical details", async () => {
+    await mount({ tables_enabled: true });
+    const folded = await screen.findByTestId("effective-json");
+    expect(folded.tagName).toBe("DETAILS");
+    expect((folded as HTMLDetailsElement).open).toBe(false);
+  });
+});
+
