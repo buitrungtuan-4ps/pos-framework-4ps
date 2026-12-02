@@ -454,6 +454,7 @@
   "order.waive_reason": "Why is it being waived?",
   "order.waive_title": "Waive {fee}",
   "order.walk_in": "Counter order",
+  "order.walk_in_numbered": "{type} · No. {number}",
   "order.sending": "Sending…",
   "order.weigh_add": "Add at this weight",
   "order.weigh_add_typed": "Add the typed weight",

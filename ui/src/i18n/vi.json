@@ -454,6 +454,7 @@
   "order.waive_reason": "Vì sao miễn?",
   "order.waive_title": "Miễn {fee}",
   "order.walk_in": "Đơn tại quầy",
+  "order.walk_in_numbered": "{type} · Số {number}",
   "order.sending": "Đang gửi…",
   "order.weigh_add": "Thêm theo cân nặng này",
   "order.weigh_add_typed": "Thêm theo cân nặng đã gõ",
