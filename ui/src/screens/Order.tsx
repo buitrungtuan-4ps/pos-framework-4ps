@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/r
 import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
-import { WhyUnavailable, WritesPendingNote } from "../components/StoreData";
+import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type {
@@ -879,7 +879,7 @@ export function Order() {
             )}
           </For>
         </ul>
-        <WhyUnavailable entry="reason_codes" id="why-reasons" />
+        <WhyNoReason action={VOID_LINE} id="why-reasons" />
 
         {/*
           The reason picker (ADR-0115). Every entry it offers declares `REASON_ACTION_VOID_LINE`, so

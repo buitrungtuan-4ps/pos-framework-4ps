@@ -90,7 +90,9 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
       ]) ||
       (drawerPerTill() && can("cash.shift.manage_other_till")),
   },
-  { href: "/pair", key: "nav.pair" },
+  // Pairing is done once per device (ux-store #20): a paired device that showed it on every screen
+  // invited a cashier to start it again. A device that is not paired still reaches it from sign-in.
+  { href: "/pair", key: "nav.pair", needs: () => deviceToken() === null },
   // Retiring a lost till (ADR-0091, production-readiness O1). Beside pairing, because it is the same
   // job from the other end: this is where a device stops being admitted.
   { href: "/devices", key: "nav.devices", needs: () => can("admin.device.manage") },
@@ -126,6 +128,11 @@ function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   return (nav) => {
     held = nav;
   };
+}
+
+/** The destinations this device and its signed-in person are offered, in the bar's order. */
+export function navDestinations(): readonly { href: string; key: MessageKey }[] {
+  return NAV.filter((item) => item.needs === undefined || item.needs());
 }
 
 export function StatusBar() {
@@ -259,7 +266,7 @@ export function StatusBar() {
           aria-label={t("nav.menu")}
           class="flex flex-col gap-1 overflow-x-auto text-ink-muted tablet:flex-row tablet:flex-wrap tablet:items-center terminal:min-w-0 terminal:flex-1 terminal:flex-nowrap"
         >
-          <For each={NAV.filter((item) => item.needs === undefined || item.needs())}>
+          <For each={navDestinations()}>
             {(item) => (
               <A
                 href={item.href}
