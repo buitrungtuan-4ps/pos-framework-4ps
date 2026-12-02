@@ -1919,7 +1919,7 @@
   "reasonCodes.nameViHint": "Optional. Staff see the name in their own language; English is the fallback when there is none.",
   "reasonCodes.nameViPlaceholder": "Hàng hỏng hoặc hết hạn",
   "reasonCodes.new": "New reason",
-  "reasonCodes.publish": "Publish to this shop",
+  "reasonCodes.publish": "Publish to this store",
   "reasonCodes.publishHint": "Send this list to a shop's tills. It replaces the built-in set there, so the shop offers exactly what you authored — nothing more, nothing less.",
   "reasonCodes.publishNeedsStore": "Choose a shop in the top bar to publish to.",
   "reasonCodes.publishTitle": "Publish",

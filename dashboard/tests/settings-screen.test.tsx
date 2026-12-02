@@ -916,7 +916,7 @@ describe("shared settings", () => {
     expect(screen.getByRole("checkbox")).toBeTruthy();
     expect(screen.getByText("Đánh dấu ô xác nhận ở trên để lưu giá trị này.")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: "Lưu và phát hành" }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: "Lưu và áp dụng" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
