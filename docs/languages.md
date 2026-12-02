@@ -29,8 +29,11 @@ buttons do different things. A catalogue change keeps the key and changes the va
 | Act | `en` | `vi` | Not to be confused with |
 |---|---|---|---|
 | Send configuration to stores | **Publish** | **Áp dụng** (never "Phát hành", "Xuất bản" or "Công bố") | a scheduled bundle, *Release* / "đợt phát hành"; a software build, "bản phát hành"; issuing an e-invoice, "phát hành hóa đơn" |
+| Take an order away | **Take-away** | **Mang về** (never "Mang đi") | — |
+| Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | — |
+| X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | not "base kind", "(all)", "loại gốc" or "(gộp)" |
 
-`dashboard/tests/publish-verb.test.ts` holds the publish row for both catalogues.
+`dashboard/tests/publish-verb.test.ts` and `ui/unit/publish-verb.test.ts` hold these rows for each catalogue.
 
 ## Languages a country declares
 
