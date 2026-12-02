@@ -416,6 +416,6 @@ describe("the Fees screen", () => {
     await openNewFee("Phí mới");
     expect(screen.getByRole("heading", { name: "Phí mới cho mọi cửa hàng" })).toBeTruthy();
     expect(screen.getByText("Thử trên một hóa đơn mẫu")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Lưu và phát hành" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Lưu và áp dụng" })).toBeTruthy();
   });
 });
