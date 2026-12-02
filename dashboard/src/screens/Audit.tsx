@@ -30,6 +30,7 @@ import {
 } from "../components/kit";
 import { createAdminResource, failureOf } from "../lib/resource";
 import type { AdminIdentity, AuditEntry } from "../api/schemas";
+import { auditSentence } from "../lib/audit-words";
 
 /**
  * How many entries one page of the table carries.
@@ -173,7 +174,7 @@ export function Audit() {
     {
       key: "action",
       header: t("audit.action"),
-      cell: (row) => <span class="font-medium text-ink">{row.action}</span>,
+      cell: (row) => <span class="font-medium text-ink" title={row.action}>{auditSentence(row.action)}</span>,
     },
     {
       key: "entity",
@@ -262,7 +263,7 @@ export function Audit() {
 
       <Drawer
         open={selected() !== null}
-        title={selected()?.action ?? ""}
+        title={auditSentence(selected()?.action ?? "")}
         closeLabel={t("action.close")}
         onClose={() => setSelected(null)}
       >
