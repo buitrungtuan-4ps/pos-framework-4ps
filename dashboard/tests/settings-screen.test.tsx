@@ -923,7 +923,7 @@ describe("shared settings", () => {
   it("asks for the drawer notice in the console's words, naming the law in Vietnamese", async () => {
     settingsCatalogue.mockResolvedValue([DRAWER_ACCESS]);
     await mount();
-    await screen.findByText("Whose a drawer is");
+    await screen.findByText("Who a drawer belongs to");
     fireEvent.change(control("Value for every store"), {
       target: { value: "DRAWER_ACCESS_ASSIGNED" },
     });

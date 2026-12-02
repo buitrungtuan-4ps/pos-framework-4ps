@@ -27,7 +27,7 @@
 | **Blind close** | Cash count entered before the system reveals the expected amount |
 | **Split item** | A single line divided between two variants, such as a half-and-half pizza, with a configurable pricing rule |
 | **Capability flag** | A boolean in the configuration tree that switches a product behaviour on or off, for example `tables_enabled` |
-| **Cursor feed** | `GET /v1/events` — pull-based event delivery where the consumer keeps its own position |
+| **Cursor feed** | Pull-based event delivery where the consumer keeps its own position. **Not offered**: there is no public `GET /v1/events`; an integrator receives events by webhook ([integrate with the API](guides/integrate-with-the-api.md), Part 3) |
 | **Rollup** | Pre-aggregated table maintained on ingest so dashboards never scan raw events |
 | **Fiscalization** | The port and country crates implementing legal invoicing obligations |
 | **Subject id** | Reference from an event to a record in the separate personal-data store, so erasure never rewrites the event log |
