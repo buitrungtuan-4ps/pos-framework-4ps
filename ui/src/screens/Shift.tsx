@@ -19,7 +19,7 @@ import { useDrawerListAct } from "../state/drawer-list-acts";
 import { CashTotals } from "../components/ShiftCashLines";
 import type { ApproverRequest, DrawerEntry, DrawerOutcome, ShiftResponse } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
-import { WhyUnavailable } from "../components/StoreData";
+import { WhyNoReason } from "../components/StoreData";
 import { money, type Money } from "../lib/money";
 import {
   currencyExponent,
@@ -673,7 +673,7 @@ export function Shift() {
             }}
           />
         </div>
-        <WhyUnavailable entry="reason_codes" id="why-movement-reasons" />
+        <WhyNoReason action={PAID_OUT} id="why-movement-reasons" />
         <Show when={direction()}>
           {(way) => (
             <>
@@ -851,7 +851,7 @@ export function Shift() {
           >
             {t("shift.open_drawer")}
           </button>
-          <WhyUnavailable entry="reason_codes" id="why-drawer-reasons" />
+          <WhyNoReason action={DRAWER_OPEN} id="why-drawer-reasons" />
           </Show>
         }
       >
