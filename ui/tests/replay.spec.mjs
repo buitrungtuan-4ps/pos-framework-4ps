@@ -5716,7 +5716,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
     await signIn(page, edge);
-    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift", "/pair"]);
+    // A paired device is not offered Pairing again (UX Phase 1, ux-store #20).
+    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
     // Void follows the line: a cancel before the kitchen has it, `sales.line.void_fired` after.
@@ -5788,7 +5789,7 @@ test("a store that does not enforce each person's own permissions hides nothing"
       "/expo",
       "/today",
       "/shift",
-      "/pair",
+      // No "/pair": the device is paired, and pairing is a once-per-device job (ux-store #20).
       "/devices",
     ]);
 
