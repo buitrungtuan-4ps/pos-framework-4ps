@@ -10,6 +10,7 @@ import type { AuditEntry } from "../api/schemas";
 import { t } from "../i18n";
 import { formatInstant, formatRelativeAge } from "../lib/format";
 import { Skeleton, StatusBadge } from "./ui";
+import { auditSentence } from "../lib/audit-words";
 
 /** How many entries one panel pulls; a Detail view's history is short, so this is generous. */
 const AUDIT_PANEL_LIMIT = 50;
@@ -68,7 +69,7 @@ export function AuditTrail(props: { entityType: string; entityId?: string }) {
                 {(entry) => (
                   <li class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 text-sm last:border-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <StatusBadge tone="neutral" label={entry.action} />
+                      <StatusBadge tone="neutral" label={auditSentence(entry.action)} />
                       <span class="text-ink">{entry.actor_email}</span>
                     </div>
                     <span
