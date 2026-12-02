@@ -37,7 +37,7 @@ describe("HqCellsPanel", () => {
     getHqRollups.mockResolvedValue({ configured: true, stores: [READ] });
     render(() => <HqCellsPanel />);
     expect(await screen.findByText("2 days read, 53 events")).toBeTruthy();
-    expect(screen.getByText(`Store ${READ.store_id} in cell jp1`)).toBeTruthy();
+    expect(screen.getByText(`Store ${READ.store_id} in server region jp1`)).toBeTruthy();
     expect(screen.getByText(/no personal data/)).toBeTruthy();
     expect(screen.queryByText(/not read$/)).toBeNull();
   });

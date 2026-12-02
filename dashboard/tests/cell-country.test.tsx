@@ -60,7 +60,7 @@ describe("CellCountryCard", () => {
     });
     acknowledgeCell.mockResolvedValue({});
     render(() => <CellCountryCard />);
-    expect(await screen.findByText(/registered in JP.*cell vn1.*VN/)).toBeTruthy();
+    expect(await screen.findByText(/registered in JP.*server region vn1.*VN/)).toBeTruthy();
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "Group DTA." } });
     fireEvent.click(screen.getByRole("button"));
     await waitFor(() =>
@@ -91,8 +91,8 @@ describe("countryHint", () => {
     const { cellHomeCountry, countryHint } = await import("../src/lib/cell-country");
     cellHomeCountry();
     await waitFor(() => expect(cellHomeCountry()).toBe("VN"));
-    expect(countryHint("vn")).not.toMatch(/not this cell's home country/);
-    expect(countryHint("")).not.toMatch(/not this cell's home country/);
-    expect(countryHint("jp")).toMatch(/JP is not this cell's home country \(VN\)/);
+    expect(countryHint("vn")).not.toMatch(/not this server region's home country/);
+    expect(countryHint("")).not.toMatch(/not this server region's home country/);
+    expect(countryHint("jp")).toMatch(/JP is not this server region's home country \(VN\)/);
   });
 });

@@ -816,7 +816,7 @@
   "card.confirm": "The terminal's slip says approved",
   "card.cancel": "Cancel it on the terminal",
   "card.still_unknown": "The terminal still has no result.",
-  "card.unanswered": "The edge did not answer. Check this bill before taking payment again.",
+  "card.unanswered": "The store server did not answer. Check this bill before taking payment again.",
   "kiosk.pay_card": "Pay by card",
   "kiosk.card_unknown": "We could not confirm your card. Please see a member of staff.",
   "kiosk.card_paid": "Paid. Thank you!",
