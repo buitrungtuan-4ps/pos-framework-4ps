@@ -8,7 +8,7 @@
 //
 // It also carries the till's money (ADR-0105): whether prices are quoted with tax already in them,
 // what the total rounds to in cash, and which notes the pay pad offers. Those are country facts, so
-// **Start from a country** fills all of them in from the compiled country pack — the affordance the
+// **Fill every field from this country** fills all of them in from the compiled country pack — the affordance the
 // whole country-pack idea exists for. Each stays editable afterwards, because a store in an airport
 // may round differently from the country it is in.
 
@@ -25,6 +25,7 @@ import { usePublishedNodes } from "../lib/published";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
+  Button,
   Card,
   CheckboxField,
   NumberField,
@@ -143,6 +144,15 @@ function printedLines(text: string): string[] {
     .filter((line) => line !== "");
 }
 
+/**
+ * The countries the picker offers. The reference country (`ZZ`, CLDR's unknown region) is a
+ * template for people writing a country pack, not a place a store trades in, so it is offered only
+ * on a development build, or when the store already names it.
+ */
+function choosable(countries: readonly Country[], current: string): readonly Country[] {
+  return countries.filter((option) => option.code !== "ZZ" || import.meta.env.DEV || option.code === current);
+}
+
 export function StoreSettings() {
   const [currency, setCurrency] = createSignal("VND");
   const [timezone, setTimezone] = createSignal("Asia/Ho_Chi_Minh");
@@ -157,9 +167,6 @@ export function StoreSettings() {
   // Who this store legally is (ADR-0106). Held as raw text, published as a whole; the multi-line
   // fields are one printed line per input line, which is how an address is actually written.
   const [country, setCountry] = createSignal("");
-  // Which country's defaults were last applied by the filler below. Display only — the publish
-  // sends `country`, which is a separate fact (ADR-0114).
-  const [filledFrom, setFilledFrom] = createSignal("");
   const [legalName, setLegalName] = createSignal("");
   const [tradingName, setTradingName] = createSignal("");
   const [addressText, setAddressText] = createSignal("");
@@ -231,7 +238,6 @@ export function StoreSettings() {
     setNotesText("");
     setCountNotesText("");
     setCountry("");
-    setFilledFrom("");
     setLegalName("");
     setTradingName("");
     setAddressText("");
@@ -379,7 +385,8 @@ export function StoreSettings() {
   );
 
   // Choosing the store's country fills its pack into the fields nobody has set, and says what it
-  // filled and kept (pilot U2/M3); "Start from a country" takes the whole pack (ADR-0105).
+  // filled and kept (pilot U2/M3); "Fill every field from this country" takes the whole pack
+  // (ADR-0105).
   const pack = useCountryPack({
     fields: {
       currency: [currency, setCurrency],
@@ -388,10 +395,12 @@ export function StoreSettings() {
       rounding: [roundingText, setRoundingText],
       notes: [notesText, setNotesText],
       countNotes: [countNotesText, setCountNotesText],
+      timezone: [timezone, setTimezone],
       registrationLabel: [registrationLabel, setRegistrationLabel],
     },
     countries,
     publishedLocale: () => node(read.value()?.effective ?? null, "locale"),
+    country,
     setCountry,
   });
 
@@ -481,7 +490,7 @@ export function StoreSettings() {
               <SelectField
                 label={t("storeSettings.country")}
                 value={country()}
-                options={countries().map((option) => ({
+                options={choosable(countries(), country()).map((option) => ({
                   value: option.code,
                   label: option.display_name,
                 }))}
@@ -490,25 +499,22 @@ export function StoreSettings() {
                 hint={countryHint(country())}
               />
 
-              {/* This picker keeps what was last applied rather than snapping back to blank. The
-                  hand-rolled version reset itself in the change handler — `currentTarget.value = ""`
-                  — which a controlled component cannot do: the bound value never changed, so no
-                  re-render would put it back. Showing the applied country is also the more useful
-                  answer to "where did these six values come from". */}
-              <SelectField
-                label={t("storeSettings.fromCountry")}
-                value={filledFrom()}
-                options={countries().map((option) => ({
-                  value: option.code,
-                  label: option.display_name,
-                }))}
-                onChange={(code) => {
-                  setFilledFrom(code);
-                  pack.applyAll(code);
-                }}
-                placeholder={t("storeSettings.fromCountryNone")}
-                hint={t("storeSettings.fromCountryHint")}
-              />
+              {/* One select, then one deliberate button. There used to be a second select, "Start
+                  from a country", beside this one: two country pickers in a row, which a reviewer
+                  read as a duplicate and the pilot never found. The button takes the whole pack of
+                  the country chosen above, timezone and registration label included. */}
+              <div class="grid gap-1">
+                <div>
+                  <Button
+                    variant="secondary"
+                    disabled={country().trim() === ""}
+                    onClick={() => pack.applyAll(country())}
+                  >
+                    {t("storeSettings.fromCountry")}
+                  </Button>
+                </div>
+                <p class="text-sm text-ink-muted">{t("storeSettings.fromCountryHint")}</p>
+              </div>
 
               </FormSection>
 

@@ -21,6 +21,20 @@ lacks a setting's words: the title and help of every key in
 [`snapshots/settings.txt`](snapshots/settings.txt), the label of every token value, and the notice of
 every value that needs a recorded confirmation. Without them the Settings screen shows the raw key.
 
+## Words used the same way everywhere
+
+One act has one word in every screen of both front ends, so an operator never wonders whether two
+buttons do different things. A catalogue change keeps the key and changes the value.
+
+| Act | `en` | `vi` | Not to be confused with |
+|---|---|---|---|
+| Send configuration to stores | **Publish** | **Áp dụng** (never "Phát hành", "Xuất bản" or "Công bố") | a scheduled bundle, *Release* / "đợt phát hành"; a software build, "bản phát hành"; issuing an e-invoice, "phát hành hóa đơn" |
+| Take an order away | **Take-away** | **Mang về** (never "Mang đi") | — |
+| Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | — |
+| X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | not "base kind", "(all)", "loại gốc" or "(gộp)" |
+
+`dashboard/tests/publish-verb.test.ts` and `ui/unit/publish-verb.test.ts` hold these rows for each catalogue.
+
 ## Languages a country declares
 
 Each country module names its default language (`default_language` in `countries/<cc>/src/lib.rs`):
