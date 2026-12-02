@@ -28,7 +28,7 @@ import type {
   VoidBillResponse,
 } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
-import { WhyUnavailable } from "../components/StoreData";
+import { WhyNoReason } from "../components/StoreData";
 import {
   formatQuantity,
   money,
@@ -1199,12 +1199,17 @@ export function Pay() {
                 type="button"
                 class="mt-6 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
                 disabled={billId() === null || reasonsFor(DISCOUNT).length === 0 || taken().length > 0}
-                aria-describedby="why-reasons"
+                aria-describedby="why-discount"
                 data-step="askDiscount"
                 onClick={() => discount.askDiscount()}
               >
                 {t("pay.discount")}
               </button>
+              <Show when={taken().length > 0} fallback={<WhyNoReason action={DISCOUNT} id="why-discount" />}>
+                <span id="why-discount" class="text-sm text-ink-muted" data-outcome="why-unavailable">
+                  {t("pay.why_discount_taken")}
+                </span>
+              </Show>
               </Show>
             }
           >
@@ -1225,7 +1230,7 @@ export function Pay() {
               >
                 {t("pay.void")}
               </button>
-              <WhyUnavailable entry="reason_codes" id="why-reasons" />
+              <WhyNoReason action={VOID_BILL} id="why-reasons" />
               </Show>
             }
           >

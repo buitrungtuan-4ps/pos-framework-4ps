@@ -17,7 +17,7 @@ import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 import { createApprover } from "./ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "./DiscountPanel";
-import { WhyUnavailable } from "./StoreData";
+import { WhyNoReason } from "./StoreData";
 import { VOID_BILL, VoidBillPanel, useVoidBill } from "./VoidBillPanel";
 
 export function BillReductions(props: {
@@ -70,12 +70,13 @@ export function BillReductions(props: {
               type="button"
               class={button}
               disabled={props.billId() === null || reasonsFor(DISCOUNT).length === 0}
-              aria-describedby="why-counter-reasons"
+              aria-describedby="why-counter-discount"
               data-outcome="counter-discount"
               onClick={askDiscount}
             >
               {t("pay.discount")}
             </button>
+            <WhyNoReason action={DISCOUNT} id="why-counter-discount" />
           </Show>
         }
       >
@@ -95,7 +96,7 @@ export function BillReductions(props: {
             >
               {t("pay.void")}
             </button>
-            <WhyUnavailable entry="reason_codes" id="why-counter-reasons" />
+            <WhyNoReason action={VOID_BILL} id="why-counter-reasons" />
           </Show>
         }
       >
