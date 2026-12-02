@@ -153,7 +153,7 @@ fn token_name(
 }
 
 /// An X's settled bills by channel and order type, "GrabFood - Giao hàng (3)", then summed by
-/// order type and by base kind, "Mang về (gộp) (4)", as the till's X screen lists them (ADR-0259
+/// order type and by base kind, "Mang về (4)", as the till's X screen lists them (ADR-0259
 /// decision 4, ADR-0260 decision 6, ADR-0261 decision 2). Each sum adds up to the X's bills and
 /// sales.
 fn channel_blocks(
@@ -188,11 +188,7 @@ fn channel_blocks(
             &line.base_order_type_names,
         );
         add_row(&mut by_type, order_type, line);
-        add_row(
-            &mut by_base,
-            format!("{base} {}", labels.x_base_kind_all),
-            line,
-        );
+        add_row(&mut by_base, base, line);
     }
     for (heading, rows) in [
         (labels.x_by_order_type, by_type),

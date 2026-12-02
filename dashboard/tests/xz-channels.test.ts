@@ -124,10 +124,10 @@ describe("the X/Z by base kind", () => {
   it("sums each base kind's lines, to the day's bills and sales", () => {
     const rows = groupLines(lines, (line) => baseKindName(line));
     expect(rows).toEqual([
-      ["Take-away (all)", 4, 525_000],
-      ["Dine-in (all)", 1, 90_000],
-      ["Delivery (all)", 1, 60_000],
-      ["Type not recorded (all)", 1, 590_000],
+      ["Take-away", 4, 525_000],
+      ["Dine-in", 1, 90_000],
+      ["Delivery", 1, 60_000],
+      ["Type not recorded", 1, 590_000],
     ]);
     const sum = (index: 1 | 2) => rows.reduce((total, row) => total + row[index], 0);
     expect([sum(1), sum(2)]).toEqual([7, 1_265_000]);
