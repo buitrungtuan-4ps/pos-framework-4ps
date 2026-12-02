@@ -64,6 +64,7 @@ import { apiMessage, withStaleReload } from "../lib/errors";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { createTerminalClass } from "./devices/terminal-class";
+import { HiddenNotices } from "../components/hidden-notices";
 
 // What each paper is called on screen (ADR-0160). 80 mm at 42 characters a line is what every
 // printer was taken to be before an operator could say, so it is what a printer nobody set shows.
@@ -553,6 +554,18 @@ export function Devices() {
     });
   };
 
+  /** What the terminals card cannot offer this store's release, one sentence each. */
+  const tillNotices = () => {
+    const store = chosenStoreName() || storeId();
+    const at = (since: string) => ({ store, installed: installed() ?? "", since });
+    return [
+      ...(tillReceipts() === "older" ? [t("devices.receiptHidden", at(TILL_RECEIPTS_SINCE))] : []),
+      ...(tillReceipts() === "unknown" ? [t("devices.receiptUnknown", at(TILL_RECEIPTS_SINCE))] : []),
+      ...(tillFloat() === "older" ? [t("devices.floatHidden", at(TILL_FLOAT_SINCE))] : []),
+      ...(tillFloat() === "unknown" ? [t("devices.floatUnknown", at(TILL_FLOAT_SINCE))] : []),
+    ];
+  };
+
   const columns = (): Column<DeviceProposalSummary>[] => [
     // The two facts that identify the thing being approved (production-readiness O3). The cloud has
     // always served them and this screen dropped both, so an operator was asked to approve a kind
@@ -740,40 +753,7 @@ export function Devices() {
           >
             <p class="mb-3 text-sm text-ink-muted">{t("devices.terminalsHint")}</p>
             <Show when={storeId()} fallback={<p class="text-sm text-ink-muted">{t("context.storeRequired")}</p>}>
-              <Show when={tillReceipts() === "older"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.receiptHidden", {
-                    store: chosenStoreName() || storeId(),
-                    installed: installed() ?? "",
-                    since: TILL_RECEIPTS_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillReceipts() === "unknown"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.receiptUnknown", {
-                    store: chosenStoreName() || storeId(),
-                    since: TILL_RECEIPTS_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillFloat() === "older"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.floatHidden", {
-                    store: chosenStoreName() || storeId(),
-                    installed: installed() ?? "",
-                    since: TILL_FLOAT_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillFloat() === "unknown"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.floatUnknown", {
-                    store: chosenStoreName() || storeId(),
-                    since: TILL_FLOAT_SINCE,
-                  })}
-                </p>
-              </Show>
+              <HiddenNotices class="mb-3" lines={tillNotices()} store={chosenStoreName() || storeId()} />
               <Show
                 when={
                   offersTillFloat() &&

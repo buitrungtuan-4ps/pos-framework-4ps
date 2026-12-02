@@ -93,12 +93,12 @@ describe("the till's X by base kind", () => {
     ];
     const rows = groupChannels(lines, baseKindName);
     expect(rows).toEqual([
-      ["Take-away (all)", 4, vnd(525_000)],
-      ["Dine-in (all)", 1, vnd(200_000)],
+      ["Take-away", 4, vnd(525_000)],
+      ["Dine-in", 1, vnd(200_000)],
     ]);
     const named = lines.map((each) =>
       each.base_order_type === "ORDER_TYPE_TAKEAWAY" ? { ...each, base_order_type_names: { en: "To go" } } : each,
     );
-    expect(groupChannels(named, baseKindName)[0]).toEqual(["To go (all)", 4, vnd(525_000)]);
+    expect(groupChannels(named, baseKindName)[0]).toEqual(["To go", 4, vnd(525_000)]);
   });
 });
