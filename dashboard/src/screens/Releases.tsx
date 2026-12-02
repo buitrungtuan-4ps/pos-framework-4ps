@@ -66,6 +66,7 @@ import {
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { Release, ReleasePair, ReleaseReport } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /**
  * The nodes a release may carry, in the order an operator reaches for them.
@@ -424,13 +425,7 @@ export function Releases() {
         </div>
       ),
     },
-    {
-      key: "id",
-      header: t("releases.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.release_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.release_id, t("releases.id")),
   ];
 
   /** One pair of the node × store grid. */

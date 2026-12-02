@@ -26,11 +26,11 @@ import {
   EmptyState,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
+import { technicalColumn } from "../components/technical-column";
 
 // The table's columns. They read nothing but the row, so they live outside the screen.
 const columns = (): Column<WebhookSummary>[] => [
@@ -58,13 +58,7 @@ const columns = (): Column<WebhookSummary>[] => [
     ),
     sortValue: (row) => (row.disabled ? 1 : 0),
   },
-  {
-    key: "id",
-    header: t("webhooks.id"),
-    cell: (row) => (
-      <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-    ),
-  },
+  technicalColumn((row) => row.id, t("webhooks.id")),
 ];
 
 /** The event-type tokens typed into the form: split on commas and white space, blanks dropped. */

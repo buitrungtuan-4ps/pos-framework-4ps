@@ -49,7 +49,6 @@ import {
   FormField,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
@@ -62,6 +61,7 @@ import type {
   StoreGroup,
   WrittenSetting,
 } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 /** The most digits a PIN may have, and the fewest while the tenant asks for no more (ADR-0160). */
 const PIN_MOST_DIGITS = 8;
@@ -701,15 +701,7 @@ export function People() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.employee_id}
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.employee_id),
   ];
 
   const roleColumns = (): Column<RoleTemplate>[] => [
@@ -745,15 +737,7 @@ export function People() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.role_template_id}
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.role_template_id),
   ];
 
   return (

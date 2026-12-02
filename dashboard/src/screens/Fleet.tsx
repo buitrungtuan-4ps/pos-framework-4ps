@@ -29,6 +29,7 @@ import { CellPanel } from "../components/CellPanel";
 import { HqCellsPanel } from "../components/HqCellsPanel";
 import { apiMessage } from "../lib/errors";
 import { packageColumns } from "./fleet/package-columns";
+import { technicalColumn } from "../components/technical-column";
 
 /** How often the view re-reads the fleet and health, so "online" and "last seen" stay current. */
 const POLL_MS = 15_000;
@@ -423,13 +424,7 @@ export function Fleet() {
       ),
     },
     ...packageColumns(),
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.store_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.store_id),
   ];
 
   // One labelled row in the store-detail drawer.
