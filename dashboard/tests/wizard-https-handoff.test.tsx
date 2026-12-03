@@ -1,4 +1,4 @@
-// The new-store wizard hands out no store file from a console on plain http (pilot F1).
+// The technician's page (formerly the new-store wizard's last step) hands out no store file from a console on plain http (pilot F1).
 //
 // Every file on the wizard's last step — config.toml, the env file, both installers — names the
 // origin this browser is looking at as the store's cloud, and the edge dials its cloud over https
@@ -7,12 +7,11 @@
 // said why. Pinned here: over http none of the files is offered and the step says why; over https
 // all of them are, so the gate cannot quietly close for everyone.
 
-import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NewStore } from "../src/screens/NewStore";
-import { selectTenant } from "../src/state/session";
+import { StoreTechnician } from "../src/screens/StoreTechnician";
+import { selectStore, selectTenant } from "../src/state/session";
 import en from "../src/i18n/en.json";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
@@ -28,6 +27,8 @@ const CREATED = {
 vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
+    listCountries: () => Promise.resolve([]),
+    listStores: () => Promise.resolve([CREATED]),
     createStore: () => Promise.resolve(CREATED),
     applySettingPresets: () => Promise.resolve({ applied: [], stores: [] }),
     getOtaRollout: () => Promise.resolve(null),
@@ -50,20 +51,18 @@ const DOWNLOADS = [
   "wizard.downloadWindowsInstaller",
 ];
 
-/** Creates the store, skips the key, and lands on the handoff step. */
+/**
+ * Opens the store's technician page, skips the key, and lands on the files. The files moved there
+ * from the wizard's last step (UX Phase 2); the gate is the files' own and is unchanged.
+ */
 async function reachHandoff() {
-  render(() => (
-    <MemoryRouter>
-      <Route path="/" component={NewStore} />
-    </MemoryRouter>
-  ));
-  fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: CREATED.name } });
-  fireEvent.click(screen.getByRole("button", { name: messages["wizard.next"] }));
+  selectStore(CREATED.store_id, CREATED.name);
+  render(() => <StoreTechnician />);
   fireEvent.click(await screen.findByRole("button", { name: messages["wizard.skipKey"] }));
-  await waitFor(() => expect(screen.getByText(messages["wizard.doneTitle"] ?? "")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(messages["wizard.step3"] ?? "")).toBeTruthy());
 }
 
-describe("the wizard's handoff step", () => {
+describe("the technician's handoff files", () => {
   beforeEach(() => {
     localStorage.clear();
     selectTenant(TENANT.id, TENANT.name);

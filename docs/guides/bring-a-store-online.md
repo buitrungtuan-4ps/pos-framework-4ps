@@ -49,9 +49,13 @@ different lifetimes and different sides of the wire, and the steps below do them
 ## Step 1 — Create the store in the dashboard
 
 Pick the tenant in the top bar, then open the **Stores** screen and choose **Guided new store**
-(`/stores/new`). The wizard, in three steps:
+(`/stores/new`). HQ's wizard asks for the store's name, brand and country; the API key and the setup
+files are on **For the technician** (`/stores/technician`, *Dành cho kỹ thuật viên*), which the
+wizard links at its end for the store it created (UX Phase 2). In order:
 
-1. **Details** — name the store (e.g. *Bến Thành*) and, optionally, put it under a brand. It is created
+1. **Details** — name the store (e.g. *Bến Thành*), optionally put it under a brand, and choose its
+   country, which the wizard's link to **Store settings** carries: there it fills the country's
+   currency, timezone and rounding into the form, for HQ to review and apply. It is created
    in the registry ([ADR-0065](../adr/0065-cloud-org-registry.md)); the ULID is assigned for you.
    As soon as it exists, the wizard gives it the owner's **new-store values** — the *New store*
    column of [`configuration.md`](../configuration.md), today refusing to sell while no shift is
@@ -63,7 +67,7 @@ Pick the tenant in the top bar, then open the **Stores** screen and choose **Gui
    The wizard runs before the store has a country, so those arrive when **Store settings**
    publishes the store's country: each one no scope sets is written at the store's own scope, one
    the tenant, a brand, a group or the store already sets is kept, and the console says which.
-2. **API key** — **optional**, and **Skip the key** is the usual choice. A box activated with a code
+2. **API key** (on *For the technician*) — **optional**, and **Skip the key** is the usual choice. A box activated with a code
    (Step 3) syncs, relays orders and publishes events with the credential activation gives it
    ([ADR-0143](../adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so it
    needs no store key. Issue one for a box you set up by hand with `-SyncKey`. It is issued **bound
@@ -72,13 +76,13 @@ Pick the tenant in the top bar, then open the **Stores** screen and choose **Gui
    or naming none — is refused there. `read_config` and `relay_orders` are pre-selected together and
    you should keep both: with only `read_config` the box syncs its configuration and looks healthy
    while the order relay answers `403` on every poll, so orders placed in the cloud never reach the
-   kitchen. The key is shown **once** — the next step embeds it in a file for you.
+   kitchen. The key is shown **once**, above the files that already embed it.
 
    Issuing a store key by hand instead (**API keys** screen) works the same way, but you must pick
    the store in *Which store is this key for?*. A tenant-wide key is right for an integration that
    reads a whole tenant's rollups and wrong for a box: the box will authenticate and then be refused
    on every sync call.
-3. **Handoff** — the wizard produces the two files the box needs, and an installer that contains
+3. **Handoff** (on *For the technician*) — the page produces the two files the box needs, and an installer that contains
    both. Set the listen port here if this machine cannot use the default `8787`, then download what
    the next step calls for:
    - **`config.toml`** — `store_id`, `cloud_url`, `bind` if you changed the port, and the `[nats]`

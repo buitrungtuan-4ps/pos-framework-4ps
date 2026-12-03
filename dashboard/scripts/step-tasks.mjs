@@ -49,13 +49,13 @@ export const TASKS = [
   {
     task: "Provision a new store and get its installer",
     budget: 6,
-    note: "Six, and it was declared as five until the browser gate ran it. The missing one is **Next**, between the key and the files: the key is shown exactly once, so the wizard holds that step until the operator says they have it — which is a real safeguard and not an accidental click. None of the six is removable: the wizard is not in the sidebar (this gate caught that too), so it is reached through Stores; the store must exist before a key can be scoped to it; the key must exist before the installer can embed it; and the key must be acknowledged before the screen moves past it. That is the flow D7's create ceiling of 4 cannot hold without unscoping the key from its store or showing the key twice.",
+    note: "Six, and it was declared as five until the browser gate ran it. The missing one is **Next**, between the key and the files: the key is shown exactly once, so the wizard holds that step until the operator says they have it — which is a real safeguard and not an accidental click. None of the six is removable: the wizard is not in the sidebar (this gate caught that too), so it is reached through Stores; the store must exist before a key can be scoped to it; the key must exist before the installer can embed it; and the key must be acknowledged before the screen moves past it. That is the flow D7's create ceiling of 4 cannot hold without unscoping the key from its store or showing the key twice. Since UX Phase 2 the key and the files are a technician's, on their own screen linked at the wizard's end: the link replaces the **Next** that stood between the key and the files, because that screen shows the key once above the files that already carry it.",
     steps: [
       { nav: "stores" },
       { link: { from: "stores", to: "newStore" } },
       { screen: "newStore", action: "createStore" },
-      { screen: "newStore", action: "issueKey" },
-      { screen: "newStore", action: "setStep", value: "handoff" },
+      { link: { from: "newStore", to: "storeTechnician" } },
+      { screen: "storeTechnician", action: "issueKey" },
       { file: "components/WizardFiles.tsx", action: "downloadInstaller" },
     ],
     outcome: { file: "components/WizardFiles.tsx", mark: "installer-ready" },

@@ -101,7 +101,7 @@
     "max-lines-per-function": 144
   },
   "src/screens/NewStore.tsx": {
-    "max-lines-per-function": 273
+    "max-lines-per-function": 155
   },
   "src/screens/Ota.tsx": {
     "max-lines-per-function": 559
@@ -135,7 +135,7 @@
     "max-lines-per-function": 283
   },
   "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 431
+    "max-lines-per-function": 429
   },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 696
