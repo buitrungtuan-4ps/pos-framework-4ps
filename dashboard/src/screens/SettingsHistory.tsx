@@ -186,7 +186,11 @@ function Filters(props: {
 
 type Pending = { readonly from: SettingChange; readonly restores: Restore[] };
 
-export function SettingsHistory() {
+/**
+ * The settings history with its filters and its undo, without the page around it: its own route
+ * draws it under its title, and the change history draws it as a tab (UX Phase 2).
+ */
+export function SettingsHistoryPanel() {
   const read = createAdminResource(loadHistory, { scope: "tenant" });
   const [place, setPlace] = createSignal("");
   const [what, setWhat] = createSignal("all");
@@ -224,7 +228,6 @@ export function SettingsHistory() {
 
   return (
     <>
-      <PageHeader title={t("settingsHistory.title")} description={t("settingsHistory.description")} />
       <RequireContext need="tenant">
         <Filters
           places={read.value()?.places ?? new Map<string, string>()}
@@ -266,6 +269,15 @@ export function SettingsHistory() {
           onCancel={() => setPending(null)}
         />
       </RequireContext>
+    </>
+  );
+}
+
+export function SettingsHistory() {
+  return (
+    <>
+      <PageHeader title={t("settingsHistory.title")} description={t("settingsHistory.description")} />
+      <SettingsHistoryPanel />
     </>
   );
 }
