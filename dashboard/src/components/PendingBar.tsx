@@ -99,7 +99,7 @@ export function PendingBar() {
       <div
         role="status"
         data-testid="pending-bar"
-        class="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-surface-raised px-4 py-2 text-sm md:px-6"
+        class="flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line bg-surface-raised px-4 text-sm md:px-6"
       >
         <span class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
