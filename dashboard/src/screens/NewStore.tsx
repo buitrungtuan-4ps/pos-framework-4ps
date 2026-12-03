@@ -23,14 +23,13 @@ import {
   Banner,
   Button,
   Card,
-  CheckboxField,
   PageHeader,
   SelectField,
   TextField,
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
-import { WizardFiles } from "../components/WizardFiles";
-import type { Brand, CreateApiKeyResponse, Store } from "../api/schemas";
+import { countryName } from "../lib/setting-source";
+import type { Brand, Country, Store } from "../api/schemas";
 
 // Scopes offered for the store's key, each mapped to a static i18n key (a template-literal key would
 // not be a MessageKey and would defeat the type check).
@@ -41,16 +40,7 @@ import type { Brand, CreateApiKeyResponse, Store } from "../api/schemas";
 // kitchen and the only symptom is a log line. That pairing is why the relay scope is offered here at
 // all — it was missing from this list, which meant no operator could grant it from the console
 // (roadmap-v3 E6).
-const SCOPES: readonly { wire: string; key: MessageKey }[] = [
-  { wire: "read_config", key: "scope.read_config" },
-  { wire: "relay_orders", key: "scope.relay_orders" },
-  { wire: "publish_events", key: "scope.publish_events" },
-  { wire: "place_orders", key: "scope.place_orders" },
-  { wire: "read_rollups", key: "scope.read_rollups" },
-  { wire: "manage_devices", key: "scope.manage_devices" },
-];
-
-const STEP_KEYS: readonly MessageKey[] = ["wizard.step1", "wizard.step2", "wizard.step3"];
+const STEP_KEYS: readonly MessageKey[] = ["wizard.step1", "wizard.stepDone"];
 
 /** The setting whose new-store value has a store keep a drawer for each till (ADR-0167). */
 const DRAWER_MODEL = "shift.drawer_model";
@@ -168,6 +158,8 @@ export function NextSteps(props: {
   tenant: string;
   store: string;
   applied?: readonly string[];
+  /** The country chosen in the wizard, carried to Store settings to fill its fields from. */
+  country?: string;
 }) {
   return (
     <div class="flex flex-col gap-2 border-t border-line pt-4">
@@ -188,7 +180,9 @@ export function NextSteps(props: {
               not need. Same reasoning as the get-started's publish step (`lib/get-started.ts`). */}
           <a
             class="text-accent underline"
-            href={screenHref("storeSettings", props.tenant, props.store)}
+            href={`${screenHref("storeSettings", props.tenant, props.store)}${
+              props.country ? `&country=${encodeURIComponent(props.country)}` : ""
+            }`}
           >
             {t("wizard.nextConfig")}
           </a>
@@ -196,6 +190,16 @@ export function NextSteps(props: {
         <Show when={props.applied?.includes(DRAWER_MODEL)}>
           <TerminalsStep tenant={props.tenant} store={props.store} />
         </Show>
+        {/* The key and the setup files are a technician's job, on their own screen (UX Phase 2). */}
+        <li>
+          <a
+            data-nav="storeTechnician"
+            class="text-accent underline"
+            href={screenHref("storeTechnician", props.tenant, props.store)}
+          >
+            {t("wizard.nextTechnician")}
+          </a>
+        </li>
       </ul>
       {/* The order matters and nothing else says it: a menu published over a missing tax node boots
           a store that cannot close a bill (ADR-0122 §7). */}
@@ -210,44 +214,28 @@ export function NextSteps(props: {
 export function NewStore() {
   const navigate = useNavigate();
 
-  const [step, setStep] = createSignal(1);
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
   const [brands, setBrands] = createSignal<Brand[]>([]);
+  const [countries, setCountries] = createSignal<Country[]>([]);
   const [name, setName] = createSignal("");
   const [brandId, setBrandId] = createSignal("");
+  const [country, setCountry] = createSignal("");
   const [created, setCreated] = createSignal<Store | null>(null);
   const [presets, setPresets] = createSignal<Presets | null>(null);
+  const step = () => (created() === null ? 1 : 2);
 
-  const [scopes, setScopes] = createSignal<string[]>([
-    "read_config",
-    "relay_orders",
-    "place_orders",
-  ]);
-  const [issued, setIssued] = createSignal<CreateApiKeyResponse | null>(null);
+  const fail = (caught: unknown) => setError(apiMessage(caught));
 
-  const fail = (caught: unknown) =>
-    setError(apiMessage(caught));
-
-  const loadBrands = async () => {
-    try {
-      setBrands(await api.listBrands(tenantId()));
-    } catch (caught) {
-      fail(caught);
-    }
-  };
-
-  // Load the tenant's brands once, so step 1's brand picker is populated.
+  // The tenant's brands and the countries a store may trade in, so step 1's pickers are populated.
+  // The reference country (ZZ) is a template for pack authors, not a place, so it is not offered.
   if (tenantId()) {
-    void loadBrands();
+    void api.listBrands(tenantId()).then(setBrands, fail);
+    void api
+      .listCountries()
+      .then((list) => setCountries(list.filter((row) => row.code !== "ZZ")), fail);
   }
-
-  const toggleScope = (wire: string) => {
-    setScopes((current) =>
-      current.includes(wire) ? current.filter((s) => s !== wire) : [...current, wire],
-    );
-  };
 
   // The settings the new-store values wrote, for the closing step to say what they ask of the store.
   const appliedPresets = () => {
@@ -272,10 +260,8 @@ export function NewStore() {
   };
 
   const createStore = async () => {
-    // Idempotency (F0): the wizard mints the store exactly once. If it already did — the operator
-    // stepped back to step 1 and forward again — advance without creating a second, orphaned store.
+    // Idempotency (F0): the wizard mints the store exactly once.
     if (created()) {
-      setStep(2);
       return;
     }
     const storeName = name().trim();
@@ -288,32 +274,8 @@ export function NewStore() {
     try {
       const store = await api.createStore(tenantId(), storeName, brandId() || undefined);
       setCreated(store);
-      setStep(2);
       // Not awaited: the wizard moves on while the store is given its values.
       void applyPresets(store.store_id);
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const issueKey = async () => {
-    if (scopes().length === 0) {
-      setError(t("wizard.scopesRequired"));
-      return;
-    }
-    const store = created();
-    if (!store) {
-      return;
-    }
-    setError("");
-    setBusy(true);
-    try {
-      // Bound to the store step 1 just created (S1). The store sync routes refuse a key that names
-      // another store or none, so a wizard that issued a tenant-wide key here would hand the
-      // operator a credential the box cannot use.
-      setIssued(await api.createApiKey(tenantId(), scopes(), store.store_id));
     } catch (caught) {
       fail(caught);
     } finally {
@@ -349,20 +311,7 @@ export function NewStore() {
 
         <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
-        {/* Above the step cards, so the outcome stays in view from the key step to the handoff. */}
-        <Show when={step() >= 2 ? presets() : null}>
-          {(state) => (
-            <Show when={created()}>
-              {(store) => (
-                <div class="mb-4">
-                  <PresetsNote presets={state()} tenant={tenantId()} store={store().store_id} />
-                </div>
-              )}
-            </Show>
-          )}
-        </Show>
-
-        {/* Step 1 — store details */}
+        {/* Step 1 — what HQ knows: the name, the brand, the country (UX Phase 2). */}
         <Show when={step() === 1}>
           <Card title={t("wizard.step1")}>
             <div class="flex flex-col gap-4">
@@ -380,133 +329,56 @@ export function NewStore() {
                 onChange={setBrandId}
                 placeholder={t("stores.noBrand")}
               />
+              <SelectField
+                label={t("wizard.country")}
+                value={country()}
+                options={countries().map((row) => ({ value: row.code, label: countryName(row.code) }))}
+                onChange={setCountry}
+                placeholder={t("wizard.countryChoose")}
+                hint={t("wizard.countryHint")}
+              />
+              {/* ADR-0262 decision 6: copying another store's published config lands as its own
+                  change; until then the choice is shown, and says it is not offered yet. */}
+              <SelectField
+                label={t("wizard.copyFrom")}
+                value=""
+                options={[]}
+                onChange={() => undefined}
+                placeholder={t("wizard.copyFromSoon")}
+                disabled
+              />
               <div>
                 <Button data-step="createStore" disabled={busy()} onClick={() => void createStore()}>
-                  {t("wizard.next")}
+                  {t("wizard.create")}
                 </Button>
               </div>
             </div>
           </Card>
         </Show>
 
-        {/* Step 2 — API key */}
-        <Show when={step() === 2}>
-          <Card title={t("wizard.step2")}>
-            <div class="flex flex-col gap-4">
-              <Banner tone="ok" message={t("wizard.created")} />
-              <p class="text-sm text-ink-muted">{t("wizard.step2Hint")}</p>
-              <Show
-                when={issued()}
-                fallback={
-                  <>
-                    <fieldset class="flex flex-col gap-2">
-                      <legend class="mb-1 text-sm font-medium text-ink">{t("wizard.scopes")}</legend>
-                      <For each={SCOPES}>
-                        {(scope) => (
-                          <CheckboxField
-                            label={t(scope.key)}
-                            checked={scopes().includes(scope.wire)}
-                            onChange={() => toggleScope(scope.wire)}
-                          />
-                        )}
-                      </For>
-                    </fieldset>
-                    <div class="flex flex-wrap gap-2">
-                      <Button
-                        data-step="setStep"
-                        data-step-value="details"
-                        variant="secondary"
-                        onClick={() => setStep(1)}
-                      >
-                        {t("wizard.back")}
-                      </Button>
-                      <Button data-step="issueKey" disabled={busy()} onClick={() => void issueKey()}>
-                        {t("wizard.issueKey")}
-                      </Button>
-                      {/* The short path, named (decision D4). The Stores screen used to carry a
-                          second create form for exactly this — a registry row and nothing else.
-                          It is this step instead: it goes on to the setup files without a key,
-                          and the hint below says why a store needs none (ADR-0143). */}
-                      <Button
-                        data-step="setStep"
-                        data-step-value="handoff-without-key"
-                        variant="ghost"
-                        onClick={() => setStep(3)}
-                      >
-                        {t("wizard.skipKey")}
-                      </Button>
-                    </div>
-                    <p class="text-sm text-ink-muted">{t("wizard.skipKeyHint")}</p>
-                  </>
-                }
-              >
-                {(key) => (
-                  <>
-                    <Banner tone="ok" message={t("wizard.keyIssued")} />
-                    <div class="break-all rounded-token border border-line bg-surface-raised p-3 font-mono text-sm text-ink">
-                      {key().token}
-                    </div>
-                    <div>
-                      {/* The click the step budget did not know about until the browser gate ran
-                          the flow: the key is shown once, and moving past it to the files is its
-                          own decision. Three buttons share `setStep`, so each says which. */}
-                      <Button data-step="setStep" data-step-value="handoff" onClick={() => setStep(3)}>
-                        {t("wizard.next")}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              </Show>
-            </div>
-          </Card>
-        </Show>
-
-        {/* Step 3 — handoff */}
-        <Show when={step() === 3}>
-          <Card title={t("wizard.doneTitle")}>
-            <div class="flex flex-col gap-4">
-              <table class="w-full text-left text-sm">
-                <tbody>
-                  <tr class="border-b border-line">
-                    <th class="py-2 pr-4 font-medium text-ink-muted">{t("wizard.storeLabel")}</th>
-                    <td class="py-2">
-                      <div class="flex flex-col">
-                        <span class="text-ink">{created()?.name}</span>
-                        <span class="font-mono text-xs text-ink-muted">{created()?.store_id}</span>
-                      </div>
-                    </td>
-                  </tr>
-                  <Show when={issued()}>
-                    {(key) => (
-                      <tr class="border-b border-line">
-                        <th class="py-2 pr-4 font-medium text-ink-muted">{t("wizard.keyLabel")}</th>
-                        <td class="py-2 font-mono text-xs text-ink-muted">{key().id}</td>
-                      </tr>
-                    )}
-                  </Show>
-                </tbody>
-              </table>
-
-              <Show when={created()}>
-                {(store) => <WizardFiles store={store()} keyToken={issued()?.token ?? null} />}
-              </Show>
-
-              <Show when={created()}>
-                {(store) => (
-                  <NextSteps
-                    tenant={tenantId()}
-                    store={store().store_id}
-                    applied={appliedPresets()}
-                  />
-                )}
-              </Show>
-              <div>
-                <Button onClick={() => navigate(screenHref("stores", tenantId(), ""), { replace: true })}>
-                  {t("wizard.finish")}
-                </Button>
+        {/* Step 2 — done: what was created, and what comes next, in order. */}
+        <Show when={created()}>
+          {(store) => (
+            <Card title={t("wizard.doneTitle")}>
+              <div class="flex flex-col gap-4">
+                <Banner tone="ok" message={t("wizard.created")} />
+                <Show when={presets()}>
+                  {(state) => <PresetsNote presets={state()} tenant={tenantId()} store={store().store_id} />}
+                </Show>
+                <NextSteps
+                  tenant={tenantId()}
+                  store={store().store_id}
+                  applied={appliedPresets()}
+                  country={country()}
+                />
+                <div>
+                  <Button onClick={() => navigate(screenHref("stores", tenantId(), ""), { replace: true })}>
+                    {t("wizard.finish")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          </Card>
+            </Card>
+          )}
         </Show>
       </Show>
     </div>

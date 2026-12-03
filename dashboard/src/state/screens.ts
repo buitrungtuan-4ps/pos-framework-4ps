@@ -414,6 +414,7 @@ export const SCREENS = {
   mySecurity: { path: "/my-security", key: "nav.mySecurity", tenantScoped: false, icon: "shield-check" },
   customData: { path: "/custom-data", key: "nav.customData", scope: "store", tenantScoped: true, icon: "clipboard-list" },
   activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
+  storeTechnician: { path: "/stores/technician", key: "nav.storeTechnician", scope: "store", tenantScoped: true, icon: "key" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */
@@ -446,6 +447,7 @@ export function specOf(screen: ScreenId): Screen {
  */
 export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   newStore: "stores",
+  storeTechnician: "stores",
   activation: "devices",
   settingsHistory: "audit",
   layout: "catalog",

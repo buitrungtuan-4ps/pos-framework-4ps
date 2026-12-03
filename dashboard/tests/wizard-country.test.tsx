@@ -1,0 +1,77 @@
+// HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
+// copy-from-a-store choice as not offered yet. The country rides to Store settings, which chooses
+// it on a store that names none.
+
+import { createSignal } from "solid-js";
+import { MemoryRouter, Route } from "@solidjs/router";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Country } from "../src/api/schemas";
+import { setLocale, t } from "../src/i18n";
+import { useCountryFromLink } from "../src/lib/country-from-link";
+import { NewStore } from "../src/screens/NewStore";
+import { selectTenant } from "../src/state/session";
+
+vi.mock("../src/api/client", () => ({
+  api: {
+    listBrands: () => Promise.resolve([]),
+    listCountries: () => Promise.resolve([{ code: "VN" }, { code: "JP" }, { code: "ZZ" }]),
+  },
+  ApiError: class ApiError extends Error {},
+}));
+
+afterEach(cleanup);
+
+describe("the wizard's first step", () => {
+  beforeEach(() => {
+    setLocale("en");
+    selectTenant("01M22190WCY5PS7KCA7ET7H679", "Chain (demo)");
+  });
+
+  it("asks for the country, without the reference country, and shows copy as not offered yet", async () => {
+    render(() => (
+      <MemoryRouter>
+        <Route path="/" component={NewStore} />
+      </MemoryRouter>
+    ));
+    const country = screen.getByLabelText(new RegExp(`^${t("wizard.country")}`));
+    await waitFor(() => expect(country.textContent).toContain("Vietnam"));
+    expect(country.textContent).toContain("Japan");
+    expect(country.textContent).not.toContain("ZZ");
+    const copy = screen.getByLabelText(new RegExp(`^${t("wizard.copyFrom")}`)) as HTMLSelectElement;
+    expect(copy.disabled).toBe(true);
+    expect(screen.queryByText(t("wizard.issueKey"))).toBeNull();
+  });
+});
+
+describe("the country carried in a link", () => {
+  it("is chosen once, on a store that names none, when the registry knows it", () => {
+    window.history.replaceState(null, "", "/t/x/store-settings?store=s&country=vn");
+    const chosen: string[] = [];
+    const [ready, setReady] = createSignal(false);
+    const [current] = createSignal("");
+    const known = [{ code: "VN" }] as Country[];
+    render(() => {
+      useCountryFromLink(ready, current, () => known, (code) => chosen.push(code));
+      return null;
+    });
+    expect(chosen).toEqual([]);
+    setReady(true);
+    expect(chosen).toEqual(["VN"]);
+    setReady(false);
+    setReady(true);
+    expect(chosen).toEqual(["VN"]);
+  });
+
+  it("leaves a store that names a country alone", () => {
+    window.history.replaceState(null, "", "/t/x/store-settings?store=s&country=VN");
+    const chosen: string[] = [];
+    render(() => {
+      useCountryFromLink(() => true, () => "JP", () => [{ code: "VN" }] as Country[], (code) => chosen.push(code));
+      return null;
+    });
+    expect(chosen).toEqual([]);
+    window.history.replaceState(null, "", "/");
+  });
+});
