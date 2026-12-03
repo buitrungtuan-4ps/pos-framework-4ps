@@ -153,7 +153,7 @@
     "max-lines-per-function": 196
   },
   "src/screens/catalog/Items.tsx": {
-    "max-lines-per-function": 548
+    "max-lines-per-function": 543
   },
   "src/screens/catalog/Menus.tsx": {
     "max-lines": 1007,
