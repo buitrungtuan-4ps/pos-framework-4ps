@@ -54,7 +54,9 @@ files are on **For the technician** (`/stores/technician`, *Dành cho kỹ thu�
 wizard links at its end for the store it created (UX Phase 2). In order:
 
 1. **Details** — name the store (e.g. *Bến Thành*), optionally put it under a brand, and choose its
-   country, which the wizard's link to **Store settings** carries: there it fills the country's
+   country, and optionally start from the **Pizza 4P's VN** preset or another store's setup (tax
+   classes and rates, reason codes, kitchen stations, floor; never staff, devices or credentials,
+   and nothing applied until HQ applies it). The country is what the wizard's link to **Store settings** carries: there it fills the country's
    currency, timezone and rounding into the form, for HQ to review and apply. It is created
    in the registry ([ADR-0065](../adr/0065-cloud-org-registry.md)); the ULID is assigned for you.
    As soon as it exists, the wizard gives it the owner's **new-store values** — the *New store*
