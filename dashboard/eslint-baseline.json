@@ -55,7 +55,7 @@
     "max-lines-per-function": 220
   },
   "src/screens/Audit.tsx": {
-    "max-lines-per-function": 172
+    "max-lines-per-function": 171
   },
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 752
