@@ -29,6 +29,7 @@ import {
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import { countryName } from "../lib/setting-source";
+import { applyVnPreset, copyFromStore, type TemplateReport } from "../lib/store-template";
 import type { Brand, Country, Store } from "../api/schemas";
 
 // Scopes offered for the store's key, each mapped to a static i18n key (a template-literal key would
@@ -211,6 +212,70 @@ export function NextSteps(props: {
   );
 }
 
+/** The choice that means the "Pizza 4P's VN" preset rather than a store to copy from. */
+const PRESET_VN = "preset:vn";
+
+/** Where filling the new store from its template stands. */
+type Templated =
+  | { readonly state: "filling" }
+  | { readonly state: "filled"; readonly report: TemplateReport }
+  | { readonly state: "failed"; readonly message: string };
+
+/** Fills the new store from the preset or a store; never thrown, the store exists either way. */
+async function fillFromTemplate(choice: string, store: string, done: (state: Templated) => void) {
+  if (!choice) {
+    return;
+  }
+  done({ state: "filling" });
+  try {
+    const report =
+      choice === PRESET_VN
+        ? await applyVnPreset(api, tenantId(), store)
+        : await copyFromStore(api, tenantId(), choice, store);
+    done({ state: "filled", report });
+  } catch (caught) {
+    done({ state: "failed", message: apiMessage(caught) });
+  }
+}
+
+/** What the template wrote, and that it is not applied yet. */
+function TemplateNote(props: { state: Templated }) {
+  return (
+    <Show
+      when={props.state.state === "filled" ? props.state.report : null}
+      fallback={
+        <Banner
+          tone={props.state.state === "failed" ? "danger" : "ok"}
+          message={props.state.state === "failed" ? t("wizard.templateFailed", { reason: props.state.message }) : t("wizard.templateFilling")}
+        />
+      }
+    >
+      {(report) => <Banner tone="ok" message={t("wizard.templateFilled", { ...report() })} />}
+    </Show>
+  );
+}
+
+/** The wizard's starting setup: nothing, the Pizza 4P's VN preset, or another store to copy. */
+function TemplateField(props: { value: string; onChange: (choice: string) => void; stores: readonly Store[] }) {
+  return (
+    <>
+    {/* ADR-0262 decision 6: a preset or another store fills the new store's authoring;
+        nothing is applied until HQ applies it from the pending-changes bar. */}
+    <SelectField
+      label={t("wizard.copyFrom")}
+      value={props.value}
+      options={[
+        { value: PRESET_VN, label: t("wizard.presetVn") },
+        ...props.stores.map((row) => ({ value: row.store_id, label: t("wizard.copyStore", { name: row.name }) })),
+      ]}
+      onChange={props.onChange}
+      placeholder={t("wizard.copyNone")}
+      hint={t("wizard.copyHint")}
+    />
+    </>
+  );
+}
+
 export function NewStore() {
   const navigate = useNavigate();
 
@@ -222,6 +287,10 @@ export function NewStore() {
   const [name, setName] = createSignal("");
   const [brandId, setBrandId] = createSignal("");
   const [country, setCountry] = createSignal("");
+  const [stores, setStores] = createSignal<Store[]>([]);
+  // "" for none, `PRESET_VN` for the Pizza 4P's VN preset, or the id of a store to copy from.
+  const [template, setTemplate] = createSignal("");
+  const [templated, setTemplated] = createSignal<Templated | null>(null);
   const [created, setCreated] = createSignal<Store | null>(null);
   const [presets, setPresets] = createSignal<Presets | null>(null);
   const step = () => (created() === null ? 1 : 2);
@@ -232,6 +301,7 @@ export function NewStore() {
   // The reference country (ZZ) is a template for pack authors, not a place, so it is not offered.
   if (tenantId()) {
     void api.listBrands(tenantId()).then(setBrands, fail);
+    void api.listStores(tenantId()).then((list) => setStores(list.filter((row) => row.status === "active")), fail);
     void api
       .listCountries()
       .then((list) => setCountries(list.filter((row) => row.code !== "ZZ")), fail);
@@ -276,6 +346,7 @@ export function NewStore() {
       setCreated(store);
       // Not awaited: the wizard moves on while the store is given its values.
       void applyPresets(store.store_id);
+      void fillFromTemplate(template(), store.store_id, setTemplated);
     } catch (caught) {
       fail(caught);
     } finally {
@@ -337,16 +408,7 @@ export function NewStore() {
                 placeholder={t("wizard.countryChoose")}
                 hint={t("wizard.countryHint")}
               />
-              {/* ADR-0262 decision 6: copying another store's published config lands as its own
-                  change; until then the choice is shown, and says it is not offered yet. */}
-              <SelectField
-                label={t("wizard.copyFrom")}
-                value=""
-                options={[]}
-                onChange={() => undefined}
-                placeholder={t("wizard.copyFromSoon")}
-                disabled
-              />
+              <TemplateField value={template()} onChange={setTemplate} stores={stores()} />
               <div>
                 <Button data-step="createStore" disabled={busy()} onClick={() => void createStore()}>
                   {t("wizard.create")}
@@ -362,6 +424,7 @@ export function NewStore() {
             <Card title={t("wizard.doneTitle")}>
               <div class="flex flex-col gap-4">
                 <Banner tone="ok" message={t("wizard.created")} />
+                <Show when={templated()}>{(state) => <TemplateNote state={state()} />}</Show>
                 <Show when={presets()}>
                   {(state) => <PresetsNote presets={state()} tenant={tenantId()} store={store().store_id} />}
                 </Show>

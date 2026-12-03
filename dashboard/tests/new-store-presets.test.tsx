@@ -38,6 +38,7 @@ const applySettingPresets = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
+    listStores: () => Promise.resolve([{ store_id: "01SRCSTOREAAAAAAAAAAAAAAAA", name: "Bến Thành (demo)", status: "active" }]),
     listCountries: () => Promise.resolve([]),
     createStore: (...args: unknown[]) => createStore(...args),
     applySettingPresets: (...args: unknown[]) => applySettingPresets(...args),

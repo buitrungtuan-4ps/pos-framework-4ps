@@ -1,5 +1,5 @@
 // HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
-// copy-from-a-store choice as not offered yet. The country rides to Store settings, which chooses
+// choice of the Pizza 4P's VN preset or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
 // it on a store that names none.
 
 import { createSignal } from "solid-js";
@@ -16,6 +16,7 @@ import { selectTenant } from "../src/state/session";
 vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
+    listStores: () => Promise.resolve([{ store_id: "01SRCSTOREAAAAAAAAAAAAAAAA", name: "Bến Thành (demo)", status: "active" }]),
     listCountries: () => Promise.resolve([{ code: "VN" }, { code: "JP" }, { code: "ZZ" }]),
   },
   ApiError: class ApiError extends Error {},
@@ -29,7 +30,7 @@ describe("the wizard's first step", () => {
     selectTenant("01M22190WCY5PS7KCA7ET7H679", "Chain (demo)");
   });
 
-  it("asks for the country, without the reference country, and shows copy as not offered yet", async () => {
+  it("asks for the country, without the reference country, and offers the preset or a store to copy", async () => {
     render(() => (
       <MemoryRouter>
         <Route path="/" component={NewStore} />
@@ -40,7 +41,9 @@ describe("the wizard's first step", () => {
     expect(country.textContent).toContain("Japan");
     expect(country.textContent).not.toContain("ZZ");
     const copy = screen.getByLabelText(new RegExp(`^${t("wizard.copyFrom")}`)) as HTMLSelectElement;
-    expect(copy.disabled).toBe(true);
+    expect(copy.disabled).toBe(false);
+    await waitFor(() => expect(copy.textContent).toContain("Copy the setup of Bến Thành (demo)"));
+    expect(copy.textContent).toContain("Pizza 4P's VN");
     expect(screen.queryByText(t("wizard.issueKey"))).toBeNull();
   });
 });

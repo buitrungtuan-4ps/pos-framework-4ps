@@ -96,6 +96,10 @@ async function openConsole(browser) {
  */
 async function openNavGroupFor(page, screen) {
   const entry = page.locator(`[data-nav="${screen}"]`).first();
+  // Decide only once the entry exists. A role-gated entry (owner and admin only, such as Packages)
+  // is drawn when `whoami` answers; deciding before that read "not under Kỹ thuật" and then waited
+  // for a group toggle inside the still-closed Kỹ thuật section, which never became visible.
+  await entry.waitFor({ state: "attached" });
   if (await entry.isVisible()) {
     return;
   }

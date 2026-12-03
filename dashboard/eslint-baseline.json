@@ -101,7 +101,7 @@
     "max-lines-per-function": 144
   },
   "src/screens/NewStore.tsx": {
-    "max-lines-per-function": 155
+    "max-lines-per-function": 152
   },
   "src/screens/Ota.tsx": {
     "max-lines-per-function": 559
