@@ -1,0 +1,120 @@
+// What HQ changed and has not applied yet, and one Áp dụng that applies it (ADR-0262 decisions 1–3).
+//
+// A pair (node, store) is pending when the cloud's dry run of that node's publish to that store
+// answers `unchanged: false` (`POST /admin/config/preview`). That is derived, not remembered: it
+// survives a reload and agrees with each screen's own publish bar. Applying is a console-side batch
+// over the same per-node routes the screens' own buttons call, in dependency order, so every write
+// is checked and audited as today. Nothing here changes the protocol.
+//
+// Pure, so the order and the refusal rules are tested without a cloud: the calls are handed in.
+
+/** A node this bar can preview with no arguments: compiled from the chain's own authoring. */
+export type PendingNode = "tax" | "reason_codes" | "inventory" | "floor" | "permissions" | "campaigns";
+
+/**
+ * The nodes the bar watches, in the order they are applied. Tax first, because a menu is compiled
+ * against it (ADR-0122 §7); the menu itself is not here yet: its preview needs the menu a store runs,
+ * which its published node does not name, so the Menus screen keeps its own Áp dụng.
+ */
+export const PENDING_NODES: readonly PendingNode[] = [
+  "tax",
+  "reason_codes",
+  "inventory",
+  "floor",
+  "permissions",
+  "campaigns",
+];
+
+/** Nodes that must apply before another at the same store (ADR-0122 §7); none among these today. */
+const NEEDS: Partial<Record<PendingNode, readonly PendingNode[]>> = {};
+
+/** The most previews in flight at once, and the most stores one check covers (ADR-0262 decision 1). */
+export const PREVIEW_CONCURRENCY = 4;
+export const MAX_STORES = 50;
+
+/** One change not applied yet: a node at a store, and how many top-level fields it changes. */
+export type PendingPair = { readonly node: PendingNode; readonly storeId: string; readonly fields: number };
+
+/** What applying one pair did. */
+export type PairOutcome =
+  | { readonly pair: PendingPair; readonly outcome: "applied" }
+  | { readonly pair: PendingPair; readonly outcome: "refused"; readonly reason: string }
+  | { readonly pair: PendingPair; readonly outcome: "waiting"; readonly waitsFor: PendingNode };
+
+/** Runs `work` over `items`, at most `limit` at a time, keeping their order in the answer. */
+export async function bounded<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const at = next++;
+      results[at] = await work(items[at] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return results;
+}
+
+/** The number of top-level fields a merge-patch diff changes; 0 for none. */
+export function fieldsChanged(diff: unknown): number {
+  return diff !== null && typeof diff === "object" && !Array.isArray(diff) ? Object.keys(diff).length : 0;
+}
+
+/**
+ * The pairs pending across `stores`: each watched node previewed at each store, a few at a time. A
+ * preview that fails is not counted as pending; the screen's own bar still says what it can.
+ */
+export async function findPending(
+  stores: readonly string[],
+  preview: (node: PendingNode, storeId: string) => Promise<{ unchanged: boolean; diff: unknown }>,
+): Promise<PendingPair[]> {
+  const asks = stores
+    .slice(0, MAX_STORES)
+    .flatMap((storeId) => PENDING_NODES.map((node) => ({ node, storeId })));
+  const answers = await bounded(asks, PREVIEW_CONCURRENCY, async (ask) => {
+    try {
+      const answer = await preview(ask.node, ask.storeId);
+      return answer.unchanged ? null : { ...ask, fields: fieldsChanged(answer.diff) };
+    } catch {
+      return null;
+    }
+  });
+  return answers.filter((pair): pair is PendingPair => pair !== null);
+}
+
+/**
+ * Applies `pairs` store by store, each store's in `PENDING_NODES` order. A refused pair stays
+ * pending with its reason, nothing is rolled back, and a pair that needs a refused one at the same
+ * store is not sent (ADR-0262 decision 3). Other pairs and stores carry on.
+ */
+export async function applyPending(
+  pairs: readonly PendingPair[],
+  publish: (node: PendingNode, storeId: string) => Promise<void>,
+  reasonOf: (caught: unknown) => string,
+): Promise<PairOutcome[]> {
+  const stores = [...new Set(pairs.map((pair) => pair.storeId))];
+  const perStore = await bounded(stores, PREVIEW_CONCURRENCY, async (storeId) => {
+    const mine = pairs
+      .filter((pair) => pair.storeId === storeId)
+      .sort((a, b) => PENDING_NODES.indexOf(a.node) - PENDING_NODES.indexOf(b.node));
+    const refused = new Set<PendingNode>();
+    const outcomes: PairOutcome[] = [];
+    for (const pair of mine) {
+      const blocker = (NEEDS[pair.node] ?? []).find((need) => refused.has(need));
+      if (blocker !== undefined) {
+        refused.add(pair.node);
+        outcomes.push({ pair, outcome: "waiting", waitsFor: blocker });
+        continue;
+      }
+      try {
+        await publish(pair.node, storeId);
+        outcomes.push({ pair, outcome: "applied" });
+      } catch (caught) {
+        refused.add(pair.node);
+        outcomes.push({ pair, outcome: "refused", reason: reasonOf(caught) });
+      }
+    }
+    return outcomes;
+  });
+  return perStore.flat();
+}

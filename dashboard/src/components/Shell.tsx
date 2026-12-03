@@ -10,6 +10,7 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   onMount,
   type ParentProps,
   Show,
@@ -89,6 +90,10 @@ function navItemVisible(id: ScreenId): boolean {
 // Now a ready entry carries no marker at all — that is the unremarkable state, and marking it is
 // noise — and a blocked one is muted and says what it needs. `nav.scopeReady` went with the
 // inversion: a label nobody needs on twenty entries.
+// The pending-changes bar (ADR-0262) uses the kit's drawer, so it loads on demand: a static import
+// here would pull the whole kit into the first paint (`tests/shell-bundle.test.ts`).
+const PendingBar = lazy(() => import("./PendingBar").then((module) => ({ default: module.PendingBar })));
+
 type NavGroup = (typeof NAV_GROUPS)[number];
 
 // The HQ groups, the technical ones under the collapsed Kỹ thuật heading, and the account's own.
@@ -238,6 +243,39 @@ function NavGroupView(props: NavGroupProps) {
   );
 }
 
+/** "Cũng ở đây": the screens the nav does not list (`OPENED_FROM`), under the one they open from. */
+function OpenedFromStrip(props: {
+  navScreen: Accessor<ScreenId | undefined>;
+  openScreen: Accessor<ScreenId | undefined>;
+}) {
+  // The other screens opened from this one's nav entry, which the nav does not list
+  // (`OPENED_FROM`). The open screen is left out: the breadcrumb already names it.
+  const openedHere = createMemo(() =>
+    screensOpenedFrom(props.navScreen()).filter((id) => id !== props.openScreen() && navItemVisible(id)),
+  );  return (
+    <Show when={openedHere().length > 0}>
+      <nav
+        aria-label={t("nav.openedFrom")}
+        class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-1.5 text-sm md:px-6"
+      >
+        <span class="text-ink-muted">{t("nav.openedFrom")}</span>
+        <For each={openedHere()}>
+          {(id) => (
+            <A
+              data-nav={id}
+              href={screenHref(id, tenantId(), storeId())}
+              class="inline-flex min-h-touch items-center gap-1.5 rounded-token px-2 text-accent underline md:min-h-0"
+            >
+              <Icon name={specOf(id).icon} />
+              {t(specOf(id).key)}
+            </A>
+          )}
+        </For>
+      </nav>
+    </Show>
+  );
+}
+
 export function Shell(props: ParentProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -261,11 +299,7 @@ export function Shell(props: ParentProps) {
   // The screen whose nav entry stands for the open one: a screen opened from another (the wizard
   // from Stores, the till layout from the menu) is not listed, so its parent is where the operator is.
   const navScreen = () => navScreenOf(openScreen());
-  // The other screens opened from this one's nav entry, which the nav does not list
-  // (`OPENED_FROM`). The open screen is left out: the breadcrumb already names it.
-  const openedHere = createMemo(() =>
-    screensOpenedFrom(navScreen()).filter((id) => id !== openScreen() && navItemVisible(id)),
-  );
+
   // Whether the Kỹ thuật heading is open: the operator's answer when they gave one, else whether it
   // holds the screen they are on, by the same containment rule the groups follow.
   const [technical, setTechnical] = createSignal<boolean | undefined>(loadTechnical());
@@ -448,27 +482,9 @@ export function Shell(props: ParentProps) {
               </For>
             </ol>
           </nav>
+          <PendingBar />
           {/* "Cũng ở đây": the screens the nav does not list, under the one they open from. */}
-          <Show when={openedHere().length > 0}>
-            <nav
-              aria-label={t("nav.openedFrom")}
-              class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-1.5 text-sm md:px-6"
-            >
-              <span class="text-ink-muted">{t("nav.openedFrom")}</span>
-              <For each={openedHere()}>
-                {(id) => (
-                  <A
-                    data-nav={id}
-                    href={screenHref(id, tenantId(), storeId())}
-                    class="inline-flex min-h-touch items-center gap-1.5 rounded-token px-2 text-accent underline md:min-h-0"
-                  >
-                    <Icon name={specOf(id).icon} />
-                    {t(specOf(id).key)}
-                  </A>
-                )}
-              </For>
-            </nav>
-          </Show>
+          <OpenedFromStrip navScreen={navScreen} openScreen={openScreen} />
           {/* A page is bounded, and the bound is generous rather than tight: 1280px keeps a wide
               table wide while stopping a form from stretching to the full 1440 of a laptop, where
               a label sat at the far left of the screen and its input at the far right (V2). The
