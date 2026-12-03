@@ -187,6 +187,9 @@ const CustomData = lazy(() =>
 const Activity = lazy(() =>
   import("./screens/Activity").then((module) => ({ default: module.Activity })),
 );
+const OpenStore = lazy(() =>
+  import("./screens/OpenStore").then((module) => ({ default: module.OpenStore })),
+);
 const StoreTechnician = lazy(() =>
   import("./screens/StoreTechnician").then((module) => ({ default: module.StoreTechnician })),
 );
@@ -248,6 +251,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   mySecurity: MySecurity,
   customData: CustomData,
   activity: Activity,
+  openStore: OpenStore,
   storeTechnician: StoreTechnician,
 };
 
