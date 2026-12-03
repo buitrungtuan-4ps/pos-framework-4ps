@@ -10,6 +10,7 @@ import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
 import { applyPending, bounded, findPending, PENDING_NODES } from "../src/lib/pending";
 import { clearStaged, MAX_STAGED, stage, stagedFor } from "../src/lib/staged";
+import { setApplyScope, storesIn } from "../src/lib/apply-scope";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
 const TENANT = "01M22190WCY5PS7KCA7ET7H679";
@@ -25,6 +26,14 @@ vi.mock("../src/api/client", () => ({
     publishTax: (...args: unknown[]) => publishTax(...args),
     publishFloor: (...args: unknown[]) => publishFloor(...args),
     publishLocale: (...args: unknown[]) => publishLocale(...args),
+    listStores: () =>
+      Promise.resolve([
+        { store_id: STORE, name: "Bến Thành (demo)", brand_id: "brand-1", status: "active" },
+        { store_id: "01STOREBBBBBBBBBBBBBBBBBBB", name: "Thảo Điền (demo)", brand_id: "brand-1", status: "active" },
+        { store_id: "01STORECCCCCCCCCCCCCCCCCCC", name: "Hà Nội (demo)", brand_id: null, status: "active" },
+      ]),
+    listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Pizza 4P's (demo)", status: "active" }]),
+    listStoreGroups: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -98,12 +107,13 @@ describe("the bar", () => {
     setActingAdmin(null);
     selectStore("", "");
     clearStaged();
+    setApplyScope({ level: "store" });
     vi.clearAllMocks();
   });
 
-  function mount() {
+  function mount(path = "/") {
     const history = createMemoryHistory();
-    history.set({ value: "/" });
+    history.set({ value: path });
     render(() => (
       <MemoryRouter history={history}>
         <Route path="*" component={PendingBar} />
@@ -113,7 +123,7 @@ describe("the bar", () => {
 
   it("counts the changes not applied, and applies them with one Áp dụng", async () => {
     mount();
-    expect(await screen.findByText("2 thay đổi chưa áp dụng cho Bến Thành (demo)")).toBeTruthy();
+    expect(await screen.findByText("2 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
     expect(screen.getByText("Thuế suất")).toBeTruthy();
     expect(screen.getByText("Sơ đồ bàn và bếp")).toBeTruthy();
@@ -124,12 +134,12 @@ describe("the bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
     await waitFor(() => expect(publishTax).toHaveBeenCalledWith(TENANT, STORE));
     await waitFor(() => expect(screen.getAllByText(/Một bàn trỏ tới trạm không có/).length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.getByText("1 thay đổi chưa áp dụng cho Bến Thành (demo)")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("1 thay đổi chưa áp dụng")).toBeTruthy());
   });
 
-  it("is not shown to a role that may not apply, nor when nothing is pending", async () => {
+  it("is not shown to a role that may not apply, nor when nothing is pending off a config screen", async () => {
     previewNode.mockResolvedValue({ unchanged: true, diff: null });
-    mount();
+    mount(`/t/${TENANT}/reports`);
     await waitFor(() => expect(previewNode).toHaveBeenCalled());
     expect(screen.queryByTestId("pending-bar")).toBeNull();
     cleanup();
@@ -154,11 +164,25 @@ describe("the bar", () => {
     publishLocale.mockResolvedValue({});
     stage({ node: "locale", storeId: STORE, args: body });
     mount();
-    expect(await screen.findByText("1 thay đổi chưa áp dụng cho Bến Thành (demo)")).toBeTruthy();
+    expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
     expect(screen.getByText("Cài đặt cửa hàng (tiền, múi giờ, làm tròn)")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
     await waitFor(() => expect(publishLocale).toHaveBeenCalledWith(TENANT, STORE, body));
+  });
+  it("applies to every store of a brand when the scope is the brand, naming each store", async () => {
+    mount();
+    expect(await screen.findByText("2 thay đổi chưa áp dụng")).toBeTruthy();
+    const picker = screen.getByLabelText("Áp dụng cho:") as HTMLSelectElement;
+    await waitFor(() => expect(picker.textContent).toContain("Thương hiệu Pizza 4P's (demo)"));
+    fireEvent.change(picker, { target: { value: "brand:brand-1" } });
+    expect(await screen.findByText("4 thay đổi chưa áp dụng")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getAllByText(/Thảo Điền \(demo\)/).length).toBeGreaterThan(0);
+    publishFloor.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishTax).toHaveBeenCalledTimes(2));
+    expect(publishTax).toHaveBeenCalledWith(TENANT, "01STOREBBBBBBBBBBBBBBBBBBB");
   });
 });
 
@@ -174,5 +198,22 @@ describe("a form's staged edit", () => {
     }
     expect(stagedFor("s")).toEqual([]);
     expect(stagedFor(`store-${MAX_STAGED + 4}`)).toHaveLength(1);
+  });
+
+});
+
+describe("a scope's stores", () => {
+  const stores = [
+    { store_id: "a", brand_id: "b1", status: "active" },
+    { store_id: "b", brand_id: "b1", status: "archived" },
+    { store_id: "c", brand_id: null, status: "active" },
+  ] as never;
+  const groups = [{ group_id: "g", store_ids: ["c", "b"], status: "active" }] as never;
+
+  it("are the store in context, a brand's or a group's active stores, or every active store", () => {
+    expect(storesIn({ level: "store" }, "x", stores, groups)).toEqual(["x"]);
+    expect(storesIn({ level: "brand", id: "b1" }, "x", stores, groups)).toEqual(["a"]);
+    expect(storesIn({ level: "group", id: "g" }, "x", stores, groups)).toEqual(["c"]);
+    expect(storesIn({ level: "all" }, "x", stores, groups)).toEqual(["a", "c"]);
   });
 });
