@@ -27,7 +27,7 @@
     "max-lines-per-function": 108
   },
   "src/components/Shell.tsx": {
-    "max-lines-per-function": 203
+    "max-lines-per-function": 182
   },
   "src/components/Toast.tsx": {
     "max-lines-per-function": 101
