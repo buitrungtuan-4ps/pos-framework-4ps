@@ -58,6 +58,7 @@ import {
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { ActivationPanel } from "./Activation";
 import { AuditTrail } from "../components/AuditTrail";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
@@ -694,6 +695,7 @@ export function Devices() {
   return (
     <div>
       <PageHeader title={t("devices.title")} description={t("devices.description")} />
+      <ActivationPanel />
       <RequireContext need="tenant">
         <Card
           title={t("devices.pending")}

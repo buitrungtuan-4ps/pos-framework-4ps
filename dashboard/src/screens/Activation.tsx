@@ -58,7 +58,11 @@ const kindLabel = (wire: string) => {
   return known ? t(known.key) : wire;
 };
 
-export function Activation() {
+/**
+ * The device roster and its one-time codes, without the page around it: the Activation screen draws
+ * it under its own title, and Devices & activation draws it as its first step (UX Phase 2).
+ */
+export function ActivationPanel() {
   // The store's named devices. Store-scoped, so the read never runs with an empty context (F0) and
   // re-runs when the operator changes shop.
   const roster = createAdminResource((tenant, store) => api.listDevices(tenant, store), {
@@ -268,8 +272,7 @@ export function Activation() {
   ];
 
   return (
-    <div>
-      <PageHeader title={t("activation.title")} description={t("activation.description")} />
+    <>
       <RequireContext need="store">
         <Card
           title={t("activation.roster")}
@@ -447,6 +450,16 @@ export function Activation() {
           onCancel={archival.close}
         />
       </RequireContext>
+    </>
+  );
+}
+
+/** The Activation screen: the roster under its own title. Its route stays; Devices also shows it. */
+export function Activation() {
+  return (
+    <div>
+      <PageHeader title={t("activation.title")} description={t("activation.description")} />
+      <ActivationPanel />
     </div>
   );
 }

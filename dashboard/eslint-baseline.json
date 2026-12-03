@@ -43,7 +43,7 @@
     "max-lines-per-function": 427
   },
   "src/screens/Activation.tsx": {
-    "max-lines-per-function": 350
+    "max-lines-per-function": 343
   },
   "src/screens/Admins.tsx": {
     "max-lines-per-function": 316
