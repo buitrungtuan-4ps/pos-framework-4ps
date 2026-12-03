@@ -5,6 +5,7 @@
 // passed in already translated by the caller, so the no-hardcoded-strings lint (ADR-0020) has
 // nothing to flag here. Write outcomes are surfaced through the F1 `toast` primitive by the caller.
 
+import { DateInput } from "./DateInput";
 import {
   createEffect,
   createMemo,
@@ -1169,20 +1170,19 @@ export function DateField(props: {
   max?: string;
 }) {
   return (
-    <label class="block">
-      <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
-      <input
-        type="date"
+    <div class="block">
+      {/* Typed and shown in the console's language, dd/mm/yyyy in Vietnamese (UX Phase 2). */}
+      <DateInput
+        label={props.label}
         value={props.value}
         min={props.min}
         max={props.max}
-        onInput={(event) => props.onChange(event.currentTarget.value)}
-        class="h-10 w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink"
+        onChange={props.onChange}
       />
       <Show when={props.zone}>
         {(zone) => <span class="mt-1 block text-xs text-ink-muted">{zone()}</span>}
       </Show>
-    </label>
+    </div>
   );
 }
 
