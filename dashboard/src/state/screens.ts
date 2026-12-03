@@ -414,6 +414,7 @@ export const SCREENS = {
   mySecurity: { path: "/my-security", key: "nav.mySecurity", tenantScoped: false, icon: "shield-check" },
   customData: { path: "/custom-data", key: "nav.customData", scope: "store", tenantScoped: true, icon: "clipboard-list" },
   activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
+  openStore: { path: "/open-store", key: "nav.openStore", scope: "store", tenantScoped: true, icon: "clipboard-list" },
   storeTechnician: { path: "/stores/technician", key: "nav.storeTechnician", scope: "store", tenantScoped: true, icon: "key" },
 } as const satisfies Record<string, Screen>;
 
@@ -447,6 +448,7 @@ export function specOf(screen: ScreenId): Screen {
  */
 export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   newStore: "stores",
+  einvoices: "storeSettings",
   storeTechnician: "stores",
   activation: "devices",
   settingsHistory: "audit",
@@ -500,12 +502,12 @@ export const NAV_GROUPS: readonly {
   // Is the shop all right, what did it make, and what is on fire.
   { key: "nav.group.overview", items: ["storeHub", "reports", "alerts"] },
   // Opening a store: the store itself, its legal details, and the machines it runs on.
-  { key: "nav.group.setup", items: ["stores", "storeSettings", "devices"] },
+  { key: "nav.group.setup", items: ["openStore", "stores", "storeSettings", "devices"] },
   // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
   { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
   // Running one store: how it sells and is paid, its shared settings, its floor and kitchen, and
   // its e-invoices.
-  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations", "einvoices"] },
+  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.
