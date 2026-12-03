@@ -120,7 +120,7 @@
     "max-lines-per-function": 450
   },
   "src/screens/Reports.tsx": {
-    "max-lines-per-function": 477
+    "max-lines-per-function": 164
   },
   "src/screens/Settings.tsx": {
     "max-lines-per-function": 804

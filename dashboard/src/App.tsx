@@ -184,6 +184,9 @@ const GatewayEndpoints = lazy(() =>
 const CustomData = lazy(() =>
   import("./screens/CustomData").then((module) => ({ default: module.CustomData })),
 );
+const Activity = lazy(() =>
+  import("./screens/Activity").then((module) => ({ default: module.Activity })),
+);
 
 
 // The authenticated area: render the nav Shell around the matched child route, or bounce to login.
@@ -241,6 +244,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   mySessions: MySessions,
   mySecurity: MySecurity,
   customData: CustomData,
+  activity: Activity,
 };
 
 const TENANT_SCOPED = (Object.keys(SCREENS) as ScreenId[]).filter(
