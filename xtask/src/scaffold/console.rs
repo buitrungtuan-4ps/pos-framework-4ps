@@ -436,7 +436,7 @@ mod tests {
         assert!(screens.contains("icon: \"package\" },\n} as const satisfies"));
         let groups = screens.find("export const NAV_GROUPS").expect("groups");
         let item = screens
-            .find("\"customData\", \"stockCount\"] },")
+            .find("\"alerts\", \"stockCount\"] },")
             .expect("filed");
         assert!(groups < item);
         let app = contents(&planned, "dashboard/src/App.tsx");
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn a_multi_line_group_is_filed_on_its_items_line() {
         let mut asked = design();
-        asked.group = "compliance".into();
+        asked.group = "history".into();
         let planned = plan(&spec(), &asked, &sources()).expect("planned");
         assert_eq!(
             planned
@@ -491,8 +491,8 @@ mod tests {
                 .and_then(|edit| edit.added.get(1))
                 .map(String::as_str),
             Some(
-                "  { key: \"nav.group.compliance\", items: [\"einvoices\", \"audit\", \
-                 \"subjects\", \"chainFindings\", \"stockCount\"] },"
+                "  { key: \"nav.group.history\", items: [\"releases\", \"audit\", \
+                 \"stockCount\"] },"
             )
         );
         let wrapped = sources().screens.replace(
@@ -523,37 +523,39 @@ mod tests {
 
     #[test]
     fn a_full_group_is_refused() {
-        for group in ["menu", "operations", "estate", "settings"] {
-            let refused = plan(
-                &spec(),
-                &Design {
-                    group: group.into(),
-                    ..design()
-                },
-                &sources(),
-            )
+        let full = Design {
+            group: "techServers".into(),
+            ..design()
+        };
+        let refused = plan(&spec(), &full, &sources())
             .err()
             .map(|error| error.to_string());
-            assert!(
-                refused.as_deref().unwrap_or_default().contains("is full"),
-                "{group}: {refused:?}"
-            );
-        }
-        let five = sources().screens.replace(
-            "items: [\"admins\", \"apiKeys\", \"webhooks\", \"integrations\"]",
-            "items: [\"admins\", \"apiKeys\", \"webhooks\", \"integrations\", \"audit\"]",
+        assert!(
+            refused.as_deref().unwrap_or_default().contains("is full"),
+            "techServers: {refused:?}"
         );
-        let at_five = Sources {
-            screens: &five,
-            ..sources()
-        };
         let access = Design {
-            group: "access".into(),
+            group: "techAccess".into(),
             ..design()
         };
         assert!(
-            plan(&spec(), &access, &at_five).is_ok(),
+            plan(&spec(), &access, &sources()).is_ok(),
             "five has room for one"
+        );
+        let six = sources().screens.replace(
+            "items: [\"admins\", \"apiKeys\", \"webhooks\", \"gatewayEndpoints\", \"storeGroups\"]",
+            "items: [\"admins\", \"apiKeys\", \"webhooks\", \"gatewayEndpoints\", \"storeGroups\", \"audit\"]",
+        );
+        let at_six = Sources {
+            screens: &six,
+            ..sources()
+        };
+        let refused = plan(&spec(), &access, &at_six)
+            .err()
+            .map(|error| error.to_string());
+        assert!(
+            refused.as_deref().unwrap_or_default().contains("is full"),
+            "six: {refused:?}"
         );
     }
 

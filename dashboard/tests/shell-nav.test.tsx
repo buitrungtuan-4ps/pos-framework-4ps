@@ -22,7 +22,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Shell } from "../src/components/Shell";
-import { setStoreId, setStoreName, setTenantId, setTenantName } from "../src/state/session";
+import type { AdminIdentity } from "../src/api/schemas";
+import {
+  setActingAdmin,
+  setStoreId,
+  setStoreName,
+  setTenantId,
+  setTenantName,
+} from "../src/state/session";
 
 const TENANT = "01M22190WCY5PS7KCA7ET7H679";
 const STORE = "01M2219QK4T3W6Z0Y8FBQ2X5MV";
@@ -213,8 +220,8 @@ describe("the entry you are standing on", () => {
     setTenantId(TENANT);
     mountShell(`/t/${TENANT}/stores/new`);
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: /^Stores & devices/ }));
-    const stores = await waitFor(() => screen.getByRole("link", { name: /^Stores/ }));
+    // The wizard is opened from Stores (`OPENED_FROM`), so the group holding Stores is open already.
+    const stores = await waitFor(() => screen.getByRole("link", { name: /^Stores & brands$/ }));
     expect(stores.className).not.toContain("bg-selected");
     // Nothing at all is marked here, which is the honest answer: the wizard has no nav entry.
     expect(
@@ -284,5 +291,72 @@ describe("the breadcrumb", () => {
     const currentPageItem = nav.querySelector("[aria-current='page']");
     expect(currentPageItem).not.toBeNull();
     expect(currentPageItem?.textContent).toBe("Store settings");
+  });
+
+  it("names the screen a page is opened from before the page", async () => {
+    // The till layout has no nav entry: it is opened from the menu (`OPENED_FROM`), so the trail
+    // says where it is reached from.
+    mountShell("/t/" + TENANT + "/layout");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Layout"]);
+  });
+});
+
+const OWNER: AdminIdentity = {
+  id: "01M2219ADM0000000000000000",
+  email: "owner@example.test",
+  name: "Owner (demo)",
+  role: "owner",
+  status: "active",
+};
+
+describe("the screens a page opens", () => {
+  beforeEach(() => {
+    setTenantId(TENANT);
+    // Media and Inventory are owner/admin screens; the role is known before the shell mounts.
+    setActingAdmin(OWNER);
+    whoami.mockResolvedValue(OWNER);
+  });
+  afterEach(() => setActingAdmin(null));
+
+  it("are listed under the page they are opened from", async () => {
+    mountShell("/t/" + TENANT + "/catalog");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    const names = () =>
+      [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")].map(
+        (link) => link.textContent,
+      );
+    await waitFor(() => expect(names()).toEqual(["Layout", "Media", "Inventory"]));
+  });
+
+  it("leaves out the one already open, which the breadcrumb names", async () => {
+    mountShell("/t/" + TENANT + "/media");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    const names = [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")];
+    expect(names.map((link) => link.textContent)).toEqual(["Layout", "Inventory"]);
+  });
+});
+
+describe("the Kỹ thuật heading", () => {
+  beforeEach(() => setTenantId(TENANT));
+
+  it("starts closed on an HQ screen, and its entries are hidden", async () => {
+    mountShell("/t/" + TENANT + "/catalog");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    const toggle = screen.getByRole("button", { name: "⚙ Technical" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("nav-technical")?.hidden).toBe(true);
+  });
+
+  it("is open on a screen it holds, and remembers being closed", async () => {
+    mountShell("/t/" + TENANT + "/ota");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    const toggle = screen.getByRole("button", { name: "⚙ Technical" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // Closed while it holds the open screen, it says so, as a closed group does.
+    expect(toggle.querySelector("[aria-label='Contains the open screen']")).not.toBeNull();
+    expect(localStorage.getItem("pos.dashboard.navTechnical")).toBe("false");
   });
 });

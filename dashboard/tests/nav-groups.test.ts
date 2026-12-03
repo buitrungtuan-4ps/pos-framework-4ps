@@ -13,7 +13,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { MessageKey } from "../src/i18n";
 import { groupOpen, holdsCurrent, loadOpened, rememberOpened } from "../src/lib/nav-groups";
-import { NAV_GROUPS, SCREENS, type ScreenId } from "../src/state/screens";
+import {
+  NAV_GROUPS,
+  navScreenOf,
+  OPENED_FROM,
+  SCREENS,
+  type ScreenId,
+  screensOpenedFrom,
+} from "../src/state/screens";
 
 /** By key rather than by index, so reordering the nav does not silently retarget these tests. */
 function groupNamed(key: MessageKey) {
@@ -35,10 +42,40 @@ describe("the grouping itself", () => {
     // when a screen gets dropped or filed twice — neither of which any other check would see.
     const filed = NAV_GROUPS.flatMap((group) => group.items);
     expect([...new Set(filed)].sort()).toEqual([...filed].sort());
-    // `newStore` is deliberately out: the wizard is reached through Stores, not from the sidebar
-    // (scripts/step-budget.mjs pins that flow). Every other screen must be reachable from the nav.
+    // A screen is out of the nav only when it is opened from another (`OPENED_FROM`): the wizard
+    // through Stores (scripts/step-budget.mjs pins that flow), activation through Devices, the
+    // settings history through the audit trail, and the layout, pictures and stock through the menu.
+    // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
-    expect(unfiled).toEqual(["newStore"]);
+    expect(unfiled.sort()).toEqual(
+      ["activation", "inventory", "layout", "media", "newStore", "settingsHistory"].sort(),
+    );
+    expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
+  });
+
+  it("opens every unlisted screen from one HQ can reach in the nav", () => {
+    // A parent that were itself unlisted, or behind the Kỹ thuật heading, would hide its children
+    // twice over from the operator they were moved for.
+    const hq = NAV_GROUPS.filter((group) => !group.technical).flatMap((group) => group.items);
+    for (const [child, parent] of Object.entries(OPENED_FROM)) {
+      expect(hq, `${child} is opened from ${parent}`).toContain(parent);
+    }
+    expect(navScreenOf("layout")).toBe("catalog");
+    expect(navScreenOf("catalog")).toBe("catalog");
+    expect(screensOpenedFrom("catalog")).toEqual(["layout", "media", "inventory"]);
+  });
+
+  it("keeps HQ's menu at twenty entries or fewer outside Kỹ thuật", () => {
+    // The HQ review counted 42 entries in 9 groups; its target is 20 or fewer outside the technical
+    // area. The account's two entries are also in the account menu, so they are not counted.
+    const hq = NAV_GROUPS.filter(
+      (group) => !group.technical && group.key !== "nav.group.account",
+    ).flatMap((group) => group.items);
+    expect(hq.length).toBeLessThanOrEqual(20);
+    const technical = NAV_GROUPS.filter((group) => group.technical).flatMap((group) => group.items);
+    for (const id of ["ota", "fleet", "packages", "chainFindings", "apiKeys", "webhooks"] as const) {
+      expect(technical).toContain(id);
+    }
   });
 
   it("keeps a group readable at a glance", () => {

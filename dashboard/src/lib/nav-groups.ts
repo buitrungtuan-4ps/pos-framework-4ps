@@ -105,3 +105,29 @@ export function rememberOpened(opened: Opened): Opened {
   }
   return opened;
 }
+
+const TECHNICAL_KEY = "pos.dashboard.navTechnical";
+
+/**
+ * Whether the operator opened (`true`) or closed (`false`) the Kỹ thuật heading, or `undefined`
+ * when they never said — then it is open only while it holds the screen they are on. Guarded like
+ * `loadOpened`: blocked or corrupt storage reads as "never said".
+ */
+export function loadTechnical(): boolean | undefined {
+  try {
+    const raw = localStorage.getItem(TECHNICAL_KEY);
+    return raw === "true" ? true : raw === "false" ? false : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Records the operator's answer for the Kỹ thuật heading and returns it. */
+export function rememberTechnical(open: boolean): boolean {
+  try {
+    localStorage.setItem(TECHNICAL_KEY, String(open));
+  } catch {
+    // A private window or blocked site data: the answer holds for this page only.
+  }
+  return open;
+}

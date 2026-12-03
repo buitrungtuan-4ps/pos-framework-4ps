@@ -99,6 +99,18 @@ async function openNavGroupFor(page, screen) {
   if (await entry.isVisible()) {
     return;
   }
+  // An engineer's screen sits in a group under the collapsed "Kỹ thuật" heading, so that heading
+  // is opened first: one more click the declaration does not count, recorded the same way.
+  const technical = page.locator('[data-nav-section="technical"]');
+  if ((await technical.locator(`[data-nav="${screen}"]`).count()) > 0) {
+    const heading = technical.locator("> button[aria-expanded]");
+    if ((await heading.getAttribute("aria-expanded")) === "false") {
+      await heading.click();
+    }
+    if (await entry.isVisible()) {
+      return;
+    }
+  }
   // The nearest ancestor that holds a list: the shell wraps each group as a container with the
   // toggle and the `<ul>` of entries side by side, so this is the group whatever element it is.
   const group = entry.locator("xpath=ancestor::*[ul][1]");
