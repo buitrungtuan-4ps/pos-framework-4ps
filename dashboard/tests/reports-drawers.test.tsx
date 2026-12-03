@@ -94,7 +94,13 @@ function showXz(): void {
 
 /** Each row of the drawer table, as the cells read. */
 async function drawerRowsShown(): Promise<string[][]> {
-  const table = (await screen.findByText("Each drawer")).closest("table") as HTMLElement;
+  await screen.findByText("Each drawer");
+  // Every column, as "Details" shows them; the four shown by default are pinned below.
+  const details = screen.queryByRole("button", { name: "Details" });
+  if (details !== null) {
+    fireEvent.click(details);
+  }
+  const table = screen.getByText("Each drawer").closest("table") as HTMLElement;
   return [...within(table).getAllByRole("row")]
     .slice(1)
     .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent ?? ""));
@@ -249,5 +255,39 @@ describe("the X/Z report's drawers", () => {
     expect(screen.getByText("QR").nextElementSibling?.textContent).toBe(vnd(0));
     expect(screen.getByText("Other tenders").nextElementSibling?.textContent).toBe(vnd(50_000));
   });
-});
 
+  it("shows four columns until Details is pressed, the difference in red where the count differs", async () => {
+    xzReport.mockResolvedValue(
+      report(
+        drawer(700_000, [150_000, 50_000], [1_800_000, 1_790_000]),
+        {
+          store: drawer(200_000, [50_000, 20_000], [230_000, 230_000]),
+          [BAR]: drawer(500_000, [100_000, 30_000], [1_570_000, 1_560_000]),
+        },
+        { [BAR]: "Bar till" },
+      ),
+    );
+    showXz();
+    const table = (await screen.findByText("Each drawer")).closest("table") as HTMLElement;
+    expect([...within(table).getAllByRole("columnheader")].map((cell) => cell.textContent)).toEqual([
+      "Till",
+      "Float",
+      "Expected",
+      "Counted",
+      "Difference",
+    ]);
+    const rows = [...within(table).getAllByRole("row")].slice(1);
+    expect(rows.map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))).toEqual([
+      ["The store's drawer", vnd(200_000), vnd(230_000), vnd(230_000), vnd(0)],
+      ["Bar till", vnd(500_000), vnd(1_570_000), vnd(1_560_000), vnd(-10_000)],
+    ]);
+    const differs = table.querySelectorAll("[data-differs]");
+    expect(differs).toHaveLength(1);
+    expect(differs[0]?.className).toContain("text-danger");
+    const details = screen.getByRole("button", { name: "Details" });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(details);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(10);
+    expect(screen.getByRole("button", { name: "Hide details" }).getAttribute("aria-expanded")).toBe("true");
+  });
+});
