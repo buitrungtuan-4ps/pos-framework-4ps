@@ -578,6 +578,7 @@ export function Config() {
                     preview={previewNode("capabilities", tenantId(), storeId(), {
                       flags: publishedFlags(),
                     })}
+                    staged={{ node: "capabilities", args: () => ({ flags: publishedFlags() }) }}
                     onPublish={() => void publishCapabilities()}
                     data-step="publishCapabilities"
                     data-outcome="capabilities-published"
