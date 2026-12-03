@@ -8,21 +8,37 @@
 //
 // Pure, so the order and the refusal rules are tested without a cloud: the calls are handed in.
 
-/** A node this bar can preview with no arguments: compiled from the chain's own authoring. */
-export type PendingNode = "tax" | "reason_codes" | "inventory" | "floor" | "permissions" | "campaigns";
+/**
+ * A node the bar carries: one compiled from the chain's own authoring, previewed with no arguments,
+ * or a form-driven one (`lib/staged.ts`), previewed with the body its screen's form holds.
+ */
+export type PendingNode =
+  | "locale"
+  | "store_profile"
+  | "tax"
+  | "reason_codes"
+  | "inventory"
+  | "floor"
+  | "permissions"
+  | "campaigns"
+  | "capabilities";
 
 /**
- * The nodes the bar watches, in the order they are applied. Tax first, because a menu is compiled
- * against it (ADR-0122 §7); the menu itself is not here yet: its preview needs the menu a store runs,
- * which its published node does not name, so the Menus screen keeps its own Áp dụng.
+ * The nodes the bar watches, in the order they are applied: the store's locale and identity, then
+ * tax, because a menu is compiled against both (ADR-0122 §7). The menu itself is not here: its
+ * preview needs the menu a store runs, which nothing on the cloud records, so the bar says the menu
+ * is applied on the Menus screen.
  */
 export const PENDING_NODES: readonly PendingNode[] = [
+  "locale",
+  "store_profile",
   "tax",
   "reason_codes",
   "inventory",
   "floor",
   "permissions",
   "campaigns",
+  "capabilities",
 ];
 
 /** Nodes that must apply before another at the same store (ADR-0122 §7); none among these today. */

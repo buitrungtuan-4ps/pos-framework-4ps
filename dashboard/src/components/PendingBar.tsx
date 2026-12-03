@@ -3,7 +3,7 @@
 // cloud's own dry run (`lib/pending.ts`); applying calls the same per-node routes each screen's own
 // button calls, in order. Each screen keeps its own Áp dụng.
 
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { useLocation } from "@solidjs/router";
 
 import { api } from "../api/client";
@@ -16,12 +16,17 @@ import {
   type PendingNode,
   type PendingPair,
 } from "../lib/pending";
+import { stagedFor } from "../lib/staged";
+import { screenHref } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
 
 const NODE_NAME: Record<PendingNode, MessageKey> = {
+  locale: "pending.node.locale",
+  store_profile: "pending.node.store_profile",
+  capabilities: "pending.node.capabilities",
   tax: "pending.node.tax",
   reason_codes: "pending.node.reason_codes",
   inventory: "pending.node.inventory",
@@ -30,9 +35,21 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   campaigns: "pending.node.campaigns",
 };
 
-/** The same call each node's own screen makes to apply it to one store. */
+/** The nodes whose body only a screen's form holds. */
+const STAGED: readonly PendingNode[] = ["locale", "store_profile", "capabilities"];
+
+/** A form-driven node's body for `store`, as its screen's form last held it (`lib/staged.ts`). */
+function stagedArgs(node: PendingNode, store: string): unknown {
+  return stagedFor(store).find((row) => row.node === node)?.args;
+}
+
+/** The same call each node's own screen makes to apply it to one store, with the same body. */
 async function publish(node: PendingNode, tenant: string, store: string): Promise<void> {
+  const body = stagedArgs(node, store) as never;
   const calls: Record<PendingNode, () => Promise<unknown>> = {
+    locale: () => api.publishLocale(tenant, store, body),
+    store_profile: () => api.publishStoreProfile(tenant, store, body),
+    capabilities: () => api.publishCapabilities(tenant, store, (body as { flags: Record<string, boolean> }).flags),
     tax: () => api.publishTax(tenant, store),
     reason_codes: () => api.publishReasonCodes(tenant, store),
     inventory: () => api.publishInventory(tenant, store),
@@ -49,6 +66,43 @@ function mayApply(): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** Why `pair` was not applied in the last Áp dụng, in words, or `null`. */
+function refusalOf(outcomes: readonly PairOutcome[], pair: PendingPair): string | null {
+  const found = outcomes.find((row) => row.pair.node === pair.node && row.pair.storeId === pair.storeId);
+  if (found?.outcome === "refused") {
+    return found.reason;
+  }
+  return found?.outcome === "waiting" ? t("pending.waitsFor", { node: t(NODE_NAME[found.waitsFor]) }) : null;
+}
+
+/**
+ * Re-checks a moment after a form's body changes, so typing does not send a dry run per key, and
+ * asks before the page is left while a form's edit is pending: it lives in this page only.
+ */
+function useFormChecks(check: () => Promise<void>, pairs: () => readonly PendingPair[]): void {
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  createEffect(
+    on(
+      () => stagedFor(storeId()),
+      () => {
+        clearTimeout(pause);
+        pause = setTimeout(() => void check(), 800);
+      },
+      { defer: true },
+    ),
+  );
+  const guard = (event: BeforeUnloadEvent) => {
+    if (pairs().some((pair) => STAGED.includes(pair.node))) {
+      event.preventDefault();
+    }
+  };
+  window.addEventListener("beforeunload", guard);
+  onCleanup(() => {
+    clearTimeout(pause);
+    window.removeEventListener("beforeunload", guard);
+  });
+}
+
 export function PendingBar() {
   const location = useLocation();
   const [pairs, setPairs] = createSignal<PendingPair[]>([]);
@@ -63,7 +117,17 @@ export function PendingBar() {
       setPairs([]);
       return;
     }
-    const found = await findPending([store], async (node, at) => api.previewNode(tenant, at, node));
+    const found = await findPending([store], async (node, at) => {
+      if (STAGED.includes(node)) {
+        const args = stagedArgs(node, at);
+        if (args === undefined) {
+          // A form-driven node nobody has open is not known to differ: it is not counted.
+          return { unchanged: true, diff: null };
+        }
+        return api.previewNode(tenant, at, node, args);
+      }
+      return api.previewNode(tenant, at, node);
+    });
     // A store switched mid-check answers for the old store; only the newest context may write.
     if (tenantId() === tenant && storeId() === store) {
       setPairs(found);
@@ -71,6 +135,7 @@ export function PendingBar() {
   };
   // Re-checked when the store or the screen changes: a screen left is usually a change saved.
   createEffect(on([tenantId, storeId, () => location.pathname, () => actingAdmin()?.role], () => void check()));
+  useFormChecks(check, pairs);
 
   const applyAll = async () => {
     setBusy(true);
@@ -86,13 +151,6 @@ export function PendingBar() {
     }
   };
 
-  const refusal = (pair: PendingPair) => {
-    const found = outcomes().find((row) => row.pair.node === pair.node && row.pair.storeId === pair.storeId);
-    if (found?.outcome === "refused") {
-      return found.reason;
-    }
-    return found?.outcome === "waiting" ? t("pending.waitsFor", { node: t(NODE_NAME[found.waitsFor]) }) : null;
-  };
 
   return (
     <Show when={pairs().length > 0}>
@@ -108,6 +166,10 @@ export function PendingBar() {
         <button type="button" class="text-accent underline" onClick={() => setOpen(true)}>
           {t("pending.review")}
         </button>
+        {/* The bar does not carry the menu: nothing records which menu a store runs (ADR-0262). */}
+        <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
+          {t("pending.menuElsewhere")}
+        </a>
       </div>
       <Drawer
         open={open()}
@@ -132,7 +194,7 @@ export function PendingBar() {
               <li class="rounded-token border border-line p-2 text-sm">
                 <span class="font-medium text-ink">{t(NODE_NAME[pair.node])}</span>
                 <span class="text-ink-muted"> · {t("pending.fields", { count: pair.fields })}</span>
-                <Show when={refusal(pair)}>
+                <Show when={refusalOf(outcomes(), pair)}>
                   {(reason) => (
                     <div class="mt-1">
                       <Banner tone="danger" message={reason()} />

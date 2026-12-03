@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
 import { applyPending, bounded, findPending, PENDING_NODES } from "../src/lib/pending";
+import { clearStaged, MAX_STAGED, stage, stagedFor } from "../src/lib/staged";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
 const TENANT = "01M22190WCY5PS7KCA7ET7H679";
@@ -16,12 +17,14 @@ const STORE = "01STOREAAAAAAAAAAAAAAAAAAA";
 const previewNode = vi.fn();
 const publishTax = vi.fn();
 const publishFloor = vi.fn();
+const publishLocale = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
     previewNode: (...args: unknown[]) => previewNode(...args),
     publishTax: (...args: unknown[]) => publishTax(...args),
     publishFloor: (...args: unknown[]) => publishFloor(...args),
+    publishLocale: (...args: unknown[]) => publishLocale(...args),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -74,7 +77,7 @@ describe("pending pairs", () => {
       running -= 1;
     });
     expect(most).toBe(4);
-    expect(PENDING_NODES[0]).toBe("tax");
+    expect(PENDING_NODES.slice(0, 3)).toEqual(["locale", "store_profile", "tax"]);
   });
 });
 
@@ -94,6 +97,7 @@ describe("the bar", () => {
     cleanup();
     setActingAdmin(null);
     selectStore("", "");
+    clearStaged();
     vi.clearAllMocks();
   });
 
@@ -133,5 +137,42 @@ describe("the bar", () => {
     setActingAdmin({ id: "01ADMINBBBBBBBBBBBBBBBBBBB", email: "v@example.test", name: "V", role: "viewer", status: "active" });
     mount();
     expect(previewNode).not.toHaveBeenCalled();
+  });
+
+  it("says the menu is applied on its own screen, so nobody thinks the bar carries it", async () => {
+    mount();
+    const menu = await screen.findByTestId("pending-menu");
+    expect(menu.textContent).toBe("Thực đơn: áp dụng ở màn Thực đơn");
+    expect(menu.getAttribute("href")).toBe(`/t/${TENANT}/catalog`);
+  });
+
+  it("carries a form's unapplied edit, previews its body and applies it through its own route", async () => {
+    const body = { country_code: "VN", currency_code: "VND", timezone: "Asia/Ho_Chi_Minh", cutoff_hour: 4 };
+    previewNode.mockImplementation((_t: string, _s: string, node: string, args?: unknown) =>
+      Promise.resolve(node === "locale" && args === body ? { unchanged: false, diff: { cutoff_hour: 4 } } : { unchanged: true, diff: null }),
+    );
+    publishLocale.mockResolvedValue({});
+    stage({ node: "locale", storeId: STORE, args: body });
+    mount();
+    expect(await screen.findByText("1 thay đổi chưa áp dụng cho Bến Thành (demo)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getByText("Cài đặt cửa hàng (tiền, múi giờ, làm tròn)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishLocale).toHaveBeenCalledWith(TENANT, STORE, body));
+  });
+});
+
+describe("a form's staged edit", () => {
+  afterEach(clearStaged);
+
+  it("keeps one entry per node and store, the newest, and at most the bound", () => {
+    stage({ node: "locale", storeId: "s", args: 1 });
+    stage({ node: "locale", storeId: "s", args: 2 });
+    expect(stagedFor("s")).toEqual([{ node: "locale", storeId: "s", args: 2 }]);
+    for (let at = 0; at < MAX_STAGED + 5; at += 1) {
+      stage({ node: "capabilities", storeId: `store-${at}`, args: at });
+    }
+    expect(stagedFor("s")).toEqual([]);
+    expect(stagedFor(`store-${MAX_STAGED + 4}`)).toHaveLength(1);
   });
 });

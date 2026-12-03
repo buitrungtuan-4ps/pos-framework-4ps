@@ -12,7 +12,7 @@
 // whole country-pack idea exists for. Each stays editable afterwards, because a store in an airport
 // may round differently from the country it is in.
 
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { Country } from "../api/schemas";
@@ -152,6 +152,43 @@ function printedLines(text: string): string[] {
  */
 function choosable(countries: readonly Country[], current: string): readonly Country[] {
   return countries.filter((option) => option.code !== "ZZ" || import.meta.env.DEV || option.code === current);
+}
+
+type Text = Accessor<string>;
+
+/** The locale publish body the form holds (ADR-0074, ADR-0105). */
+function localeArgs(f: {
+  country: Text; currency: Text; timezone: Text; cutoffHour: Accessor<number>; displayLanguage: Text;
+  pricesIncludeTax: Accessor<boolean>; roundingValue: Accessor<number | null>; notesText: Text; countNotesText: Text;
+}) {
+  return {
+    country_code: f.country().trim().toUpperCase(),
+    currency_code: f.currency().trim().toUpperCase(),
+    timezone: f.timezone().trim(),
+    cutoff_hour: f.cutoffHour(),
+    display_language: f.displayLanguage().trim() || undefined,
+    prices_include_tax: f.pricesIncludeTax(),
+    cash_rounding_increment: f.roundingValue(),
+    cash_denominations: parseMinorUnitList(f.notesText()),
+    cash_count_denominations: parseMinorUnitList(f.countNotesText()),
+  };
+}
+
+/** The store profile publish body the form holds (ADR-0106). */
+function profileArgs(f: {
+  legalName: Text; tradingName: Text; addressText: Text; registrationNumber: Text; registrationLabel: Text;
+  contactText: Text; footerText: Text; country: Text;
+}) {
+  return {
+    legal_name: f.legalName().trim(),
+    trading_name: f.tradingName().trim() || undefined,
+    address_lines: printedLines(f.addressText()),
+    tax_registration_number: f.registrationNumber().trim() || undefined,
+    tax_registration_label: f.registrationLabel().trim() || undefined,
+    contact_lines: printedLines(f.contactText()),
+    footer_lines: printedLines(f.footerText()),
+    country_code: f.country().trim() || undefined,
+  };
 }
 
 export function StoreSettings() {
@@ -406,20 +443,16 @@ export function StoreSettings() {
   });
   useCountryFromLink(() => read.value() !== null, country, countries, pack.choose);
 
+  // What the two Áp dụng buttons send, also offered to the pending-changes bar (ADR-0262).
+  const localeBody = () =>
+    localeArgs({ country, currency, timezone, cutoffHour, displayLanguage, pricesIncludeTax, roundingValue, notesText, countNotesText });
+  const profileBody = () =>
+    profileArgs({ legalName, tradingName, addressText, registrationNumber, registrationLabel, contactText, footerText, country });
   const publishProfile = async () => {
     setError("");
     setBusy(true);
     try {
-      await api.publishStoreProfile(tenantId(), storeId(), {
-        legal_name: legalName().trim(),
-        trading_name: tradingName().trim() || undefined,
-        address_lines: printedLines(addressText()),
-        tax_registration_number: registrationNumber().trim() || undefined,
-        tax_registration_label: registrationLabel().trim() || undefined,
-        contact_lines: printedLines(contactText()),
-        footer_lines: printedLines(footerText()),
-        country_code: country().trim() || undefined,
-      });
+      await api.publishStoreProfile(tenantId(), storeId(), profileBody());
       toast.ok(t("storeSettings.profilePublished", { store: storeName() }));
       // Re-read the node dates, not the whole form: the fields hold exactly what was just
       // published, and a failed read here should not blank a form the operator is still using.
@@ -449,17 +482,7 @@ export function StoreSettings() {
     setError("");
     setBusy(true);
     try {
-      await api.publishLocale(tenantId(), storeId(), {
-        country_code: country().trim().toUpperCase(),
-        currency_code: currency().trim().toUpperCase(),
-        timezone: timezone().trim(),
-        cutoff_hour: cutoffHour(),
-        display_language: displayLanguage().trim() || undefined,
-        prices_include_tax: pricesIncludeTax(),
-        cash_rounding_increment: roundingValue(),
-        cash_denominations: parseMinorUnitList(notesText()),
-        cash_count_denominations: parseMinorUnitList(countNotesText()),
-      });
+      await api.publishLocale(tenantId(), storeId(), localeBody());
       toast.ok(t("storeSettings.published", { store: storeName() }));
       await Promise.all([published.refresh(), pack.published(tenantId(), storeId(), country())]);
     } catch (caught) {
@@ -606,6 +629,7 @@ export function StoreSettings() {
               <StickyActions>
               <PublishBar
                 label={t("storeSettings.locale")}
+                staged={{ node: "locale", args: localeBody }}
                 publishedAtMs={published.publishedAtMs("locale")}
                 describe={describeLocale}
                 publishLabel={t("storeSettings.publish")}
@@ -680,6 +704,7 @@ export function StoreSettings() {
             <StickyActions>
             <PublishBar
               label={t("storeSettings.identity")}
+              staged={{ node: "store_profile", args: profileBody }}
               publishedAtMs={published.publishedAtMs("store_profile")}
               describe={describePublish}
               publishLabel={t("storeSettings.publishProfile")}

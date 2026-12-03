@@ -5,6 +5,8 @@
 // passed in already translated by the caller, so the no-hardcoded-strings lint (ADR-0020) has
 // nothing to flag here. Write outcomes are surfaced through the F1 `toast` primitive by the caller.
 
+import { stage, type StagedNode } from "../lib/staged";
+import { storeId } from "../state/session";
 import { DateInput } from "./DateInput";
 import {
   createEffect,
@@ -1433,6 +1435,11 @@ export function PublishBar(props: {
   addToRelease?: { href: string; label: string };
   onPublish: () => void;
   /**
+   * A form-driven node's current publish body, offered to the pending-changes bar while this bar is
+   * on screen (ADR-0262 decision 1, `lib/staged.ts`), for the store in context.
+   */
+  staged?: { node: StagedNode; args: () => unknown };
+  /**
    * The step gate's handle on the Publish button, for a flow that declares this click
    * (`scripts/step-tasks.mjs`).
    */
@@ -1446,6 +1453,8 @@ export function PublishBar(props: {
   "data-outcome"?: string;
 }) {
   const state = () => publishState(props.publishedAtMs, props.editedAtMs);
+  // A form-driven node offers its current body to the pending-changes bar (ADR-0262).
+  createEffect(() => props.staged && storeId() && stage({ ...props.staged, storeId: storeId(), args: props.staged.args() }));
   return (
     <div class="flex flex-col gap-2 rounded-token border border-line bg-surface-raised p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
