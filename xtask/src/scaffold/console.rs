@@ -523,22 +523,17 @@ mod tests {
 
     #[test]
     fn a_full_group_is_refused() {
-        for group in ["techServers"] {
-            let refused = plan(
-                &spec(),
-                &Design {
-                    group: group.into(),
-                    ..design()
-                },
-                &sources(),
-            )
+        let full = Design {
+            group: "techServers".into(),
+            ..design()
+        };
+        let refused = plan(&spec(), &full, &sources())
             .err()
             .map(|error| error.to_string());
-            assert!(
-                refused.as_deref().unwrap_or_default().contains("is full"),
-                "{group}: {refused:?}"
-            );
-        }
+        assert!(
+            refused.as_deref().unwrap_or_default().contains("is full"),
+            "techServers: {refused:?}"
+        );
         let access = Design {
             group: "techAccess".into(),
             ..design()
