@@ -1,6 +1,6 @@
 # ADR-0262 — HQ applies pending changes once, for one scope, and opens a store by a checklist
 
-**Status** Proposed (waits on the owner's approval of UX Phase 2) · **Owner** @maintainers-architecture ·
+**Status** Accepted 2026-12-03 under the owner's approval of UX Phase 2 · **Owner** @maintainers-architecture ·
 **Date** 2026-12-03 · UX Phase 2 ("Đường đi cho HQ") · Relates to
 [ADR-0033](0033-config-tree.md), [ADR-0122](0122-a-store-group-is-a-delivery-cohort.md),
 [ADR-0125](0125-a-release-is-one-decision-many-writes.md),
