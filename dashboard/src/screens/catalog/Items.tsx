@@ -14,6 +14,7 @@ import type { ItemImportReport, ItemSort } from "../../api/types";
 import { LOCALES, localeName, t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { actingAdmin, tenantId } from "../../state/session";
+import { screenHref } from "../../state/screens";
 import { Banner, Button, Card, FileButton, SelectField, TextField } from "../../components/ui";
 import {
   type Column,
@@ -27,8 +28,10 @@ import {
 import { toast } from "../../components/Toast";
 import { ImagePicker } from "../../components/ImagePicker";
 import { cleanTranslations, errorMessage, isStale, StatusCell } from "./shared";
-import type { CatalogItem, ItemCodesBody } from "../../api/schemas";
+import type { CatalogItem, ItemCodesBody, TaxRate } from "../../api/schemas";
 import { ItemCodesFields, createCodesDraft } from "./ItemCodes";
+import { ItemPriceFields, createPriceDraft } from "./ItemPrice";
+import { taxPercent } from "../../lib/item-price";
 
 /**
  * How many items one page of the table carries.
@@ -45,7 +48,27 @@ interface ItemFacets {
   nameTranslations?: Record<string, string>;
   status?: "active" | "archived";
   imageRef?: string | null;
+  taxClassId?: string;
   codes?: ItemCodesBody;
+}
+
+type TaxClassRow = { tax_class_id: string; name: string };
+
+/** A tax class as an option, with the percent it charges: "VAT 8% · 8%", or the name alone. */
+function withRate(row: TaxClassRow, rates: readonly TaxRate[]) {
+  const rate = taxPercent(row.tax_class_id, rates);
+  return { value: row.tax_class_id, label: rate === null ? row.name : `${row.name} · ${rate}` };
+}
+
+/** Writes the form's price; says why and answers `false` when the cloud refuses it. */
+async function savePrice(price: ReturnType<typeof createPriceDraft>): Promise<boolean> {
+  try {
+    await price.save();
+    return true;
+  } catch (caught) {
+    toast.error(errorMessage(caught));
+    return false;
+  }
 }
 
 export function CatalogItems() {
@@ -76,7 +99,7 @@ export function CatalogItems() {
         setSearch("");
         setSearchDraft("");
       }
-      const [page, taxClasses, categories, subcategories] = await Promise.all([
+      const [page, taxClasses, categories, subcategories, taxRates] = await Promise.all([
         api.listItemsPage(
           tenant,
           { limit: PAGE_SIZE, offset: offset() },
@@ -89,8 +112,10 @@ export function CatalogItems() {
         api.listTaxClasses(tenant),
         api.listItemCategories(tenant),
         api.listItemSubcategories(tenant),
+        // A tax class is shown with its percent; no rates saved yet reads as none (UX Phase 2).
+        api.listTaxRates(tenant).then((read) => read.value).catch(() => []),
       ]);
-      return { page, taxClasses, categories, subcategories };
+      return { page, taxClasses, categories, subcategories, taxRates };
     },
     { scope: "tenant" },
   );
@@ -100,6 +125,7 @@ export function CatalogItems() {
   const taxClasses = () => catalogue.value()?.taxClasses ?? [];
   const categories = () => catalogue.value()?.categories ?? [];
   const subcategories = () => catalogue.value()?.subcategories ?? [];
+  const taxClassOption = (row: TaxClassRow) => withRate(row, catalogue.value()?.taxRates ?? []);
 
   // Create drawer.
   const [creating, setCreating] = createSignal(false);
@@ -111,6 +137,9 @@ export function CatalogItems() {
   // Edit drawer — the item being edited, its draft name, and its per-locale names (ADR-0074).
   const [editing, setEditing] = createSignal<CatalogItem | null>(null);
   const codes = createCodesDraft(editing); // its barcodes, PLU and open price (ADR-0222)
+  const price = createPriceDraft(editing, tenantId); // its price on a menu (UX Phase 2)
+  const [draftTaxClass, setDraftTaxClass] = createSignal("");
+  const [draftImage, setDraftImage] = createSignal<string | null>(null);
   const [draftName, setDraftName] = createSignal("");
   const [draftTranslations, setDraftTranslations] = createSignal<Record<string, string>>({});
 
@@ -251,7 +280,7 @@ export function CatalogItems() {
       await api.updateItem(item.menu_item_id, tenantId(), {
         name,
         nameTranslations: cleanTranslations(fields.nameTranslations ?? item.name_translations),
-        taxClassId: item.tax_class_id,
+        taxClassId: fields.taxClassId ?? item.tax_class_id,
         itemCategoryId: item.item_category_id,
         itemSubcategoryId: item.item_subcategory_id,
         imageRef: fields.imageRef !== undefined ? fields.imageRef : item.image_ref,
@@ -275,6 +304,8 @@ export function CatalogItems() {
     setEditing(item);
     setDraftName(item.name);
     setDraftTranslations({ ...item.name_translations });
+    setDraftTaxClass(item.tax_class_id);
+    setDraftImage(item.image_ref ?? null);
   };
 
   const saveEdit = async () => {
@@ -282,8 +313,15 @@ export function CatalogItems() {
     if (!item) {
       return;
     }
-    const ok = await applyItem(item, { name: draftName(), nameTranslations: draftTranslations(), codes: codes.value() });
-    if (ok) {
+    const ok = await applyItem(item, {
+      name: draftName(),
+      nameTranslations: draftTranslations(),
+      taxClassId: draftTaxClass() || item.tax_class_id,
+      imageRef: draftImage(),
+      codes: codes.value(),
+    });
+    // The price is the menu's placement, written after the item so a refused item writes no price.
+    if (ok && (await savePrice(price))) {
       toast.ok(t("catalog.itemSaved"));
       setEditing(null);
     }
@@ -548,10 +586,7 @@ export function CatalogItems() {
           <SelectField
             label={t("catalog.taxClass")}
             value={newTaxClass()}
-            options={activeTaxClasses().map((row) => ({
-              value: row.tax_class_id,
-              label: row.name,
-            }))}
+            options={activeTaxClasses().map(taxClassOption)}
             onChange={setNewTaxClass}
             placeholder={t("catalog.chooseTaxClass")}
             // The hint is only true when the list is empty, and it is the whole reason an operator
@@ -603,26 +638,14 @@ export function CatalogItems() {
         }
       >
         <Show when={editing()}>
-          <div class="flex flex-col gap-4">
-            <TextField label={t("catalog.name")} value={draftName()} onInput={setDraftName} />
-            <div>
-              <p class="mb-2 text-xs text-ink-muted">{t("catalog.localizedNamesHint")}</p>
-              <div class="flex flex-col gap-2">
-                <For each={LOCALES}>
-                  {(code) => (
-                    <TextField
-                      label={localeName(code)}
-                      value={draftTranslations()[code] ?? ""}
-                      onInput={(value) =>
-                        setDraftTranslations({ ...draftTranslations(), [code]: value })
-                      }
-                    />
-                  )}
-                </For>
-              </div>
-            </div>
-            <ItemCodesFields draft={codes} />
-          </div>
+          <ItemEditFields
+            name={draftName()} onName={setDraftName}
+            translations={draftTranslations()} onTranslations={setDraftTranslations}
+            image={draftImage()} onImage={setDraftImage}
+            taxClass={draftTaxClass()} onTaxClass={setDraftTaxClass}
+            taxClassOptions={activeTaxClasses().map(taxClassOption)}
+            canManage={canManageMedia()} busy={busy()} price={price} codes={codes}
+          />
         </Show>
       </Drawer>
 
@@ -682,6 +705,71 @@ export function CatalogItems() {
           )}
         </Show>
       </Modal>
+    </div>
+  );
+}
+
+/** The edit drawer's fields: name, photo, price, tax class, and the advanced codes (UX Phase 2). */
+function ItemEditFields(props: {
+  name: string;
+  onName: (name: string) => void;
+  translations: Record<string, string>;
+  onTranslations: (translations: Record<string, string>) => void;
+  image: string | null;
+  onImage: (mediaId: string | null) => void;
+  canManage: boolean;
+  busy: boolean;
+  price: ReturnType<typeof createPriceDraft>;
+  taxClass: string;
+  onTaxClass: (taxClass: string) => void;
+  taxClassOptions: { value: string; label: string }[];
+  codes: ReturnType<typeof createCodesDraft>;
+}) {
+  return (
+    <div class="flex flex-col gap-4">
+      <TextField label={t("catalog.name")} value={props.name} onInput={props.onName} />
+      <div>
+        <p class="mb-2 text-xs text-ink-muted">{t("catalog.localizedNamesHint")}</p>
+        <div class="flex flex-col gap-2">
+          <For each={LOCALES}>
+            {(code) => (
+              <TextField
+                label={localeName(code)}
+                value={props.translations[code] ?? ""}
+                onInput={(value) => props.onTranslations({ ...props.translations, [code]: value })}
+              />
+            )}
+          </For>
+        </div>
+      </div>
+      <div class="flex flex-col gap-2">
+        <p class="text-sm font-medium text-ink">{t("catalog.image")}</p>
+        <ImagePicker
+          tenantId={tenantId()}
+          value={props.image}
+          canManage={props.canManage}
+          disabled={props.busy}
+          onChange={props.onImage}
+        />
+      </div>
+      <ItemPriceFields draft={props.price} />
+      <SelectField
+        label={t("catalog.taxClass")}
+        value={props.taxClass}
+        options={props.taxClassOptions}
+        onChange={props.onTaxClass}
+        hint={t("catalog.taxClassLinkHint")}
+      />
+      <a href={screenHref("taxRates", tenantId(), "")} class="text-sm text-accent underline">
+        {t("catalog.openTaxRates")}
+      </a>
+      {/* Barcode, PLU, open price and sold by weight: needed by some items, so folded. */}
+      <details class="rounded-token border border-line p-2" data-testid="item-advanced">
+        <summary class="cursor-pointer text-sm text-ink">{t("catalog.advanced")}</summary>
+        <div class="mt-2">
+          <ItemCodesFields draft={props.codes} />
+        </div>
+      </details>
     </div>
   );
 }
