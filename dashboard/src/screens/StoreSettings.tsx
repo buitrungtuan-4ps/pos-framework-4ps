@@ -40,6 +40,7 @@ import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { countryHint } from "../lib/cell-country";
 import { useCountryPack } from "../lib/country-pack";
+import { useCountryFromLink } from "../lib/country-from-link";
 import { minorUnitListRejected, parseMinorUnitList, readMinorUnitList } from "../lib/minor-unit-list";
 
 /** A short list of common IANA zones offered as suggestions; any valid zone is accepted server-side. */
@@ -403,6 +404,7 @@ export function StoreSettings() {
     country,
     setCountry,
   });
+  useCountryFromLink(() => read.value() !== null, country, countries, pack.choose);
 
   const publishProfile = async () => {
     setError("");
