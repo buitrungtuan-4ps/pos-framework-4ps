@@ -413,6 +413,7 @@ export const SCREENS = {
   mySessions: { path: "/my-sessions", key: "nav.mySessions", tenantScoped: false, icon: "monitor-check" },
   mySecurity: { path: "/my-security", key: "nav.mySecurity", tenantScoped: false, icon: "shield-check" },
   customData: { path: "/custom-data", key: "nav.customData", scope: "store", tenantScoped: true, icon: "clipboard-list" },
+  activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */
@@ -524,7 +525,7 @@ export const NAV_GROUPS: readonly {
   // Kỹ thuật: raw configuration, translations, custom data and data-subject requests (Decree 13).
   {
     key: "nav.group.techData",
-    items: ["config", "translations", "customData", "subjects"],
+    items: ["config", "translations", "customData", "subjects", "activity"],
     technical: true,
   },
   // The signed-in admin's own account, which belongs to no tenant.

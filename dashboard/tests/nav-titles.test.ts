@@ -57,6 +57,7 @@ const TITLE: Record<ScreenId, string> = {
   mySessions: "sessions.title",
   mySecurity: "security.title",
   customData: "nav.customData",
+  activity: "nav.activity",
 };
 
 describe("a nav entry's name", () => {
