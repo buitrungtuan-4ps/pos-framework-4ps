@@ -1,13 +1,15 @@
-// "● N thay đổi chưa áp dụng → Xem & áp dụng" (ADR-0262 decisions 1–3): what HQ changed for the store
-// in context and has not applied, and one Áp dụng that applies it all. The pairs come from the
+// "Áp dụng cho: … · ● N thay đổi chưa áp dụng → Xem & áp dụng" (ADR-0262 decisions 1–4): what HQ
+// changed and has not applied, for the scope chosen here (the store in context, a brand, a group or
+// every store), and one Áp dụng that applies it all. The pairs come from the
 // cloud's own dry run (`lib/pending.ts`); applying calls the same per-node routes each screen's own
 // button calls, in order. Each screen keeps its own Áp dụng.
 
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { useLocation } from "@solidjs/router";
 
 import { api } from "../api/client";
 import { t, type MessageKey } from "../i18n";
+import type { Brand, StoreGroup } from "../api/schemas";
 import { apiMessage } from "../lib/errors";
 import {
   applyPending,
@@ -16,8 +18,9 @@ import {
   type PendingNode,
   type PendingPair,
 } from "../lib/pending";
+import { applyScope, scopeChoices, scopeKey, scopeOf, setApplyScope, storesIn } from "../lib/apply-scope";
 import { stagedFor } from "../lib/staged";
-import { screenHref } from "../state/screens";
+import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
 import { toast } from "./Toast";
@@ -59,6 +62,12 @@ async function publish(node: PendingNode, tenant: string, store: string): Promis
   };
   await calls[node]();
 }
+
+/** The screens that edit configuration, where the bar is shown even with nothing pending. */
+const CONFIG_SCREENS: readonly ScreenId[] = [
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings",
+  "floor", "stations", "people", "reasonCodes", "inventory", "config",
+];
 
 /** Only a role that may apply sees the bar: owner and admin hold console.config.publish. */
 function mayApply(): boolean {
@@ -109,32 +118,46 @@ export function PendingBar() {
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [outcomes, setOutcomes] = createSignal<PairOutcome[]>([]);
+  // The chain's stores, brands and groups, read once per chain, to resolve a scope to its stores.
+  const [registry] = createResource(
+    () => (tenantId() && mayApply() ? tenantId() : null),
+    // A read that fails leaves the scope at the store in context, rather than failing the bar.
+    async (tenant) => {
+      try {
+        const [stores, brands, groups] = await Promise.all([api.listStores(tenant), api.listBrands(tenant), api.listStoreGroups(tenant)]);
+        return { stores, brands, groups };
+      } catch {
+        return { stores: [], brands: [], groups: [] };
+      }
+    },
+  );
+  const targets = () => storesIn(applyScope(), storeId(), registry()?.stores ?? [], registry()?.groups ?? []);
+  const nameOf = (id: string) => registry()?.stores.find((row) => row.store_id === id)?.name ?? storeName();
 
   const check = async () => {
     const tenant = tenantId();
-    const store = storeId();
-    if (!tenant || !store || !mayApply()) {
+    const asked = scopeKey(applyScope()) + storeId();
+    if (!tenant || !mayApply()) {
       setPairs([]);
       return;
     }
-    const found = await findPending([store], async (node, at) => {
+    const found = await findPending(targets(), async (node, at) => {
       if (STAGED.includes(node)) {
         const args = stagedArgs(node, at);
-        if (args === undefined) {
-          // A form-driven node nobody has open is not known to differ: it is not counted.
-          return { unchanged: true, diff: null };
-        }
-        return api.previewNode(tenant, at, node, args);
+        // A form-driven node nobody has open is not known to differ: it is not counted.
+        return args === undefined ? { unchanged: true, diff: null } : api.previewNode(tenant, at, node, args);
       }
       return api.previewNode(tenant, at, node);
     });
-    // A store switched mid-check answers for the old store; only the newest context may write.
-    if (tenantId() === tenant && storeId() === store) {
+    // A scope or store switched mid-check answers for the old one; only the newest may write.
+    if (tenantId() === tenant && scopeKey(applyScope()) + storeId() === asked) {
       setPairs(found);
     }
   };
-  // Re-checked when the store or the screen changes: a screen left is usually a change saved.
-  createEffect(on([tenantId, storeId, () => location.pathname, () => actingAdmin()?.role], () => void check()));
+  // Re-checked when the scope, the store or the screen changes: a screen left is usually a change saved.
+  createEffect(
+    on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role], () => void check()),
+  );
   useFormChecks(check, pairs);
 
   const applyAll = async () => {
@@ -150,30 +173,14 @@ export function PendingBar() {
       setOpen(false);
     }
   };
-
+  const onConfigScreen = () => CONFIG_SCREENS.includes(screenIdAtPath(screenPathOf(location.pathname)) as ScreenId);
 
   return (
-    <Show when={pairs().length > 0}>
-      <div
-        role="status"
-        data-testid="pending-bar"
-        class="flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line bg-surface-raised px-4 text-sm md:px-6"
-      >
-        <span class="text-ink">
-          <span aria-hidden="true" class="text-danger">● </span>
-          {t("pending.count", { count: pairs().length, store: storeName() })}
-        </span>
-        <button type="button" class="text-accent underline" onClick={() => setOpen(true)}>
-          {t("pending.review")}
-        </button>
-        {/* The bar does not carry the menu: nothing records which menu a store runs (ADR-0262). */}
-        <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
-          {t("pending.menuElsewhere")}
-        </a>
-      </div>
+    <Show when={mayApply() && tenantId() && (pairs().length > 0 || onConfigScreen())}>
+      <BarRow count={pairs().length} onReview={() => setOpen(true)} registry={registry()} />
       <Drawer
         open={open()}
-        title={t("pending.title", { store: storeName() })}
+        title={t("pending.title")}
         closeLabel={t("action.close")}
         onClose={() => setOpen(false)}
         footer={
@@ -193,7 +200,7 @@ export function PendingBar() {
             {(pair) => (
               <li class="rounded-token border border-line p-2 text-sm">
                 <span class="font-medium text-ink">{t(NODE_NAME[pair.node])}</span>
-                <span class="text-ink-muted"> · {t("pending.fields", { count: pair.fields })}</span>
+                <span class="text-ink-muted"> · {nameOf(pair.storeId)} · {t("pending.fields", { count: pair.fields })}</span>
                 <Show when={refusalOf(outcomes(), pair)}>
                   {(reason) => (
                     <div class="mt-1">
@@ -207,5 +214,53 @@ export function PendingBar() {
         </ul>
       </Drawer>
     </Show>
+  );
+}
+
+/** One row of fixed height: the scope, what is pending in it, and where the menu is applied. */
+function BarRow(props: {
+  count: number;
+  onReview: () => void;
+  registry: { brands: Brand[]; groups: StoreGroup[] } | undefined;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="pending-bar"
+      class="flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line bg-surface-raised px-4 text-sm md:px-6"
+    >
+      <label class="flex items-center gap-2 text-ink-muted">
+        {t("pending.scope")}
+        <select
+          value={scopeKey(applyScope())}
+          onChange={(event) => setApplyScope(scopeOf(event.currentTarget.value))}
+          class="h-8 rounded-token border border-line bg-surface px-2 text-ink"
+        >
+          <For
+            each={scopeChoices(storeName(), props.registry?.brands ?? [], props.registry?.groups ?? [], {
+              store: (name) => t("pending.scopeStore", { name }),
+              all: t("pending.scopeAll"),
+              brand: (name) => t("pending.scopeBrand", { name }),
+              group: (name) => t("pending.scopeGroup", { name }),
+            })}
+          >
+            {(choice) => <option value={choice.value}>{choice.label}</option>}
+          </For>
+        </select>
+      </label>
+      <Show when={props.count > 0} fallback={<span class="text-ink-muted">{t("pending.none")}</span>}>
+        <span class="text-ink">
+          <span aria-hidden="true" class="text-danger">● </span>
+          {t("pending.count", { count: props.count })}
+        </span>
+        <button type="button" class="text-accent underline" onClick={() => props.onReview()}>
+          {t("pending.review")}
+        </button>
+      </Show>
+      {/* The bar does not carry the menu: nothing records which menu a store runs (ADR-0262). */}
+      <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
+        {t("pending.menuElsewhere")}
+      </a>
+    </div>
   );
 }
