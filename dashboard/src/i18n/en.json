@@ -1696,6 +1696,20 @@
   "notifications.clear": "Clear all",
   "notifications.empty": "No notifications yet.",
   "notifications.open": "Notifications",
+  "openStore.description": "What the chosen store still lacks before it can sell, in the order it must be done. Each step is ✓ or ✗ and opens the screen it is done on. This screen only reads; it changes nothing.",
+  "openStore.done": "Done",
+  "openStore.hint": "A step is ✓ once the store has received what HQ applied for it. Tax and the store's settings come before the menu: a menu applied before its tax reaches a store that cannot close a bill.",
+  "openStore.ready": "Ready to sell at {store}: {done} of {total} steps",
+  "openStore.step.channels": "Channels and payments",
+  "openStore.step.devices": "Devices and activation",
+  "openStore.step.einvoice": "E-invoices",
+  "openStore.step.floor": "Floor and kitchen",
+  "openStore.step.menu": "Menu with prices",
+  "openStore.step.people": "People",
+  "openStore.step.settings": "Store settings and legal entity",
+  "openStore.step.tax": "Tax rates",
+  "openStore.todo": "Not done",
+  "openStore.waitsFor": "Do first: {steps}",
   "ota.canaryBucket": "Canary bucket",
   "ota.canaryBucketHint": "A fixed number from 0 to 99 that holds this store's place in the fleet ramp. Lower numbers update earlier. Fleet stores update once the rollout percent passes their bucket; lab and pilot stores ignore it.",
   "ota.confirmFetch": "Fetch this release into the cloud?",
@@ -3582,5 +3596,6 @@
   "provider.field.commission_bps": "This app's commission (basis points, 100 = 1%), for reconciliation only; bills stay gross",
   "channels.readFailed": "This setting could not be read for this store, so it is not shown here and cannot be published from this card. The other settings on this page are not affected. Reload the page to try again.",
   "channels.vendorsFromIntegrations": "This store's delivery apps are set on the Integrations screen, so vendor policies cannot be published from here: a publish would replace them.",
-  "nav.activity": "Store activity"
+  "nav.activity": "Store activity",
+  "nav.openStore": "Open a store"
 }
