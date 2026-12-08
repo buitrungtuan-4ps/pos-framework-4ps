@@ -132,3 +132,14 @@ export function treeRefusal(details: readonly { readonly reason: string }[]): Tr
   const found = details.find((detail) => (TREE_REFUSALS as readonly string[]).includes(detail.reason));
   return found ? (found.reason as TreeRefusal) : null;
 }
+
+/**
+ * The active area, other than `exceptId`, that already has `name` (trimmed, ignoring case), if any.
+ * Two areas of one name are two places nobody can tell apart on the till (ux-hq #27).
+ */
+export function sameNamedArea(areas: readonly Area[], name: string, exceptId?: string): Area | undefined {
+  const wanted = name.trim().toLocaleLowerCase();
+  return areas.find(
+    (area) => area.status === "active" && area.area_id !== exceptId && area.name.trim().toLocaleLowerCase() === wanted,
+  );
+}
