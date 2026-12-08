@@ -1700,6 +1700,7 @@
   "openStore.description": "What the chosen store still lacks before it can sell, in the order it must be done. Each step is ✓ or ✗ and opens the screen it is done on. This screen only reads; it changes nothing.",
   "openStore.done": "Done",
   "openStore.hint": "A step is ✓ once the store has received what HQ applied for it. Tax and the store's settings come before the menu: a menu applied before its tax reaches a store that cannot close a bill.",
+  "openStore.notApplicable": "Does not apply: the store's country issues no e-invoices",
   "openStore.ready": "Ready to sell at {store}: {done} of {total} steps",
   "openStore.step.channels": "Channels and payments",
   "openStore.step.devices": "Devices and activation",
