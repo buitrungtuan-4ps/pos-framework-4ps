@@ -27,7 +27,6 @@
 "crates/pos-edge/tests/domain_flow.rs" = 2343
 "crates/pos-edge/tests/drawers.rs" = 1543
 "crates/pos-proto/src/fees.rs" = 1317
-"crates/pos-proto/src/menu.rs" = 1224
 
 [functions]
 "crates/adapters/store-postgres/src/alerts.rs::PostgresAlerts::upsert" = { lines = 41, params = 10 }

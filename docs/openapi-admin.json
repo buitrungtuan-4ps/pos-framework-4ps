@@ -29352,6 +29352,10 @@
             "format": "int64",
             "description": "When that version was published (from its ULID's own timestamp, Unix ms), or `null` with it."
           },
+          "menu_id": {
+            "type": "string",
+            "description": "On the `menu` row only: the menu the store's book was compiled from, when the book names one\n([ADR-0267](../../../docs/adr/0267-a-stores-menu-node-names-the-menu-it-was-compiled-from.md)).\nAbsent for a book published before that, and on every other row. A menu's id, not its prices."
+          },
           "node": {
             "type": "string",
             "description": "The node key — `locale`, `tax`, `menu`, `permissions`, and so on."
@@ -33741,7 +33745,7 @@
       },
       "MenuId": {
         "type": "string",
-        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept that never\ncrosses the wire (the compiled [`pos_proto::MenuBook`] has no menu id), so its id is defined here\nbeside the seam rather than in [`pos_proto::ids`], the same way a `BrandId` is."
+        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept: the compiled\n[`pos_proto::MenuBook`] carries its id only as a plain ULID naming where it came from (ADR-0267),\nso its id is defined here beside the seam rather than in [`pos_proto::ids`], the same way a\n`BrandId` is."
       },
       "MenuItemId": {
         "type": "string",
