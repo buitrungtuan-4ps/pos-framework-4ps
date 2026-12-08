@@ -290,6 +290,7 @@ async fn publishing_a_menu_writes_the_compiled_book_onto_the_store_config() {
 
     // The store's effective config now carries the compiled MenuBook on its `menu` node.
     let effective = router
+        .clone()
         .oneshot(get_with_cookie(
             &format!("/admin/stores/{store}/config?tenant_id={tenant}"),
             &cookie,
@@ -304,6 +305,31 @@ async fn publishing_a_menu_writes_the_compiled_book_onto_the_store_config() {
     assert_eq!(entry["menu_item_id"], item_id);
     assert_eq!(entry["unit_price"]["amount_minor"], 150_000);
     assert_eq!(entry["display_name"], "Margherita");
+
+    // The book names the menu it was compiled from, and the node list says so on the `menu` row
+    // alone (ADR-0267), so the console can preview the menu the store runs.
+    assert_eq!(doc["menu"]["menu_id"], menu_id);
+    let nodes = router
+        .oneshot(get_with_cookie(
+            &format!("/admin/stores/{store}/config/nodes?tenant_id={tenant}"),
+            &cookie,
+        ))
+        .await
+        .expect("route config nodes");
+    assert_eq!(nodes.status(), StatusCode::OK);
+    let nodes = json_body(nodes).await;
+    let rows = nodes["nodes"].as_array().expect("the node rows");
+    let menu_row = rows
+        .iter()
+        .find(|row| row["node"] == "menu")
+        .expect("a menu row");
+    assert_eq!(menu_row["menu_id"], menu_id);
+    assert!(
+        rows.iter()
+            .filter(|row| row["node"] != "menu")
+            .all(|row| row.get("menu_id").is_none()),
+        "only the menu row names a menu: {rows:?}"
+    );
 }
 
 /// The half [ADR-0130](../../../../docs/adr/0130-a-course-is-something-the-catalog-names.md) named as

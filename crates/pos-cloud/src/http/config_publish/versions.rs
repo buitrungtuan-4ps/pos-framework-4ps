@@ -56,6 +56,12 @@ struct ConfigNodeView {
     /// When that version was published (from its ULID's own timestamp, Unix ms), or `null` with it.
     #[schema(required = true)]
     at_ms: Option<i64>,
+    /// On the `menu` row only: the menu the store's book was compiled from, when the book names one
+    /// ([ADR-0267](../../../docs/adr/0267-a-stores-menu-node-names-the-menu-it-was-compiled-from.md)).
+    /// Absent for a book published before that, and on every other row. A menu's id, not its prices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    menu_id: Option<String>,
 }
 
 /// The per-node publish state of one store's configuration.
@@ -138,11 +144,17 @@ where
         .map(strip_tree_version)
     {
         Ok(Some(state)) => {
+            let menu_id = state
+                .history
+                .last()
+                .and_then(|version| version.effective.get("menu")?.get("menu_id")?.as_str())
+                .map(str::to_owned);
             let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
             let nodes = tree
                 .published_nodes()
                 .into_iter()
                 .map(|(node, version)| ConfigNodeView {
+                    menu_id: (node == "menu").then(|| menu_id.clone()).flatten(),
                     node,
                     version_id: version.map(|id| id.to_string()),
                     at_ms: version
