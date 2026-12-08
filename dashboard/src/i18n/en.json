@@ -3221,6 +3221,7 @@
   "designer.action.sales_table_release": "Release a table",
   "designer.action.sales_table_clean": "Mark a table clean",
   "designer.action.sales_order_transfer": "Move a table",
+  "designer.action.sales_recipient_set": "Write a delivery order's recipient",
   "designer.action.sales_ticket_bump": "Bump a ticket",
   "designer.action.billing_bill_open": "Open the bill",
   "designer.action.billing_check_print": "Print the check",

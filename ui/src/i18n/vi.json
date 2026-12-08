@@ -372,6 +372,7 @@
   "flow.act.sales_table_release": "trả bàn",
   "flow.act.sales_table_clean": "đánh dấu bàn đã dọn",
   "flow.act.sales_order_transfer": "chuyển bàn",
+  "flow.act.sales_recipient_set": "ghi người nhận",
   "flow.act.sales_ticket_bump": "hoàn tất phiếu",
   "flow.act.billing_bill_open": "mở hóa đơn",
   "flow.act.billing_check_print": "in phiếu tạm tính",

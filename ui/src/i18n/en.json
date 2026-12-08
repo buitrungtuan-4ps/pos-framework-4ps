@@ -372,6 +372,7 @@
   "flow.act.sales_table_release": "release a table",
   "flow.act.sales_table_clean": "mark a table clean",
   "flow.act.sales_order_transfer": "move a table",
+  "flow.act.sales_recipient_set": "write the recipient",
   "flow.act.sales_ticket_bump": "bump a ticket",
   "flow.act.billing_bill_open": "open the bill",
   "flow.act.billing_check_print": "print the check",

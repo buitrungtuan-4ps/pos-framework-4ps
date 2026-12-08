@@ -3221,6 +3221,7 @@
   "designer.action.sales_table_release": "Trả bàn",
   "designer.action.sales_table_clean": "Đánh dấu bàn đã dọn",
   "designer.action.sales_order_transfer": "Chuyển bàn",
+  "designer.action.sales_recipient_set": "Ghi người nhận đơn giao hàng",
   "designer.action.sales_ticket_bump": "Hoàn tất phiếu",
   "designer.action.billing_bill_open": "Mở hóa đơn",
   "designer.action.billing_check_print": "In phiếu tạm tính",
