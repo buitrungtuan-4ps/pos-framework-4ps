@@ -5481,6 +5481,13 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await page.locator('[data-step="readX"]').click();
     await expect(page.locator('[data-outcome="x-figures"]')).toBeVisible();
     await expect(page.locator('[data-outcome="x-expected"]')).toHaveText("100,000₫");
+    // At a glance, as the console's X/Z: sales, cash, card, voids and discounts; the rest under
+    // "Details", closed until asked for (ux-store #18).
+    const headline = page.locator('[data-outcome="x-headline"] dt');
+    await expect(headline).toHaveText(["Sales", "Cash", "Card", "Voids", "Discounts", "Expected in drawer"]);
+    await expect(page.locator('[data-outcome="x-details"] dl')).toBeHidden();
+    await page.locator('[data-outcome="x-details"] summary').click();
+    await expect(page.locator('[data-outcome="x-details"] dl dt').first()).toHaveText("Bills");
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The cash in and out keypad shows at once (UX-14).
