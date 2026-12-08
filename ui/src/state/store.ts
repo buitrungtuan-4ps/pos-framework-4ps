@@ -1395,6 +1395,8 @@ export function tenderAccepted(method: string): boolean {
 // before a store could choose, and the dining room, for a store whose walk-ins are eaten in.
 export const TAKEAWAY = "SALES_CHANNEL_TAKEAWAY";
 export const DINE_IN = "SALES_CHANNEL_DINE_IN";
+// A delivery order the counter opens, where the store offers a delivery order type (ADR-0260).
+export const DELIVERY = "SALES_CHANNEL_DELIVERY";
 
 // What a store may set its walk-ins to (ADR-0160 decision 2).
 const WALK_IN_CHANNELS: readonly string[] = [

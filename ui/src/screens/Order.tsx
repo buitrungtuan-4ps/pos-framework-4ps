@@ -837,14 +837,10 @@ export function Order() {
                       row's own `line-added` marks every line whatever its state, so it cannot say
                       which of them the kitchen has not been told about — and a fire-by-course that
                       sent the whole order would look identical through it. */}
-                  <span class="text-sm text-ink-muted" data-outcome="line-unsent">
-                    {t("order.unsent")}
-                  </span>
+                  <span class="text-sm text-ink-muted" data-outcome="line-unsent">{t("order.unsent")}</span>
                 </Show>
                 <Show when={line.state === "ORDER_LINE_STATE_FIRED"}>
-                  <span class="text-sm text-ok" data-outcome="line-fired">
-                    {t("order.fired")}
-                  </span>
+                  <span class="text-sm text-ok" data-outcome="line-fired">{t("order.fired")}</span>
                 </Show>
                 {/* A new price before the bill opens (ADR-0219), its own control and panel. */}
                 <RepriceLine line={line} billOpen={openBillsFor(key()).length > 0} />
