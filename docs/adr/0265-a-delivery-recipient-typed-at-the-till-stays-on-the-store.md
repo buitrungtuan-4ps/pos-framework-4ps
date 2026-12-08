@@ -1,6 +1,6 @@
 # ADR-0265 — A delivery recipient typed at the till stays on the store, off until confirmed
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
+**Status** Accepted 2026-12-08 as design; production enablement awaits the owner's DPIA and legal confirmation · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
 ("Máy bán hàng theo vai trò") · Extends [ADR-0107](0107-the-buyer-is-a-subject.md) and
 [ADR-0206](0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) · Relates
 to [ADR-0035](0035-retention-and-pii-masking.md),
