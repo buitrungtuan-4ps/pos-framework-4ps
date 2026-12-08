@@ -401,9 +401,13 @@ keeping the last-known-good if a version is rejected
 
 Author in that order. Items before Menus (a menu places items that must exist), and tax classes
 before items (an item names one). A tenant the console creates already has six roles in **People**
-to assign — owner, manager, supervisor, cashier, server and cook, named in the language the console
-was shown in — each granting what the permission catalogue's defaults say; rename, change or archive
-them there ([ADR-0158](../adr/0158-the-till-enforces-each-persons-own-permissions.md)). **Store groups** publishes one node to a whole set of shops at
+to assign — owner (HQ), manager (Quản lý cửa hàng), supervisor, cashier, server and cook, named in
+the language the console was shown in — each granting what the permission catalogue's defaults say;
+rename, change or archive them there ([ADR-0158](../adr/0158-the-till-enforces-each-persons-own-permissions.md)).
+An older tenant adds the ones it lacks with **Thêm vai trò mẫu** on the same screen
+([ADR-0266](../adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)).
+A store the wizard creates checks each person's own permissions from the start, so assign every
+person a role before the store opens. **Store groups** publishes one node to a whole set of shops at
 once ([ADR-0122](../adr/0122-a-store-group-is-a-delivery-cohort.md)), which is how the second and later
 stores of a brand skip most of this step. People work the same way: someone assigned in **People** to
 every store is on a new store's roster from its first people publish, and someone assigned to a store
