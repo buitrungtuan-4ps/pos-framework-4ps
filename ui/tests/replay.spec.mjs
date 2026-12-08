@@ -5500,6 +5500,13 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await page.locator('[data-step="readX"]').click();
     await expect(page.locator('[data-outcome="x-figures"]')).toBeVisible();
     await expect(page.locator('[data-outcome="x-expected"]')).toHaveText("100,000₫");
+    // At a glance, as the console's X/Z: sales, cash, card, voids and discounts; the rest under
+    // "Details", closed until asked for (ux-store #18).
+    const headline = page.locator('[data-outcome="x-headline"] dt');
+    await expect(headline).toHaveText(["Sales", "Cash", "Card", "Voids", "Discounts", "Expected in drawer"]);
+    await expect(page.locator('[data-outcome="x-details"] dl')).toBeHidden();
+    await page.locator('[data-outcome="x-details"] summary').click();
+    await expect(page.locator('[data-outcome="x-details"] dl dt').first()).toHaveText("Bills");
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The cash in and out keypad shows at once (UX-14).
@@ -5751,6 +5758,23 @@ async function destinations(page) {
 // the bill, and opens the drawer alone. With a manager's approval they void a bill, and they go above
 // a discount ceiling, but they hold no discount itself. They also move guests "with approval", which
 // no act takes, so it lets them do nothing.
+// A cook's bar is the kitchen and the pass, and a cook lands on the kitchen (ux-store #1, UX Phase 3):
+// the bar keys on what a person may do, never on a role's name.
+test("a cook signs in to the kitchen, and the bar offers the kitchen and the pass only", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await aSessionThatSays(page, true, () => ["sales.ticket.bump", "sales.item.mark_unavailable"], []);
+    await pair(page, edge);
+    await page.locator("#signin-code").fill(edge.staffCode);
+    await page.locator("#signin-pin").fill(edge.staffPin);
+    await page.locator('[data-step="submit"]').click();
+    await page.waitForURL((url) => url.pathname === "/kds");
+    await expect.poll(() => destinations(page)).toEqual(["/kds", "/expo"]);
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a store that enforces each person's own permissions hides what they may not do", async ({
   page,
 }) => {
@@ -5771,8 +5795,9 @@ test("a store that enforces each person's own permissions hides what they may no
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
     await signIn(page, edge);
-    // A paired device is not offered Pairing again (UX Phase 1, ux-store #20).
-    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift"]);
+    // A paired device is not offered Pairing again (UX Phase 1, ux-store #20). Today is for whoever
+    // takes payments or acts on the day's bills (UX Phase 3), and this person does neither.
+    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/shift"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
     // Void follows the line: a cancel before the kitchen has it, `sales.line.void_fired` after.
@@ -6756,7 +6781,9 @@ test("every till's drawer is listed only for a person who may act on another til
 }) => {
   const edge = await startEdge("drawers");
   try {
-    const granted = ["cash.shift.open", "cash.shift.close", "admin.device.manage"];
+    // A cashier takes orders too, so they sign in on the floor (UX Phase 3: a person who may do
+    // nothing there lands on their first screen instead).
+    const granted = ["cash.shift.open", "cash.shift.close", "admin.device.manage", "sales.line.add"];
     const withApproval = [];
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
