@@ -10490,6 +10490,7 @@
         "description": "The cloud link and the outbox, as a device draws them.",
         "required": [
           "outbox_depth",
+          "outbox_bills",
           "outbox_planned_depth",
           "outbox_level",
           "cloud_link",
@@ -10523,6 +10524,12 @@
           "last_sync_time": {
             "$ref": "#/components/schemas/Timestamp",
             "description": "When the outbox drain last reached the cloud; absent if it has not since the edge started."
+          },
+          "outbox_bills": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the settled bills (`billing.bill.settled`): what the till says as \"N hóa đơn chờ\ngửi\" ([ADR-0264](../../../../docs/adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)).",
+            "minimum": 0
           },
           "outbox_depth": {
             "type": "integer",

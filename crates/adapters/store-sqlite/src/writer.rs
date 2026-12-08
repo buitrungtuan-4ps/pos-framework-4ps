@@ -254,6 +254,8 @@ pub(crate) enum Command {
     /// How many undelivered events a store has.
     OutboxDepth {
         store_id: StoreId,
+        /// Only events of this type, where one is named (ADR-0264).
+        event_type: Option<pos_proto::events::EventType>,
         reply: oneshot::Sender<Result<u64, PortError>>,
     },
     /// The config version a store currently runs.
@@ -566,8 +568,12 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             } => {
                 let _ = reply.send(acknowledge(&conn, store_id, through));
             }
-            Command::OutboxDepth { store_id, reply } => {
-                let _ = reply.send(outbox_depth(&conn, store_id));
+            Command::OutboxDepth {
+                store_id,
+                event_type,
+                reply,
+            } => {
+                let _ = reply.send(crate::outbox_count::depth(&conn, store_id, event_type));
             }
             Command::Current { store_id, reply } => {
                 let _ = reply.send(snapshot(&conn, "config_current", store_id));
@@ -788,7 +794,7 @@ fn run_registry(conn: &mut Connection, command: RegistryCommand) {
 }
 
 /// An unexpected SQLite failure, its detail kept on the (redacted) source rather than the message.
-fn db_error(port: PortName, error: rusqlite::Error) -> PortError {
+pub(crate) fn db_error(port: PortName, error: rusqlite::Error) -> PortError {
     PortError::internal(port, "sqlite operation failed").with_source(error)
 }
 
@@ -1230,9 +1236,10 @@ fn write_events(
             // for a while, and refusing its next sale would turn a cloud outage into a closed shop
             // (ADR-0137). The outbox is bounded by the disk, like the log it copies, and the edge
             // warns long before either fills.
+            // The type beside the envelope, so a count of one type is an index range (ADR-0264).
             tx.execute(
-                "INSERT INTO outbox (store_id, envelope) VALUES (?1, ?2)",
-                params![store_id, json],
+                "INSERT INTO outbox (store_id, envelope, event_type) VALUES (?1, ?2, ?3)",
+                params![store_id, json, envelope.event_type.as_str()],
             )
             .map_err(|error| db_error(port, error))?;
         }
@@ -1485,18 +1492,6 @@ fn acknowledge(
         )
         .map_err(|error| db_error(port, error))?;
     Ok(u64::try_from(removed).unwrap_or(u64::MAX))
-}
-
-fn outbox_depth(conn: &Connection, store_id: StoreId) -> Result<u64, PortError> {
-    let port = PortName::EventStore;
-    let depth: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM outbox WHERE store_id = ?1",
-            params![store_id.to_string()],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_error(port, error))?;
-    Ok(u64::try_from(depth).unwrap_or(u64::MAX))
 }
 
 /// Raises the store's receipt counter so the next number it hands out is at least `floor + 1`, and

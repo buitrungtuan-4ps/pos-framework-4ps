@@ -9030,3 +9030,32 @@ test("new order offers the store's order types at once, with the source folded u
     await edge.stop();
   }
 });
+
+// What waits to be sent is counted in bills, not events (ADR-0264, ux-store #19). The edge's answer
+// is substituted for an offline store with three bills among its waiting events, then for one with
+// events and no bill, which says only that it is sending.
+test("the status bar counts the bills waiting to be sent, never events", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    let bills = 3;
+    await page.route("**/api/sync", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...body, cloud_link: "CLOUD_LINK_OFFLINE", outbox_depth: 37, outbox_bills: bills },
+      });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    // The bar reads the cloud link as it is drawn, and a read before sign-in is refused.
+    await page.reload();
+    const waiting = page.locator('[data-outcome="cloud-waiting"]');
+    await expect(waiting).toHaveText("· 3 bills waiting to send");
+    bills = 0;
+    await page.reload();
+    await expect(waiting).toHaveText("· Sending…");
+  } finally {
+    await edge.stop();
+  }
+});
