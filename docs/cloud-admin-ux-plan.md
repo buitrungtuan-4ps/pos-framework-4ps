@@ -1228,7 +1228,9 @@ expensive failure:
 
 Six entries is the ceiling now, where the largest was eleven, and `tests/nav-groups.test.ts` holds
 both that and the arithmetic: every screen filed exactly once, and `newStore` — reached through
-Stores, not the sidebar — the only screen deliberately unfiled.
+Stores, not the sidebar — the only screen deliberately unfiled. (UX Phase 2 regrouped the nav by
+what HQ does and added `OPENED_FROM`, the screens opened from another one: see
+[`ui-ux.md`](ui-ux.md) §5.)
 
 One consequence worth naming: on `/stores/new` no group is open, because the wizard is in no group.
 That is the honest answer rather than a bug — no nav entry corresponds to the wizard, so marking one

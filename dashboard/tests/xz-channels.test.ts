@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { XzReport } from "../src/api/schemas";
 import { tenderSplit } from "../src/screens/reports/XzCash";
-import { channelName, groupLines, orderTypeName } from "../src/screens/reports/XzChannels";
+import { baseKindName, channelName, groupLines, orderTypeName } from "../src/screens/reports/XzChannels";
 
 const GRAB = "01J0000000000000000000GRAB";
 const CAPICHI = "01J0000000000000000000CAP1";
@@ -103,9 +103,33 @@ describe("the X/Z names the store's own types and sources", () => {
     source_names: { SALE_SOURCE_HOTLINE: { en: "Hotline", vi: "Tổng đài" } },
   } as unknown as XzReport;
   it("uses the store's names, else its own", () => {
-    const line = { source: "SALE_SOURCE_HOTLINE", order_type: "ORDER_TYPE_PICKUP", bills: 1, sales: 70_000 };
+    const line = { source: "SALE_SOURCE_HOTLINE", order_type: "ORDER_TYPE_PICKUP", base_order_type: "ORDER_TYPE_TAKEAWAY", bills: 1, sales: 70_000 };
     expect(channelName(named, line)).toBe("Hotline");
     expect(orderTypeName("ORDER_TYPE_PICKUP", named)).toBe("Pick-up");
     expect(orderTypeName("ORDER_TYPE_TAKEAWAY", named)).toBe(orderTypeName("ORDER_TYPE_TAKEAWAY"));
+  });
+});
+
+// ADR-0261 decision 2: the lines grouped by base kind, a published type under its base, sum to the
+// bills and sales beside them; a day stored before the base kind groups a built-in under itself.
+describe("the X/Z by base kind", () => {
+  const lines = [
+    { source: "SALE_SOURCE_POS", order_type: "ORDER_TYPE_TAKEAWAY", base_order_type: "ORDER_TYPE_TAKEAWAY", bills: 2, sales: 210_000 },
+    { source: "SALE_SOURCE_HOTLINE", order_type: "ORDER_TYPE_PICKUP", base_order_type: "ORDER_TYPE_TAKEAWAY", bills: 1, sales: 195_000 },
+    { source: "SALE_SOURCE_POS", order_type: "ORDER_TYPE_DRIVE_THROUGH", base_order_type: "ORDER_TYPE_TAKEAWAY", bills: 1, sales: 120_000 },
+    { source: "SALE_SOURCE_POS", order_type: "ORDER_TYPE_DINE_IN", base_order_type: "ORDER_TYPE_DINE_IN", bills: 1, sales: 90_000 },
+    { source: "SALE_SOURCE_POS", order_type: "ORDER_TYPE_DELIVERY", base_order_type: "", bills: 1, sales: 60_000 },
+    { source: "SALE_SOURCE_POS", order_type: "ORDER_TYPE_CATERING", base_order_type: "", bills: 1, sales: 590_000 },
+  ];
+  it("sums each base kind's lines, to the day's bills and sales", () => {
+    const rows = groupLines(lines, (line) => baseKindName(line));
+    expect(rows).toEqual([
+      ["Take-away", 4, 525_000],
+      ["Dine-in", 1, 90_000],
+      ["Delivery", 1, 60_000],
+      ["Type not recorded", 1, 590_000],
+    ]);
+    const sum = (index: 1 | 2) => rows.reduce((total, row) => total + row[index], 0);
+    expect([sum(1), sum(2)]).toEqual([7, 1_265_000]);
   });
 });

@@ -90,14 +90,17 @@ describe("the wizard's closing step", () => {
   it("says nothing about drawers where the new-store values gave none", () => {
     mountNextSteps(STORE, ["shift.no_shift_selling"]);
     expect(screen.queryByText(DRAWERS)).toBeNull();
-    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
     cleanup();
     mountNextSteps();
     expect(screen.queryByText(DRAWERS)).toBeNull();
   });
 
-  it("offers both steps and nothing else, so neither is the one an operator misses", () => {
+  it("offers both steps and the technician's page, and nothing else", () => {
+    // Since UX Phase 2 the key and the setup files are on their own page, linked here last.
     mountNextSteps();
-    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
+    const technician = screen.getByRole("link", { name: /For the technician/ });
+    expect(technician.getAttribute("href")).toBe(`/t/${TENANT}/stores/technician?store=${STORE}`);
   });
 });

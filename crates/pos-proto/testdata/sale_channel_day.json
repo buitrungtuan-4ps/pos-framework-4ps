@@ -1,5 +1,5 @@
 {
- "_about": "One fake store day folded by both the till's X (pos-edge-app) and the console's rollup (pos-cloud-reports); each side's test asserts `expected` (ADR-0259, ADR-0260: recorded order types and sources, and a malformed type token that reads as derived). Fake data only.",
+ "_about": "One fake store day folded by both the till's X (pos-edge-app) and the console's rollup (pos-cloud-reports); each side's test asserts `expected` (ADR-0259, ADR-0260: recorded order types and sources, and a malformed type token that reads as derived; ADR-0261: each line's base kind, and the lines summed by it). Fake data only.",
  "store_id": "000000000000000000000001Z3",
  "shift_id": "000000000000000000000001FH",
  "events": [
@@ -52,14 +52,15 @@
   "by_app_tender": {"00000000000000000000000351": 120000, "000000000000000000000001NB": 188000},
   "by_tender": {"PAYMENT_METHOD_CARD": 145000, "PAYMENT_METHOD_CASH": 460000, "PAYMENT_METHOD_VENDOR": 308000},
   "by_channel": [
-   {"source": "SALE_SOURCE_APP", "order_type": "ORDER_TYPE_DELIVERY", "bills": 1, "sales": 188000, "vendor_id": "000000000000000000000001NB"},
-   {"source": "SALE_SOURCE_APP", "order_type": "ORDER_TYPE_DELIVERY", "bills": 1, "sales": 120000, "vendor_id": "00000000000000000000000351"},
-   {"source": "SALE_SOURCE_HOTLINE", "order_type": "ORDER_TYPE_PICKUP", "bills": 1, "sales": 70000},
-   {"source": "SALE_SOURCE_KIOSK", "order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 55000},
-   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 200000},
-   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_TAKEAWAY", "bills": 2, "sales": 120000},
-   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_UNSPECIFIED", "bills": 1, "sales": 10000},
-   {"source": "SALE_SOURCE_QR", "order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 150000}
-  ]
+   {"source": "SALE_SOURCE_APP", "order_type": "ORDER_TYPE_DELIVERY", "base_order_type": "ORDER_TYPE_DELIVERY", "bills": 1, "sales": 188000, "vendor_id": "000000000000000000000001NB"},
+   {"source": "SALE_SOURCE_APP", "order_type": "ORDER_TYPE_DELIVERY", "base_order_type": "ORDER_TYPE_DELIVERY", "bills": 1, "sales": 120000, "vendor_id": "00000000000000000000000351"},
+   {"source": "SALE_SOURCE_HOTLINE", "order_type": "ORDER_TYPE_PICKUP", "base_order_type": "ORDER_TYPE_TAKEAWAY", "bills": 1, "sales": 70000},
+   {"source": "SALE_SOURCE_KIOSK", "order_type": "ORDER_TYPE_DINE_IN", "base_order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 55000},
+   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_DINE_IN", "base_order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 200000},
+   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_TAKEAWAY", "base_order_type": "ORDER_TYPE_TAKEAWAY", "bills": 2, "sales": 120000},
+   {"source": "SALE_SOURCE_POS", "order_type": "ORDER_TYPE_UNSPECIFIED", "base_order_type": "ORDER_TYPE_UNSPECIFIED", "bills": 1, "sales": 10000},
+   {"source": "SALE_SOURCE_QR", "order_type": "ORDER_TYPE_DINE_IN", "base_order_type": "ORDER_TYPE_DINE_IN", "bills": 1, "sales": 150000}
+  ],
+  "by_base_order_type": {"ORDER_TYPE_DELIVERY": {"bills": 2, "sales": 308000}, "ORDER_TYPE_DINE_IN": {"bills": 3, "sales": 405000}, "ORDER_TYPE_TAKEAWAY": {"bills": 3, "sales": 190000}, "ORDER_TYPE_UNSPECIFIED": {"bills": 1, "sales": 10000}}
  }
 }

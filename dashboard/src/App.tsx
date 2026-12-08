@@ -184,6 +184,15 @@ const GatewayEndpoints = lazy(() =>
 const CustomData = lazy(() =>
   import("./screens/CustomData").then((module) => ({ default: module.CustomData })),
 );
+const Activity = lazy(() =>
+  import("./screens/Activity").then((module) => ({ default: module.Activity })),
+);
+const OpenStore = lazy(() =>
+  import("./screens/OpenStore").then((module) => ({ default: module.OpenStore })),
+);
+const StoreTechnician = lazy(() =>
+  import("./screens/StoreTechnician").then((module) => ({ default: module.StoreTechnician })),
+);
 
 
 // The authenticated area: render the nav Shell around the matched child route, or bounce to login.
@@ -241,6 +250,9 @@ const COMPONENTS: Record<ScreenId, Component> = {
   mySessions: MySessions,
   mySecurity: MySecurity,
   customData: CustomData,
+  activity: Activity,
+  openStore: OpenStore,
+  storeTechnician: StoreTechnician,
 };
 
 const TENANT_SCOPED = (Object.keys(SCREENS) as ScreenId[]).filter(

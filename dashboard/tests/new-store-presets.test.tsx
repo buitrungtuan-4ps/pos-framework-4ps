@@ -38,6 +38,8 @@ const applySettingPresets = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
+    listStores: () => Promise.resolve([{ store_id: "01SRCSTOREAAAAAAAAAAAAAAAA", name: "Bến Thành (demo)", status: "active" }]),
+    listCountries: () => Promise.resolve([]),
     createStore: (...args: unknown[]) => createStore(...args),
     applySettingPresets: (...args: unknown[]) => applySettingPresets(...args),
   },
@@ -62,7 +64,7 @@ function mountWizard() {
 /** Names the store and presses Next, which is what creates it. */
 function createTheStore() {
   fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: CREATED.name } });
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create the store" }));
 }
 
 describe("a store the wizard creates", () => {
@@ -105,9 +107,12 @@ describe("a store the wizard creates", () => {
         "The store is created, but its new-store settings could not be applied: the settings store is unreachable",
       ),
     ).toBeTruthy();
-    // Not undone and not held: the wizard is on the key step for the store it made.
+    // Not undone and not held: the wizard is on its closing step for the store it made, whose
+    // technician's page (the key and the files, UX Phase 2) is linked for that store.
     expect(screen.getByText("Store created.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Issue API key" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /For the technician/ }).getAttribute("href"),
+    ).toBe(`/t/${TENANT.id}/stores/technician?store=${CREATED.store_id}`);
     expect(createStore).toHaveBeenCalledTimes(1);
     // The link carries the new store, not the one that was in context.
     const retry = screen.getByRole("link", { name: "Open Shared settings for this store" });

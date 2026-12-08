@@ -42,6 +42,11 @@ pub struct ChannelLine {
     pub order_type_names: BTreeMap<String, DisplayName>,
     /// What it calls the line's source, by language, as `order_type_names`.
     pub source_names: BTreeMap<String, DisplayName>,
+    /// What it calls the line's base kind (`channel.base_order_type`, a built-in), by language, as
+    /// `order_type_names`: the X's "by base kind" groups read it
+    /// ([ADR-0261](../../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 2).
+    pub base_order_type_names: BTreeMap<String, DisplayName>,
     /// How many bills.
     pub bills: u32,
     /// What they came to.

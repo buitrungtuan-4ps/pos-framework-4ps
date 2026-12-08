@@ -27,7 +27,7 @@
     "max-lines-per-function": 108
   },
   "src/components/Shell.tsx": {
-    "max-lines-per-function": 229
+    "max-lines-per-function": 182
   },
   "src/components/Toast.tsx": {
     "max-lines-per-function": 101
@@ -43,7 +43,7 @@
     "max-lines-per-function": 427
   },
   "src/screens/Activation.tsx": {
-    "max-lines-per-function": 350
+    "max-lines-per-function": 343
   },
   "src/screens/Admins.tsx": {
     "max-lines-per-function": 316
@@ -55,7 +55,7 @@
     "max-lines-per-function": 220
   },
   "src/screens/Audit.tsx": {
-    "max-lines-per-function": 172
+    "max-lines-per-function": 171
   },
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 752
@@ -101,7 +101,7 @@
     "max-lines-per-function": 144
   },
   "src/screens/NewStore.tsx": {
-    "max-lines-per-function": 273
+    "max-lines-per-function": 152
   },
   "src/screens/Ota.tsx": {
     "max-lines-per-function": 559
@@ -120,7 +120,7 @@
     "max-lines-per-function": 450
   },
   "src/screens/Reports.tsx": {
-    "max-lines-per-function": 477
+    "max-lines-per-function": 164
   },
   "src/screens/Settings.tsx": {
     "max-lines-per-function": 804
@@ -135,7 +135,7 @@
     "max-lines-per-function": 283
   },
   "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 431
+    "max-lines-per-function": 416
   },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 696
@@ -153,7 +153,7 @@
     "max-lines-per-function": 196
   },
   "src/screens/catalog/Items.tsx": {
-    "max-lines-per-function": 548
+    "max-lines-per-function": 543
   },
   "src/screens/catalog/Menus.tsx": {
     "max-lines": 1007,

@@ -43,10 +43,10 @@ import {
   FormPanel,
   PublishBar,
   RowActions,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { technicalColumn } from "../components/technical-column";
 
 /** The action tokens mapped to their labels, so the picker names the act rather than the token. */
 const ACTION_LABEL: Record<ReasonAction, MessageKey> = {
@@ -261,13 +261,7 @@ export function ReasonCodes() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("reasonCodes.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id, t("reasonCodes.id")),
   ];
 
   return (

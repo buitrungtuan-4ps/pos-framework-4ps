@@ -91,6 +91,14 @@ struct ChannelLineResponse {
     /// What the store calls the source, by language; absent where it names it not.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     source_names: BTreeMap<String, DisplayName>,
+    /// The base kind they were served as, which the X groups by: `ORDER_TYPE_DINE_IN`,
+    /// `_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED` where the order did not say
+    /// ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 2).
+    base_order_type: String,
+    /// What the store calls that base kind, by language; absent where it names it not.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    base_order_type_names: BTreeMap<String, DisplayName>,
     bill_count: u32,
     sales_amount: Money,
 }
@@ -171,6 +179,8 @@ impl From<&XFigures> for XFiguresResponse {
                     order_type: line.channel.order_type.as_str().to_owned(),
                     order_type_names: line.order_type_names.clone(),
                     source_names: line.source_names.clone(),
+                    base_order_type: line.channel.base_order_type.as_str().to_owned(),
+                    base_order_type_names: line.base_order_type_names.clone(),
                     bill_count: line.bills,
                     sales_amount: line.sales,
                 })

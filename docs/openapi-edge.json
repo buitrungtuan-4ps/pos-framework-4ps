@@ -6151,10 +6151,25 @@
         "required": [
           "source",
           "order_type",
+          "base_order_type",
           "bill_count",
           "sales_amount"
         ],
         "properties": {
+          "base_order_type": {
+            "type": "string",
+            "description": "The base kind they were served as, which the X groups by: `ORDER_TYPE_DINE_IN`,\n`_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED` where the order did not say\n([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)\ndecision 2)."
+          },
+          "base_order_type_names": {
+            "type": "object",
+            "description": "What the store calls that base kind, by language; absent where it names it not.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DisplayName"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "bill_count": {
             "type": "integer",
             "format": "int32",

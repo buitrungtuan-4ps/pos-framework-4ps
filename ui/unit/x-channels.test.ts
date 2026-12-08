@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { XFigures } from "../src/api/schemas";
-import { channelName, groupChannels, orderTypeName, tenderRows } from "../src/lib/x-channels";
+import { baseKindName, channelName, groupChannels, orderTypeName, tenderRows } from "../src/lib/x-channels";
 
 const vnd = (amount_minor: number) => ({ currency_code: "VND", amount_minor });
 const GRAB = "01J0000000000000000000GRAB";
@@ -70,5 +70,35 @@ describe("the till's X by channel and order type", () => {
       ["Take-away", 1, vnd(90_000)],
     ]);
     expect(orderTypeName("ORDER_TYPE_FROM_THE_FUTURE")).toBe("Type not recorded");
+  });
+});
+
+// ADR-0261 decision 2: the edge's lines by base kind, a published type under its base, named by the
+// store's name for the built-in where it gave one; the groups sum to the X's bills and sales.
+describe("the till's X by base kind", () => {
+  const line = (order_type: string, base_order_type: string, bills: number, sales: number) =>
+    ({
+      source: "SALE_SOURCE_POS",
+      order_type,
+      base_order_type,
+      bill_count: bills,
+      sales_amount: vnd(sales),
+    }) as unknown as XFigures["channels"][number];
+  it("sums Mang về, Tự đến lấy and Mua qua xe into one take-away group", () => {
+    const lines = [
+      line("ORDER_TYPE_TAKEAWAY", "ORDER_TYPE_TAKEAWAY", 1, 90_000),
+      line("ORDER_TYPE_PICKUP", "ORDER_TYPE_TAKEAWAY", 1, 195_000),
+      line("ORDER_TYPE_DRIVE_THROUGH", "ORDER_TYPE_TAKEAWAY", 2, 240_000),
+      line("ORDER_TYPE_DINE_IN", "ORDER_TYPE_DINE_IN", 1, 200_000),
+    ];
+    const rows = groupChannels(lines, baseKindName);
+    expect(rows).toEqual([
+      ["Take-away", 4, vnd(525_000)],
+      ["Dine-in", 1, vnd(200_000)],
+    ]);
+    const named = lines.map((each) =>
+      each.base_order_type === "ORDER_TYPE_TAKEAWAY" ? { ...each, base_order_type_names: { en: "To go" } } : each,
+    );
+    expect(groupChannels(named, baseKindName)[0]).toEqual(["To go", 4, vnd(525_000)]);
   });
 });

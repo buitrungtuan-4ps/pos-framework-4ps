@@ -413,6 +413,9 @@ export const SCREENS = {
   mySessions: { path: "/my-sessions", key: "nav.mySessions", tenantScoped: false, icon: "monitor-check" },
   mySecurity: { path: "/my-security", key: "nav.mySecurity", tenantScoped: false, icon: "shield-check" },
   customData: { path: "/custom-data", key: "nav.customData", scope: "store", tenantScoped: true, icon: "clipboard-list" },
+  activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
+  openStore: { path: "/open-store", key: "nav.openStore", scope: "store", tenantScoped: true, icon: "clipboard-list" },
+  storeTechnician: { path: "/stores/technician", key: "nav.storeTechnician", scope: "store", tenantScoped: true, icon: "key" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */
@@ -430,102 +433,105 @@ export function specOf(screen: ScreenId): Screen {
 }
 
 /**
+ * The screens the nav does not list, each opened from the screen named beside it (UX Phase 2).
+ *
+ * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
+ * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
+ * activation from Devices, the settings history from the audit trail, and the till layout, the
+ * pictures and the stock from the menu. Its route, its deep links and its palette entry are
+ * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
+ * where the operator is in the nav, and puts the parent in the breadcrumb.
+ *
+ * Declared before `NAV_GROUPS` on purpose: `scripts/step-budget.mjs` reads the nav ids as the string
+ * literals after the nav grouping's declaration, and these are exactly the ids that must not count as
+ * one sidebar click away.
+ */
+export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
+  newStore: "stores",
+  einvoices: "storeSettings",
+  storeTechnician: "stores",
+  activation: "devices",
+  settingsHistory: "audit",
+  layout: "catalog",
+  media: "catalog",
+  inventory: "catalog",
+};
+
+/** The screen whose nav entry stands for `screen`: its parent when it has one, else itself. */
+export function navScreenOf(screen: ScreenId | undefined): ScreenId | undefined {
+  return screen === undefined ? undefined : (OPENED_FROM[screen] ?? screen);
+}
+
+/** The screens opened from `screen`, in declaration order. */
+export function screensOpenedFrom(screen: ScreenId | undefined): ScreenId[] {
+  return (Object.keys(OPENED_FROM) as ScreenId[]).filter((id) => OPENED_FROM[id] === screen);
+}
+
+/**
  * The nav's grouping, referring to screens by id so a rename cannot silently orphan an entry.
  *
- * # Why these eight, and not the six that were here
+ * # Grouped by what HQ does, in the order it does it (UX Phase 2, "Đường đi cho HQ")
  *
- * The six were sized by how the console was built rather than by what an operator does with it, and
- * two of them had become dumping grounds. "Master data" held eleven entries — the menu, the floor
- * plan, the kitchen stations, the staff roster, the reason codes, the stores — which is not a
- * category, it is everything that is not a report. And a category nobody can predict the contents
- * of is worse than no category: you cannot guess where a screen lives, so you read all thirty names
- * every time.
+ * The groups used to be named after how the console was built — Operations, Stores & devices,
+ * Settings, Packages, Access & integrations, Compliance — and an HQ reviewer who is not an engineer
+ * could not guess where anything was: the settings history sat under Packages, the store's own
+ * settings were spread over three groups, and the screens for an engineer (packages, fleet cells,
+ * OTA rings, chain integrity, API keys, gateway endpoints) sat between the ones HQ uses every day.
  *
- * Two of the six also filed screens under headings that invited the wrong conclusion, which is the
- * more expensive failure:
+ * The groups now follow the level a job is done at: the overview; opening a store (the store, its
+ * legal details, its machines); the menu and its prices, which are the chain's; running one store
+ * (how it sells, its shared settings, its floor, kitchen and e-invoices); the people; the vendors
+ * it is connected to; and the history of what was changed and applied. Everything an engineer
+ * needs is under one collapsed **Kỹ thuật** heading (`technical`), in groups of its own.
  *
- *   - **Subject requests** sat under Settings. It is the instrument that erases or exports a named
- *     customer's data under Decree 13 — nobody looks for that beside the store's opening hours, and
- *     a setting is exactly what it must not read as. It now sits under Compliance with the audit
- *     trail, which is the other thing an inspector asks for.
- *   - **People** sat beside **Admins** under a heading about access. People are shop staff with
- *     PINs on a till; admins are console users with a password and a role over the whole tenant.
- *     Filing them together invites the belief that adding a person grants console access. They are
- *     now two groups apart: People is operations, Admins is Access.
- *
- * The rest follows the same test — can somebody who has never seen this console guess the heading
- * from the task? The menu, the till layout, its pictures, the channels it is sold through, the
- * promotions on it and the tax on it are all one job (Menu & pricing). The floor, the stations, the
- * stock, the reason codes and the roster are the shift (Operations). Stores, their boxes, their
- * devices and the updates and reconciliation those boxes need are the estate.
- *
- * Six entries is the ceiling, so a group is always readable at a glance — the largest is now six,
- * where it was eleven.
+ * Six entries is still the ceiling for a group, so each one is readable at a glance; the technical
+ * area is three groups for that reason, not one long list.
  *
  * # Why a group has no icon
  *
- * It used to have one. With the accordion (`lib/nav-groups.ts`) the headings are the surface an
- * operator scans — eight of them, always visible — and the entries are the transient half, so an
- * icon on the heading put a second glyph column above and inset from the entries' own. Two columns
- * of glyphs at two indents is what the eye has to sort through before it can read anything, and the
- * entry icons are the ones earning their place. There is also no honest set of eight: the vendored
- * geometry (`components/icons.tsx`) holds one glyph per screen, so five of eight headings would
- * have had to wear a glyph already worn by one of their own entries.
+ * With the accordion (`lib/nav-groups.ts`) the headings are the surface an operator scans and the
+ * entries are the transient half, so an icon on the heading put a second glyph column above and
+ * inset from the entries' own.
  */
 export const NAV_GROUPS: readonly {
   key: MessageKey;
   items: readonly ScreenId[];
+  /** Under the collapsed "Kỹ thuật" heading, for an engineer rather than HQ. */
+  technical?: true;
 }[] = [
   // Is the shop all right, what did it make, and what is on fire.
-  { key: "nav.group.overview", items: ["storeHub", "reports", "alerts", "customData"] },
-  // What is sold and for how much: the menu, how it is laid out on a till, its pictures, the
-  // promotions on it, the tax on it and the fees a bill adds to it (ADR-0159).
+  { key: "nav.group.overview", items: ["storeHub", "reports", "alerts"] },
+  // Opening a store: the store itself, its legal details, and the machines it runs on.
+  { key: "nav.group.setup", items: ["openStore", "stores", "storeSettings", "devices"] },
+  // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
+  { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
+  // Running one store: how it sells and is paid, its shared settings, its floor and kitchen, and
+  // its e-invoices.
+  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations"] },
+  // The staff and the reasons they must give to override the till.
+  { key: "nav.group.people", items: ["people", "reasonCodes"] },
+  // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.
+  { key: "nav.group.connect", items: ["integrations"] },
+  // What was applied together, and what was changed, by whom.
+  { key: "nav.group.history", items: ["releases", "audit"] },
+  // Kỹ thuật: the boxes, their software and the books' integrity.
   {
-    key: "nav.group.menu",
-    items: ["catalog", "layout", "media", "campaigns", "taxRates", "fees"],
+    key: "nav.group.techServers",
+    items: ["fleet", "ota", "packages", "packageDesigner", "reconcile", "chainFindings"],
+    technical: true,
   },
-  // Running the shift: the room, the kitchen, the stock behind it, the reasons a till may be
-  // overridden and the people who do the overriding — and which channels a store takes orders on
-  // and which payments it accepts. Channels & payments moved here from Menu & pricing when Fees
-  // filled that group's sixth place: what it publishes is whether a store serves a channel or takes
-  // a tender at all, which is how the shift runs, not what anything costs.
+  // Kỹ thuật: who and what may reach the console, or be reached from it.
   {
-    key: "nav.group.operations",
-    items: ["floor", "stations", "inventory", "reasonCodes", "people", "channels"],
+    key: "nav.group.techAccess",
+    items: ["admins", "apiKeys", "webhooks", "gatewayEndpoints", "storeGroups"],
+    technical: true,
   },
-  // The estate: the shops, the boxes running them, the terminals in them, and the two jobs those
-  // boxes need done to them (an update, and a check that nothing was lost).
+  // Kỹ thuật: raw configuration, translations, custom data and data-subject requests (Decree 13).
   {
-    key: "nav.group.estate",
-    items: ["stores", "fleet", "devices", "activation", "ota", "reconcile"],
+    key: "nav.group.techData",
+    items: ["config", "translations", "customData", "subjects", "activity"],
+    technical: true,
   },
-  // How a store behaves, in its own words rather than in JSON — and, since ADR-0122, how a *set*
-  // of them is made to behave the same. Store groups sit here rather than under the estate for the
-  // reason the record gives: a group holds no configuration and changes no store's identity, it is
-  // the cohort a configuration change is delivered to. The estate group is about the boxes and
-  // their lifecycle; this one is about what runs on them. Shared settings (ADR-0160) is the
-  // generic home of every setting, so it sits beside the store's own settings.
-  {
-    key: "nav.group.settings",
-    items: ["config", "storeGroups", "releases", "settings", "storeSettings", "translations"],
-  },
-  // What the tills run: the package versions HQ publishes and pins (ADR-0189). Its own group
-  // because the settings group is full and a package is not a setting: it is the product a store
-  // runs, and its screens and flows (ADR-0190, ADR-0192) join it here.
-  // The settings history sits here too: it rolls a store's settings back by setting, group or the
-  // whole package, at one place (ADR-0246), and the settings group is full.
-  { key: "nav.group.packages", items: ["packages", "packageDesigner", "settingsHistory"] },
-  // Who and what may reach this console, or be reached from it: console users, machine keys, the
-  // endpoints it calls out to, and the vendors it connects to. All four answer "who is allowed in,
-  // or out". Integrations moved here from Settings when Shared settings filled that group's sixth
-  // place: a vendor connection is credentials and an endpoint, which is this group's subject and
-  // its name.
-  { key: "nav.group.access", items: ["admins", "apiKeys", "webhooks", "integrations", "gatewayEndpoints"] },
-  // What an auditor or a regulator asks for: what was done, by whom, what a named person's data
-  // may be made to do (ADR-0076, Decree 13), and whether the trading record itself is intact
-  // (ADR-0131, ADR-0132). Chain integrity sits here rather than under the estate because it is not
-  // a fact about a box — it is the question an auditor asks of the books.
-  { key: "nav.group.compliance", items: ["einvoices", "audit", "subjects", "chainFindings"] },
   // The signed-in admin's own account, which belongs to no tenant.
   { key: "nav.group.account", items: ["mySessions", "mySecurity"] },
 ];

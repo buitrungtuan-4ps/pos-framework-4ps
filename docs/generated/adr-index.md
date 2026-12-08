@@ -18,7 +18,11 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0216](../adr/0216-integrations-come-in-three-tiers-and-functions-wait.md) Integrations come in three tiers, and WebAssembly functions wait for a real case
 - [ADR-0231](../adr/0231-a-phone-keeps-its-till-token-in-a-store-the-owner-chooses.md) A phone keeps its till token in a store the owner chooses
 - [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
-- [ADR-0261](../adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md) Reports group by base kind, and the product mix shows ordered and sold
+- [ADR-0263](../adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md) A line never sent to the kitchen is removed without a reason
+- [ADR-0264](../adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md) The outbox counts the bills waiting to be sent
+- [ADR-0265](../adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md) A delivery recipient typed at the till stays on the store, off until confirmed
+- [ADR-0266](../adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md) New stores enforce each person's permissions, and roles start from presets HQ can edit
+- [ADR-0267](../adr/0267-a-stores-menu-node-names-the-menu-it-was-compiled-from.md) A store's menu node names the menu it was compiled from
 
 ## Citations of ADRs that do not exist
 

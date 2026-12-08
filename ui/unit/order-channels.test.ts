@@ -55,6 +55,7 @@ describe("the store's order types and sources at the till", () => {
       source: "SALE_SOURCE_HOTLINE",
       source_names: { en: "Hotline", vi: "Tổng đài" },
       order_type: "ORDER_TYPE_PICKUP",
+      base_order_type: "ORDER_TYPE_TAKEAWAY",
       bill_count: 1,
       sales_amount: { currency_code: "VND", amount_minor: 70_000 },
     };

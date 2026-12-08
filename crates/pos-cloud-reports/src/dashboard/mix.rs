@@ -14,13 +14,21 @@
 //!
 //! Bounded by the store's open orders: an order's lines are let go when `sales.order.closed` says no
 //! line of it can change again.
+//!
+//! The lines kept here are also what a settled bill sold
+//! ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+//! decision 3, [`super::sold`]), so each keeps its name, whether it was voided and the total a price
+//! override gave it.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::events::{SalesOrderClosed, SalesOrderLineAdded, SalesOrderLineUpdated};
+use pos_proto::events::{
+    SalesOrderClosed, SalesOrderLineAdded, SalesOrderLineRepriced, SalesOrderLineUpdated,
+    SalesOrderLineVoided,
+};
 
 use crate::types::DailyRevenue;
 
@@ -35,6 +43,24 @@ pub struct KeptLine {
     pub qty_milli: i64,
     /// Its line total, minor units.
     pub value: i64,
+    /// The item's name on the line, for a sold item on a day it was not ordered on.
+    #[serde(default)]
+    pub name: String,
+    /// Its total after a price override (`sales.order_line.repriced`), which the ordered mix leaves
+    /// as ordered and a bill charges; `None` where none moved it since it was added or updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repriced: Option<i64>,
+    /// Whether it was voided, which leaves it on no bill.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voided: bool,
+}
+
+impl KeptLine {
+    /// What a bill charges for it: its total, or its total after a price override.
+    #[must_use]
+    pub fn billed(&self) -> i64 {
+        self.repriced.unwrap_or(self.value)
+    }
 }
 
 /// The lines of each open order, keyed by order id and then by line id.
@@ -67,6 +93,9 @@ pub fn fold_line_updates(
                             menu_item_id: line.menu_item_id.to_string(),
                             qty_milli: line.quantity.as_milli(),
                             value: line.line_total.amount_minor,
+                            name: line.display_name.to_string(),
+                            repriced: None,
+                            voided: false,
                         },
                     );
             }
@@ -93,6 +122,21 @@ pub fn fold_line_updates(
                 }
                 line.qty_milli = qty_milli;
                 line.value = value;
+                line.repriced = None;
+            }
+        }
+        "sales.order_line.repriced" => {
+            if let Ok(repriced) = event.data.decode::<SalesOrderLineRepriced>()
+                && let Some(line) = kept_line(kept, &repriced.order_id, &repriced.order_line_id)
+            {
+                line.repriced = Some(repriced.line_total.amount_minor);
+            }
+        }
+        "sales.order_line.voided" => {
+            if let Ok(voided) = event.data.decode::<SalesOrderLineVoided>()
+                && let Some(line) = kept_line(kept, &voided.order_id, &voided.order_line_id)
+            {
+                line.voided = true;
             }
         }
         "sales.order.closed" => {
@@ -102,6 +146,17 @@ pub fn fold_line_updates(
         }
         _ => {}
     }
+}
+
+/// The kept line `line_id` of `order_id`, where the rollup saw it added.
+fn kept_line<'a>(
+    kept: &'a mut KeptLines,
+    order_id: &impl ToString,
+    line_id: &impl ToString,
+) -> Option<&'a mut KeptLine> {
+    kept.orders
+        .get_mut(&order_id.to_string())
+        .and_then(|lines| lines.get_mut(&line_id.to_string()))
 }
 
 #[cfg(test)]

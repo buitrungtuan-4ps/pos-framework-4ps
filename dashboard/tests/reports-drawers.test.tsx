@@ -11,7 +11,7 @@
 //   * beside the expected amount is the float of the shifts that closed, not of one still open;
 //   * a day that kept only the store's one drawer shows no table, and reads as it always did.
 
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminRole } from "../src/api/types";
@@ -86,9 +86,21 @@ vi.mock("../src/api/client", () => ({
   ApiError: class ApiError extends Error {},
 }));
 
+/** Reports, on its Drawer & shift (X/Z) tab, where the drawers are (UX Phase 2). */
+function showXz(): void {
+  render(() => <Reports />);
+  fireEvent.click(screen.getByRole("tab", { name: "Drawer & shift (X/Z)" }));
+}
+
 /** Each row of the drawer table, as the cells read. */
 async function drawerRowsShown(): Promise<string[][]> {
-  const table = (await screen.findByText("Each drawer")).closest("table") as HTMLElement;
+  await screen.findByText("Each drawer");
+  // Every column, as "Details" shows them; the four shown by default are pinned below.
+  const details = screen.queryByRole("button", { name: "Details" });
+  if (details !== null) {
+    fireEvent.click(details);
+  }
+  const table = screen.getByText("Each drawer").closest("table") as HTMLElement;
   return [...within(table).getAllByRole("row")]
     .slice(1)
     .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent ?? ""));
@@ -126,7 +138,7 @@ describe("the X/Z report's drawers", () => {
         { [BAR]: "Bar till" },
       ),
     );
-    render(() => <Reports />);
+    showXz();
 
     expect(await drawerRowsShown()).toEqual([
       ["The store's drawer", vnd(200_000), vnd(50_000), vnd(20_000), vnd(0), vnd(200_000), vnd(230_000), vnd(230_000), vnd(0), vnd(0)],
@@ -140,7 +152,7 @@ describe("the X/Z report's drawers", () => {
     // 300,000 and is still open. Floats opened adds both; the closed float is the first's alone.
     const bar = { ...drawer(800_000, [100_000, 30_000], [1_570_000, 1_570_000]), shifts_opened: 2, closed_float: 500_000 };
     xzReport.mockResolvedValue(report(bar, { [BAR]: bar, store: drawer(0, [0, 0]) }, { [BAR]: "Bar till" }));
-    render(() => <Reports />);
+    showXz();
 
     const [, row] = await drawerRowsShown();
     expect(row?.slice(0, 7)).toEqual(["Bar till", vnd(800_000), vnd(100_000), vnd(30_000), vnd(0), vnd(500_000), vnd(1_570_000)]);
@@ -150,14 +162,14 @@ describe("the X/Z report's drawers", () => {
     xzReport.mockResolvedValue(
       report(drawer(500_000, [0, 0]), { [BAR]: drawer(500_000, [0, 0]) }, { [BAR]: "Bar till" }),
     );
-    render(() => <Reports />);
+    showXz();
     expect((await drawerRowsShown()).map((row) => row[0])).toEqual(["Bar till"]);
   });
 
   it("shows no table for a day that kept only the store's drawer", async () => {
     const totals = drawer(200_000, [50_000, 20_000], [230_000, 230_000]);
     xzReport.mockResolvedValue(report(totals, { store: totals }, {}));
-    render(() => <Reports />);
+    showXz();
     // The store's expected and counted, as the report has always shown them.
     expect(await screen.findAllByText(vnd(230_000).replace(/\s/g, " "))).toHaveLength(2);
     expect(screen.queryByText("Each drawer")).toBeNull();
@@ -173,7 +185,7 @@ describe("the X/Z report's drawers", () => {
     });
     day.revenue.voided_after_payment = { bills: 1, amount: 113_000 };
     xzReport.mockResolvedValue(day);
-    render(() => <Reports />);
+    showXz();
 
     const label = await screen.findByText("Voided after payment");
     expect(label.nextElementSibling?.textContent).toBe(`1 bill, ${vnd(113_000)}`);
@@ -187,7 +199,7 @@ describe("the X/Z report's drawers", () => {
   it("shows what each drawer dropped to the safe beside what it paid out", async () => {
     const bar = { ...drawer(500_000, [0, 30_000]), dropped: 1_000_000 };
     xzReport.mockResolvedValue(report(bar, { [BAR]: bar }, { [BAR]: "Bar till" }));
-    render(() => <Reports />);
+    showXz();
     const [row] = await drawerRowsShown();
     expect(row?.slice(3, 5)).toEqual([vnd(30_000), vnd(1_000_000)]);
     expect(screen.getByText("Dropped to safe")).toBeTruthy();
@@ -217,7 +229,7 @@ describe("the X/Z report's drawers", () => {
       "01SHIFTD": shift(GONE, 780_000, [1_927_000, 1_947_000]),
     };
     xzReport.mockResolvedValue(day);
-    render(() => <Reports />);
+    showXz();
 
     const rows = await drawerRowsShown();
     expect(rows.map((row) => [row[0], row[1], row[6], row[9], row[10]])).toEqual([
@@ -234,7 +246,7 @@ describe("the X/Z report's drawers", () => {
     const day = report(drawer(500_000, [0, 0]), { [BAR]: drawer(500_000, [0, 0]) }, { [BAR]: "Bar till" });
     day.revenue.by_tender = { PAYMENT_METHOD_CASH: 165_000, PAYMENT_METHOD_CARD: 250_000, PAYMENT_METHOD_VOUCHER: 50_000 };
     xzReport.mockResolvedValue(day);
-    render(() => <Reports />);
+    showXz();
 
     const expected = await screen.findByText("Expected drawer");
     expect(expected.nextElementSibling?.textContent).toBe("—");
@@ -243,5 +255,39 @@ describe("the X/Z report's drawers", () => {
     expect(screen.getByText("QR").nextElementSibling?.textContent).toBe(vnd(0));
     expect(screen.getByText("Other tenders").nextElementSibling?.textContent).toBe(vnd(50_000));
   });
-});
 
+  it("shows four columns until Details is pressed, the difference in red where the count differs", async () => {
+    xzReport.mockResolvedValue(
+      report(
+        drawer(700_000, [150_000, 50_000], [1_800_000, 1_790_000]),
+        {
+          store: drawer(200_000, [50_000, 20_000], [230_000, 230_000]),
+          [BAR]: drawer(500_000, [100_000, 30_000], [1_570_000, 1_560_000]),
+        },
+        { [BAR]: "Bar till" },
+      ),
+    );
+    showXz();
+    const table = (await screen.findByText("Each drawer")).closest("table") as HTMLElement;
+    expect([...within(table).getAllByRole("columnheader")].map((cell) => cell.textContent)).toEqual([
+      "Till",
+      "Float",
+      "Expected",
+      "Counted",
+      "Difference",
+    ]);
+    const rows = [...within(table).getAllByRole("row")].slice(1);
+    expect(rows.map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))).toEqual([
+      ["The store's drawer", vnd(200_000), vnd(230_000), vnd(230_000), vnd(0)],
+      ["Bar till", vnd(500_000), vnd(1_570_000), vnd(1_560_000), vnd(-10_000)],
+    ]);
+    const differs = table.querySelectorAll("[data-differs]");
+    expect(differs).toHaveLength(1);
+    expect(differs[0]?.className).toContain("text-danger");
+    const details = screen.getByRole("button", { name: "Details" });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(details);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(10);
+    expect(screen.getByRole("button", { name: "Hide details" }).getAttribute("aria-expanded")).toBe("true");
+  });
+});

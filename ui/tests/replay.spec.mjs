@@ -880,8 +880,9 @@ test("a refusal does not wipe the PIN the operator has already started retyping"
 // A pairing code is single-use and lives five minutes, so the one an operator is holding is often
 // spent: a second tablet given the same code, or a device sent back to pairing after it lost its
 // token. The screen used to show the edge's English sentence and nothing about where the next code
-// comes from, and the operator retyped the dead one. Asserted by text both languages carry, so
-// the test does not depend on which one the browser picks.
+// comes from, and the operator retyped the dead one. Then it named a service restart and a file on
+// the store server, which nobody at the counter can do (ux-store #21): it names the manager's
+// screen. Asserted in either language, so the test does not depend on which one the browser picks.
 test("a spent pairing code says where the next one comes from", async ({ page, browser }) => {
   const edge = await startEdge();
   try {
@@ -896,8 +897,9 @@ test("a spent pairing code says where the next one comes from", async ({ page, b
       await expect(
         refusal,
         "a refused code should say how to get a new one, not show the edge's own sentence",
-      ).toContainText("pairing-url.txt");
+      ).toContainText(/Devices → Get a pairing code|Thiết bị → Lấy mã ghép nối/);
       await expect(refusal).not.toContainText("unknown or expired");
+      await expect(refusal, "a cashier cannot restart a service or read a file").not.toContainText("pairing-url.txt");
     } finally {
       await other.close();
     }
@@ -4631,12 +4633,45 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await signIn(page, edge);
     await startWalkIn(page);
     await addItem(page);
+    // The order screen's heading names the order the same way (UX Phase 1, ux-store #9).
+    await expect(page.locator('[data-outcome="order-open"]')).toContainText("No. 1");
     await sendOrder(page);
 
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A counter order is paid before it is cooked, so by the time the kitchen has it the order has left
+// the open list, and the board called it "…AQ08" while the counter said "No. 8" (ux-store #10). The
+// board finds its number on today's settled bills. Here the open list is answered empty and the
+// order's own number is moved onto the settled list, which is where a paid order's number lives.
+test("a paid counter order on the kitchen board is still called by the guest's number", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+    let open = [];
+    await page.route(/\/api\/orders\/open$/, async (route) => {
+      open = await (await route.fetch()).json();
+      await route.fulfill({ json: [] });
+    });
+    await page.route(/\/api\/bills\/settled$/, async (route) => {
+      await route.fulfill({
+        json: open.map((order) => ({ order_id: order.order_id, queue_number: order.queue_number })),
+      });
+    });
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
+    await page.unrouteAll({ behavior: "wait" });
   } finally {
     await edge.stop();
   }
@@ -5714,7 +5749,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
     await signIn(page, edge);
-    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift", "/pair"]);
+    // A paired device is not offered Pairing again (UX Phase 1, ux-store #20).
+    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
     // Void follows the line: a cancel before the kitchen has it, `sales.line.void_fired` after.
@@ -5786,7 +5822,7 @@ test("a store that does not enforce each person's own permissions hides nothing"
       "/expo",
       "/today",
       "/shift",
-      "/pair",
+      // No "/pair": the device is paired, and pairing is a once-per-device job (ux-store #20).
       "/devices",
     ]);
 

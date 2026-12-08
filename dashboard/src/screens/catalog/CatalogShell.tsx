@@ -15,6 +15,8 @@ import { CatalogMenus } from "./Menus";
 import { CatalogModifiers } from "./Modifiers";
 import { CatalogTaxClasses } from "./TaxClasses";
 import { CatalogTaxonomy } from "./Taxonomy";
+import { screenHref } from "../../state/screens";
+import { tenantId } from "../../state/session";
 
 type TabKey = "items" | "taxonomy" | "taxClasses" | "modifiers" | "menus";
 
@@ -67,6 +69,13 @@ export function CatalogShell() {
               <CatalogTaxonomy />
             </Match>
             <Match when={tab() === "taxClasses"}>
+              {/* The same list is on the Tax screen, with the rates and the price basis. */}
+              <p class="mb-3 text-sm text-ink-muted">
+                {t("taxScreen.fromCatalog")}{" "}
+                <a href={screenHref("taxRates", tenantId(), "")} class="text-accent underline">
+                  {t("taxScreen.open")}
+                </a>
+              </p>
               <CatalogTaxClasses />
             </Match>
             <Match when={tab() === "modifiers"}>

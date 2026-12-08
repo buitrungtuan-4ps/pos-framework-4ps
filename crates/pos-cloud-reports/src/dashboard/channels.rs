@@ -30,7 +30,7 @@ use super::rollup::{empty_revenue, set_currency};
 use super::vendors::MAX_WAITING;
 use crate::types::{ChannelSales, DailyRevenue};
 
-/// A line's key: its source token, its app's id, its order type token.
+/// A line's key: its source token, its app's id, its order type token and its base kind.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineKey {
     /// `SALE_SOURCE_*`.
@@ -40,6 +40,9 @@ pub struct LineKey {
     pub vendor_id: Option<String>,
     /// `ORDER_TYPE_*`.
     pub order_type: String,
+    /// The base kind, `ORDER_TYPE_*` (ADR-0261 decision 1); empty on a key kept before it.
+    #[serde(default)]
+    pub base_order_type: String,
 }
 
 impl From<SaleChannel> for LineKey {
@@ -48,6 +51,7 @@ impl From<SaleChannel> for LineKey {
             source: channel.source.as_str().to_owned(),
             vendor_id: channel.vendor_id.map(|vendor| vendor.to_string()),
             order_type: channel.order_type.as_str().to_owned(),
+            base_order_type: channel.base_order_type.as_str().to_owned(),
         }
     }
 }
@@ -212,12 +216,24 @@ fn capture(
     }
 }
 
-/// Adds `bills` and `sales` to `key`'s line of `day`, kept in order of source, app and type.
+/// Adds `bills` and `sales` to `key`'s line of `day`, kept in order of source, app, type and base
+/// kind.
 fn add_line(day: &mut DailyRevenue, key: &LineKey, bills: i64, sales: i64) {
-    let wanted = (&key.source, &key.vendor_id, &key.order_type);
-    let at = day
-        .by_channel
-        .binary_search_by(|line| (&line.source, &line.vendor_id, &line.order_type).cmp(&wanted));
+    let wanted = (
+        &key.source,
+        &key.vendor_id,
+        &key.order_type,
+        &key.base_order_type,
+    );
+    let at = day.by_channel.binary_search_by(|line| {
+        (
+            &line.source,
+            &line.vendor_id,
+            &line.order_type,
+            &line.base_order_type,
+        )
+            .cmp(&wanted)
+    });
     let index = at.unwrap_or_else(|index| {
         day.by_channel.insert(
             index,
@@ -225,6 +241,7 @@ fn add_line(day: &mut DailyRevenue, key: &LineKey, bills: i64, sales: i64) {
                 source: key.source.clone(),
                 vendor_id: key.vendor_id.clone(),
                 order_type: key.order_type.clone(),
+                base_order_type: key.base_order_type.clone(),
                 bills: 0,
                 sales: 0,
             },

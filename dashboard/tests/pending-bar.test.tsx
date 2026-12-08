@@ -1,0 +1,219 @@
+// "● N thay đổi chưa áp dụng → Xem & áp dụng" (ADR-0262 decisions 1–3): pending pairs come from the
+// cloud's dry run; one Áp dụng calls each node's own route in order; a refused pair stays, with its
+// reason, and the others are applied.
+
+import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PendingBar } from "../src/components/PendingBar";
+import { setLocale } from "../src/i18n";
+import { applyPending, bounded, findPending, PENDING_NODES } from "../src/lib/pending";
+import { clearStaged, MAX_STAGED, stage, stagedFor } from "../src/lib/staged";
+import { setApplyScope, storesIn } from "../src/lib/apply-scope";
+import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
+
+const TENANT = "01M22190WCY5PS7KCA7ET7H679";
+const STORE = "01STOREAAAAAAAAAAAAAAAAAAA";
+const previewNode = vi.fn();
+const publishTax = vi.fn();
+const publishFloor = vi.fn();
+const publishLocale = vi.fn();
+
+vi.mock("../src/api/client", () => ({
+  api: {
+    previewNode: (...args: unknown[]) => previewNode(...args),
+    publishTax: (...args: unknown[]) => publishTax(...args),
+    publishFloor: (...args: unknown[]) => publishFloor(...args),
+    publishLocale: (...args: unknown[]) => publishLocale(...args),
+    listStores: () =>
+      Promise.resolve([
+        { store_id: STORE, name: "Bến Thành (demo)", brand_id: "brand-1", status: "active" },
+        { store_id: "01STOREBBBBBBBBBBBBBBBBBBB", name: "Thảo Điền (demo)", brand_id: "brand-1", status: "active" },
+        { store_id: "01STORECCCCCCCCCCCCCCCCCCC", name: "Hà Nội (demo)", brand_id: null, status: "active" },
+      ]),
+    listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Pizza 4P's (demo)", status: "active" }]),
+    listStoreGroups: () => Promise.resolve([]),
+  },
+  ApiError: class ApiError extends Error {},
+}));
+
+describe("pending pairs", () => {
+  it("are the nodes whose dry run would change something, and a failed dry run is not one", async () => {
+    const found = await findPending(["s1", "s2"], async (node, store) => {
+      if (node === "floor" && store === "s2") {
+        throw new Error("unreachable");
+      }
+      return node === "tax" || node === "floor"
+        ? { unchanged: false, diff: { rates: [], version: 2 } }
+        : { unchanged: true, diff: null };
+    });
+    expect(found).toEqual([
+      { node: "tax", storeId: "s1", fields: 2 },
+      { node: "floor", storeId: "s1", fields: 2 },
+      { node: "tax", storeId: "s2", fields: 2 },
+    ]);
+  });
+
+  it("are applied in order, and a refused one stays with its reason while the rest apply", async () => {
+    const sent: string[] = [];
+    const done = await applyPending(
+      [
+        { node: "floor", storeId: "s1", fields: 1 },
+        { node: "tax", storeId: "s1", fields: 1 },
+        { node: "tax", storeId: "s2", fields: 1 },
+      ],
+      async (node, store) => {
+        sent.push(`${store}:${node}`);
+        if (store === "s2") {
+          throw new Error("no rates for this channel");
+        }
+      },
+      (caught) => (caught as Error).message,
+    );
+    expect(sent.filter((call) => call.startsWith("s1"))).toEqual(["s1:tax", "s1:floor"]);
+    expect(done.map((row) => row.outcome)).toEqual(["applied", "applied", "refused"]);
+    expect(done[2]).toMatchObject({ outcome: "refused", reason: "no rates for this channel" });
+  });
+
+  it("run a few at a time", async () => {
+    let running = 0;
+    let most = 0;
+    await bounded([1, 2, 3, 4, 5, 6, 7, 8, 9], 4, async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+    });
+    expect(most).toBe(4);
+    expect(PENDING_NODES.slice(0, 3)).toEqual(["locale", "store_profile", "tax"]);
+  });
+});
+
+describe("the bar", () => {
+  beforeEach(() => {
+    setLocale("vi");
+    setActingAdmin({ id: "01ADMINAAAAAAAAAAAAAAAAAAA", email: "a@example.test", name: "A", role: "owner", status: "active" });
+    selectTenant(TENANT, "Chuỗi (demo)");
+    selectStore(STORE, "Bến Thành (demo)");
+    previewNode.mockImplementation((_t: string, _s: string, node: string) =>
+      Promise.resolve(node === "tax" || node === "floor" ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null }),
+    );
+    publishTax.mockResolvedValue({});
+    publishFloor.mockRejectedValue(new Error("Một bàn trỏ tới trạm không có"));
+  });
+  afterEach(() => {
+    cleanup();
+    setActingAdmin(null);
+    selectStore("", "");
+    clearStaged();
+    setApplyScope({ level: "store" });
+    vi.clearAllMocks();
+  });
+
+  function mount(path = "/") {
+    const history = createMemoryHistory();
+    history.set({ value: path });
+    render(() => (
+      <MemoryRouter history={history}>
+        <Route path="*" component={PendingBar} />
+      </MemoryRouter>
+    ));
+  }
+
+  it("counts the changes not applied, and applies them with one Áp dụng", async () => {
+    mount();
+    expect(await screen.findByText("2 thay đổi chưa áp dụng")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getByText("Thuế suất")).toBeTruthy();
+    expect(screen.getByText("Sơ đồ bàn và bếp")).toBeTruthy();
+    // After the apply the cloud says tax is applied; the floor was refused and stays.
+    previewNode.mockImplementation((_t: string, _s: string, node: string) =>
+      Promise.resolve(node === "floor" ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishTax).toHaveBeenCalledWith(TENANT, STORE));
+    await waitFor(() => expect(screen.getAllByText(/Một bàn trỏ tới trạm không có/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByText("1 thay đổi chưa áp dụng")).toBeTruthy());
+  });
+
+  it("is not shown to a role that may not apply, nor when nothing is pending off a config screen", async () => {
+    previewNode.mockResolvedValue({ unchanged: true, diff: null });
+    mount(`/t/${TENANT}/reports`);
+    await waitFor(() => expect(previewNode).toHaveBeenCalled());
+    expect(screen.queryByTestId("pending-bar")).toBeNull();
+    cleanup();
+    previewNode.mockClear();
+    setActingAdmin({ id: "01ADMINBBBBBBBBBBBBBBBBBBB", email: "v@example.test", name: "V", role: "viewer", status: "active" });
+    mount();
+    expect(previewNode).not.toHaveBeenCalled();
+  });
+
+  it("says the menu is applied on its own screen, so nobody thinks the bar carries it", async () => {
+    mount();
+    const menu = await screen.findByTestId("pending-menu");
+    expect(menu.textContent).toBe("Thực đơn: áp dụng ở màn Thực đơn");
+    expect(menu.getAttribute("href")).toBe(`/t/${TENANT}/catalog`);
+  });
+
+  it("carries a form's unapplied edit, previews its body and applies it through its own route", async () => {
+    const body = { country_code: "VN", currency_code: "VND", timezone: "Asia/Ho_Chi_Minh", cutoff_hour: 4 };
+    previewNode.mockImplementation((_t: string, _s: string, node: string, args?: unknown) =>
+      Promise.resolve(node === "locale" && args === body ? { unchanged: false, diff: { cutoff_hour: 4 } } : { unchanged: true, diff: null }),
+    );
+    publishLocale.mockResolvedValue({});
+    stage({ node: "locale", storeId: STORE, args: body });
+    mount();
+    expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getByText("Cài đặt cửa hàng (tiền, múi giờ, làm tròn)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishLocale).toHaveBeenCalledWith(TENANT, STORE, body));
+  });
+  it("applies to every store of a brand when the scope is the brand, naming each store", async () => {
+    mount();
+    expect(await screen.findByText("2 thay đổi chưa áp dụng")).toBeTruthy();
+    const picker = screen.getByLabelText("Áp dụng cho:") as HTMLSelectElement;
+    await waitFor(() => expect(picker.textContent).toContain("Thương hiệu Pizza 4P's (demo)"));
+    fireEvent.change(picker, { target: { value: "brand:brand-1" } });
+    expect(await screen.findByText("4 thay đổi chưa áp dụng")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getAllByText(/Thảo Điền \(demo\)/).length).toBeGreaterThan(0);
+    publishFloor.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishTax).toHaveBeenCalledTimes(2));
+    expect(publishTax).toHaveBeenCalledWith(TENANT, "01STOREBBBBBBBBBBBBBBBBBBB");
+  });
+});
+
+describe("a form's staged edit", () => {
+  afterEach(clearStaged);
+
+  it("keeps one entry per node and store, the newest, and at most the bound", () => {
+    stage({ node: "locale", storeId: "s", args: 1 });
+    stage({ node: "locale", storeId: "s", args: 2 });
+    expect(stagedFor("s")).toEqual([{ node: "locale", storeId: "s", args: 2 }]);
+    for (let at = 0; at < MAX_STAGED + 5; at += 1) {
+      stage({ node: "capabilities", storeId: `store-${at}`, args: at });
+    }
+    expect(stagedFor("s")).toEqual([]);
+    expect(stagedFor(`store-${MAX_STAGED + 4}`)).toHaveLength(1);
+  });
+
+});
+
+describe("a scope's stores", () => {
+  const stores = [
+    { store_id: "a", brand_id: "b1", status: "active" },
+    { store_id: "b", brand_id: "b1", status: "archived" },
+    { store_id: "c", brand_id: null, status: "active" },
+  ] as never;
+  const groups = [{ group_id: "g", store_ids: ["c", "b"], status: "active" }] as never;
+
+  it("are the store in context, a brand's or a group's active stores, or every active store", () => {
+    expect(storesIn({ level: "store" }, "x", stores, groups)).toEqual(["x"]);
+    expect(storesIn({ level: "brand", id: "b1" }, "x", stores, groups)).toEqual(["a"]);
+    expect(storesIn({ level: "group", id: "g" }, "x", stores, groups)).toEqual(["c"]);
+    expect(storesIn({ level: "all" }, "x", stores, groups)).toEqual(["a", "c"]);
+  });
+});

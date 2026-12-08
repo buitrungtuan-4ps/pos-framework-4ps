@@ -4,13 +4,31 @@
 // `AccountMenu.tsx` for why they were folded in rather than standing beside it. The context inputs persist per browser (state/session.ts) and are a
 // convenience, not an authorisation — the server's session cookie is what gates every call.
 
-import { createEffect, createMemo, createSignal, For, onMount, type ParentProps, Show } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  onMount,
+  type ParentProps,
+  Show,
+} from "solid-js";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
 import type { AdminRole } from "../api/types";
 import { t } from "../i18n";
-import { groupOpen, holdsCurrent, loadOpened, type Opened, rememberOpened } from "../lib/nav-groups";
+import {
+  groupOpen,
+  holdsCurrent,
+  loadOpened,
+  loadTechnical,
+  type Opened,
+  rememberOpened,
+  rememberTechnical,
+} from "../lib/nav-groups";
 import { contextReady, type Scope } from "../lib/scoped";
 import { APP_VERSION } from "../lib/version";
 import { rememberCurrencies } from "../state/money";
@@ -25,7 +43,9 @@ import {
 } from "../state/session";
 import {
   NAV_GROUPS,
+  navScreenOf,
   type ScreenId,
+  screensOpenedFrom,
   screenAtPath,
   screenHref,
   screenIdAtPath,
@@ -70,8 +90,190 @@ function navItemVisible(id: ScreenId): boolean {
 // Now a ready entry carries no marker at all — that is the unremarkable state, and marking it is
 // noise — and a blocked one is muted and says what it needs. `nav.scopeReady` went with the
 // inversion: a label nobody needs on twenty entries.
+// The pending-changes bar (ADR-0262) uses the kit's drawer, so it loads on demand: a static import
+// here would pull the whole kit into the first paint (`tests/shell-bundle.test.ts`).
+const PendingBar = lazy(() => import("./PendingBar").then((module) => ({ default: module.PendingBar })));
+
+type NavGroup = (typeof NAV_GROUPS)[number];
+
+// The HQ groups, the technical ones under the collapsed Kỹ thuật heading, and the account's own.
+const plainGroups = NAV_GROUPS.filter((group) => !group.technical && group.key !== "nav.group.account");
+const technicalGroups = NAV_GROUPS.filter((group) => group.technical);
+const accountGroups = NAV_GROUPS.filter((group) => group.key === "nav.group.account");
+const technicalScreens = technicalGroups.flatMap((group) => group.items);
+
 function scopeHint(scope: Scope): string {
   return scope === "store" ? t("nav.scopeNeedsStore") : t("nav.scopeNeedsTenant");
+}
+
+type NavGroupProps = {
+  group: NavGroup;
+  opened: Accessor<Opened | undefined>;
+  setOpened: (opened: Opened) => void;
+  navScreen: Accessor<ScreenId | undefined>;
+  openScreen: Accessor<ScreenId | undefined>;
+};
+
+// One nav group: its heading, which is the accordion's toggle, and its entries.
+function NavGroupView(props: NavGroupProps) {
+  const group = props.group;
+  const items = createMemo(() => group.items.filter(navItemVisible));
+  const open = () =>
+    groupOpen({
+      key: group.key,
+      items: group.items,
+      opened: props.opened(),
+      current: props.navScreen(),
+    });
+  // A closed group holding the open screen says so, because the entry that would
+  // have said it is `hidden`. Without this the accordion can put you somewhere the
+  // nav does not admit to — the one way collapsing groups can lose an operator.
+  const holdsIt = () => !open() && holdsCurrent(group.items, props.navScreen());
+  return (
+    <Show when={items().length > 0}>
+      <div>
+        {/* The heading is the toggle, and its accessible name is the group's own name:
+            `aria-expanded` carries the state, so a second label saying "collapse"
+            would be the state announced twice and wrong half the time.
+
+            Open and closed are told apart three ways at once — the ink goes from
+            muted to full, the weight from medium to semibold, and the marker turns —
+            because one of the three was all the old heading had and it was the
+            smallest one. `md:min-h-8` is the density: 48px is the touch minimum and
+            it stays below `md`, where a heading is tapped; with a mouse a 32px row
+            is the difference between eight headings that fit and eight that scroll. */}
+        <button
+          type="button"
+          aria-expanded={open()}
+          aria-controls={`nav-group-${group.key}`}
+          onClick={() => props.setOpened(rememberOpened(open() ? null : group.key))}
+          class={`flex min-h-touch w-full items-center justify-between gap-2 rounded-token px-3 text-xs uppercase tracking-wide transition-colors hover:bg-canvas md:min-h-8 ${
+            open() ? "font-semibold text-ink" : "font-medium text-ink-muted"
+          }`}
+        >
+          <span class="flex items-center gap-2">
+            {t(group.key)}
+            <Show when={holdsIt()}>
+              <span
+                aria-label={t("nav.groupHoldsCurrent")}
+                title={t("nav.groupHoldsCurrent")}
+                class="h-1.5 w-1.5 shrink-0 rounded-full bg-selected-ink"
+              />
+            </Show>
+          </span>
+          {/* One glyph turned rather than two glyphs swapped: the turn is the same
+              information and it shows the two states are one control. The house
+              reduced-motion rule in `app.css` flattens the transition to nothing,
+              so the rotation still lands — it just does not travel. */}
+          <span
+            aria-hidden="true"
+            class={`shrink-0 transition-transform ${open() ? "rotate-90" : ""}`}
+          >
+            ▸
+          </span>
+        </button>
+        <ul
+          id={`nav-group-${group.key}`}
+          class="flex flex-col gap-0.5"
+          hidden={!open()}
+        >
+          <For each={items()}>
+            {(id) => {
+              const scope = () => specOf(id).scope;
+              const blocked = () => {
+                const need = scope();
+                return need !== undefined && !contextReady(need);
+              };
+              // Read from the same table the router reads, rather than from the
+              // link's own `activeClass`: that matches on a path *prefix*, so the
+              // wizard at `/stores/new` used to light Stores up as well. `<A>` still
+              // sets `aria-current` itself, on an exact match, which is the half a
+              // screen reader needs and the half this cannot get wrong.
+              const here = () => props.openScreen() === id;
+              return (
+                <li>
+                  <A
+                    // The step gate's handle on a nav click: `scripts/step-budget.mjs`
+                    // requires this attribute to exist, and `tests/replay.spec.mjs`
+                    // clicks the entry by it. Keyed by screen id rather than by label,
+                    // because the label is translated and the id is what a declared
+                    // `{ nav: … }` step names.
+                    data-nav={id}
+                    // The link carries the working context, so copying it out of the
+                    // address bar gives somebody else the same screen on the same
+                    // tenant.
+                    href={screenHref(id, tenantId(), storeId())}
+                    end={specOf(id).path === "/"}
+                    // One class per state rather than a base plus an `activeClass`:
+                    // the two would set the same properties under different
+                    // variants, and which of `hover:bg-canvas` and an active
+                    // `bg-selected` wins is decided by their order in the generated
+                    // stylesheet — which a class list cannot state. The row you are
+                    // on is an accent tint, not the `surface-raised` that every
+                    // hovered row also wore.
+                    class={`flex min-h-touch items-center justify-between gap-2 rounded-token px-3 py-2 text-base transition-colors md:min-h-0 md:py-1.5 ${
+                      here()
+                        ? "bg-selected font-semibold text-selected-ink"
+                        : `hover:bg-canvas ${blocked() ? "text-ink-muted" : "text-ink"}`
+                    }`}
+                  >
+                    <span class="flex items-center gap-2">
+                      <Icon name={specOf(id).icon} />
+                      {t(specOf(id).key)}
+                    </span>
+                    {/* Only a screen that cannot be opened yet is marked. A screen
+                        that is ready is the unremarkable case and carries nothing. */}
+                    <Show when={blocked() ? scope() : undefined}>
+                      {(need) => (
+                        <span
+                          aria-label={scopeHint(need())}
+                          title={scopeHint(need())}
+                          class="h-2 w-2 shrink-0 rounded-full border border-ink-muted bg-transparent"
+                        />
+                      )}
+                    </Show>
+                  </A>
+                </li>
+              );
+            }}
+          </For>
+        </ul>
+      </div>
+    </Show>
+  );
+}
+
+/** "Cũng ở đây": the screens the nav does not list (`OPENED_FROM`), under the one they open from. */
+function OpenedFromStrip(props: {
+  navScreen: Accessor<ScreenId | undefined>;
+  openScreen: Accessor<ScreenId | undefined>;
+}) {
+  // The other screens opened from this one's nav entry, which the nav does not list
+  // (`OPENED_FROM`). The open screen is left out: the breadcrumb already names it.
+  const openedHere = createMemo(() =>
+    screensOpenedFrom(props.navScreen()).filter((id) => id !== props.openScreen() && navItemVisible(id)),
+  );  return (
+    <Show when={openedHere().length > 0}>
+      <nav
+        aria-label={t("nav.openedFrom")}
+        class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-1.5 text-sm md:px-6"
+      >
+        <span class="text-ink-muted">{t("nav.openedFrom")}</span>
+        <For each={openedHere()}>
+          {(id) => (
+            <A
+              data-nav={id}
+              href={screenHref(id, tenantId(), storeId())}
+              class="inline-flex min-h-touch items-center gap-1.5 rounded-token px-2 text-accent underline md:min-h-0"
+            >
+              <Icon name={specOf(id).icon} />
+              {t(specOf(id).key)}
+            </A>
+          )}
+        </For>
+      </nav>
+    </Show>
+  );
 }
 
 export function Shell(props: ParentProps) {
@@ -94,6 +296,15 @@ export function Shell(props: ParentProps) {
   // The screen the operator is standing on, by id. Matched on the path alone, so it is exact: the
   // wizard at `/stores/new` is `newStore` and not a second, dimmer version of `stores`.
   const openScreen = () => screenIdAtPath(screenPathOf(location.pathname));
+  // The screen whose nav entry stands for the open one: a screen opened from another (the wizard
+  // from Stores, the till layout from the menu) is not listed, so its parent is where the operator is.
+  const navScreen = () => navScreenOf(openScreen());
+
+  // Whether the Kỹ thuật heading is open: the operator's answer when they gave one, else whether it
+  // holds the screen they are on, by the same containment rule the groups follow.
+  const [technical, setTechnical] = createSignal<boolean | undefined>(loadTechnical());
+  const navProps = { opened, setOpened, navScreen, openScreen };
+  const technicalOpen = () => technical() ?? holdsCurrent(technicalScreens, navScreen());
 
   // Learn who is signed in once the authenticated frame mounts, so the nav can gate the roster to
   // the roles that may reach it and the screens can greet the operator. A failure here is not fatal:
@@ -139,6 +350,12 @@ export function Shell(props: ParentProps) {
       if (storeName()) {
         trail.push(storeName());
       }
+    }
+    // A screen opened from another names that one first: "Thực đơn › Bố cục".
+    const parent = navScreen();
+    const open = openScreen();
+    if (parent !== undefined && parent !== open) {
+      trail.push(t(specOf(parent).key));
     }
     trail.push(screen ? t(screen.key) : t("app.title"));
     return trail;
@@ -201,134 +418,42 @@ export function Shell(props: ParentProps) {
               together as a list, and a wide gap between them reads as eight separate things
               rather than one index. */}
           <div class="flex flex-col gap-0.5 p-2">
-            <For each={NAV_GROUPS}>
-              {(group) => {
-                const items = createMemo(() => group.items.filter(navItemVisible));
-                const open = () =>
-                  groupOpen({
-                    key: group.key,
-                    items: group.items,
-                    opened: opened(),
-                    current: openScreen(),
-                  });
-                // A closed group holding the open screen says so, because the entry that would
-                // have said it is `hidden`. Without this the accordion can put you somewhere the
-                // nav does not admit to — the one way collapsing groups can lose an operator.
-                const holdsIt = () => !open() && holdsCurrent(group.items, openScreen());
-                return (
-                  <Show when={items().length > 0}>
-                    <div>
-                      {/* The heading is the toggle, and its accessible name is the group's own name:
-                          `aria-expanded` carries the state, so a second label saying "collapse"
-                          would be the state announced twice and wrong half the time.
-
-                          Open and closed are told apart three ways at once — the ink goes from
-                          muted to full, the weight from medium to semibold, and the marker turns —
-                          because one of the three was all the old heading had and it was the
-                          smallest one. `md:min-h-8` is the density: 48px is the touch minimum and
-                          it stays below `md`, where a heading is tapped; with a mouse a 32px row
-                          is the difference between eight headings that fit and eight that scroll. */}
-                      <button
-                        type="button"
-                        aria-expanded={open()}
-                        aria-controls={`nav-group-${group.key}`}
-                        onClick={() => setOpened(rememberOpened(open() ? null : group.key))}
-                        class={`flex min-h-touch w-full items-center justify-between gap-2 rounded-token px-3 text-xs uppercase tracking-wide transition-colors hover:bg-canvas md:min-h-8 ${
-                          open() ? "font-semibold text-ink" : "font-medium text-ink-muted"
-                        }`}
-                      >
-                        <span class="flex items-center gap-2">
-                          {t(group.key)}
-                          <Show when={holdsIt()}>
-                            <span
-                              aria-label={t("nav.groupHoldsCurrent")}
-                              title={t("nav.groupHoldsCurrent")}
-                              class="h-1.5 w-1.5 shrink-0 rounded-full bg-selected-ink"
-                            />
-                          </Show>
-                        </span>
-                        {/* One glyph turned rather than two glyphs swapped: the turn is the same
-                            information and it shows the two states are one control. The house
-                            reduced-motion rule in `app.css` flattens the transition to nothing,
-                            so the rotation still lands — it just does not travel. */}
-                        <span
-                          aria-hidden="true"
-                          class={`shrink-0 transition-transform ${open() ? "rotate-90" : ""}`}
-                        >
-                          ▸
-                        </span>
-                      </button>
-                      <ul
-                        id={`nav-group-${group.key}`}
-                        class="flex flex-col gap-0.5"
-                        hidden={!open()}
-                      >
-                        <For each={items()}>
-                          {(id) => {
-                            const scope = () => specOf(id).scope;
-                            const blocked = () => {
-                              const need = scope();
-                              return need !== undefined && !contextReady(need);
-                            };
-                            // Read from the same table the router reads, rather than from the
-                            // link's own `activeClass`: that matches on a path *prefix*, so the
-                            // wizard at `/stores/new` used to light Stores up as well. `<A>` still
-                            // sets `aria-current` itself, on an exact match, which is the half a
-                            // screen reader needs and the half this cannot get wrong.
-                            const here = () => openScreen() === id;
-                            return (
-                              <li>
-                                <A
-                                  // The step gate's handle on a nav click: `scripts/step-budget.mjs`
-                                  // requires this attribute to exist, and `tests/replay.spec.mjs`
-                                  // clicks the entry by it. Keyed by screen id rather than by label,
-                                  // because the label is translated and the id is what a declared
-                                  // `{ nav: … }` step names.
-                                  data-nav={id}
-                                  // The link carries the working context, so copying it out of the
-                                  // address bar gives somebody else the same screen on the same
-                                  // tenant.
-                                  href={screenHref(id, tenantId(), storeId())}
-                                  end={specOf(id).path === "/"}
-                                  // One class per state rather than a base plus an `activeClass`:
-                                  // the two would set the same properties under different
-                                  // variants, and which of `hover:bg-canvas` and an active
-                                  // `bg-selected` wins is decided by their order in the generated
-                                  // stylesheet — which a class list cannot state. The row you are
-                                  // on is an accent tint, not the `surface-raised` that every
-                                  // hovered row also wore.
-                                  class={`flex min-h-touch items-center justify-between gap-2 rounded-token px-3 py-2 text-base transition-colors md:min-h-0 md:py-1.5 ${
-                                    here()
-                                      ? "bg-selected font-semibold text-selected-ink"
-                                      : `hover:bg-canvas ${blocked() ? "text-ink-muted" : "text-ink"}`
-                                  }`}
-                                >
-                                  <span class="flex items-center gap-2">
-                                    <Icon name={specOf(id).icon} />
-                                    {t(specOf(id).key)}
-                                  </span>
-                                  {/* Only a screen that cannot be opened yet is marked. A screen
-                                      that is ready is the unremarkable case and carries nothing. */}
-                                  <Show when={blocked() ? scope() : undefined}>
-                                    {(need) => (
-                                      <span
-                                        aria-label={scopeHint(need())}
-                                        title={scopeHint(need())}
-                                        class="h-2 w-2 shrink-0 rounded-full border border-ink-muted bg-transparent"
-                                      />
-                                    )}
-                                  </Show>
-                                </A>
-                              </li>
-                            );
-                          }}
-                        </For>
-                      </ul>
-                    </div>
+            <For each={plainGroups}>{(group) => <NavGroupView group={group} {...navProps} />}</For>
+            {/* Kỹ thuật: what an engineer needs and HQ does not, under one heading that stays
+                closed until it is opened or holds the screen the operator is on (UX Phase 2). */}
+            <div data-nav-section="technical" class="mt-2 border-t border-line pt-2">
+              <button
+                type="button"
+                aria-expanded={technicalOpen()}
+                aria-controls="nav-technical"
+                title={t("nav.technicalHint")}
+                onClick={() => setTechnical(rememberTechnical(!technicalOpen()))}
+                class={`flex min-h-touch w-full items-center justify-between gap-2 rounded-token px-3 text-xs uppercase tracking-wide transition-colors hover:bg-canvas md:min-h-8 ${
+                  technicalOpen() ? "font-semibold text-ink" : "font-medium text-ink-muted"
+                }`}
+              >
+                <span class="flex items-center gap-2">
+                  {t("nav.technical")}
+                  <Show when={!technicalOpen() && holdsCurrent(technicalScreens, navScreen())}>
+                    <span
+                      aria-label={t("nav.groupHoldsCurrent")}
+                      title={t("nav.groupHoldsCurrent")}
+                      class="h-1.5 w-1.5 shrink-0 rounded-full bg-selected-ink"
+                    />
                   </Show>
-                );
-              }}
-            </For>
+                </span>
+                <span
+                  aria-hidden="true"
+                  class={`shrink-0 transition-transform ${technicalOpen() ? "rotate-90" : ""}`}
+                >
+                  ▸
+                </span>
+              </button>
+              <div id="nav-technical" class="flex flex-col gap-0.5 pl-2" hidden={!technicalOpen()}>
+                <For each={technicalGroups}>{(group) => <NavGroupView group={group} {...navProps} />}</For>
+              </div>
+            </div>
+            <For each={accountGroups}>{(group) => <NavGroupView group={group} {...navProps} />}</For>
           </div>
         </nav>
         <div class="flex flex-1 flex-col md:min-h-0 md:min-w-0">
@@ -357,6 +482,9 @@ export function Shell(props: ParentProps) {
               </For>
             </ol>
           </nav>
+          <PendingBar />
+          {/* "Cũng ở đây": the screens the nav does not list, under the one they open from. */}
+          <OpenedFromStrip navScreen={navScreen} openScreen={openScreen} />
           {/* A page is bounded, and the bound is generous rather than tight: 1280px keeps a wide
               table wide while stopping a form from stretching to the full 1440 of a laptop, where
               a label sat at the far left of the screen and its input at the far right (V2). The

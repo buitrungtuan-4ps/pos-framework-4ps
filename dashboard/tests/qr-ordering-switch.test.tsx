@@ -89,13 +89,18 @@ describe("QR ordering's one switch", () => {
     cleanup();
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true, qr: GUARDRAILS });
     render(() => <Channels />);
-    expect((await qrSwitch()).getAttribute("aria-checked")).toBe("true");
+    const on = await qrSwitch();
+    await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("true"));
   });
 
   it("publishes the switch as the capability flag it is", async () => {
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true });
     render(() => <Channels />);
-    fireEvent.click(await qrSwitch());
+    const on = await qrSwitch();
+    // Each card settles its own read, so the switch takes the store's value a few ticks after the
+    // read is sent; clicking before then would toggle the default.
+    await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(on);
     fireEvent.click(screen.getByRole("button", { name: "Publish QR ordering" }));
     await waitFor(() =>
       expect(publishCapabilities).toHaveBeenCalledWith(TENANT.id, STORE.id, {
@@ -134,8 +139,10 @@ describe("QR ordering's one switch", () => {
   it("leaves the switch out of the Config screen's capability form and its presets", async () => {
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true, tables_enabled: true });
     render(() => <Config />);
-    await screen.findByText("tables_enabled");
+    // Each switch by its name (UX Phase 1): Table service is drawn, QR ordering is not.
+    await screen.findByRole("checkbox", { name: "Table service" });
     expect(screen.queryByText("qr_ordering_enabled")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "QR ordering" })).toBeNull();
     expect(screen.getByText(/QR ordering is switched on Channels & payments/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Full service" }));
