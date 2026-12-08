@@ -30,23 +30,63 @@ export function readsX(): boolean {
   return holdsOwn("reports.takings.view") || holdsOwn("reports.shift.read_x");
 }
 
-/** An X's figures, as the till lists them; a movement that moved nothing is left out. */
-export function XFiguresList(props: { figures: XFigures }) {
-  const rows = (): readonly (readonly [string, Money])[] => {
-    const figures = props.figures;
-    const moved: (readonly [string, Money])[] = [
-      ...tenderRows(figures),
-      [t("x.discounts"), figures.discount_amount],
-      [t("x.voided"), figures.voided_cash_amount],
-      [t("x.paid_in"), figures.paid_in_amount],
-      [t("x.paid_out"), figures.paid_out_amount],
-      [t("x.dropped"), figures.dropped_amount],
-    ];
-    return [[t("x.sales"), figures.sales_amount], ...moved.filter(([, amount]) => amount.amount_minor !== 0)];
-  };
+/** One figure of an X: its label and what it reads. */
+type XRow = readonly [string, string];
+
+/**
+ * The X at a glance (ux-store #18, as the console's X/Z since #1485): sales, cash, card, voids and
+ * discounts, and the expected cash where the edge sent it. Everything else is under **Chi tiết**.
+ */
+function headlineRows(figures: XFigures): readonly XRow[] {
+  const voidCash = figures.voided_cash_amount;
+  return [
+    [t("x.sales"), formatAmount(figures.sales_amount)],
+    [t("x.cash"), formatAmount(figures.tenders.cash)],
+    [t("x.card"), formatAmount(figures.tenders.card)],
+    [
+      t("x.voids"),
+      voidCash.amount_minor === 0
+        ? t("x.voids_value", { count: figures.voided_bill_count })
+        : t("x.voids_value_cash", { count: figures.voided_bill_count, amount: formatAmount(voidCash) }),
+    ],
+    [t("x.discounts"), formatAmount(figures.discount_amount)],
+  ];
+}
+
+/** The rest of an X, for **Chi tiết**: a figure that moved nothing is left out. */
+function detailRows(figures: XFigures): readonly XRow[] {
+  const moved: (readonly [string, Money])[] = [
+    ...tenderRows(figures).slice(2),
+    [t("x.paid_in"), figures.paid_in_amount],
+    [t("x.paid_out"), figures.paid_out_amount],
+    [t("x.dropped"), figures.dropped_amount],
+  ];
+  return [
+    [t("x.bills"), String(figures.bill_count)],
+    ...moved.filter(([, amount]) => amount.amount_minor !== 0).map(([label, amount]) => [label, formatAmount(amount)] as const),
+  ];
+}
+
+function Rows(props: { rows: readonly XRow[] }) {
+  return (
+    <For each={props.rows}>
+      {([label, value]) => (
+        <>
+          <dt class="text-ink-muted">{label}</dt>
+          <dd>{value}</dd>
+        </>
+      )}
+    </For>
+  );
+}
+
+/** The X's bills by channel and order type, each grouping under its heading (ADR-0259, ADR-0261). */
+function ChannelSections(props: { figures: XFigures }) {
   const grouped = (heading: MessageKey, label: (line: ChannelLine) => string) => ({
     heading,
-    rows: groupChannels(props.figures.channels, label),
+    rows: groupChannels(props.figures.channels, label).map(
+      ([name, bills, sales]) => [`${name} (${String(bills)})`, formatAmount(sales)] as const,
+    ),
   });
   const sections = () => [
     grouped(
@@ -58,47 +98,47 @@ export function XFiguresList(props: { figures: XFigures }) {
     grouped("x.by_base_kind", baseKindName),
   ];
   return (
-    <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums" data-outcome="x-figures">
-      <dt class="text-ink-muted">{t("x.bills")}</dt>
-      <dd>{props.figures.bill_count}</dd>
-      <For each={rows()}>
-        {([label, amount]) => (
-          <>
-            <dt class="text-ink-muted">{label}</dt>
-            <dd>{formatAmount(amount)}</dd>
-          </>
-        )}
-      </For>
-      <Show when={props.figures.expected_amount}>
-        {(expected) => (
-          <>
-            <dt class="font-semibold">{t("x.expected")}</dt>
-            <dd class="font-semibold" data-outcome="x-expected">
-              {formatAmount(expected())}
-            </dd>
-          </>
-        )}
-      </Show>
-      <Show when={props.figures.channels.length > 0}>
-        <For each={sections()}>
-          {(section) => (
+    <For each={sections()}>
+      {(section) => (
+        <>
+          <dt class="col-span-2 mt-2 font-semibold" data-outcome={section.heading}>
+            {t(section.heading)}
+          </dt>
+          <Rows rows={section.rows} />
+        </>
+      )}
+    </For>
+  );
+}
+
+/** An X's figures, as the till lists them: the headline, then **Chi tiết** for the rest. */
+export function XFiguresList(props: { figures: XFigures }) {
+  const grid = "grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums";
+  return (
+    <div class="mt-2" data-outcome="x-figures">
+      <dl class={grid} data-outcome="x-headline">
+        <Rows rows={headlineRows(props.figures)} />
+        <Show when={props.figures.expected_amount}>
+          {(expected) => (
             <>
-              <dt class="col-span-2 mt-2 font-semibold" data-outcome={section.heading}>
-                {t(section.heading)}
-              </dt>
-              <For each={section.rows}>
-                {([label, bills, sales]) => (
-                  <>
-                    <dt class="text-ink-muted">{`${label} (${String(bills)})`}</dt>
-                    <dd>{formatAmount(sales)}</dd>
-                  </>
-                )}
-              </For>
+              <dt class="font-semibold">{t("x.expected")}</dt>
+              <dd class="font-semibold" data-outcome="x-expected">
+                {formatAmount(expected())}
+              </dd>
             </>
           )}
-        </For>
-      </Show>
-    </dl>
+        </Show>
+      </dl>
+      <details class="mt-2" data-outcome="x-details">
+        <summary class="inline-flex min-h-touch cursor-pointer items-center text-sm font-semibold">{t("x.details")}</summary>
+        <dl class={grid}>
+          <Rows rows={detailRows(props.figures)} />
+          <Show when={props.figures.channels.length > 0}>
+            <ChannelSections figures={props.figures} />
+          </Show>
+        </dl>
+      </details>
+    </div>
   );
 }
 
