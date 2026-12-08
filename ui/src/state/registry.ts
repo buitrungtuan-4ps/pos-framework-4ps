@@ -37,7 +37,9 @@ import { applyLabels } from "./labels";
 import { applyCustomData } from "./custom-data";
 import { bootTillRules } from "../rules/boot";
 import { applyCountDenominations } from "./cash-count";
+import { listsBeyondBuiltIns, offeredTypes } from "./order-channels";
 import {
+  DELIVERY,
   DINE_IN,
   TAKEAWAY,
   applyDrawers,
@@ -72,6 +74,9 @@ const ENTRIES: readonly Entry[] = [
       applyMenu(body as MenuResponse);
       // Whether walk-ins are eaten in is in this book, so the dining room's is read once it lands.
       void load("menu_dine_in");
+      // A store that offers a delivery order type gets that book too, so a delivery order the
+      // counter opens shows its menu (ux-store #9).
+      void load("menu_delivery");
     },
     required: true,
     nodes: ["menu", "locale"],
@@ -96,6 +101,19 @@ const ENTRIES: readonly Entry[] = [
     unclaimedNodes: true,
     // Only where the store's walk-ins are eaten in, or may be (ADR-0146).
     when: () => walkInChannel() !== "WALK_IN_CHANNEL_TAKEAWAY",
+  },
+  {
+    key: "menu_delivery",
+    kind: "configuration",
+    path: () => menuPath(DELIVERY),
+    apply: (body) => setWalkInBook(DELIVERY, body as MenuResponse),
+    required: false,
+    nodes: ["menu", "locale"],
+    unclaimedNodes: true,
+    // Only where New order offers an order type on the delivery channel (ADR-0260): a store that
+    // lists none is never asked, so it opens no delivery order at the counter.
+    when: () =>
+      listsBeyondBuiltIns() && offeredTypes().some((offered) => offered.base_order_type === "ORDER_TYPE_DELIVERY"),
   },
   {
     key: "layout",

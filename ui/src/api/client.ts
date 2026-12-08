@@ -10,6 +10,7 @@ import { clearDeviceToken, deviceToken, edgeBase, rememberPairing } from "./cred
 import { observeEdgeVersion } from "./edgeVersion";
 import { type LeaseStanding, observeLeaseStanding } from "./leaseStanding";
 import type {
+  RecipientBody,
   FieldsRequest,
   ActivateAccepted,
   ActivationStanding,
@@ -505,6 +506,10 @@ export const api = {
   openTab: (channel?: string) =>
     request<OpenedOrder>("POST", "/api/orders", channel === undefined ? { tab: true } : { tab: true, channel }),
   openTabs: () => request<Tab[]>("GET", "/api/tabs"),
+  // A delivery order's recipient, kept on the store only (ADR-0265).
+  recipient: (orderId: string) => request<RecipientBody>("GET", `/api/orders/${orderId}/recipient`),
+  setRecipient: (orderId: string, recipient: RecipientBody) =>
+    request<void>("POST", `/api/orders/${orderId}/recipient`, recipient),
   labelTab: (orderId: string, label: string) =>
     request<unknown>("POST", `/api/tabs/${orderId}/label`, { label }),
   closeOrder: (orderId: string, reasonCodeId?: string) =>

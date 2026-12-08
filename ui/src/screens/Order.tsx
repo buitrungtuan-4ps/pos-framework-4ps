@@ -58,6 +58,7 @@ import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
 import { SendFirst } from "../components/SendFirst";
 import { FlowWait } from "../components/GuestCountPrompt";
+import { DeliveryRecipient } from "../components/DeliveryRecipient";
 import { PrintedCheck } from "../components/PrintedCheck";
 import { OpenPricePrompt } from "../components/OpenPricePrompt";
 import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell";
@@ -640,6 +641,7 @@ export function Order() {
         {(prints) => <p class="mb-3 text-sm text-ink-muted" role="status" data-outcome="pre-bill-print">{preBillOutcome(prints())}</p>}
       </Show>
       <PrintedCheck printed={check()?.check_printed} class="mb-3" />
+      <DeliveryRecipient orderId={params.id} channel={channel()} draft={params.id === DRAFT} />
 
       {/* The guests' new table says where they came from, once, on the screen they land on. */}
       <Show when={!walkIn() && search.moved_from}>
@@ -835,14 +837,10 @@ export function Order() {
                       row's own `line-added` marks every line whatever its state, so it cannot say
                       which of them the kitchen has not been told about — and a fire-by-course that
                       sent the whole order would look identical through it. */}
-                  <span class="text-sm text-ink-muted" data-outcome="line-unsent">
-                    {t("order.unsent")}
-                  </span>
+                  <span class="text-sm text-ink-muted" data-outcome="line-unsent">{t("order.unsent")}</span>
                 </Show>
                 <Show when={line.state === "ORDER_LINE_STATE_FIRED"}>
-                  <span class="text-sm text-ok" data-outcome="line-fired">
-                    {t("order.fired")}
-                  </span>
+                  <span class="text-sm text-ok" data-outcome="line-fired">{t("order.fired")}</span>
                 </Show>
                 {/* A new price before the bill opens (ADR-0219), its own control and panel. */}
                 <RepriceLine line={line} billOpen={openBillsFor(key()).length > 0} />

@@ -42,6 +42,7 @@ import type { DiscountResponse, FloorResponse, LayoutCategory, LayoutResponse } 
 import { applyAreaPlaces } from "./floor-tree";
 import { indexCodes } from "./codes";
 import { applyTabFlags } from "./tabs";
+import { applyRecipientFlag } from "./recipient";
 import { applyWeighing } from "./weigh";
 import type { MenuItemResponse, ModifierGroup, PaymentRequest } from "../api/schemas";
 import type { CountBreakdown, ReasonCodeEntry, ReasonCodesResponse, VoidBillResponse } from "../api/schemas";
@@ -1394,6 +1395,8 @@ export function tenderAccepted(method: string): boolean {
 // before a store could choose, and the dining room, for a store whose walk-ins are eaten in.
 export const TAKEAWAY = "SALES_CHANNEL_TAKEAWAY";
 export const DINE_IN = "SALES_CHANNEL_DINE_IN";
+// A delivery order the counter opens, where the store offers a delivery order type (ADR-0260).
+export const DELIVERY = "SALES_CHANNEL_DELIVERY";
 
 // What a store may set its walk-ins to (ADR-0160 decision 2).
 const WALK_IN_CHANNELS: readonly string[] = [
@@ -1456,6 +1459,7 @@ export function applyMenu(response: MenuResponse): void {
   setState("menu", reconcile(response.items, { key: "menu_item_id" }));
   indexCodes(response.items, response.scan_keystroke_window_ms, response.barcode_enabled);
   applyTabFlags(response);
+  applyRecipientFlag(response);
   applyWeighing(response);
   setState("currency", response.currency);
   setState("tipsEnabled", response.tips_enabled);
