@@ -14,6 +14,7 @@ use pos_ports::event_store::{
 };
 use pos_ports::{PortError, PortName, Transactional};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 
 use crate::tx::{PgTx, manager_config};
 use pos_proto::ids::{EventId, StoreId, TenantId};
@@ -1349,6 +1350,26 @@ impl EventStore for PostgresStore {
             .query_one(
                 "SELECT count(*) FROM event_outbox WHERE store_id = $1",
                 &[&store_id.to_string()],
+            )
+            .await
+            .map_err(unavailable)?;
+        let count: i64 = row.get(0);
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    /// Counts by the envelope's own `event_type` (ADR-0264). The cloud's outbox is the relay's,
+    /// drained continuously, so it stays shallow and needs no column of its own.
+    async fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
+    ) -> Result<u64, PortError> {
+        let connection = self.connection().await?;
+        let row = connection
+            .query_one(
+                "SELECT count(*) FROM event_outbox WHERE store_id = $1 \
+                 AND envelope->>'event_type' = $2",
+                &[&store_id.to_string(), &event_type.as_str()],
             )
             .await
             .map_err(unavailable)?;

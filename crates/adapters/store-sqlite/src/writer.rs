@@ -21,6 +21,7 @@ use pos_ports::subject_store::REDACTION;
 use pos_ports::{PortError, PortName};
 use pos_proto::chain::{ChainHash, ChainLink, ChainStatus};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
@@ -254,6 +255,12 @@ pub(crate) enum Command {
     /// How many undelivered events a store has.
     OutboxDepth {
         store_id: StoreId,
+        reply: oneshot::Sender<Result<u64, PortError>>,
+    },
+    /// How many events of one type are waiting (ADR-0264).
+    OutboxDepthOf {
+        store_id: StoreId,
+        event_type: EventType,
         reply: oneshot::Sender<Result<u64, PortError>>,
     },
     /// The config version a store currently runs.
@@ -568,6 +575,13 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             }
             Command::OutboxDepth { store_id, reply } => {
                 let _ = reply.send(outbox_depth(&conn, store_id));
+            }
+            Command::OutboxDepthOf {
+                store_id,
+                event_type,
+                reply,
+            } => {
+                let _ = reply.send(outbox_depth_of(&conn, store_id, event_type));
             }
             Command::Current { store_id, reply } => {
                 let _ = reply.send(snapshot(&conn, "config_current", store_id));
@@ -1230,9 +1244,10 @@ fn write_events(
             // for a while, and refusing its next sale would turn a cloud outage into a closed shop
             // (ADR-0137). The outbox is bounded by the disk, like the log it copies, and the edge
             // warns long before either fills.
+            // The type beside the envelope, so a count of one type is an index range (ADR-0264).
             tx.execute(
-                "INSERT INTO outbox (store_id, envelope) VALUES (?1, ?2)",
-                params![store_id, json],
+                "INSERT INTO outbox (store_id, envelope, event_type) VALUES (?1, ?2, ?3)",
+                params![store_id, json, envelope.event_type.as_str()],
             )
             .map_err(|error| db_error(port, error))?;
         }
@@ -1493,6 +1508,24 @@ fn outbox_depth(conn: &Connection, store_id: StoreId) -> Result<u64, PortError> 
         .query_row(
             "SELECT COUNT(*) FROM outbox WHERE store_id = ?1",
             params![store_id.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(|error| db_error(port, error))?;
+    Ok(u64::try_from(depth).unwrap_or(u64::MAX))
+}
+
+/// How many events of `event_type` wait in the store's outbox (ADR-0264): a range of the
+/// `outbox_event_type` index that migration 0017 adds and fills.
+fn outbox_depth_of(
+    conn: &Connection,
+    store_id: StoreId,
+    event_type: EventType,
+) -> Result<u64, PortError> {
+    let port = PortName::EventStore;
+    let depth: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM outbox WHERE store_id = ?1 AND event_type = ?2",
+            params![store_id.to_string(), event_type.as_str()],
             |row| row.get(0),
         )
         .map_err(|error| db_error(port, error))?;

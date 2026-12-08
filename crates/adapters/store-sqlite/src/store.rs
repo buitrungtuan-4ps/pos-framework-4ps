@@ -19,6 +19,7 @@ use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
 use pos_proto::chain::ChainStatus;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreId, SubjectId};
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
@@ -788,6 +789,19 @@ impl EventStore for SqliteStore {
     async fn outbox_depth(&self, store_id: StoreId) -> Result<u64, PortError> {
         self.ask(PortName::EventStore, move |reply| Command::OutboxDepth {
             store_id,
+            reply,
+        })
+        .await
+    }
+
+    async fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
+    ) -> Result<u64, PortError> {
+        self.ask(PortName::EventStore, move |reply| Command::OutboxDepthOf {
+            store_id,
+            event_type,
             reply,
         })
         .await

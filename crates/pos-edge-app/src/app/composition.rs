@@ -13,7 +13,7 @@ use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::envelope::{EventEnvelope, EventPayload, EventTypeRef, RawPayload};
 use pos_proto::events::{
-    DeviceActivationCompleted, DeviceAdmissionGranted, DeviceAdmissionRevoked,
+    DeviceActivationCompleted, DeviceAdmissionGranted, DeviceAdmissionRevoked, EventType,
 };
 use pos_proto::ids::{DeviceId, OrderLineId, StoreId};
 
@@ -284,8 +284,20 @@ impl<S: EventStore> Edge<S> {
             self.sync.record_depth(depth, now);
             depth
         };
+        // The settled bills among them: what staff read as "N hóa đơn chờ gửi" (ADR-0264).
+        let bills = if let Some(bills) = self.sync.cached_bills(now) {
+            bills
+        } else {
+            let bills = self
+                .store
+                .outbox_depth_of(self.identity.store_id, EventType::BillingBillSettled)
+                .await?;
+            self.sync.record_bills(bills, now);
+            bills
+        };
         Ok(SyncReport {
             outbox_depth: depth,
+            outbox_bills: bills,
             outbox_level: OutboxLevel::of(depth, OUTBOX_PLANNED_DEPTH),
             cloud_link: self.sync.cloud_link(),
             last_sync_time: self.sync.last_sync_time(),

@@ -220,10 +220,14 @@ export function StatusBar() {
               aria-hidden="true"
             />
             {t(notice().key)}
+            {/* Bills, not events (ADR-0264): a sale is a dozen events and one bill. An edge older
+                than the count sends none, and the bar says only that something is waiting. */}
             <Show when={(state.sync?.outbox_depth ?? 0) > 0}>
-              <span class="tabular-nums">
+              <span class="tabular-nums" data-outcome="cloud-waiting">
                 {"· "}
-                {t("status.cloud_waiting", { count: state.sync?.outbox_depth ?? 0 })}
+                {(state.sync?.outbox_bills ?? 0) > 0
+                  ? t("status.bills_waiting", { count: state.sync?.outbox_bills ?? 0 })
+                  : t("status.sending")}
               </span>
             </Show>
           </span>
