@@ -5,6 +5,7 @@ import { ApproverFields } from "../components/ApproverFields";
 import { ClosedCard } from "../components/ClosedCard";
 import { Handover, ReprintSlip, handingOver } from "../components/Handover";
 import { DayClosed, ShiftXButton } from "../components/ShiftXRead";
+import { ShiftNotices } from "../components/ShiftNotices";
 import { CountField } from "../components/CountField";
 import { AssigneeField, DrawerOwner } from "../components/DrawerOwner";
 import { Keypad } from "../components/Keypad";
@@ -81,6 +82,10 @@ function drawerPhase(drawer: DrawerEntry): DrawerPhase {
 }
 
 // A drawer's handle in the list: its till. The store's one drawer has none, and is never listed.
+type ShiftCard = "cash" | "count" | "handover";
+const cardClass = (on: boolean) =>
+  `min-h-touch rounded-token border px-2 text-sm font-semibold ${on ? "border-primary bg-surface text-ink" : "border-line text-ink-muted"}`;
+
 const tillKey = (drawer: DrawerEntry) => drawer.terminal_device_id ?? "";
 
 // A drawer's till by name, or one the store no longer lists, whose shift is still open.
@@ -135,6 +140,23 @@ export function Shift() {
 
   const shift = () => state.shift;
   const phase = () => shift()?.state ?? "NONE";
+
+  // An open shift is one card at a time (ux-store #17): cash in and out, the count and close, or
+  // the handover, each with its own keypad, rather than every keypad on one long page. Only the
+  // cards the person may use are offered, and the first of them is shown until another is picked.
+  const [chosenCard, setChosenCard] = createSignal<ShiftCard | null>(null);
+  const cards = (): ShiftCard[] => [
+    ...(can("cash.movement.record") ? (["cash"] as const) : []),
+    ...(can("cash.shift.close") ? (["count"] as const) : []),
+    ...(can("cash.shift.close") && can("cash.shift.open") && !noTill() ? (["handover"] as const) : []),
+  ];
+  const card = () => {
+    const chosen = chosenCard();
+    return chosen !== null && cards().includes(chosen) ? chosen : cards()[0];
+  };
+  const showCash = () => setChosenCard("cash");
+  const showCount = () => setChosenCard("count");
+  const showHandover = () => setChosenCard("handover");
 
   // Every drawer the store keeps, and which of them is this device's, where it keeps one per till.
   const drawers = () => state.drawers?.drawers ?? [];
@@ -517,53 +539,13 @@ export function Shift() {
     <PageHeader title={t("shift.title")} />
     <DayClosed />
 
-    {/* Worded for each way, since a store may change either way and waits all the same. */}
-    <Show when={waiting()}>
-      {(model) => (
-        <p
-          class="mb-3 rounded-token border border-awaiting px-3 py-2 text-ink"
-          role="status"
-          data-outcome="model-waiting"
-        >
-          {t(
-            model() === "DRAWER_MODEL_PER_TERMINAL"
-              ? "shift.waiting_per_till"
-              : "shift.waiting_per_store",
-          )}
-        </p>
-      )}
-    </Show>
-
-    <Show when={noTill()}>
-      <p
-        class="mb-3 rounded-token border border-awaiting px-3 py-2 text-ink"
-        role="status"
-        data-outcome="no-till"
-      >
-        {t("shift.not_a_till")}
-      </p>
-    </Show>
-
-    <Show when={ownDrawer()?.name}>
-      {(name) => (
-        <h2 class="mb-3 font-semibold" data-outcome="own-drawer">
-          {t("shift.own_drawer", { name: name() })}
-        </h2>
-      )}
-    </Show>
-
+    <ShiftNotices
+      waiting={waiting()}
+      noTill={noTill()}
+      ownName={ownDrawer()?.name ?? undefined}
+      dayEnded={shift()?.dayEnded === true && phase() !== "SHIFT_STATE_CLOSED"}
+    />
     <DrawerOwner own approver />
-
-    {/* Still open once the business day it opened on has ended (decision 11). */}
-    <Show when={shift()?.dayEnded === true && phase() !== "SHIFT_STATE_CLOSED"}>
-      <p
-        class="mb-3 rounded-token border border-awaiting px-3 py-2 text-ink"
-        role="status"
-        data-outcome="day-ended"
-      >
-        {t("shift.day_ended")}
-      </p>
-    </Show>
 
     <Show when={acts.pending() ?? movements.pending()}>
       {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
@@ -621,12 +603,24 @@ export function Shift() {
       <p class="text-ink-muted" data-outcome="shift-open">
         {t(shift()?.expected ? "shift.open_hint_not_blind" : "shift.open_hint")}
       </p>
+      {/* Above the cards, so it reads the same whichever is open; only where the store's count is
+          not blind: a blind store is sent no expectation. */}
+      <Show when={shift()?.expected}>
+        {(expected) => <p class="mt-1 text-sm tabular-nums" data-outcome="shift-expected">{t("shift.expected_now", { amount: formatAmount(expected()) })}</p>}
+      </Show>
+      <Show when={cards().length > 1}>
+        <div class="mt-3 grid grid-cols-3 gap-2" role="tablist" aria-label={t("shift.cards")} data-outcome="shift-cards">
+          <Show when={cards().includes("cash")}><button type="button" role="tab" aria-selected={card() === "cash"} class={cardClass(card() === "cash")} data-step="showCash" onClick={() => showCash()}>{t("shift.card_cash")}</button></Show>
+          <Show when={cards().includes("count")}><button type="button" role="tab" aria-selected={card() === "count"} class={cardClass(card() === "count")} data-step="showCount" onClick={() => showCount()}>{t("shift.card_count")}</button></Show>
+          <Show when={cards().includes("handover")}><button type="button" role="tab" aria-selected={card() === "handover"} class={cardClass(card() === "handover")} data-step="showHandover" onClick={() => showHandover()}>{t("shift.card_handover")}</button></Show>
+        </div>
+      </Show>
 
       {/*
         Cash in and out of the drawer outside a sale (ADR-0165). The amount comes first, so the
         two taps after it are the whole act: which way, and why.
       */}
-      <Show when={can("cash.movement.record")}>
+      <Show when={card() === "cash"}>
       <div class="mt-4 rounded-token border border-line bg-surface p-3">
         <h2 class="font-semibold">{t("shift.cash_title")}</h2>
         <label class="mt-2 block text-sm text-ink-muted" for="movement-amount">
@@ -731,7 +725,7 @@ export function Shift() {
       </div>
       </Show>
 
-      <Show when={can("cash.shift.close")}>
+      <Show when={card() === "count"}>
       <CountField
         id="count"
         label={t("shift.count_label", { currency: storeCurrency() })}
@@ -740,16 +734,7 @@ export function Shift() {
         count={counted()}
         onCount={setCounted}
         step="countKeypad"
-      >
-        {/* Only where the store's count is not blind: a blind store is sent no expectation. */}
-        <Show when={shift()?.expected}>
-          {(expected) => (
-            <p class="mt-1 text-sm tabular-nums" data-outcome="shift-expected">
-              {t("shift.expected_now", { amount: formatAmount(expected()) })}
-            </p>
-          )}
-        </Show>
-      </CountField>
+      />
       <button
         type="button"
         class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
@@ -821,10 +806,9 @@ export function Shift() {
     {/* The handover, one flow from the outgoing count to the incoming opening (ADR-0187). */}
     <Show
       when={
-        (phase() === "SHIFT_STATE_OPEN" || phase() === "SHIFT_STATE_COUNTED" || handingOver()) &&
-        can("cash.shift.close") &&
-        can("cash.shift.open") &&
-        !noTill()
+        handingOver() ||
+        (phase() === "SHIFT_STATE_OPEN" && card() === "handover") ||
+        (phase() === "SHIFT_STATE_COUNTED" && can("cash.shift.close") && can("cash.shift.open") && !noTill())
       }
     >
       <Handover />
