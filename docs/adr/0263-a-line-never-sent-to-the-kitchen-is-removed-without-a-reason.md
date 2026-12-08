@@ -1,6 +1,6 @@
 # ADR-0263 — A line never sent to the kitchen is removed without a reason
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
+**Status** Accepted 2026-12-08 under the owner's approval of UX Phase 3 · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
 ("Máy bán hàng theo vai trò") · Relates to
 [ADR-0115](0115-reason-codes-are-a-managed-list.md),
 [ADR-0158](0158-the-till-enforces-each-persons-own-permissions.md),
