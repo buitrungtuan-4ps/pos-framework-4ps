@@ -58,6 +58,7 @@ import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
 import { SendFirst } from "../components/SendFirst";
 import { FlowWait } from "../components/GuestCountPrompt";
+import { DeliveryRecipient } from "../components/DeliveryRecipient";
 import { PrintedCheck } from "../components/PrintedCheck";
 import { OpenPricePrompt } from "../components/OpenPricePrompt";
 import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell";
@@ -266,8 +267,7 @@ export function Order() {
   // one holding it directly voids alone (ADR-0158).
   // A line painted before the edge answered: nothing can be done to it until the edge has it.
   const provisional = (line: OrderLine) => line.orderLineId.startsWith(PENDING);
-  const needsApproval = (line: OrderLine) =>
-    line.state === "ORDER_LINE_STATE_FIRED" && asksApprover("sales.line.void_fired");
+  const needsApproval = (line: OrderLine) => line.state === "ORDER_LINE_STATE_FIRED" && asksApprover("sales.line.void_fired");
   // Whether this person may void this line at all. The act follows the line, as on the edge: one
   // the kitchen has not been sent is a cancel (`sales.line.add`), one it has is `VoidFiredLine`,
   // held directly or with an approver.
@@ -642,6 +642,7 @@ export function Order() {
         {(prints) => <p class="mb-3 text-sm text-ink-muted" role="status" data-outcome="pre-bill-print">{preBillOutcome(prints())}</p>}
       </Show>
       <PrintedCheck printed={check()?.check_printed} class="mb-3" />
+      <DeliveryRecipient orderId={params.id} channel={channel()} draft={params.id === DRAFT} />
 
       {/* The guests' new table says where they came from, once, on the screen they land on. */}
       <Show when={!walkIn() && search.moved_from}>

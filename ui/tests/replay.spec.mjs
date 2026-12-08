@@ -9025,3 +9025,53 @@ test("new order offers the store's order types at once, with the source folded u
     await edge.stop();
   }
 });
+
+// A delivery order the counter takes keeps its recipient on the store (ADR-0265, ux-store #9), where
+// the store has turned it on, as the `delivery-recipient` demo profile has. Fake data only. The
+// fields appear once the order exists, are saved to the edge, and read back after a reload.
+test("a delivery order keeps its recipient on the store, and reads it back", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await expect(page.locator('[data-outcome="recipient"]')).toHaveCount(0);
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await page.locator("#recipient-name").fill("Fake Recipient 9");
+    await page.locator("#recipient-phone").fill("0900 000 000");
+    await page.locator("#recipient-address").fill("1 Fake Street, Demo Ward");
+    const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/recipient"));
+    await page.locator('[data-step="saveRecipient"]').click();
+    expect((await posted).postDataJSON()).toEqual({
+      name: "Fake Recipient 9",
+      phone: "0900 000 000",
+      address: "1 Fake Street, Demo Ward",
+    });
+    await expect(page.locator('[data-outcome="recipient-saved"]')).toBeVisible();
+    await page.reload();
+    await expect(page.locator("#recipient-name")).toHaveValue("Fake Recipient 9");
+    await expect(page.locator("#recipient-address")).toHaveValue("1 Fake Street, Demo Ward");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Only a delivery order asks for its recipient: a takeaway at the same store asks for none.
+test("a takeaway order asks for no recipient", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_TAKEAWAY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await expect(page.locator('[data-outcome="recipient"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
