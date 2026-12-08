@@ -9043,6 +9043,8 @@ test("the status bar counts the bills waiting to be sent, never events", async (
     });
     await pair(page, edge);
     await signIn(page, edge);
+    // The bar reads the cloud link as it is drawn, and a read before sign-in is refused.
+    await page.reload();
     const waiting = page.locator('[data-outcome="cloud-waiting"]');
     await expect(waiting).toHaveText("· 3 bills waiting to send");
     bills = 0;
