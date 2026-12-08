@@ -9076,6 +9076,11 @@ test("a takeaway order asks for no recipient", async ({ page }) => {
     await addByName(page, "salad");
     await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
     await expect(page.locator('[data-outcome="recipient"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // What waits to be sent is counted in bills, not events (ADR-0264, ux-store #19). The edge's answer
 // is substituted for an offline store with three bills among its waiting events, then for one with
 // events and no bill, which says only that it is sending.
