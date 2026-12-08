@@ -33745,7 +33745,7 @@
       },
       "MenuId": {
         "type": "string",
-        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept that never\ncrosses the wire (the compiled [`pos_proto::MenuBook`] has no menu id), so its id is defined here\nbeside the seam rather than in [`pos_proto::ids`], the same way a `BrandId` is."
+        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept: the compiled\n[`pos_proto::MenuBook`] carries its id only as a plain ULID naming where it came from (ADR-0267),\nso its id is defined here beside the seam rather than in [`pos_proto::ids`], the same way a\n`BrandId` is."
       },
       "MenuItemId": {
         "type": "string",
