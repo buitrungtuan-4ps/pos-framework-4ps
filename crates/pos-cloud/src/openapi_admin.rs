@@ -106,6 +106,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::subjects::admin_subject_stores,
         crate::http::registry::admin_list_tenants,
         crate::http::registry::admin_create_tenant,
+        crate::http::registry::admin_add_role_presets,
         crate::http::registry::admin_update_tenant,
         crate::http::registry::admin_list_brands,
         crate::http::registry::admin_create_brand,
