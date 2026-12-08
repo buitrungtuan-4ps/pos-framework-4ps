@@ -64,6 +64,8 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/orders/{id}/fire` | `fire_order` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/fire/{course_id}` | `fire_course` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/lines` | `add_order_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/counter.rs`](../../crates/pos-edge/src/http/counter.rs) |
+| GET | `/api/orders/{id}/recipient` | `read_recipient` | `till_session` | — | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
+| POST | `/api/orders/{id}/recipient` | `write_recipient` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
 | POST | `/api/orders/{id}/reject` | `reject_order` | `till_session` | `sales.order.confirm_qr` | [`crates/pos-edge/src/http/qr.rs`](../../crates/pos-edge/src/http/qr.rs) |
 | POST | `/api/orders/{id}/scan` | `scan_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/scan.rs`](../../crates/pos-edge/src/http/scan.rs) |
 | POST | `/api/orders/{id}/weigh` | `weigh_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
@@ -345,6 +347,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/roles` | `admin_create_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | GET | `/admin/roles/{role_id}` | `admin_get_role` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |

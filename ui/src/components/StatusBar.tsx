@@ -53,14 +53,18 @@ function cloudNotice(): { key: MessageKey; tone: "muted" | "warn" | "danger" } |
 // published to stop — an action the store cannot honour, presented as though it could.
 //
 // It also asks what the signed-in person may do (ADR-0158 decision 6): a screen whose every act they
-// lack is not a destination for them. The floor, Today and pairing stay for everybody — home, a read,
-// and a device's own errand.
+// lack is not a destination for them. Each entry names the catalogue permissions its screen's acts
+// need, never a role or a preset, because HQ renames and edits every preset (ADR-0266). The floor
+// is for whoever takes orders or payments at a table, and Today for whoever takes payments or reads
+// the day's bills, so a cook's bar is the kitchen and the pass (ux-store #1). Pairing stays a
+// device's own errand. An act held only with approval still offers its screen, which asks for the
+// approver there (`can`).
 //
 // The floor link is dropped rather than relabelled on a counter store, because `/` is still home
 // there: it draws the counter list instead (see `App.tsx`), and a link to the page you are on is not
 // navigation. `nav.counter` below is the one that names it.
 const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
-  { href: "/", key: "nav.floor", needs: tablesEnabled },
+  { href: "/", key: "nav.floor", needs: () => tablesEnabled() && mayUseFloor() },
   {
     href: "/counter",
     key: "nav.counter",
@@ -73,7 +77,12 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
   { href: "/tabs", key: "nav.tabs", needs: () => tabsEnabled() && can("sales.line.add") },
   { href: "/kds", key: "nav.kitchen", needs: () => kdsEnabled() && can("sales.ticket.bump") },
   { href: "/expo", key: "nav.pass", needs: () => kdsEnabled() && can("sales.ticket.bump") },
-  { href: "/today", key: "nav.today" },
+  {
+    href: "/today",
+    key: "nav.today",
+    needs: () =>
+      canAny(["billing.payment.take", "billing.receipt.reprint", "billing.bill.void_settled", "reports.takings.view"]),
+  },
   // A package's custom records (ADR-0194), where the running package declares an object type.
   { href: "/records", key: "nav.records", needs: () => (customData().object_types ?? []).length > 0 },
   {
@@ -128,6 +137,23 @@ function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   return (nav) => {
     held = nav;
   };
+}
+
+/** Whether the signed-in person takes orders or payments at a table: the floor's acts. */
+export function mayUseFloor(): boolean {
+  return canAny(["sales.table.manage", "sales.line.add", "billing.payment.take"]);
+}
+
+/**
+ * Where a sign-in that would land on `/` lands instead. `/` is the floor on a store with tables, so a
+ * person who may do nothing there lands on their first destination: the kitchen, for a cook. On a
+ * store without tables `/` is the counter list, and stays home.
+ */
+export function landingFor(route: string): string {
+  if (route !== "/" || !tablesEnabled() || mayUseFloor()) {
+    return route;
+  }
+  return navDestinations()[0]?.href ?? "/";
 }
 
 /** The destinations this device and its signed-in person are offered, in the bar's order. */

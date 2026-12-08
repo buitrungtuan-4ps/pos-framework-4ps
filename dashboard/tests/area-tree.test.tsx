@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../src/api/client";
 import type { Area } from "../src/api/schemas";
-import { areaTree, breadcrumb, descendants, levelsOf, moveTargets, treeRefusal } from "../src/lib/area-tree";
+import { areaTree, breadcrumb, descendants, levelsOf, moveTargets, sameNamedArea, treeRefusal } from "../src/lib/area-tree";
 import { AreaTree } from "../src/screens/floor/AreaTree";
 import { inOperatorWords } from "../src/screens/floor/area-writes";
 
@@ -120,5 +120,19 @@ describe("the area tree view", () => {
     cleanup();
     mount(chain(4));
     expect(document.querySelector("[data-tree-deep]")).not.toBeNull();
+  });
+});
+
+describe("a duplicate area name (ux-hq #27)", () => {
+  const areas = [area("a1", "Tầng 1 (demo)"), area("a2", "Sân thượng"), area("a3", "Kho cũ", null, "archived")];
+
+  it("is another active area with the name, trimmed and ignoring case", () => {
+    expect(sameNamedArea(areas, "  tầng 1 (DEMO) ")?.area_id).toBe("a1");
+    expect(sameNamedArea(areas, "Tầng 2")).toBeUndefined();
+  });
+
+  it("is not the area itself, nor an archived one", () => {
+    expect(sameNamedArea(areas, "Tầng 1 (demo)", "a1")).toBeUndefined();
+    expect(sameNamedArea(areas, "Kho cũ")).toBeUndefined();
   });
 });

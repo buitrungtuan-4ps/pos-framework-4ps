@@ -46,7 +46,7 @@ import { PlanView, type Placement } from "./floor/PlanView";
 import { tableColumns } from "./floor/table-columns";
 import { AreaTree } from "./floor/AreaTree";
 import { inOperatorWords, useAreaTreeWrites } from "./floor/area-writes";
-import { areaTree, breadcrumb, MAX_AREA_LEVELS } from "../lib/area-tree";
+import { areaTree, breadcrumb, MAX_AREA_LEVELS, sameNamedArea } from "../lib/area-tree";
 import { apiMessage, isStale } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
 
@@ -148,6 +148,10 @@ export function Floor() {
       areaCrud.refuse(t("floor.areaNameRequired"));
       return;
     }
+    if (sameNamedArea(activeAreas(), name)) {
+      areaCrud.refuse(t("floor.areaNameTaken", { name }));
+      return;
+    }
     // `run` closes on success and keeps the panel open, carrying the refusal, on failure — the
     // operator's typing is the only copy of what they meant (ADR-0121 §4).
     await areaCrud.run(async () => {
@@ -162,6 +166,10 @@ export function Floor() {
     const name = areaDraft().trim();
     if (!name) {
       setError(t("floor.areaNameRequired"));
+      return;
+    }
+    if (sameNamedArea(activeAreas(), name, area.area_id)) {
+      setError(t("floor.areaNameTaken", { name }));
       return;
     }
     setBusy(true);

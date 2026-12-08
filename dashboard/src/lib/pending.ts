@@ -16,6 +16,10 @@ export type PendingNode =
   | "locale"
   | "store_profile"
   | "tax"
+  | "menu"
+  | "channels"
+  | "tender"
+  | "settings"
   | "reason_codes"
   | "inventory"
   | "floor"
@@ -25,14 +29,18 @@ export type PendingNode =
 
 /**
  * The nodes the bar watches, in the order they are applied: the store's locale and identity, then
- * tax, because a menu is compiled against both (ADR-0122 §7). The menu itself is not here: its
- * preview needs the menu a store runs, which nothing on the cloud records, so the bar says the menu
- * is applied on the Menus screen.
+ * tax, then the menu, which is compiled against all three (ADR-0122 §7). The menu is the one the
+ * store's node names (ADR-0267); channels, tender and store-level settings are what a copy from
+ * another store staged (`lib/staged.ts`).
  */
 export const PENDING_NODES: readonly PendingNode[] = [
   "locale",
   "store_profile",
   "tax",
+  "menu",
+  "channels",
+  "tender",
+  "settings",
   "reason_codes",
   "inventory",
   "floor",
@@ -41,8 +49,8 @@ export const PENDING_NODES: readonly PendingNode[] = [
   "capabilities",
 ];
 
-/** Nodes that must apply before another at the same store (ADR-0122 §7); none among these today. */
-const NEEDS: Partial<Record<PendingNode, readonly PendingNode[]>> = {};
+/** Nodes that must apply before another at the same store (ADR-0122 §7): a menu after its tax and locale. */
+const NEEDS: Partial<Record<PendingNode, readonly PendingNode[]>> = { menu: ["locale", "store_profile", "tax"] };
 
 /** The most previews in flight at once, and the most stores one check covers (ADR-0262 decision 1). */
 export const PREVIEW_CONCURRENCY = 4;

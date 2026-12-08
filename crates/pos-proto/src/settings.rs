@@ -29,6 +29,7 @@ mod correction_nodes;
 mod einvoice_nodes;
 mod kitchen_nodes;
 mod nodes;
+mod recipient_nodes;
 
 /// The settings on the `order_channels` node (ADR-0260), in the register's order.
 fn order_channel_settings() -> Vec<Setting> {
