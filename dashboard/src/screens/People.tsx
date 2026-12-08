@@ -62,6 +62,8 @@ import type {
   WrittenSetting,
 } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { groupName, roleColumns } from "../components/role-columns";
+import { RolePresetsButton } from "../components/RolePresets";
 
 /** The most digits a PIN may have, and the fewest while the tenant asks for no more (ADR-0160). */
 const PIN_MOST_DIGITS = 8;
@@ -704,42 +706,6 @@ export function People() {
     technicalColumn((row) => row.employee_id),
   ];
 
-  const roleColumns = (): Column<RoleTemplate>[] => [
-    {
-      key: "name",
-      header: t("people.roleName"),
-      sortValue: (row) => row.name,
-      cell: (row) => <span>{row.name}</span>,
-    },
-    {
-      key: "permissions",
-      header: t("people.permissionCount"),
-      sortValue: (row) => grantsOf(row).granted.length,
-      cell: (row) => (
-        <span class="text-ink-muted">
-          {grantsOf(row).granted.length}
-          <Show when={grantsOf(row).withApproval.length > 0}>
-            {" · "}
-            {t("people.permissionCountWithApproval", {
-              count: grantsOf(row).withApproval.length,
-            })}
-          </Show>
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      header: t("people.status"),
-      cell: (row) => (
-        <StatusBadge
-          tone={row.status === "archived" ? "archived" : "active"}
-          label={row.status === "archived" ? t("status.archived") : t("status.active")}
-        />
-      ),
-    },
-    technicalColumn((row) => row.role_template_id),
-  ];
-
   return (
     <div>
       <PageHeader title={t("people.title")} description={t("people.description")} />
@@ -853,6 +819,7 @@ export function People() {
             title={t("people.roles")}
             actions={
               <Show when={canManage()}>
+                <RolePresetsButton tenantId={tenantId()} disabled={busy()} onAdded={() => void load()} onError={setError} />
                 <Button disabled={busy()} onClick={openNewRole}>
                   {t("people.addRole")}
                 </Button>
@@ -860,7 +827,7 @@ export function People() {
             }
           >
             <DataTable
-              columns={roleColumns()}
+              columns={roleColumns(catalogue)}
               rows={roles()}
               searchText={(row) => row.name}
               pageSize={12}
@@ -1127,7 +1094,7 @@ export function People() {
                   {(bucket) => (
                     <div>
                       <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                        {bucket.group}
+                        {groupName(bucket.group)}
                       </p>
                       <div class="flex flex-col gap-1">
                         <For each={bucket.items}>
