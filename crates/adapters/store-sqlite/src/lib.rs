@@ -21,6 +21,7 @@
 //! never reached SQLite. That is the exact behaviour the `EventStore` contract suite drives, run
 //! against this adapter unchanged.
 
+mod chain_verify;
 mod migrations;
 mod outbox_count;
 mod page_size;
