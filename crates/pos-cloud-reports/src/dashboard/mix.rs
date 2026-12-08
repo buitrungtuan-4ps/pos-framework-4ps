@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
-    SalesOrderClosed, SalesOrderLineAdded, SalesOrderLineRepriced, SalesOrderLineUpdated,
-    SalesOrderLineVoided,
+    SalesOrderClosed, SalesOrderLineAdded, SalesOrderLineRemoved, SalesOrderLineRepriced,
+    SalesOrderLineUpdated, SalesOrderLineVoided,
 };
 
 use crate::types::DailyRevenue;
@@ -137,6 +137,22 @@ pub fn fold_line_updates(
                 && let Some(line) = kept_line(kept, &voided.order_id, &voided.order_line_id)
             {
                 line.voided = true;
+            }
+        }
+        // A line never sent, taken off the order (ADR-0263): nothing was ordered from the kitchen,
+        // so it leaves the ordered figures and is no longer kept. A void stays ordered.
+        "sales.order_line.removed" => {
+            if let Ok(removed) = event.data.decode::<SalesOrderLineRemoved>()
+                && let Some(line) = kept
+                    .orders
+                    .get_mut(&removed.order_id.to_string())
+                    .and_then(|lines| lines.remove(&removed.order_line_id.to_string()))
+                && let Some(mix) = revenue
+                    .get_mut(&line.business_date)
+                    .and_then(|day| day.by_item.get_mut(&line.menu_item_id))
+            {
+                mix.ordered_qty_milli = mix.ordered_qty_milli.saturating_sub(line.qty_milli);
+                mix.ordered_value = mix.ordered_value.saturating_sub(line.value);
             }
         }
         "sales.order.closed" => {

@@ -498,7 +498,7 @@ const PRECONDITIONS = {
   },
   // A line to void. Unfired on purpose: that is the flow this task declares, and the fired one is
   // skipped for a reason the declaration states.
-  "Void an unfired line": async (page) => {
+  "Remove a line the kitchen has not been sent": async (page) => {
     await seatTable(page);
     await addItem(page);
   },
@@ -696,10 +696,11 @@ test("a send whose answer is lost is read again, and the lines show fired, sent 
   }
 });
 
-// A void changes what the table owes, and the figure follows once the edge has made it (found in the
-// phase-10 demo): the paint read the figure before the void reached the edge, and nothing read it
-// again, so the total kept the voided line until the screen was reloaded.
-test("a voided line leaves the table's figure once the edge has made the void", async ({ page }) => {
+// Taking a line off changes what the table owes, and the figure follows once the edge has made it
+// (found in the phase-10 demo, for a void): the paint read the figure before the act reached the
+// edge, and nothing read it again, so the total kept the line until the screen was reloaded. A line
+// never sent comes off with no reason (ADR-0263), here by "−" at one.
+test("a removed line leaves the table's figure once the edge has removed it", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -709,44 +710,44 @@ test("a voided line leaves the table's figure once the edge has made the void", 
     await addByName(page, "Iced tea");
     const total = page.locator('[data-outcome="check-total"]');
     await expect(total).toContainText("141,350₫");
-    const held = await holdPost(page, "**/api/lines/*/void");
-    await page.locator('[data-step="askVoid"]').last().click();
-    await page.locator('[data-step="voidReason"]').first().click();
+    const held = await holdPost(page, "**/api/lines/*/remove");
+    await page.getByRole("button", { name: /^Remove Iced tea/ }).click();
     await held.sent;
     held.release();
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
     await expect(total).toContainText("97,900₫");
+    // No reason was asked, and the edge recorded a removal, not a void.
+    await expect(page.locator('[data-step="voidReason"]')).toHaveCount(0);
   } finally {
     await edge.stop();
   }
 });
 
-// A void paints first too: the line shows voided at once. A void that never reached the edge is put
-// back, read again and found not made; a refusal (substituted: this unsent line needs no manager, so
-// the real edge would not refuse it) puts it back with the refusal's sentence.
-test("a void paints at once, a refusal and a void never made put the line back", async ({ page }) => {
+// A removal paints first too: the line shows off the order at once. One that never reached the edge
+// is put back, read again and found not made; a refusal (substituted: the real edge would not refuse
+// this unsent line) puts it back with the refusal's sentence.
+test("a removal paints at once, a refusal and a removal never made put the line back", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
     await addStarter(page);
-    await page.route("**/api/lines/*/void", (route) => route.abort("connectionreset"));
-    await page.locator('[data-step="askVoid"]').first().click();
-    await page.locator('[data-step="voidReason"]').first().click();
+    await page.route("**/api/lines/*/remove", (route) => route.abort("connectionreset"));
+    await page.locator('[data-step="removeLine"]').first().click();
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(page.getByRole("alert").first()).toBeVisible();
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
-    await page.unroute("**/api/lines/*/void");
+    await page.unroute("**/api/lines/*/remove");
 
-    await refusePost(page, "**/api/lines/*/void", "APPROVAL_REQUIRED");
-    await page.locator('[data-step="voidReason"]').first().click();
+    await refusePost(page, "**/api/lines/*/remove", "TRANSITION_REFUSED");
+    await page.locator('[data-step="removeLine"]').first().click();
     await expect(page.getByRole("alert").first()).toBeVisible();
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
-    await page.unroute("**/api/lines/*/void");
+    await page.unroute("**/api/lines/*/remove");
 
-    const held = await holdPost(page, "**/api/lines/*/void");
-    await page.locator('[data-step="voidReason"]').first().click();
+    const held = await holdPost(page, "**/api/lines/*/remove");
+    await page.locator('[data-step="removeLine"]').first().click();
     await held.sent;
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
     held.release();
@@ -2528,8 +2529,7 @@ test("a table seated by mistake is released, and every till follows", async ({ c
     await addItem(till);
     await expect(release).toHaveCount(0);
     await expect(takePayment).toBeVisible();
-    await till.locator('[data-step="askVoid"]').first().click();
-    await till.locator('[data-step="voidReason"]').first().click();
+    await till.locator('[data-step="removeLine"]').first().click();
     await expect(till.locator('[data-outcome="line-voided"]')).toHaveCount(1);
     await expect(release).toBeVisible();
 
@@ -5807,7 +5807,9 @@ test("a store that enforces each person's own permissions hides what they may no
     await expect(page.locator('[data-step="askVoid"]')).toHaveCount(0);
     await addItem(page);
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
-    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(1);
+    // One the kitchen never saw comes off with no reason (ADR-0263).
+    await expect(page.locator('[data-step="removeLine"]')).toHaveCount(1);
+    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(0);
     for (const hidden of ["openMove", "startMarking"]) {
       await expect(page.locator(`[data-step="${hidden}"]`)).toHaveCount(0);
     }
@@ -5875,7 +5877,7 @@ test("a store that does not enforce each person's own permissions hides nothing"
 
     await seatTable(page);
     await addItem(page);
-    for (const shown of ["fireOrder", "openMove", "startMarking", "askVoid"]) {
+    for (const shown of ["fireOrder", "openMove", "startMarking", "removeLine"]) {
       await expect(page.locator(`[data-step="${shown}"]`).first()).toBeVisible();
     }
     await sendThenTakePayment(page);
@@ -7194,6 +7196,9 @@ test("reason codes that will not load leave the till selling, say so, and say wh
     await expect(banner).toContainText("Reason codes");
     await seatTable(page);
     await addItem(page);
+    // A line never sent comes off with no reason, so it waits for nothing (ADR-0263).
+    await expect(page.locator('[data-step="removeLine"]').first()).toBeEnabled();
+    await sendOrder(page);
     const voidLine = page.locator('[data-step="askVoid"]').first();
     await expect(voidLine).toBeDisabled();
     await expect(page.locator("#why-reasons")).toHaveText("Could not load: Reason codes");

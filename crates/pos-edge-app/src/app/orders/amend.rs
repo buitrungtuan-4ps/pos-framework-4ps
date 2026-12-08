@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! Changing a line once it is taken: setting its quantity, and voiding it with a reason.
+//! Changing a line once it is taken: setting its quantity, removing it before it is sent, and
+//! voiding it with a reason.
 
 use pos_core::decision::{Actor, LineCommand, decide_line};
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
 use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
-use pos_proto::events::{SalesOrderLineUpdated, SalesOrderLineVoided};
+use pos_proto::events::{SalesOrderLineRemoved, SalesOrderLineUpdated, SalesOrderLineVoided};
 use pos_proto::ids::{OrderLineId, ReasonCodeId};
 use pos_proto::money::Rounding;
 use pos_proto::quantity::Quantity;
@@ -95,6 +96,48 @@ impl<S: EventStore> Edge<S> {
             messages.push(message);
         }
         self.append_and_publish(envelopes, messages).await?;
+
+        self.lock_projection()
+            .set_line_state(order_line_id, decision.next_state);
+        self.forget_notes_off_screen();
+        Ok(LineView {
+            order_id: record.order_id,
+            order_line_id,
+            state: decision.next_state,
+            fired: None,
+        })
+    }
+
+    /// Takes a line the kitchen never saw off the order, with no reason and no PIN
+    /// ([ADR-0263](../../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+    ///
+    /// An edit of the order being taken, like [`set_line_quantity`](Self::set_line_quantity): it
+    /// needs `sales.line.add`, emits `sales.order_line.removed`, prints nothing and moves no stock.
+    /// A sent line is refused by the machine and stays a void, with its reason.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::UnknownLine`] for a line the edge does not hold; [`AppError::Domain`] for a line
+    /// already sent or gone, or an actor without `sales.line.add`; [`AppError::Port`] if the store
+    /// cannot be written.
+    pub async fn remove_line(
+        &self,
+        actor: Actor,
+        order_line_id: OrderLineId,
+    ) -> Result<LineView, AppError> {
+        let ctx = self.decision_ctx(actor)?;
+        let session = self.session();
+        let record = self
+            .lock_projection()
+            .line(order_line_id)
+            .ok_or(AppError::UnknownLine)?;
+        let decision = decide_line(record.state, LineCommand::Remove, &ctx, &session.recipes)?;
+
+        let payload = SalesOrderLineRemoved {
+            order_id: record.order_id,
+            order_line_id,
+        };
+        self.commit_and_publish(&ctx, &payload).await?;
 
         self.lock_projection()
             .set_line_state(order_line_id, decision.next_state);

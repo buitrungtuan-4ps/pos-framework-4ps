@@ -83,6 +83,7 @@ const KIOSK_ROUTES: &[(&str, &str, Reach)] = &[
     ("POST", "/api/orders/{id}/bill", Reach::Order),
     ("POST", "/api/orders/{id}/close", Reach::Order),
     ("POST", "/api/lines/{id}/quantity", Reach::Line),
+    ("POST", "/api/lines/{id}/remove", Reach::Line),
     ("POST", "/api/lines/{id}/void", Reach::Line),
     // A card at the kiosk, through the terminal, for the whole of its own bill (ADR-0230
     // decision 7): the route admits a kiosk on exactly those terms.
