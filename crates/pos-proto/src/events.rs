@@ -44,8 +44,7 @@ event_catalogue! {
     SalesOrderOpened => "sales.order.opened", version = 1 {
         /// The order.
         order_id: OrderId,
-        /// Where it came from. Determines the price list and, with the tax class, the
-        /// rate.
+        /// Where it came from. Determines the price list and, with the tax class, the rate.
         channel: Open<SalesChannel>,
         /// The table, for dine-in. Absent for takeaway and marketplace orders.
         table_id: Option<TableId>,
@@ -134,23 +133,22 @@ event_catalogue! {
         seat: Option<u16>,
         /// Course, when courses are enabled.
         course_id: Option<CourseId>,
-        /// The modifiers chosen for this line, each itself a catalog item with its own
-        /// price and its own recipe (`docs/pos-spec.md` §8).
+        /// The modifiers chosen for this line, each itself a catalog item with its own price and
+        /// its own recipe (`docs/pos-spec.md` §8).
         ///
-        /// Captured because **firing consumes them**: a large pizza is the base recipe
-        /// plus the "large" modifier's extra dough, and a line that does not record
-        /// which modifiers it carries cannot deduct them. Until this field existed the
-        /// edge fired every line with an empty modifier list, so every modifier's
-        /// ingredients were sold and never taken off the shelf.
+        /// Captured because **firing consumes them**: a large pizza is the base recipe plus the
+        /// "large" modifier's extra dough, and a line that does not record which modifiers it
+        /// carries cannot deduct them. Until this field existed the edge fired every line with an
+        /// empty modifier list, so every modifier's ingredients were sold and never taken off the
+        /// shelf.
         ///
-        /// Their *prices* are already inside `unit_price`, which is the summed figure
-        /// the guest is charged; these ids are what the kitchen and the stock ledger
-        /// need, not a second source of truth for money.
+        /// Their *prices* are already inside `unit_price`, which is the summed figure the guest is
+        /// charged; these ids are what the kitchen and the stock ledger need, not a second source
+        /// of truth for money.
         ///
-        /// `#[serde(default)]` because this is an additive field on a published payload:
-        /// a store upgrading replays its own log at start-up, and every line written
-        /// before this release has no such key. Without the default that replay fails
-        /// and the box will not boot.
+        /// `#[serde(default)]` because this is an additive field on a published payload: a store
+        /// upgrading replays its own log at start-up, and every line written before this release
+        /// has no such key. Without the default that replay fails and the box will not boot.
         #[serde(default)]
         modifier_menu_item_ids: Vec<MenuItemId>,
         /// The names the modifiers had when the line was priced, index-aligned with
@@ -218,6 +216,13 @@ event_catalogue! {
         /// a void ticket printed at the station.
         was_fired: bool,
     },
+    /// A line never sent to the kitchen was taken off, with no reason; not a void (ADR-0263).
+    SalesOrderLineRemoved => "sales.order_line.removed", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The line.
+        order_line_id: OrderLineId,
+    },
     /// A line was sent to the kitchen. Stock is consumed at this point, not at payment.
     SalesOrderLineFired => "sales.order_line.fired", version = 1 {
         /// The order.
@@ -231,8 +236,7 @@ event_catalogue! {
     },
     /// A line was deliberately withheld from the kitchen.
     ///
-    /// Declared beyond the specification's list: §3 requires hold and nothing carried
-    /// it.
+    /// Declared beyond the specification's list: §3 requires hold and nothing carried it.
     SalesOrderLineHeld => "sales.order_line.held", version = 1 {
         /// The order.
         order_id: OrderId,
@@ -267,8 +271,7 @@ event_catalogue! {
     },
     /// Two orders were combined.
     ///
-    /// Each line keeps its origin, so the kitchen is not confused about what was
-    /// ordered where.
+    /// Each line keeps its origin, so the kitchen is not confused about what was ordered where.
     SalesTableMerged => "sales.table.merged", version = 1 {
         /// The surviving order.
         target_order_id: OrderId,
@@ -353,10 +356,9 @@ event_catalogue! {
         #[serde(default)]
         order_line_ids: Vec<OrderLineId>,
         /// The fee rules in force for the bill when it opened, frozen
-        /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 3): active,
-        /// clear of every fault, and applying on the bill's channel. The bill is computed from
-        /// these until it settles, so a publish during the meal does not change what its pre-bill
-        /// showed.
+        /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 3): active, clear
+        /// of every fault, and applying on the bill's channel. The bill is computed from these
+        /// until it settles, so a publish during the meal does not change what its pre-bill showed.
         ///
         /// Each rule carries what the bill is computed from, its code, and its own name as
         /// published, frozen as a line's is (ADR-0129), and never a translation. Left out when
@@ -386,8 +388,7 @@ event_catalogue! {
     BillingBillSettled => "billing.bill.settled", version = 1 {
         /// The bill.
         bill_id: BillId,
-        /// The gapless per-store receipt number, allocated in the same transaction as
-        /// the bill.
+        /// The gapless per-store receipt number, allocated in the same transaction as the bill.
         ///
         /// Distinct from a legal invoice number, which the country module issues from a
         /// pre-allocated range. Conflating the two is forbidden.
@@ -562,9 +563,8 @@ event_catalogue! {
         tendered: Money,
         /// How much of it settled the bill.
         ///
-        /// Separate from `tendered` because they differ whenever there is change or a
-        /// tip, which is why "payments sum to the bill total" is only true of this
-        /// field.
+        /// Separate from `tendered` because they differ whenever there is change or a tip, which is
+        /// why "payments sum to the bill total" is only true of this field.
         applied_to_bill: Money,
         /// Change returned.
         change_given: Money,
@@ -631,10 +631,9 @@ event_catalogue! {
     },
     /// The cashier entered a counted amount.
     ///
-    /// Declared beyond the specification's list, and it matters: the close is **blind**,
-    /// so the count is recorded *before* the expected amount is revealed. Folding it
-    /// into the close would make the blindness unverifiable afterwards, which defeats
-    /// the control.
+    /// Declared beyond the specification's list, and it matters: the close is **blind**, so the
+    /// count is recorded *before* the expected amount is revealed. Folding it into the close would
+    /// make the blindness unverifiable afterwards, which defeats the control.
     CashShiftCounted => "cash.shift.counted", version = 1 {
         /// The shift.
         counted_shift_id: ShiftId,

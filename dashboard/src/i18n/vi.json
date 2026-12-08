@@ -3229,6 +3229,7 @@
   "designer.action.sales_line_set_quantity": "Đổi số lượng",
   "designer.action.sales_line_void": "Hủy món",
   "designer.action.sales_line_fire": "Gửi món xuống bếp",
+  "designer.action.sales_line_remove": "Xóa món chưa gửi bếp",
   "designer.action.sales_order_fire": "Gửi đơn xuống bếp",
   "designer.action.sales_course_fire": "Gửi một lượt món",
   "designer.action.sales_order_confirm": "Xác nhận đơn QR",

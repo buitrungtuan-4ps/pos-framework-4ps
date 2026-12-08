@@ -221,6 +221,15 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "sales.line.remove",
+        effect: EdgeWrite,
+        params: &[required("order_line_id", Id)],
+        routes: &["POST /api/lines/{id}/remove"],
+        permissions: ADD_LINE,
+        summary: "Take a line the kitchen never saw off an order, with no reason (ADR-0263)",
+        ..BASE
+    },
+    Action {
         action_id: "sales.line.void",
         effect: EdgeWrite,
         frequency: Rare,

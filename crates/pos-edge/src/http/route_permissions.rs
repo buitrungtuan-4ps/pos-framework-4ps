@@ -192,6 +192,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::AddLine]),
     ),
     (
+        "POST /api/lines/{id}/remove",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
         "POST /api/lines/{id}/void",
         RouteGate::Person(&[Permission::AddLine, Permission::VoidFiredLine]),
     ),

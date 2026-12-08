@@ -14,6 +14,7 @@ use pos_ports::event_store::{
 };
 use pos_ports::{PortError, PortName, Transactional};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 
 use crate::tx::{PgTx, manager_config};
 use pos_proto::ids::{EventId, StoreId, TenantId};
@@ -1354,6 +1355,14 @@ impl EventStore for PostgresStore {
             .map_err(unavailable)?;
         let count: i64 = row.get(0);
         Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    async fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
+    ) -> Result<u64, PortError> {
+        crate::outbox_count::depth_of(self, store_id, event_type).await
     }
 }
 

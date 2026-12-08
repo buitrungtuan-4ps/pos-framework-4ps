@@ -65,6 +65,7 @@ POST /api/kds/bump
 POST /api/lines/{id}/fire
 POST /api/lines/{id}/price
 POST /api/lines/{id}/quantity
+POST /api/lines/{id}/remove
 POST /api/lines/{id}/void
 POST /api/menu/{id}/restore
 POST /api/menu/{id}/sold-out

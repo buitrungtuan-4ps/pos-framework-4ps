@@ -44,7 +44,7 @@ import {
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
 import { writesPending } from "../state/edge-write";
-import { fireCourse, fireOrder, voidLine } from "../state/order-writes";
+import { fireCourse, fireOrder, removeLine, voidLine } from "../state/order-writes";
 import { releaseTable, setItemSoldOut } from "../state/floor-writes";
 import { errorMessage } from "../lib/errors";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
@@ -271,8 +271,7 @@ export function Order() {
   // Whether this person may void this line at all. The act follows the line, as on the edge: one
   // the kitchen has not been sent is a cancel (`sales.line.add`), one it has is `VoidFiredLine`,
   // held directly or with an approver.
-  const canVoid = (line: OrderLine) =>
-    can(line.state === "ORDER_LINE_STATE_FIRED" ? "sales.line.void_fired" : "sales.line.add");
+  const canVoid = (line: OrderLine) => can(line.state === "ORDER_LINE_STATE_FIRED" ? "sales.line.void_fired" : "sales.line.add");
 
   // Whether the reason buttons can be tapped yet. A fired line with no manager typed in would be
   // refused by the edge, and a button that can only produce a refusal is worse than a disabled one:
@@ -781,17 +780,15 @@ export function Order() {
                     editable: once the kitchen has the ticket the number is settled, and the edge
                     refuses an amend from its state machine rather than from a permission.
 
-                    Minus stops at one rather than reaching zero. Zero is not a smaller order, it is
-                    no order — that is a void, which carries a reason and, after a fire, a manager.
-                    Letting the stepper walk into it would give that act a second, quieter spelling. */}
+                    Minus at one takes the line off: it was never sent, so that is an edit with no
+                    reason (ADR-0263), the same act as the line's own Remove. */}
                 <Show when={line.state === "ORDER_LINE_STATE_ADDED" && can("sales.line.add") && !provisional(line) && !weighedLine(line, menuItemMap())}>
                   <span class="inline-flex items-center gap-1">
                     <button
                       type="button"
                       class="min-h-touch w-11 rounded-token border border-line text-lg text-ink disabled:opacity-40"
-                      disabled={line.quantityMilli <= 1000}
-                      aria-label={t("order.fewer", { item: line.name })}
-                      onClick={() => void guard(() => setQuantity(line.orderLineId, line.quantityMilli - 1000))}
+                      aria-label={t(line.quantityMilli <= 1000 ? "order.remove_item" : "order.fewer", { item: line.name })}
+                      onClick={() => void guard(() => (line.quantityMilli <= 1000 ? removeLine(line.orderLineId) : setQuantity(line.orderLineId, line.quantityMilli - 1000)))}
                     >
                       {"−"}
                     </button>
@@ -864,6 +861,9 @@ export function Order() {
                   }
                 >
                   <Show when={canVoid(line) && !provisional(line)}>
+                  {/* A line never sent comes off with one tap and no reason (ADR-0263); a sent one
+                      is a void, with its reason and, being fired, a manager. */}
+                  <Show when={line.state === "ORDER_LINE_STATE_FIRED"} fallback={<button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</button>}>
                   <button
                     type="button"
                     class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted disabled:opacity-50"
@@ -874,6 +874,7 @@ export function Order() {
                   >
                     {t("order.void")}
                   </button>
+                  </Show>
                   </Show>
                 </Show>
               </li>

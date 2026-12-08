@@ -586,3 +586,44 @@ where
         .await,
     )
 }
+
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/api/lines/{id}/remove",
+    security(("till_session" = [])),
+    extensions(("x-permission" = json!("sales.line.add"))),
+    params(
+        ("id" = String, Path, description = "The order line's id, a ULID"),
+    ),
+    responses(
+        (status = 200, body = LineResponse, description = "The line, now `ORDER_LINE_STATE_VOIDED`: off the order"),
+        (status = 400, description = "The id is not a ULID"),
+        (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
+        (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; or this box was \
+                                      superseded by a replacement"),
+        (status = 404, description = "The edge holds no such line"),
+        (status = 409, description = "Refused: the person lacks `sales.line.add`, or the line was already sent to \
+                                      the kitchen, which is a void with its reason, or is gone. `pos-error-reason` \
+                                      names which"),
+        (status = 503, description = "The store is unavailable, and nothing was recorded"),
+        (status = 500, description = "The edge could not apply the command"),
+    ),
+    tag = "orders",
+))]
+/// `POST /api/lines/{id}/remove` — take a line the kitchen never saw off the order, with no reason
+/// ([ADR-0263](../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+///
+/// It takes no body. A sent line is refused, and stays `POST /api/lines/{id}/void`'s.
+pub(crate) async fn remove_line<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> Response
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
+        return bad_request("an order line id is a ULID");
+    };
+    respond(edge.remove_line(actor, order_line_id).await)
+}

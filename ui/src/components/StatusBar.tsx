@@ -46,6 +46,13 @@ function cloudNotice(): { key: MessageKey; tone: "muted" | "warn" | "danger" } |
   }
 }
 
+// What waits to be sent, in bills, not events (ADR-0264): a sale is a dozen events and one bill.
+// An edge older than the count sends none, and the bar says only that something is being sent.
+function waitingText(): string {
+  const bills = state.sync?.outbox_bills ?? 0;
+  return bills > 0 ? t("status.bills_waiting", { count: bills }) : t("status.sending");
+}
+
 // Every destination, and what the store has to do for it to be one.
 //
 // `needs` is a predicate over the published capabilities, absent where a destination is unconditional.
@@ -247,9 +254,9 @@ export function StatusBar() {
             />
             {t(notice().key)}
             <Show when={(state.sync?.outbox_depth ?? 0) > 0}>
-              <span class="tabular-nums">
+              <span class="tabular-nums" data-outcome="cloud-waiting">
                 {"· "}
-                {t("status.cloud_waiting", { count: state.sync?.outbox_depth ?? 0 })}
+                {waitingText()}
               </span>
             </Show>
           </span>

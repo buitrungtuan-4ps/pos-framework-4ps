@@ -3229,6 +3229,7 @@
   "designer.action.sales_line_set_quantity": "Change a quantity",
   "designer.action.sales_line_void": "Void an item",
   "designer.action.sales_line_fire": "Send an item to the kitchen",
+  "designer.action.sales_line_remove": "Remove an item not yet sent",
   "designer.action.sales_order_fire": "Send the order to the kitchen",
   "designer.action.sales_course_fire": "Send a course",
   "designer.action.sales_order_confirm": "Confirm a QR order",

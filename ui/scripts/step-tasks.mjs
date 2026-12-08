@@ -308,19 +308,16 @@ export const TASKS = [
       "the amount is typed on the pad between the second and third taps, and the harness types only before the first; the standalone test \"a bill larger than the largest note takes any amount handed over\" drives the whole flow, typing included",
   },
   {
-    task: "Void an unfired line",
-    budget: 3,
-    note: "Rare, and §6 allows three. It costs two: the void control is on the line itself, and the reason is the second tap — the reason is mandatory (ADR-0115), so it is part of the act rather than a question asked afterwards. Nothing was made and no stock moved, so no manager is involved.",
-    steps: [
-      { route: "/table/:id", action: "askVoid" },
-      { route: "/table/:id", action: "voidReason" },
-    ],
+    task: "Remove a line the kitchen has not been sent",
+    budget: 2,
+    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on. A sent line is a void, below.",
+    steps: [{ route: "/table/:id", action: "removeLine" }],
     outcome: { route: "/table/:id", mark: "line-voided" },
   },
   {
     task: "Void a line the kitchen has already been given",
     budget: 3,
-    note: "The same two taps as above. Declared separately because the act is not the same one — §5 puts a fired line behind `VoidFiredLine` and a verified PIN — and this is where that shows: the manager's badge and PIN are *typed*, and typing is not a tap, exactly as the shift float is not one. The claim being pinned here is that requiring a second person costs the flow no extra tap.",
+    note: "Two taps: the void control on the line, and the reason, which is mandatory (ADR-0115). Not the removal above, because the act is not the same one — §5 puts a fired line behind `VoidFiredLine` and a verified PIN — and this is where that shows: the manager's badge and PIN are *typed*, and typing is not a tap, exactly as the shift float is not one. The claim being pinned here is that requiring a second person costs the flow no extra tap.",
     steps: [
       { route: "/table/:id", action: "askVoid" },
       { route: "/table/:id", action: "voidReason" },
