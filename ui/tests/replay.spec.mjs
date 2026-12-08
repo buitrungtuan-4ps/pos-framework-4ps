@@ -361,6 +361,14 @@ async function openShift(page) {
   await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 }
 
+// An open shift shows one card at a time (ux-store #17). Picks the count's or the handover's card
+// where the screen offers a choice; a person who may use one card only is shown it without one.
+async function pickShiftCard(page, step) {
+  const tab = page.locator(`[data-step="${step}"]`);
+  if ((await page.locator('[data-outcome="shift-cards"]').count()) > 0) {
+    await tab.click();
+  }
+}
 // How the harness reaches each flow's starting line. Every entry ends with the browser on the
 // route the task's first step declares, with that tap available. A task with no entry starts on the
 // floor, which is where signing in leaves the device. A flow that takes payment starts from an order
@@ -516,16 +524,14 @@ const PRECONDITIONS = {
     await navigateTo(page, "/shift");
     await page.locator("#float").fill("100000");
   },
-  "Enter the blind cash count": async (page) => {
-    await openShift(page);
-    await page.locator("#count").fill("100000");
-  },
+  "Enter the blind cash count": openShift,
   "Pay cash out of the drawer, for a supplier": async (page) => {
     await openShift(page);
     await page.locator("#movement-amount").fill("50000");
   },
   "Close the shift and reveal the variance": async (page) => {
     await openShift(page);
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -535,6 +541,12 @@ const PRECONDITIONS = {
     await page.locator("#signin-code").fill(edge.staffCode);
     await page.locator("#signin-pin").fill(edge.staffPin);
   },
+};
+
+// What is typed after a declared tap and before the next, by task and the tap's index: typing is not
+// a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
+const TYPED_AFTER = {
+  "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
 };
 
 const replayed = TASKS.filter((declared) => declared.unreplayable === undefined);
@@ -563,6 +575,7 @@ for (const declared of replayed) {
           `step ${index + 1} of "${declared.task}" taps \`${step.action}\`, and nothing on ${step.route} offers it — the flow grew a step, or the declaration is stale`,
         ).toBeVisible();
         await tap.click();
+        await TYPED_AFTER[declared.task]?.[index]?.(page);
       }
 
       await expectRoute(page, declared.outcome.route, `the end of "${declared.task}"`);
@@ -4354,6 +4367,7 @@ test("cash paid in and out moves what the close expects, and a reload keeps it",
     await expect(page.locator('[data-outcome="cash-totals"]')).toBeVisible();
 
     // 100,000 float + 20,000 in - 5,000 out, and no sales.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("115000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4388,6 +4402,7 @@ test("a shift whose cash bill was voided closes balanced on its float and says s
     await expect(page.locator('[data-outcome="paid-bill-voided"]')).toBeVisible();
 
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4438,6 +4453,7 @@ test("a store's float is filled in, the cashier changes it, and the count shows 
     );
 
     // The variance is still the close's alone.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("547900");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4522,6 +4538,7 @@ test("a store that sets no float fills in nothing, and its count stays blind", a
     await page.locator("#float").fill("100000");
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await pickShiftCard(page, "showCount");
     await expect(page.locator("#count")).toBeVisible();
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveCount(0);
   } finally {
@@ -5336,6 +5353,7 @@ test("a till trading in đồng types thousands with one key, and adds a note wi
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The count's pad offers them too.
+    await pickShiftCard(page, "showCount");
     await expect(page.locator('[data-step="countKeypad"] [data-outcome="keypad-notes"]')).toBeVisible();
   } finally {
     await edge.stop();
@@ -5486,6 +5504,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     // The cash in and out keypad shows at once (UX-14).
     await expect(page.locator('[data-step="movementKeypad"]')).toBeVisible();
 
+    await pickShiftCard(page, "showHandover");
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
@@ -5512,6 +5531,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The day's last drawer closes: the till says every till is closed, with the store's figures.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("90000");
     await page.locator('[data-step="countShift"]').click();
     await page.locator('[data-step="closeShift"]').click();
@@ -5584,6 +5604,7 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
     expect(drops[1].reason_code_id ?? null).toBeNull();
 
     // 100,000 float - 80,000 dropped.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("20000");
     await page.locator('[data-step="countShift"]').click();
     await page.locator('[data-step="closeShift"]').click();
@@ -6424,6 +6445,7 @@ test("two counted drawers close together, and each shows its figures", async ({ 
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
 
     // Counted blind, drawer by drawer: this till's at the top, the bar's from the list.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("500000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6489,6 +6511,7 @@ test("a close beyond the store's limit shows the variance and closes with the re
     await bindTill(page, "Counter till");
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("450000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6547,6 +6570,7 @@ test("a start and a batch close from the list whose answers are lost are checked
     expect(starts).toHaveLength(1);
     await page.unroute("**/api/shifts", lose);
 
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("500000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6618,6 +6642,7 @@ test("a handover whose answers are lost goes on with the edge's count, never re-
       await route.fetch({ postData: JSON.stringify(body) });
       await route.abort("connectionreset");
     });
+    await pickShiftCard(page, "showHandover");
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
@@ -6674,6 +6699,7 @@ test("drawers closed together each take the reason the store asks, under the one
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
 
     // The counter's 30,000₫ short and the bar's 50,000₫ short, each beyond the limit.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("470000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -7654,6 +7680,7 @@ test("a double tap on any act on the till's own drawer sends one request", async
     const noSale = "**/api/drawer/open";
     expect(await doubleTap(page, "drawerReason", noSale, { painted: "no-sale-pending" }, "drawer-opened")).toBe(1);
 
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("120000");
     const count = "**/api/shifts/*/count";
     expect(await doubleTap(page, "countShift", count, { painted: "count-pending" }, "shift-counted")).toBe(1);
@@ -8160,6 +8187,7 @@ test("a count and a close whose answers are lost show the edge's count, not the 
       await route.fetch({ postData: JSON.stringify(body) });
       await route.abort("connectionreset");
     });
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="count-pending"]')).toContainText("Checking with the store server");
@@ -8191,6 +8219,7 @@ test("a close that never reached the store server is found not made, and the shi
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -8284,6 +8313,7 @@ test("a count the store server refuses as not adding up says why and stays open"
     await signIn(page, edge);
     await openShift(page);
     await refusePost(page, "**/api/shifts/*/count", "COUNT_DOES_NOT_ADD_UP");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText(
@@ -8390,6 +8420,7 @@ test("a paid bill's void out of a counted drawer is refused by the store server,
     await navigateTo(page, "/");
     await aSettledTable(page);
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -8506,6 +8537,7 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
     await addItem(page);
     await sendOrder(page);
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
