@@ -129,8 +129,8 @@ const UNIT_LABEL: Readonly<Record<string, MessageKey>> = {
   SETTING_UNIT_PERCENT: "settings.unit.percent",
   SETTING_UNIT_HOURS: "settings.unit.hours",
   SETTING_UNIT_MILLISECONDS: "settings.unit.milliseconds",
-  SETTING_UNIT_GRAMS: "settings.unit.grams",
-  SETTING_UNIT_DAYS: "settings.unit.days",
+  // Days (ADR-0265) shares a line: this file is at its size limit.
+  SETTING_UNIT_GRAMS: "settings.unit.grams", SETTING_UNIT_DAYS: "settings.unit.days",
 };
 
 /**

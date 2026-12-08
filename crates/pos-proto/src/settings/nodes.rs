@@ -6,10 +6,7 @@
 
 use crate::backup::{self, PublishedBackup};
 use crate::billing::{self, PublishedBilling, SettledVoidWindow};
-use crate::counter::{
-    DEFAULT_RECIPIENT_RETENTION_DAYS, DeliveryRecipient, PublishedCounter,
-    RECIPIENT_RETENTION_DAYS, WalkInChannel,
-};
+use crate::counter::{PublishedCounter, WalkInChannel};
 use crate::kiosk::{self, PublishedKiosk};
 use crate::locale::{LocaleSettings, TaxRounding};
 use crate::package::{ALLOWED_VERSIONS_MAX, PackageMode, PublishedPackage};
