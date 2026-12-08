@@ -1,33 +1,69 @@
 // "Mở cửa hàng" (ADR-0262 decision 5, UX Phase 2): what the chosen store still lacks before it can
 // sell, step by step in the order they must be done, each ✓ or ✗ with a link to the screen it is
 // done on. Read-only: it reads what the store runs (its published nodes and its devices) and writes
-// nothing; a step whose prerequisite is ✗ says what must come first.
+// nothing; a step whose prerequisite is ✗ says what must come first. "Nhân sự" reads the store's
+// permissions readiness and "Hóa đơn điện tử" its symbol and issue moment (ADR-0266 decision 5).
 
 import { For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { Banner, Card, PageHeader } from "../components/ui";
 import { t } from "../i18n";
-import { readiness } from "../lib/open-store";
+import { readiness, type StoreFacts, symbolNeeded } from "../lib/open-store";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { screenHref } from "../state/screens";
 import { storeId, storeName, tenantId } from "../state/session";
+import { readInvoicing } from "./EInvoices";
+
+/** Whether an active person holds an active role at the store; `undefined` when it cannot be read. */
+async function roleHeld(tenant: string, store: string): Promise<boolean | undefined> {
+  try {
+    const read = await api.permissionsReadiness(tenant, store);
+    return read.roles.some((role) => role.people > 0);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the store needs a symbol and has one; `undefined` when it cannot be read. */
+async function invoicing(tenant: string, store: string): Promise<StoreFacts["invoicing"]> {
+  try {
+    const [effective, countries] = await Promise.all([api.effectiveConfig(tenant, store), api.listCountries()]);
+    const published = readInvoicing(effective);
+    const seeded = (code: string) => {
+      const value = countries
+        .find((country) => country.code === code)
+        ?.setting_defaults.find((row) => row.setting_key === "einvoice.issue_moment")?.value;
+      return typeof value === "string" ? value : null;
+    };
+    return {
+      needsSymbol: symbolNeeded(published.issueMoment, published.country, seeded),
+      symbol: published.symbol !== null,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the store runs, as the checklist reads it. */
+async function storeFacts(tenant: string, store: string): Promise<StoreFacts> {
+  const [nodes, devices, held, invoiced] = await Promise.all([
+    api.configNodes(tenant, store),
+    api.listDevices(tenant, store),
+    roleHeld(tenant, store),
+    invoicing(tenant, store),
+  ]);
+  return {
+    published: new Set(nodes.nodes.map((row) => row.node)),
+    devices: devices.filter((device) => device.status !== "archived").length,
+    ...(held === undefined ? {} : { roleHeld: held }),
+    ...(invoiced === undefined ? {} : { invoicing: invoiced }),
+  };
+}
 
 export function OpenStore() {
-  const facts = createAdminResource(
-    async (tenant, store) => {
-      const [nodes, devices] = await Promise.all([
-        api.configNodes(tenant, store),
-        api.listDevices(tenant, store),
-      ]);
-      return {
-        published: new Set(nodes.nodes.map((row) => row.node)),
-        devices: devices.filter((device) => device.status !== "archived").length,
-      };
-    },
-    { scope: "store" },
-  );
+  const facts = createAdminResource(storeFacts, { scope: "store" });
   const steps = () => {
     const read = facts.value();
     return read === null ? [] : readiness(read);
@@ -59,6 +95,9 @@ export function OpenStore() {
                     >
                       {index() + 1}. {t(state.step.key)}
                     </a>
+                    <Show when={state.notApplicable}>
+                      <span class="text-sm text-ink-muted">{t("openStore.notApplicable")}</span>
+                    </Show>
                     <Show when={!state.done && state.waitsFor.length > 0}>
                       <span class="text-sm text-ink-muted">
                         {t("openStore.waitsFor", {
