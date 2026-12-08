@@ -3,9 +3,9 @@
 
 //! What the projection records of bar tabs: each open tab's number (ADR-0221).
 
-use pos_proto::OrderLineState;
 use pos_proto::ids::{BillId, OrderId};
 use pos_proto::time::Timestamp;
+use pos_proto::{OrderLineState, SalesChannel};
 
 use crate::app::Projection;
 
@@ -38,6 +38,15 @@ impl Projection {
     /// Whether `order_id` is a tab still open: one that has not settled, closed or been refused.
     pub(in crate::app) fn is_open_tab(&self, order_id: OrderId) -> bool {
         self.tabs.contains_key(&order_id)
+    }
+
+    /// Whether `order_id` is a delivery order that has not ended: the orders a recipient may be
+    /// written for (ADR-0265).
+    pub(in crate::app) fn is_open_delivery_order(&self, order_id: OrderId) -> bool {
+        self.order_origin(order_id)
+            .is_some_and(|origin| origin.channel == Some(SalesChannel::Delivery))
+            && !self.closed_orders.contains(&order_id)
+            && !self.voided_after_payment(order_id)
     }
 
     /// Whether `order_id` opened without a table, is on none now, and has not ended: what

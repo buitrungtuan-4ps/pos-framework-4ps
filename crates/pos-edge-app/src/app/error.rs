@@ -227,6 +227,12 @@ pub enum AppError {
     /// a guest's name is recorded only once the store has confirmed its notice (ADR-0169).
     #[error("this store keeps a tab's number only")]
     GuestLabelOff,
+    /// A delivery recipient was written where the store has not turned
+    /// `counter.delivery_recipient` on
+    /// ([ADR-0265](../../../../docs/adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)):
+    /// a person's name, phone and address are recorded only once the store has confirmed its notice.
+    #[error("this store does not keep a delivery order's recipient")]
+    RecipientOff,
     /// Closing an empty tableless order cited a reason the store's list does not hold for
     /// `REASON_ACTION_CLOSE_ORDER`, or cited none while the list gives one
     /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)).

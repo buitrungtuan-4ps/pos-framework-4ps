@@ -602,7 +602,7 @@ pub(super) fn tender_key_settings() -> Vec<Setting> {
 
 /// The settings on the `counter` node, in the register's order.
 pub(super) fn counter_settings() -> Vec<Setting> {
-    vec![Setting {
+    let mut settings = vec![Setting {
         node: PublishedCounter::NODE,
         field: "walk_in_channel",
         shape: SettingShape::Choice {
@@ -623,7 +623,9 @@ pub(super) fn counter_settings() -> Vec<Setting> {
                       has the cashier choose Eat in or Take away for each walk-in. A store that \
                       publishes the channels it accepts must accept the one a walk-in takes, or \
                       the order is refused.",
-    }]
+    }];
+    settings.extend(super::recipient_nodes::delivery_recipient_settings());
+    settings
 }
 
 /// The setting on the `tabs` node: whether a tab may carry a guest's label (ADR-0221), written only

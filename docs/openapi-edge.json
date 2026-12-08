@@ -3132,6 +3132,116 @@
         "x-permission": "sales.line.add"
       }
     },
+    "/api/orders/{id}/recipient": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`GET /api/orders/{id}/recipient` — the recipient kept for a delivery order (ADR-0265).",
+        "operationId": "read_recipient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The delivery order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recipient kept for the order: any of `name`, `phone` and `address`. Empty where none is kept, where it was masked, or where the store keeps no recipients. Each read is audited by order and person, never by value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "Refused: the person lacks `sales.line.add`"
+          },
+          "503": {
+            "description": "The store is unavailable"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/orders/{id}/recipient` — write or clear a delivery order's recipient, where the store\nkeeps them (ADR-0265).",
+        "operationId": "write_recipient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The delivery order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Any of `name` (120 characters), `phone` (32) and `address` (500), with no control character; a part empty or absent is not kept, and all three empty clear the recipient. Kept on the store only, never in an event, a log or the cloud",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Written, or cleared"
+          },
+          "400": {
+            "description": "The id is not a ULID, or a part is too long or has a control character"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+          },
+          "409": {
+            "description": "Refused: the person lacks the permission, the store keeps no recipients (`RECIPIENT_OFF`), or the order is no open delivery order (`UNKNOWN_ORDER`)"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
     "/api/orders/{id}/reject": {
       "post": {
         "tags": [
@@ -8158,6 +8268,7 @@
           "pay_first_enabled",
           "tabs_enabled",
           "tab_guest_label",
+          "delivery_recipient",
           "part_payments",
           "modifier_groups",
           "courses_enabled",
@@ -8196,6 +8307,10 @@
           "currency": {
             "$ref": "#/components/schemas/CurrencyCode",
             "description": "The store's currency — every amount below is in it."
+          },
+          "delivery_recipient": {
+            "type": "boolean",
+            "description": "Whether staff may type a delivery order's recipient: the store's `counter.delivery_recipient`\non (ADR-0265). The till then asks for a name, phone and address on a delivery order, kept on\nthe store only."
           },
           "items": {
             "type": "array",
@@ -9574,6 +9689,24 @@
             "items": {
               "$ref": "#/components/schemas/ReasonCodeResponse"
             }
+          }
+        }
+      },
+      "RecipientBody": {
+        "type": "object",
+        "description": "A delivery order's recipient as the till sends and reads it: each part optional.\n\n`Debug` is not derived, so a request cannot reach a log through a formatted value.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Up to 500 characters, on one line."
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 120 characters."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Up to 32 characters."
           }
         }
       },

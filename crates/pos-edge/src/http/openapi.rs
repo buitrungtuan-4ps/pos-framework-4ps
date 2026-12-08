@@ -66,6 +66,8 @@ use utoipa::{Modify, OpenApi};
         super::counter::open_order,
         super::tabs::open_tabs,
         super::tabs::label_tab,
+        super::recipient::read_recipient,
+        super::recipient::write_recipient,
         super::tabs::close_order,
         super::check::order_check,
         super::counter::add_order_line,

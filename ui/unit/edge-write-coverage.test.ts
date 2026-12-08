@@ -20,6 +20,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
     "the bill's Details panel waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
   "data.custom_record.create":
     "the records screen waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
+  "sales.recipient.set":
+    "the order's recipient waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0265)",
   "data.custom_record.change":
     "the records screen waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
 };

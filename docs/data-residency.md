@@ -35,6 +35,7 @@ the configuration described.
 | Custom data values ([ADR-0194](adr/0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)) | No: only non-personal typed values (numbers, yes or no, list entries, dates, quantities) and the `subject_id` of an object's personal record; free text and every personal value stay on the store ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) decision 3) | The store's event log, then the cell's `custom_values` table; the cell's `custom_subjects` table holds only which store holds which `subject_id` | The cell runs outside the store's country |
 | Cloud subject records (marketplace or delivery contact) | Yes | The cell's `subjects` table, with the masking sweep and the request tool ([ADR-0076](adr/0076-subject-request-tooling.md)). A delivery order's recipient is one: kept for the store that makes the order and read only by it, until the store's retention ends ([below](#a-delivery-orders-recipient-dpia-note)) | The cell runs outside the store's country |
 | Personal custom values entered at a till | Yes | The store's `subjects` table only, expiring on each field's own period. The request tool reaches them by id: an erasure travels to the store on its `erasures` config node, and the store confirms with `data.subject.masked`, which carries only the id and the time ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) decision 4) | Only inside a sealed store archive |
+| A delivery recipient typed at the till ([ADR-0265](adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)) | Yes: a name, a phone and an address | The store's `subjects` table only, under the delivery order's id, where the store has turned `counter.delivery_recipient` on ([below](#a-delivery-recipient-typed-at-the-till-dpia-note)) | Only inside a sealed store archive |
 | A bar tab's guest label ([ADR-0221](adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)) | Yes: usually a name | The store's `subjects` table only, under the tab's order id, where the store has turned `tabs.guest_label` on ([below](#a-bar-tabs-guest-label-dpia-note)) | Only inside a sealed store archive |
 | Employees (name, staff code) and PIN hashes | Yes | The cell; the config pull sends id, code, permissions and the Argon2id PIN hash to the store | The cell, or a hosted edge, runs outside the store's country |
 | Console admins (email) and the audit trail | Yes | The cell's PostgreSQL | The cell runs outside the admin's country |
@@ -84,6 +85,42 @@ does, as input to the tenant's data protection impact assessment; it is not that
 - **Crossing a border.** Only if the cell runs outside the store's country (the table above); a
   Vietnamese store's cell is hosted in Vietnam (gate L6). A cell abroad needs a data transfer
   agreement or the person's explicit consent.
+
+## A delivery recipient typed at the till: DPIA note
+
+[ADR-0265](adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md). Input to the
+tenant's DPIA, not that assessment. **The owner confirms the DPIA and the legal review before any
+production store turns this on.**
+
+- **What is collected.** For a delivery order the store takes itself (by phone at the counter): the
+  recipient's `name`, `phone` and `address`, each optional, trimmed, with no control character and
+  at most 120, 32 and 500 characters. Nothing else; a note for the rider stays in the order note.
+- **When.** Only on a store whose `counter.delivery_recipient` is `DELIVERY_RECIPIENT_ON`, which the
+  cloud writes only with a recorded confirmation of a notice naming the lawful basis, this DPIA
+  entry and the legal review ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)).
+  No template or preset turns it on.
+- **Purpose and lawful basis.** Getting the order to the person who asked for it. The likely basis
+  is performance of the contract the person asked for (Decree 13/2023/NĐ-CP Art. 17; GDPR
+  Art. 6(1)(b)); consent is not assumed. The tenant states the basis in its customer notice, and the
+  legal review confirms it.
+- **Where it rests.** The store's `subjects` table, under a subject whose id is the order's id:
+  never an event, the outbox, a log, a `Debug` print, a kitchen ticket or the cloud. The till shows
+  it on that order's screen (`GET /api/orders/{id}/recipient`, `sales.line.add`); each write and
+  read is on the audit log by order and person, never by value. Turning the setting off hides every
+  recipient at once. Nothing prints it in this release.
+- **Retention.** `counter.delivery_recipient_retention_days` from when it was first typed, 30 by
+  default (1 to 365), on the record's own expiry, so the store's sweep masks it then; an edit does
+  not extend it.
+- **Erasure.** Staff clear it by saving it empty, which is how a request at the store is met. A
+  request to HQ goes to the Data Protection contact, who erases it by the order's id through the
+  store's `erasures` node; the store confirms with `data.subject.masked`
+  ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
+  decision 4). The cloud holds no copy.
+- **Crossing a border.** Only inside a sealed store archive, in the cell's object store and the
+  off-box backup tier. A Vietnamese store's cell is in Vietnam (gate L6). A cell, object store or
+  backup destination outside Vietnam is a cross-border transfer: it needs a data transfer agreement
+  (Decree 13/2023 Art. 25 transfer impact assessment) or the person's explicit consent before the
+  setting is turned on there.
 
 ## A bar tab's guest label: DPIA note
 

@@ -133,6 +133,41 @@ fn publish_bar(document: &mut serde_json::Value) {
     }
 }
 
+/// On `POS_DEMO_PROFILE=delivery-recipient` only: the counter offers takeaway and delivery as order
+/// types, and a delivery order asks for its recipient
+/// ([ADR-0265](../../../docs/adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)).
+/// On here, which a real store sets only with its notice confirmed and the owner's DPIA and legal
+/// confirmation; a fixture has nobody to confirm it, and holds fake data only.
+fn publish_delivery_recipient(document: &mut serde_json::Value) {
+    if !std::env::var("POS_DEMO_PROFILE")
+        .is_ok_and(|profile| profile.eq_ignore_ascii_case("delivery-recipient"))
+    {
+        return;
+    }
+    if let Some(object) = document.as_object_mut() {
+        object.insert(
+            "counter".to_owned(),
+            serde_json::json!({
+                "delivery_recipient": "DELIVERY_RECIPIENT_ON",
+                "delivery_recipient_retention_days": 30,
+            }),
+        );
+        let kind = |token: &str, default: bool| {
+            serde_json::json!({
+                "order_type": token, "base_order_type": token, "names": {},
+                "active": true, "default": default, "applies_to_sources": [],
+            })
+        };
+        object.insert(
+            "order_channels".to_owned(),
+            serde_json::json!({
+                "order_types": [kind("ORDER_TYPE_TAKEAWAY", true), kind("ORDER_TYPE_DELIVERY", false)],
+                "sources": [],
+            }),
+        );
+    }
+}
+
 /// Whether this demo store has a kiosk — `POS_DEMO_PROFILE=kiosk`
 /// ([ADR-0224](../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)).
 fn kiosk() -> bool {
@@ -664,6 +699,7 @@ pub fn config_document() -> Option<serde_json::Value> {
         object.insert("shift".to_owned(), demo_drawers());
     }
     publish_bar(&mut document);
+    publish_delivery_recipient(&mut document);
     publish_kiosk(&mut document);
     package::publish_on_its_profile(&mut document);
     // Removed rather than built empty: an absent node is what an unstaffed store is published, and

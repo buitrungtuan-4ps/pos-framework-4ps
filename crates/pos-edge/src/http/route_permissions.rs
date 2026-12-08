@@ -360,6 +360,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::OpenBill]),
     ),
     (
+        "POST /api/orders/{id}/recipient",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
         "POST /api/tabs/{id}/label",
         RouteGate::Person(&[Permission::AddLine]),
     ),

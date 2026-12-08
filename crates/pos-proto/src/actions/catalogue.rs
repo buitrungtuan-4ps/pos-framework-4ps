@@ -105,6 +105,21 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "sales.recipient.set",
+        effect: EdgeWrite,
+        params: &[
+            required("order_id", Id),
+            optional("name", Text),
+            optional("phone", Text),
+            optional("address", Text),
+        ],
+        routes: &["POST /api/orders/{id}/recipient"],
+        permissions: ADD_LINE,
+        refusals: &["RECIPIENT_OFF", "UNKNOWN_ORDER"],
+        summary: "Write or clear a delivery order's recipient, kept on the store only (ADR-0265)",
+        ..BASE
+    },
+    Action {
         action_id: "sales.order.close",
         effect: EdgeWrite,
         frequency: Rare,
