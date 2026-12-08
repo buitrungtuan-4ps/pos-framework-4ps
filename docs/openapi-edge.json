@@ -2085,6 +2085,66 @@
         "x-permission": "sales.line.add"
       }
     },
+    "/api/lines/{id}/remove": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/remove` — take a line the kitchen never saw off the order, with no reason\n([ADR-0263](../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).",
+        "description": "It takes no body. A sent line is refused, and stays `POST /api/lines/{id}/void`'s.",
+        "operationId": "remove_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The line, now `ORDER_LINE_STATE_VOIDED`: off the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: the person lacks `sales.line.add`, or the line was already sent to the kitchen, which is a void with its reason, or is gone. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
     "/api/lines/{id}/void": {
       "post": {
         "tags": [

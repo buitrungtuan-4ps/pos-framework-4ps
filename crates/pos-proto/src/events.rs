@@ -218,6 +218,16 @@ event_catalogue! {
         /// a void ticket printed at the station.
         was_fired: bool,
     },
+    /// A line that never reached the kitchen was taken off the order (ADR-0263).
+    ///
+    /// An edit of the order being taken, not a void: it carries no reason, prints nothing and
+    /// moves no stock, and no report counts it as a void. The envelope says who and where.
+    SalesOrderLineRemoved => "sales.order_line.removed", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The line.
+        order_line_id: OrderLineId,
+    },
     /// A line was sent to the kitchen. Stock is consumed at this point, not at payment.
     SalesOrderLineFired => "sales.order_line.fired", version = 1 {
         /// The order.

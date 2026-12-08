@@ -195,6 +195,12 @@ pub enum LineCommand {
         /// How many the line should now be.
         quantity: Quantity,
     },
+    /// Take a line that never reached the kitchen off the order, with no reason and no PIN
+    /// ([ADR-0263](../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+    ///
+    /// Needs [`Permission::AddLine`], as putting the line there did. A **fired** line is refused by
+    /// the machine, not by a permission: it is a void, with its reason and, being fired, a PIN.
+    Remove,
 }
 
 /// Decides an order-line command against the line's current state.
@@ -260,6 +266,12 @@ pub fn decide_line(
         // Changing a line still being taken is taking the order (ADR-0158).
         LineCommand::SetQuantity { .. } => {
             let decision = transition_only(current, LineTrigger::Amend)?;
+            ctx.require(Permission::AddLine)?;
+            Ok(decision)
+        }
+        // Nothing was made and no stock moved, so a removal prints nothing and books nothing.
+        LineCommand::Remove => {
+            let decision = transition_only(current, LineTrigger::Remove)?;
             ctx.require(Permission::AddLine)?;
             Ok(decision)
         }
@@ -1278,6 +1290,59 @@ mod tests {
                     Err(DomainError::Transition(_))
                 ),
                 "{state:?} must refuse an amend"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_the_kitchen_never_saw_comes_off_without_a_reason() {
+        // ADR-0263: taking the order's permission, no PIN, no ticket and no stock.
+        let ctx = ctx_with(
+            PermissionSet::EMPTY.with(Permission::AddLine),
+            CapabilityContext::NONE,
+        );
+        let book = RecipeBook::new();
+        for state in [OrderLineState::Added, OrderLineState::Held] {
+            let decision =
+                decide_line(state, LineCommand::Remove, &ctx, &book).expect("an unsent line");
+            assert_eq!(decision.next_state, OrderLineState::Voided);
+            assert!(
+                decision.effects.is_empty(),
+                "nothing prints for a line never sent"
+            );
+            assert!(decision.stock_movements.is_empty(), "stock leaves at fire");
+        }
+    }
+
+    #[test]
+    fn removing_a_line_needs_the_permission_that_added_it() {
+        let ctx = ctx_with(PermissionSet::EMPTY, CapabilityContext::NONE);
+        let book = RecipeBook::new();
+        assert!(matches!(
+            decide_line(OrderLineState::Added, LineCommand::Remove, &ctx, &book),
+            Err(DomainError::PermissionDenied {
+                permission: "sales.line.add"
+            })
+        ));
+    }
+
+    #[test]
+    fn a_sent_line_is_never_removed_only_voided() {
+        // The refusal is the machine's: no permission makes a fired line removable.
+        let ctx = ctx_with(
+            PermissionSet::EMPTY
+                .with(Permission::AddLine)
+                .with(Permission::VoidFiredLine),
+            CapabilityContext::NONE,
+        );
+        let book = RecipeBook::new();
+        for state in [OrderLineState::Fired, OrderLineState::Voided] {
+            assert!(
+                matches!(
+                    decide_line(state, LineCommand::Remove, &ctx, &book),
+                    Err(DomainError::Transition(_))
+                ),
+                "{state:?} must refuse a removal"
             );
         }
     }

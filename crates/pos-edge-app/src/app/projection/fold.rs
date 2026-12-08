@@ -17,9 +17,9 @@ use pos_proto::events::{
     DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
     FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
     SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
-    SalesOrderLineFired, SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided,
-    SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged,
-    SalesTableOpened, SalesTableTransferred,
+    SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
+    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
+    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
 };
 use pos_proto::time::Timestamp;
 use pos_proto::{BillState, OrderLineState, PaymentMethod, ShiftState, TableState};
@@ -286,6 +286,10 @@ impl<S: EventStore> Edge<S> {
         if known == EventType::SalesOrderLineVoided {
             let event: SalesOrderLineVoided = envelope.data.decode().map_err(AppError::Encode)?;
             projection.set_line_state(event.order_line_id, OrderLineState::Voided);
+        } else if known == EventType::SalesOrderLineRemoved {
+            // A line never sent, taken off the order (ADR-0263): it ends where a void does.
+            let event: SalesOrderLineRemoved = envelope.data.decode().map_err(AppError::Encode)?;
+            projection.set_line_state(event.order_line_id, OrderLineState::Voided);
         } else {
             let event: BillingBillVoided = envelope.data.decode().map_err(AppError::Encode)?;
             // A paid bill's void gives its cash back from the drawer the void was stamped with
@@ -389,7 +393,9 @@ impl<S: EventStore> Edge<S> {
             EventType::SalesOrderLineAdded
             | EventType::SalesOrderLineFired
             | EventType::SalesOrderLineUpdated => Self::fold_line(projection, envelope, known)?,
-            EventType::SalesOrderLineVoided | EventType::BillingBillVoided => {
+            EventType::SalesOrderLineVoided
+            | EventType::SalesOrderLineRemoved
+            | EventType::BillingBillVoided => {
                 Self::fold_void(projection, envelope, known)?;
             }
             EventType::BillingBillOpened

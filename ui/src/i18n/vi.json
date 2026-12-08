@@ -441,6 +441,8 @@
   "order.subtotal": "Tạm tính",
   "order.take_payment": "Thanh toán",
   "order.release_table": "Trả bàn",
+  "order.remove": "Xóa",
+  "order.remove_item": "Xóa {item}",
   "order.tax": "Thuế",
   "order.total": "Tổng",
   "order.unavailable": "Không bán",

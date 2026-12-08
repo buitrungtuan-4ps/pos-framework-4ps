@@ -441,6 +441,8 @@
   "order.subtotal": "Subtotal",
   "order.take_payment": "Take payment",
   "order.release_table": "Release table",
+  "order.remove": "Remove",
+  "order.remove_item": "Remove {item}",
   "order.tax": "Tax",
   "order.total": "Total",
   "order.unavailable": "Unavailable",
