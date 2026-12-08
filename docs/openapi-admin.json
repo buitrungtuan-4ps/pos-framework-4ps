@@ -20577,6 +20577,95 @@
         ]
       }
     },
+    "/admin/role-presets": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "HQ adds the role presets its tenant lacks: HQ, Quản lý cửa hàng, Giám sát, Thu ngân, Phục vụ and\nBếp, one for each of `pos-core`'s built-in roles ([`crate::starting_roles`]).",
+        "description": "A preset the tenant already has, by its derived id, is kept as it is; one whose name a role of\nthe tenant already has is skipped. What is written is an ordinary role template from then on, which\nHQ renames, changes or archives in People. Writes are audited as one `role.seed` entry with the\nids and counts, never a name.",
+        "operationId": "admin_add_role_presets",
+        "requestBody": {
+          "description": "`tenant_id`, and optionally `language`, a language tag such as `vi` the added roles are named in",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRolePresetsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each of the six role presets the tenant lacked is now an ordinary role, granting what the catalogue's defaults say (ADR-0266). `created` lists the ids written, `kept` the ids the tenant already had, and `skipped` the names a role of the tenant already has. Calling it again writes nothing. Audited as `role.seed` when it writes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolePresetsAdded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The registry or the people store failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
     "/admin/roles": {
       "get": {
         "tags": [
@@ -27646,6 +27735,26 @@
           }
         }
       },
+      "AddRolePresetsRequest": {
+        "type": "object",
+        "description": "A `POST /admin/role-presets` body.",
+        "required": [
+          "tenant_id"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language the added roles are named in, a language tag such as `vi`. The console sends\nthe one it is shown in. Absent, or one the console's language packs do not carry, names them\nin English."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant to add the presets to (a 26-character ULID)."
+          }
+        }
+      },
       "AdminInvite": {
         "type": "object",
         "description": "A pending or accepted invitation, as listed ([ADR-0067](../../../../docs/adr/0067-multi-admin-console-rbac.md)).\nCarries no token — only its `SHA-256` is ever stored — so this is safe to serialise to the console.",
@@ -33636,7 +33745,7 @@
       },
       "MenuId": {
         "type": "string",
-        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept: the compiled\n[`pos_proto::MenuBook`] carries its id only as a plain ULID naming where it came from (ADR-0267),\nso its id is defined here beside the seam rather than in [`pos_proto::ids`], the same way a\n`BrandId` is."
+        "description": "A menu's identifier — a ULID minted at creation. A menu is an authoring concept that never\ncrosses the wire (the compiled [`pos_proto::MenuBook`] has no menu id), so its id is defined here\nbeside the seam rather than in [`pos_proto::ids`], the same way a `BrandId` is."
       },
       "MenuItemId": {
         "type": "string",
@@ -36810,6 +36919,38 @@
           },
           "tenant_id": {
             "type": "string"
+          }
+        }
+      },
+      "RolePresetsAdded": {
+        "type": "object",
+        "description": "What adding the presets did.",
+        "required": [
+          "created",
+          "kept",
+          "skipped"
+        ],
+        "properties": {
+          "created": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the roles written by this call."
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the presets the tenant already had, left as they are, renamed or changed or not."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the presets not written because a role of the tenant already has that name."
           }
         }
       },

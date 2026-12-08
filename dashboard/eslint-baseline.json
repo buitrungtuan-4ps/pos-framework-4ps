@@ -107,8 +107,8 @@
     "max-lines-per-function": 559
   },
   "src/screens/People.tsx": {
-    "max-lines": 1067,
-    "max-lines-per-function": 1004
+    "max-lines": 1019,
+    "max-lines-per-function": 954
   },
   "src/screens/ReasonCodes.tsx": {
     "max-lines-per-function": 344
