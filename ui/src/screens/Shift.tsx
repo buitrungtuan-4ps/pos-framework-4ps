@@ -603,6 +603,11 @@ export function Shift() {
       <p class="text-ink-muted" data-outcome="shift-open">
         {t(shift()?.expected ? "shift.open_hint_not_blind" : "shift.open_hint")}
       </p>
+      {/* Above the cards, so it reads the same whichever is open; only where the store's count is
+          not blind: a blind store is sent no expectation. */}
+      <Show when={shift()?.expected}>
+        {(expected) => <p class="mt-1 text-sm tabular-nums" data-outcome="shift-expected">{t("shift.expected_now", { amount: formatAmount(expected()) })}</p>}
+      </Show>
       <Show when={cards().length > 1}>
         <div class="mt-3 grid grid-cols-3 gap-2" role="tablist" aria-label={t("shift.cards")} data-outcome="shift-cards">
           <Show when={cards().includes("cash")}><button type="button" role="tab" aria-selected={card() === "cash"} class={cardClass(card() === "cash")} data-step="showCash" onClick={() => showCash()}>{t("shift.card_cash")}</button></Show>
@@ -729,16 +734,7 @@ export function Shift() {
         count={counted()}
         onCount={setCounted}
         step="countKeypad"
-      >
-        {/* Only where the store's count is not blind: a blind store is sent no expectation. */}
-        <Show when={shift()?.expected}>
-          {(expected) => (
-            <p class="mt-1 text-sm tabular-nums" data-outcome="shift-expected">
-              {t("shift.expected_now", { amount: formatAmount(expected()) })}
-            </p>
-          )}
-        </Show>
-      </CountField>
+      />
       <button
         type="button"
         class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"

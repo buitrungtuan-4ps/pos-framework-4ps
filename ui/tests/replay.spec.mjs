@@ -5453,6 +5453,7 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
     ]);
 
     // The count: 800,000₫ left, one note on +, two typed, and 100,000₫ loose that the list does not name.
+    await pickShiftCard(page, "showCount");
     await counter.getByRole("button", { name: "One more 500,000₫" }).click();
     await counter.getByRole("textbox", { name: "How many 100,000₫" }).fill("2");
     await counter.locator('[data-outcome="counter-uncounted"]').fill("100000");
