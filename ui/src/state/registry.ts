@@ -37,7 +37,7 @@ import { applyLabels } from "./labels";
 import { applyCustomData } from "./custom-data";
 import { bootTillRules } from "../rules/boot";
 import { applyCountDenominations } from "./cash-count";
-import { offeredTypes } from "./order-channels";
+import { listsBeyondBuiltIns, offeredTypes } from "./order-channels";
 import {
   DELIVERY,
   DINE_IN,
@@ -110,8 +110,10 @@ const ENTRIES: readonly Entry[] = [
     required: false,
     nodes: ["menu", "locale"],
     unclaimedNodes: true,
-    // Only where the store offers an order type on the delivery channel (ADR-0260).
-    when: () => offeredTypes().some((offered) => offered.base_order_type === "ORDER_TYPE_DELIVERY"),
+    // Only where New order offers an order type on the delivery channel (ADR-0260): a store that
+    // lists none is never asked, so it opens no delivery order at the counter.
+    when: () =>
+      listsBeyondBuiltIns() && offeredTypes().some((offered) => offered.base_order_type === "ORDER_TYPE_DELIVERY"),
   },
   {
     key: "layout",
