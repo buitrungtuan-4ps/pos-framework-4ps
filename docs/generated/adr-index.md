@@ -20,7 +20,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
 - [ADR-0263](../adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md) A line never sent to the kitchen is removed without a reason
 - [ADR-0264](../adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md) The outbox counts the bills waiting to be sent
-- [ADR-0265](../adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md) A delivery recipient typed at the till stays on the store, off until confirmed
 
 ## Citations of ADRs that do not exist
 

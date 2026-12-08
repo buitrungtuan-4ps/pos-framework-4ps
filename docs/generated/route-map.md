@@ -64,6 +64,8 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/orders/{id}/fire` | `fire_order` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/fire/{course_id}` | `fire_course` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/lines` | `add_order_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/counter.rs`](../../crates/pos-edge/src/http/counter.rs) |
+| GET | `/api/orders/{id}/recipient` | `read_recipient` | `till_session` | — | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
+| POST | `/api/orders/{id}/recipient` | `write_recipient` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
 | POST | `/api/orders/{id}/reject` | `reject_order` | `till_session` | `sales.order.confirm_qr` | [`crates/pos-edge/src/http/qr.rs`](../../crates/pos-edge/src/http/qr.rs) |
 | POST | `/api/orders/{id}/scan` | `scan_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/scan.rs`](../../crates/pos-edge/src/http/scan.rs) |
 | POST | `/api/orders/{id}/weigh` | `weigh_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
