@@ -50,8 +50,9 @@ The other half does not exist:
      the request's language.
    - It is idempotent. A preset's id is derived from the tenant, as for the starting roles, so a
      preset already there, even renamed or changed, is kept.
-   - It also skips a preset whose name an active role already has (trimmed, ignoring case), so HQ
-     does not get a second "Thu ngân". The answer lists what was added, kept or skipped.
+   - It also skips a preset whose name a role of the tenant already has, archived or not (trimmed,
+     ignoring case). A name is unique within a tenant, and HQ does not get a second "Thu ngân". The
+     answer lists what was added, kept or skipped.
    - It needs the permission that creating a role needs, and it is audited as `role.seed`.
 4. **A preset is an ordinary role from the moment it is written.** HQ renames it, changes its lists,
    archives it, or makes new roles beside it. No code reads a role's name or a preset's id:
