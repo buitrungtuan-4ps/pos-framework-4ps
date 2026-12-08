@@ -646,3 +646,51 @@ fn a_right_approval_pin_clears_the_count() {
         );
     });
 }
+
+/// ADR-0263: a line the kitchen never saw comes off the order with no reason and no manager, as
+/// its own event; a restart keeps it off; and a sent line is never removable, only voided.
+#[test]
+fn an_unsent_line_is_removed_without_a_reason_and_a_sent_one_is_not() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let (removed, sent) = {
+            let edge = edge_over(store.clone());
+            let removed = a_seated_line(&edge).await;
+            let gone = edge
+                .remove_line(server(), removed)
+                .await
+                .expect("the person who took the order takes it back off");
+            assert_eq!(gone.state, OrderLineState::Voided);
+
+            let sent = edge
+                .add_line(server(), table(), a_line())
+                .await
+                .expect("adds")
+                .order_line_id;
+            edge.fire_line(server(), sent, Some(station()))
+                .await
+                .expect("fires");
+            let refused = edge.remove_line(server(), sent).await;
+            assert!(
+                matches!(refused, Err(AppError::Domain(_))),
+                "a sent line is a void, with its reason, got {refused:?}"
+            );
+            (removed, sent)
+        };
+
+        let types = logged(&store).await;
+        assert!(
+            types.contains(&"sales.order_line.removed".to_owned()),
+            "got {types:?}"
+        );
+        assert!(
+            !types.contains(&"sales.order_line.voided".to_owned()),
+            "a removal is not a void, got {types:?}"
+        );
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("rebuilds from the log");
+        assert_eq!(edge.line_state(removed), Some(OrderLineState::Voided));
+        assert_eq!(edge.line_state(sent), Some(OrderLineState::Fired));
+    });
+}

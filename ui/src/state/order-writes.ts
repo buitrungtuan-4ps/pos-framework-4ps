@@ -120,6 +120,20 @@ export async function fireCourse(tableId: string, courseId: string): Promise<voi
 //
 // The PIN is never held: it arrives as an argument, goes out on the one request, and the screen
 // clears the field it was typed into.
+/** Takes a line the kitchen never saw off the order, with no reason (ADR-0263). */
+export async function removeLine(lineId: string): Promise<void> {
+  const was: Painted = new Map();
+  await editWrite("sales.line.remove", {
+    paint: () => paintLines(was, [lineId], "ORDER_LINE_STATE_VOIDED"),
+    send: () => api.removeLine(lineId),
+    confirmed: (removed) => {
+      answerLines([removed]);
+      checkChanged();
+    },
+    reread: rereadOrders,
+  });
+}
+
 export async function voidLine(lineId: string, reasonCodeId: string, approval?: ApproverRequest): Promise<void> {
   const was: Painted = new Map();
   await editWrite("sales.line.void", {

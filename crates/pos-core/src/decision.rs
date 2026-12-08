@@ -195,6 +195,12 @@ pub enum LineCommand {
         /// How many the line should now be.
         quantity: Quantity,
     },
+    /// Take a line that never reached the kitchen off the order, with no reason and no PIN
+    /// ([ADR-0263](../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+    ///
+    /// Needs [`Permission::AddLine`], as putting the line there did. A **fired** line is refused by
+    /// the machine, not by a permission: it is a void, with its reason and, being fired, a PIN.
+    Remove,
 }
 
 /// Decides an order-line command against the line's current state.
@@ -260,6 +266,12 @@ pub fn decide_line(
         // Changing a line still being taken is taking the order (ADR-0158).
         LineCommand::SetQuantity { .. } => {
             let decision = transition_only(current, LineTrigger::Amend)?;
+            ctx.require(Permission::AddLine)?;
+            Ok(decision)
+        }
+        // Nothing was made and no stock moved, so a removal prints nothing and books nothing.
+        LineCommand::Remove => {
+            let decision = transition_only(current, LineTrigger::Remove)?;
             ctx.require(Permission::AddLine)?;
             Ok(decision)
         }
@@ -1206,82 +1218,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn voiding_an_unfired_line_is_an_ordinary_cancel() {
-        // Taking the order's permission, and no PIN and no ticket: the kitchen never saw it.
-        let ctx = ctx_with(
-            PermissionSet::EMPTY.with(Permission::AddLine),
-            CapabilityContext::NONE,
-        );
-        let book = RecipeBook::new();
-        let decision = decide_line(
-            OrderLineState::Added,
-            LineCommand::Void {
-                pin_verified: false,
-            },
-            &ctx,
-            &book,
-        )
-        .expect("cancel");
-        assert_eq!(decision.next_state, OrderLineState::Voided);
-        assert!(decision.effects.is_empty());
-    }
-
-    #[test]
-    fn a_line_still_being_taken_can_change_how_many() {
-        // Taking the order's permission and no capability: changing the number on an order nobody
-        // has started making is an ordinary edit, exactly like adding the line was.
-        let ctx = ctx_with(
-            PermissionSet::EMPTY.with(Permission::AddLine),
-            CapabilityContext::NONE,
-        );
-        let book = RecipeBook::new();
-        for state in [OrderLineState::Added, OrderLineState::Held] {
-            let decision = decide_line(
-                state,
-                LineCommand::SetQuantity {
-                    quantity: Quantity::from_milli(3_000),
-                },
-                &ctx,
-                &book,
-            )
-            .expect("an editable line takes a new quantity");
-            assert_eq!(decision.next_state, state, "the line stays where it was");
-            assert!(
-                decision.stock_movements.is_empty(),
-                "stock leaves at fire, and this line has not fired"
-            );
-            assert!(decision.effects.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_line_the_kitchen_is_already_making_cannot_change_how_many() {
-        // The refusal is the machine's, not a permission's — there is no PIN that makes this legal,
-        // because the food exists and stock moved against the old number. Void it and add a new line.
-        let ctx = ctx_with(
-            PermissionSet::EMPTY.with(Permission::VoidFiredLine),
-            CapabilityContext::NONE,
-        );
-        let book = RecipeBook::new();
-        for state in [OrderLineState::Fired, OrderLineState::Voided] {
-            assert!(
-                matches!(
-                    decide_line(
-                        state,
-                        LineCommand::SetQuantity {
-                            quantity: Quantity::from_milli(2_000),
-                        },
-                        &ctx,
-                        &book,
-                    ),
-                    Err(DomainError::Transition(_))
-                ),
-                "{state:?} must refuse an amend"
-            );
-        }
-    }
-
     // ---- Bill ----
 
     fn cash(amount: i64) -> Payment {
@@ -1466,6 +1402,8 @@ mod tests {
         ));
     }
 
+    // ---- Line cancels, removals and amends: in `tests/lines.rs` ----
+    mod lines;
     // ---- Reductions: in `tests/reductions.rs` ----
     mod reductions;
     // ---- Tips: in `tests/tips.rs` ----

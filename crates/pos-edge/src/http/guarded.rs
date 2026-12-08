@@ -220,6 +220,7 @@ where
         // PIN with the request, which is the first thing in the tree to read the permission
         // registry's `pin: true`.
         .route("/api/lines/{id}/void", post(lines::void_line::<S>))
+        .route("/api/lines/{id}/remove", post(lines::remove_line::<S>))
         // Overriding a line's price before its bill opens (ADR-0219 decision 2):
         // `billing.price.override`, PIN-flagged, so the approver rides with the request.
         .route(

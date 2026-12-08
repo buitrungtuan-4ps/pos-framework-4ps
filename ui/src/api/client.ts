@@ -450,6 +450,8 @@ export const api = {
   // Void a line, citing a reason the store holds for voiding. The same request either way: the edge
   // decides whether a manager is needed (a fired line) or not (an ordinary cancel), so the till does
   // not have to encode the rule twice. A `403` means the approval is missing or was refused.
+  // A line the kitchen never saw, off the order with no reason (ADR-0263).
+  removeLine: (lineId: string) => request<LineResponse>("POST", `/api/lines/${lineId}/remove`),
   voidLine: (lineId: string, request_: VoidRequest) =>
     request<LineResponse>("POST", `/api/lines/${lineId}/void`, request_),
 

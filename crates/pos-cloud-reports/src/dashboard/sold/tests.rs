@@ -191,3 +191,28 @@ fn a_repriced_line_sells_at_its_new_total() {
     ]);
     assert_eq!(figures(&day, PIZZA), (1, 229_000, 1, 200_000));
 }
+
+/// A line taken off before it was sent (ADR-0263) was never ordered from the kitchen: it leaves
+/// the ordered figures and the bill, while a voided line stays ordered and unsold.
+#[test]
+fn a_removed_line_is_neither_ordered_nor_sold() {
+    let removed = event(
+        EventType::SalesOrderLineRemoved,
+        &json!({ "order_id": id(1), "order_line_id": id(12) }),
+    );
+    let day = fold(&[
+        added(1, 11, PIZZA, 1, 229_000),
+        added(1, 12, TEA, 1, 39_000),
+        removed,
+        added(1, 13, TEA, 1, 39_000),
+        line_voided(1, 13),
+        bill(101, 1, &[]),
+        settled(101, 229_000),
+    ]);
+    assert_eq!(figures(&day, PIZZA), (1, 229_000, 1, 229_000));
+    assert_eq!(
+        figures(&day, TEA),
+        (1, 39_000, 0, 0),
+        "only the voided tea stays ordered"
+    );
+}

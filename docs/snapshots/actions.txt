@@ -461,6 +461,13 @@ sales.line.fire	param=station_id:ACTION_PARAM_KIND_ID:optional
 sales.line.fire	permission=sales.line.fire
 sales.line.fire	route=POST /api/lines/{id}/fire
 sales.line.fire	since=0.14.1
+sales.line.remove
+sales.line.remove	effect=ACTION_EFFECT_EDGE_WRITE
+sales.line.remove	frequency=ACTION_FREQUENCY_COMMON
+sales.line.remove	param=order_line_id:ACTION_PARAM_KIND_ID:required
+sales.line.remove	permission=sales.line.add
+sales.line.remove	route=POST /api/lines/{id}/remove
+sales.line.remove	since=0.14.1
 sales.line.reprice
 sales.line.reprice	effect=ACTION_EFFECT_MONEY
 sales.line.reprice	frequency=ACTION_FREQUENCY_RARE
