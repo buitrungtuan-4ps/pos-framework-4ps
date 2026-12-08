@@ -46,9 +46,16 @@ export const offeredTypes = types;
 /** The custom sources the till may record. */
 export const offeredSources = sources;
 
-/** Whether New order asks the type: the store lists one beyond the built-ins, or a source. */
+/**
+ * Whether New order asks the type: the store lists one beyond the built-ins, or a source, or a
+ * choice of built-ins other than the three every store has until it lists its own (a store that
+ * lists Take away and Delivery is asked, so a delivery order can start at the counter).
+ */
 export function listsBeyondBuiltIns(): boolean {
-  return sources().length > 0 || types().some((offered) => BUILT_IN_TYPES[offered.order_type] === undefined);
+  const listed = types();
+  const builtInOnly = listed.every((offered) => BUILT_IN_TYPES[offered.order_type] !== undefined);
+  const theDefaultThree = listed.length === Object.keys(BUILT_IN_TYPES).length && builtInOnly;
+  return sources().length > 0 || !builtInOnly || (listed.length > 1 && !theDefaultThree);
 }
 
 /** A name HQ gave, in the till's language, else English, else none. */

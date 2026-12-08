@@ -41,9 +41,10 @@ use crate::paging::{Page, PageRequest};
 use crate::registry::EntityStatus;
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
 
-/// A menu's identifier — a ULID minted at creation. A menu is an authoring concept that never
-/// crosses the wire (the compiled [`pos_proto::MenuBook`] has no menu id), so its id is defined here
-/// beside the seam rather than in [`pos_proto::ids`], the same way a `BrandId` is.
+/// A menu's identifier — a ULID minted at creation. A menu is an authoring concept: the compiled
+/// [`pos_proto::MenuBook`] carries its id only as a plain ULID naming where it came from (ADR-0267),
+/// so its id is defined here beside the seam rather than in [`pos_proto::ids`], the same way a
+/// `BrandId` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, utoipa::ToSchema)]
 #[schema(value_type = String)]
 pub struct MenuId(Ulid);

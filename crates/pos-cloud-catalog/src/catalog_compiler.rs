@@ -198,7 +198,9 @@ pub fn compile_menu(
     let chain = menu_chain(&menu_by_id, root)?;
     let resolved = resolve_placements(&chain, placements);
     let by_channel = entries_by_channel(&resolved, &item_by_id, &groups_by_item, &course_by_id)?;
-    Ok(menu_book(by_channel, &group_by_id, &course_by_id))
+    // The book names the menu it came from, so the console can tell which menu a store runs and
+    // preview it (ADR-0267).
+    Ok(menu_book(by_channel, &group_by_id, &course_by_id).with_menu_id(root.as_ulid()))
 }
 
 /// Item -> the active groups pinned to it, and the active groups by id.
