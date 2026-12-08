@@ -1,6 +1,6 @@
 # ADR-0264 — The outbox counts the bills waiting to be sent
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
+**Status** Accepted 2026-12-08 under the owner's approval of UX Phase 3 · **Owner** @maintainers-architecture · **Date** 2026-12-08 · UX Phase 3
 ("Máy bán hàng theo vai trò") · Amends the `EventStore` port of
 [ADR-0026](0026-port-shapes.md) · Relates to
 [ADR-0137](0137-a-deep-outbox-warns-and-never-refuses.md)
