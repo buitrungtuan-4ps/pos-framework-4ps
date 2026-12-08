@@ -4,6 +4,11 @@
 //! The six roles a new tenant starts with
 //! ([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md), Rollout).
 //!
+//! They are also the **role presets**
+//! ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)):
+//! `POST /admin/role-presets` runs the same seeding for a tenant that existed before them, and a
+//! preset whose name a role of the tenant already has is skipped rather than written twice.
+//!
 //! A tenant the console creates gets one editable role for each of `pos-core`'s built-in roles:
 //! owner, manager, supervisor, cashier, server and cook ([`Role::ALL`]). Each grants what the
 //! permission catalogue's `default_roles` say, the way migration 0074 gave the roles that already
@@ -31,7 +36,7 @@
 
 use core::future::Future;
 use core::pin::Pin;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use pos_core::permission::{Permission, Role};
@@ -63,6 +68,10 @@ pub struct SeededRoles {
     pub created: Vec<RoleTemplateId>,
     /// The starting roles the tenant already had, left as they are.
     pub kept: Vec<RoleTemplateId>,
+    /// The names of the starting roles not written because a role of the tenant already has that
+    /// name, archived or not ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)
+    /// decision 3): a name is unique within a tenant, and HQ does not get a second one.
+    pub skipped: Vec<String>,
 }
 
 /// The id the starting `role` of `tenant` takes: the tenant's own ULID with the last byte of its
@@ -131,6 +140,10 @@ pub fn starting_role_name(role: Role, language: Option<&str>) -> String {
 
 /// Writes whichever of `tenant`'s six starting roles it does not have yet, named in `language`.
 ///
+/// A role is not written when the tenant has it already, by its derived id, or when a role of the
+/// tenant already has its name, trimmed and ignoring case (ADR-0266 decision 3). The same call gives a
+/// new tenant its roles and gives an older tenant the presets it lacks.
+///
 /// # Errors
 ///
 /// [`RoleTemplateStoreError`] if a read or a write fails. The roles written before it stay written,
@@ -144,17 +157,28 @@ where
     P: RoleTemplateStore + Sync,
 {
     let mut seeded = SeededRoles::default();
+    let mut taken: BTreeSet<String> = people
+        .list(tenant)
+        .await?
+        .into_iter()
+        .map(|role| name_key(&role.record.name))
+        .collect();
     for (place, role) in (1_u8..).zip(Role::ALL.iter().copied()) {
         let role_template_id = starting_role_id(tenant, place);
         if people.get(tenant, role_template_id).await?.is_some() {
             seeded.kept.push(role_template_id);
             continue;
         }
+        let name = starting_role_name(role, language);
+        if !taken.insert(name_key(&name)) {
+            seeded.skipped.push(name);
+            continue;
+        }
         let (permissions, permissions_with_approval) = starting_role_grants(role);
         let template = NewRoleTemplate {
             role_template_id,
             tenant_id: tenant,
-            name: starting_role_name(role, language),
+            name,
             permissions,
             permissions_with_approval,
             discount_ceiling_minor: None,
@@ -163,6 +187,11 @@ where
         seeded.created.push(role_template_id);
     }
     Ok(seeded)
+}
+
+/// A role name as two names are compared: trimmed and lower-cased.
+fn name_key(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 /// Seeds a new tenant's starting roles, behind an object-safe seam so the registry routes can hold

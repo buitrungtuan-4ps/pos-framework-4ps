@@ -438,8 +438,11 @@ export const TASKS = [
   {
     task: "Enter the blind cash count",
     budget: 3,
-    note: "Blind by design (§11.1): the expected figure is not on screen, which is a control rather than a missing step.",
-    steps: [{ route: "/shift", action: "countShift" }],
+    note: "Blind by design (§11.1): the expected figure is not on screen, which is a control rather than a missing step. Two taps where the person may also move cash or hand over: the open shift shows one card at a time (ux-store #17), so **Đếm & đóng ca** picks the count's card, then the count is typed and entered. A person who may only count is shown the card without the tap.",
+    steps: [
+      { route: "/shift", action: "showCount" },
+      { route: "/shift", action: "countShift" },
+    ],
     outcome: { route: "/shift", mark: "shift-counted" },
   },
   {

@@ -23,8 +23,8 @@
     "max-lines-per-function": 999
   },
   "src/screens/Shift.tsx": {
-    "max-lines": 1055,
-    "max-lines-per-function": 988
+    "max-lines": 1009,
+    "max-lines-per-function": 932
   },
   "src/screens/SignIn.tsx": {
     "max-lines-per-function": 129

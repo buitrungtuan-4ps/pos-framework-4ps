@@ -19,6 +19,9 @@ const previewNode = vi.fn();
 const publishTax = vi.fn();
 const publishFloor = vi.fn();
 const publishLocale = vi.fn();
+const configNodes = vi.fn();
+const publishMenu = vi.fn();
+const publishChannels = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -26,6 +29,9 @@ vi.mock("../src/api/client", () => ({
     publishTax: (...args: unknown[]) => publishTax(...args),
     publishFloor: (...args: unknown[]) => publishFloor(...args),
     publishLocale: (...args: unknown[]) => publishLocale(...args),
+    configNodes: (...args: unknown[]) => configNodes(...args),
+    publishMenu: (...args: unknown[]) => publishMenu(...args),
+    publishChannels: (...args: unknown[]) => publishChannels(...args),
     listStores: () =>
       Promise.resolve([
         { store_id: STORE, name: "Bến Thành (demo)", brand_id: "brand-1", status: "active" },
@@ -149,11 +155,45 @@ describe("the bar", () => {
     expect(previewNode).not.toHaveBeenCalled();
   });
 
-  it("says the menu is applied on its own screen, so nobody thinks the bar carries it", async () => {
+  it("says a store whose menu node names no menu has its menu applied on the Menu screen", async () => {
+    configNodes.mockResolvedValue({ current_version_id: null, nodes: [{ node: "menu", at_ms: 1, version_id: null }] });
     mount();
     const menu = await screen.findByTestId("pending-menu");
-    expect(menu.textContent).toBe("Thực đơn: áp dụng ở màn Thực đơn");
+    expect(menu.textContent).toBe("Thực đơn của 1 cửa hàng: áp dụng một lần ở màn Thực đơn");
     expect(menu.getAttribute("href")).toBe(`/t/${TENANT}/catalog`);
+  });
+
+  it("carries the menu the store's node names, after tax, and applies it by that menu (ADR-0267)", async () => {
+    const menuId = "01MENUAAAAAAAAAAAAAAAAAAAA";
+    configNodes.mockResolvedValue({ current_version_id: null, nodes: [{ node: "menu", at_ms: 1, version_id: null, menu_id: menuId }] });
+    previewNode.mockImplementation((_t: string, _s: string, node: string, args?: unknown) =>
+      Promise.resolve(
+        node === "menu" && (args as { menu_id?: string } | undefined)?.menu_id === menuId
+          ? { unchanged: false, diff: { channels: [] } }
+          : { unchanged: true, diff: null },
+      ),
+    );
+    publishMenu.mockResolvedValue({});
+    mount();
+    expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
+    expect(screen.queryByTestId("pending-menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    expect(screen.getByText("Thực đơn")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishMenu).toHaveBeenCalledWith(TENANT, STORE, menuId));
+  });
+
+  it("carries the channels a copy staged and applies them through their own route", async () => {
+    stage({ node: "channels", storeId: STORE, args: { enabled: ["SALES_CHANNEL_DINE_IN"] } });
+    previewNode.mockImplementation((_t: string, _s: string, node: string) =>
+      Promise.resolve(node === "channels" ? { unchanged: false, diff: { channels: {} } } : { unchanged: true, diff: null }),
+    );
+    publishChannels.mockResolvedValue({});
+    mount();
+    expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
+    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishChannels).toHaveBeenCalledWith(TENANT, STORE, ["SALES_CHANNEL_DINE_IN"]));
   });
 
   it("carries a form's unapplied edit, previews its body and applies it through its own route", async () => {
