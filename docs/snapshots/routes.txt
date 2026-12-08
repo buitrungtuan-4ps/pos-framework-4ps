@@ -20,6 +20,7 @@ GET /api/orders/kitchen
 GET /api/orders/live
 GET /api/orders/open
 GET /api/orders/{id}/check
+GET /api/orders/{id}/recipient
 GET /api/package
 GET /api/pair/devices
 GET /api/pair/this_device
@@ -75,6 +76,7 @@ POST /api/orders/{id}/confirm
 POST /api/orders/{id}/fire
 POST /api/orders/{id}/fire/{course_id}
 POST /api/orders/{id}/lines
+POST /api/orders/{id}/recipient
 POST /api/orders/{id}/reject
 POST /api/orders/{id}/scan
 POST /api/orders/{id}/weigh

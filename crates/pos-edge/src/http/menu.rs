@@ -211,6 +211,10 @@ pub(crate) struct MenuResponse {
     /// Whether staff may type a guest's label on a tab: tabs on and the store's `tabs.guest_label`
     /// on, which the cloud writes only with a recorded confirmation (ADR-0221 decision 2).
     tab_guest_label: bool,
+    /// Whether staff may type a delivery order's recipient: the store's `counter.delivery_recipient`
+    /// on (ADR-0265). The till then asks for a name, phone and address on a delivery order, kept on
+    /// the store only.
+    delivery_recipient: bool,
     /// Whether the store takes a bill in parts, one payment at a time, from its `billing` node
     /// ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md)): `true`
     /// until a store turns it off. The pay screen offers its even split only where it is on; a till
@@ -483,6 +487,8 @@ where
             tabs_enabled: session.capabilities.enabled(Capability::Tabs),
             tab_guest_label: session.capabilities.enabled(Capability::Tabs)
                 && session.tabs.guest_label() == pos_proto::tabs::GuestLabel::On,
+            delivery_recipient: session.counter.delivery_recipient()
+                == pos_proto::counter::DeliveryRecipient::On,
             part_payments: session.billing.part_payments(),
             // The same resolution the reason-code and QR routes use: the store's language, or the
             // empty string, which every `localized_name` treats as "no translation, use the base".

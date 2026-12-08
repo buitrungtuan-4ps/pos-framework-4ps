@@ -562,6 +562,11 @@ where
         .route("/api/tabs", get(super::tabs::open_tabs::<S, Q>))
         .route("/api/tabs/{id}/label", post(super::tabs::label_tab::<S, Q>))
         .route(
+            "/api/orders/{id}/recipient",
+            get(super::recipient::read_recipient::<S, Q>)
+                .post(super::recipient::write_recipient::<S, Q>),
+        )
+        .route(
             "/api/orders/{id}/close",
             post(super::tabs::close_order::<S, Q>),
         )

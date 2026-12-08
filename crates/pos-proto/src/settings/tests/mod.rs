@@ -619,6 +619,10 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             let counter: PublishedCounter = serde_json::from_value(document).ok()?;
             match field {
                 "walk_in_channel" => Some(json!(counter.walk_in_channel().as_wire())),
+                "delivery_recipient" => Some(json!(counter.delivery_recipient().as_wire())),
+                "delivery_recipient_retention_days" => {
+                    Some(json!(counter.delivery_recipient_retention_days()))
+                }
                 _ => None,
             }
         }

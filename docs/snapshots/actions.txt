@@ -576,6 +576,18 @@ sales.order.transfer	permission=sales.order.transfer
 sales.order.transfer	permission=sales.table.manage
 sales.order.transfer	route=POST /api/tables/{id}/transfer
 sales.order.transfer	since=0.14.1
+sales.recipient.set
+sales.recipient.set	effect=ACTION_EFFECT_EDGE_WRITE
+sales.recipient.set	frequency=ACTION_FREQUENCY_COMMON
+sales.recipient.set	param=address:ACTION_PARAM_KIND_TEXT:optional
+sales.recipient.set	param=name:ACTION_PARAM_KIND_TEXT:optional
+sales.recipient.set	param=order_id:ACTION_PARAM_KIND_ID:required
+sales.recipient.set	param=phone:ACTION_PARAM_KIND_TEXT:optional
+sales.recipient.set	permission=sales.line.add
+sales.recipient.set	refusal=RECIPIENT_OFF
+sales.recipient.set	refusal=UNKNOWN_ORDER
+sales.recipient.set	route=POST /api/orders/{id}/recipient
+sales.recipient.set	since=0.14.1
 sales.tab.label
 sales.tab.label	effect=ACTION_EFFECT_EDGE_WRITE
 sales.tab.label	frequency=ACTION_FREQUENCY_COMMON

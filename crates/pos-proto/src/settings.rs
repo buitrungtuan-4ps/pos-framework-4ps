@@ -130,6 +130,8 @@ wire_enum! {
     Milliseconds = "MILLISECONDS",
     /// Grams.
     Grams = "GRAMS",
+    /// Days.
+    Days = "DAYS",
 }
 
 /// What a setting's value is, and what the register holds it to.
@@ -691,6 +693,7 @@ fn unit_phrase(unit: SettingUnit) -> &'static str {
         SettingUnit::Hours => "a whole number of hours",
         SettingUnit::Milliseconds => "a whole number of milliseconds",
         SettingUnit::Grams => "a whole number of grams",
+        SettingUnit::Days => "a whole number of days",
     }
 }
 

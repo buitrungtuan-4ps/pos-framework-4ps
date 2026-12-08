@@ -49,6 +49,7 @@ mod print_jobs;
 mod printers;
 pub mod qr;
 pub mod reason_codes;
+mod recipient;
 mod reports;
 mod reprice;
 mod revalidate;
@@ -628,6 +629,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::VoidReasonNotValid => "VOID_REASON_NOT_VALID",
         AppError::CashReasonNotValid => "CASH_REASON_NOT_VALID",
         AppError::GuestLabelOff => "GUEST_LABEL_OFF",
+        AppError::RecipientOff => "RECIPIENT_OFF",
         AppError::CloseReasonNotValid => "CLOSE_REASON_NOT_VALID",
         AppError::ShiftNotOpen => "SHIFT_NOT_OPEN",
         AppError::DrawerDayEnded => "DRAWER_DAY_ENDED",
@@ -717,6 +719,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::VoidReasonNotValid
         | AppError::CashReasonNotValid
         | AppError::GuestLabelOff
+        | AppError::RecipientOff
         | AppError::CloseReasonNotValid
         | AppError::ShiftNotOpen
         | AppError::DrawerDayEnded
