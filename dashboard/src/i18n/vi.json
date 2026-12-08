@@ -1699,6 +1699,7 @@
   "openStore.description": "Những việc cửa hàng đang chọn còn thiếu trước khi bán được, theo đúng thứ tự phải làm. Mỗi bước có ✓ hoặc ✗ và mở thẳng tới màn hình làm bước đó. Màn này chỉ để xem, không thay đổi gì.",
   "openStore.done": "Đã xong",
   "openStore.hint": "Một bước có ✓ khi cửa hàng đã nhận phần HQ áp dụng ở bước đó. Thuế và cài đặt cửa hàng phải có trước thực đơn: thực đơn áp dụng trước thuế sẽ tới một cửa hàng không chốt được hóa đơn.",
+  "openStore.notApplicable": "Không áp dụng: quốc gia của cửa hàng không dùng hóa đơn điện tử",
   "openStore.ready": "Sẵn sàng bán ở {store}: {done}/{total} bước",
   "openStore.step.channels": "Kênh bán và thanh toán",
   "openStore.step.devices": "Máy và kích hoạt",
