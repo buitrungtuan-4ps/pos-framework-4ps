@@ -361,6 +361,7 @@
   "flow.act.sales_line_reprice": "change a line's price",
   "flow.act.sales_line_void": "void an item",
   "flow.act.sales_line_fire": "send an item to the kitchen",
+  "flow.act.sales_line_remove": "remove an item not yet sent",
   "flow.act.sales_order_fire": "send the order to the kitchen",
   "flow.act.sales_course_fire": "send a course",
   "flow.act.sales_order_confirm": "confirm a QR order",

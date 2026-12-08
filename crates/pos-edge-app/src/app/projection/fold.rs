@@ -395,9 +395,7 @@ impl<S: EventStore> Edge<S> {
             | EventType::SalesOrderLineUpdated => Self::fold_line(projection, envelope, known)?,
             EventType::SalesOrderLineVoided
             | EventType::SalesOrderLineRemoved
-            | EventType::BillingBillVoided => {
-                Self::fold_void(projection, envelope, known)?;
-            }
+            | EventType::BillingBillVoided => Self::fold_void(projection, envelope, known)?,
             EventType::BillingBillOpened
             | EventType::BillingPaymentCaptured
             | EventType::BillingBillSettled
