@@ -8933,3 +8933,35 @@ test("a weighed item is weighed on the scale and sold by its weight", async ({ p
     await edge.stop();
   }
 });
+
+// New order is one choice (ux-store #8, ADR-0260): the store's active order types as large buttons,
+// and the source folded to one line under them, "At the counter" until staff change it. A store's
+// lists are substituted in the price book; nothing is opened, since the real edge lists none.
+test("new order offers the store's order types at once, with the source folded under them", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/menu*", async (route) => {
+      const response = await fetchWhole(route);
+      const book = await response.json();
+      book.order_types = [
+        { order_type: "ORDER_TYPE_TAKEAWAY", base_order_type: "ORDER_TYPE_TAKEAWAY", default: true, names: {} },
+        { order_type: "ORDER_TYPE_DELIVERY", base_order_type: "ORDER_TYPE_DELIVERY", default: false, names: {} },
+        { order_type: "PICKUP_DEMO", base_order_type: "ORDER_TYPE_TAKEAWAY", default: false, names: { en: "Pickup (demo)" } },
+      ];
+      book.sale_sources = [{ source: "PHONE_DEMO", names: { en: "Phone (demo)" } }];
+      await route.fulfill({ response, json: book });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await expect(page.locator('[data-step="pickType"]')).toHaveText(["Take away", "Delivery", "Pickup (demo)"]);
+    await expect(page.getByRole("radiogroup")).toHaveCount(0);
+    const change = page.locator('[data-step="changeSource"]');
+    await expect(change).toHaveText("Source: At the counter · Change");
+    await change.click();
+    await expect(page.locator('[data-step="pickSource"]')).toHaveText(["At the counter", "Phone (demo)"]);
+  } finally {
+    await edge.stop();
+  }
+});
