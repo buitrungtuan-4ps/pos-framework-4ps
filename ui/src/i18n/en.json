@@ -45,6 +45,7 @@
   "counter.resume": "Bill already open — resume",
   "counter.row": "{note} × {quantity} = {amount}",
   "counter.source": "Order source",
+  "counter.source_now": "Source: {source} · Change",
   "counter.source_pos": "At the counter",
   "counter.take_away": "Take away",
   "counter.target": "Should come to {amount}",

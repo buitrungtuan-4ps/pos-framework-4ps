@@ -45,6 +45,7 @@
   "counter.resume": "Hóa đơn đã mở — tiếp tục",
   "counter.row": "{note} × {quantity} = {amount}",
   "counter.source": "Nguồn đơn",
+  "counter.source_now": "Nguồn đơn: {source} · Đổi",
   "counter.source_pos": "Tại quầy",
   "counter.take_away": "Mang về",
   "counter.target": "Cần đủ {amount}",

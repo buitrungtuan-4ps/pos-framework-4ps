@@ -36,6 +36,15 @@ describe("the store's order types and sources at the till", () => {
     expect(offeredTypes().map((offered) => offered.order_type)).toEqual(["ORDER_TYPE_PICKUP", "ORDER_TYPE_DINE_IN"]);
     applyOrderChannels({ order_types: [dineIn], sale_sources: [{ source: "SALE_SOURCE_HOTLINE", names: { en: "Hotline" } }] });
     expect(listsBeyondBuiltIns()).toBe(true);
+    // A choice of built-ins asks too (ux-store #8), but not the three every store has by default.
+    const builtIn = (token: string): OfferedType => ({ order_type: token, base_order_type: token, names: {}, default: false });
+    applyOrderChannels({ order_types: [builtIn("ORDER_TYPE_TAKEAWAY"), builtIn("ORDER_TYPE_DELIVERY")], sale_sources: [] });
+    expect(listsBeyondBuiltIns()).toBe(true);
+    applyOrderChannels({
+      order_types: [builtIn("ORDER_TYPE_DINE_IN"), builtIn("ORDER_TYPE_TAKEAWAY"), builtIn("ORDER_TYPE_DELIVERY")],
+      sale_sources: [],
+    });
+    expect(listsBeyondBuiltIns()).toBe(false);
   });
 
   it("opens a type on its base kind's channel and names it in the till's language", () => {
