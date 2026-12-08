@@ -15,6 +15,7 @@ import { homeScreenId, publishedScreen } from "../state/package-screens";
 import { setScreenOpener } from "../state/reactions";
 import { SCREENS } from "../state/screens";
 import { roleIds } from "../state/session";
+import { landingFor } from "./StatusBar";
 
 /** The package's screens a reaction may open, by the route each is drawn at. */
 const ROUTES: Readonly<Record<string, string>> = {
@@ -55,7 +56,7 @@ export function screenRoute(screenId: string): string | undefined {
 export function homeRoute(): string {
   const home = homeScreenId({ device_class: deviceClass(), role_ids: roleIds() });
   const route = home === undefined ? undefined : screenRoute(home);
-  return route === undefined || route.includes(":id") ? "/" : route;
+  return landingFor(route === undefined || route.includes(":id") ? "/" : route);
 }
 
 export function ScreenReactions() {
