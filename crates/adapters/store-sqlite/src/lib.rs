@@ -22,6 +22,7 @@
 //! against this adapter unchanged.
 
 mod migrations;
+mod outbox_count;
 mod page_size;
 mod snapshot;
 mod store;

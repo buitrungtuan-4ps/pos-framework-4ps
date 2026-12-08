@@ -539,7 +539,7 @@ impl SqliteStore {
         .await
     }
 
-    async fn ask<T, F>(&self, port: PortName, make: F) -> Result<T, PortError>
+    pub(crate) async fn ask<T, F>(&self, port: PortName, make: F) -> Result<T, PortError>
     where
         T: Send,
         F: FnOnce(oneshot::Sender<Result<T, PortError>>) -> Command,
@@ -787,11 +787,7 @@ impl EventStore for SqliteStore {
     }
 
     async fn outbox_depth(&self, store_id: StoreId) -> Result<u64, PortError> {
-        self.ask(PortName::EventStore, move |reply| Command::OutboxDepth {
-            store_id,
-            reply,
-        })
-        .await
+        self.count_outbox(store_id, None).await
     }
 
     async fn outbox_depth_of(
@@ -799,12 +795,7 @@ impl EventStore for SqliteStore {
         store_id: StoreId,
         event_type: EventType,
     ) -> Result<u64, PortError> {
-        self.ask(PortName::EventStore, move |reply| Command::OutboxDepthOf {
-            store_id,
-            event_type,
-            reply,
-        })
-        .await
+        self.count_outbox(store_id, Some(event_type)).await
     }
 }
 

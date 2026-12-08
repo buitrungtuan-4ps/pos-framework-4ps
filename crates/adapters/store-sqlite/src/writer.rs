@@ -21,7 +21,6 @@ use pos_ports::subject_store::REDACTION;
 use pos_ports::{PortError, PortName};
 use pos_proto::chain::{ChainHash, ChainLink, ChainStatus};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
@@ -255,12 +254,8 @@ pub(crate) enum Command {
     /// How many undelivered events a store has.
     OutboxDepth {
         store_id: StoreId,
-        reply: oneshot::Sender<Result<u64, PortError>>,
-    },
-    /// How many events of one type are waiting (ADR-0264).
-    OutboxDepthOf {
-        store_id: StoreId,
-        event_type: EventType,
+        /// Only events of this type, where one is named (ADR-0264).
+        event_type: Option<pos_proto::events::EventType>,
         reply: oneshot::Sender<Result<u64, PortError>>,
     },
     /// The config version a store currently runs.
@@ -573,15 +568,12 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             } => {
                 let _ = reply.send(acknowledge(&conn, store_id, through));
             }
-            Command::OutboxDepth { store_id, reply } => {
-                let _ = reply.send(outbox_depth(&conn, store_id));
-            }
-            Command::OutboxDepthOf {
+            Command::OutboxDepth {
                 store_id,
                 event_type,
                 reply,
             } => {
-                let _ = reply.send(outbox_depth_of(&conn, store_id, event_type));
+                let _ = reply.send(crate::outbox_count::depth(&conn, store_id, event_type));
             }
             Command::Current { store_id, reply } => {
                 let _ = reply.send(snapshot(&conn, "config_current", store_id));
@@ -802,7 +794,7 @@ fn run_registry(conn: &mut Connection, command: RegistryCommand) {
 }
 
 /// An unexpected SQLite failure, its detail kept on the (redacted) source rather than the message.
-fn db_error(port: PortName, error: rusqlite::Error) -> PortError {
+pub(crate) fn db_error(port: PortName, error: rusqlite::Error) -> PortError {
     PortError::internal(port, "sqlite operation failed").with_source(error)
 }
 
@@ -1500,36 +1492,6 @@ fn acknowledge(
         )
         .map_err(|error| db_error(port, error))?;
     Ok(u64::try_from(removed).unwrap_or(u64::MAX))
-}
-
-fn outbox_depth(conn: &Connection, store_id: StoreId) -> Result<u64, PortError> {
-    let port = PortName::EventStore;
-    let depth: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM outbox WHERE store_id = ?1",
-            params![store_id.to_string()],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_error(port, error))?;
-    Ok(u64::try_from(depth).unwrap_or(u64::MAX))
-}
-
-/// How many events of `event_type` wait in the store's outbox (ADR-0264): a range of the
-/// `outbox_event_type` index that migration 0017 adds and fills.
-fn outbox_depth_of(
-    conn: &Connection,
-    store_id: StoreId,
-    event_type: EventType,
-) -> Result<u64, PortError> {
-    let port = PortName::EventStore;
-    let depth: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM outbox WHERE store_id = ?1 AND event_type = ?2",
-            params![store_id.to_string(), event_type.as_str()],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_error(port, error))?;
-    Ok(u64::try_from(depth).unwrap_or(u64::MAX))
 }
 
 /// Raises the store's receipt counter so the next number it hands out is at least `floor + 1`, and

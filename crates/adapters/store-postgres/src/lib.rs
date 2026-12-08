@@ -49,6 +49,7 @@ mod liveness_devices;
 mod liveness_wake;
 mod media;
 mod migrations_late;
+mod outbox_count;
 mod order_queue;
 mod ota;
 mod packages;
