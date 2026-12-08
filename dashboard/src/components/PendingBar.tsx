@@ -13,12 +13,15 @@ import type { Brand, StoreGroup } from "../api/schemas";
 import { apiMessage } from "../lib/errors";
 import {
   applyPending,
+  bounded,
   findPending,
+  PREVIEW_CONCURRENCY,
   type PairOutcome,
   type PendingNode,
   type PendingPair,
 } from "../lib/pending";
 import { applyScope, scopeChoices, scopeKey, scopeOf, setApplyScope, storesIn } from "../lib/apply-scope";
+import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { stagedFor } from "../lib/staged";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
@@ -31,37 +34,16 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   store_profile: "pending.node.store_profile",
   capabilities: "pending.node.capabilities",
   tax: "pending.node.tax",
+  menu: "pending.node.menu",
+  channels: "pending.node.channels",
+  tender: "pending.node.tender",
+  settings: "pending.node.settings",
   reason_codes: "pending.node.reason_codes",
   inventory: "pending.node.inventory",
   floor: "pending.node.floor",
   permissions: "pending.node.permissions",
   campaigns: "pending.node.campaigns",
 };
-
-/** The nodes whose body only a screen's form holds. */
-const STAGED: readonly PendingNode[] = ["locale", "store_profile", "capabilities"];
-
-/** A form-driven node's body for `store`, as its screen's form last held it (`lib/staged.ts`). */
-function stagedArgs(node: PendingNode, store: string): unknown {
-  return stagedFor(store).find((row) => row.node === node)?.args;
-}
-
-/** The same call each node's own screen makes to apply it to one store, with the same body. */
-async function publish(node: PendingNode, tenant: string, store: string): Promise<void> {
-  const body = stagedArgs(node, store) as never;
-  const calls: Record<PendingNode, () => Promise<unknown>> = {
-    locale: () => api.publishLocale(tenant, store, body),
-    store_profile: () => api.publishStoreProfile(tenant, store, body),
-    capabilities: () => api.publishCapabilities(tenant, store, (body as { flags: Record<string, boolean> }).flags),
-    tax: () => api.publishTax(tenant, store),
-    reason_codes: () => api.publishReasonCodes(tenant, store),
-    inventory: () => api.publishInventory(tenant, store),
-    floor: () => api.publishFloor(tenant, store),
-    permissions: () => api.publishPermissions(tenant, store),
-    campaigns: () => api.publishCampaigns(tenant, store),
-  };
-  await calls[node]();
-}
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
@@ -101,7 +83,7 @@ function useFormChecks(check: () => Promise<void>, pairs: () => readonly Pending
     ),
   );
   const guard = (event: BeforeUnloadEvent) => {
-    if (pairs().some((pair) => STAGED.includes(pair.node))) {
+    if (pairs().some((pair) => heldArgs(pair.node, pair.storeId) !== undefined)) {
       event.preventDefault();
     }
   };
@@ -115,6 +97,8 @@ function useFormChecks(check: () => Promise<void>, pairs: () => readonly Pending
 export function PendingBar() {
   const location = useLocation();
   const [pairs, setPairs] = createSignal<PendingPair[]>([]);
+  // How many of the scope's stores have a menu node that names no menu (ADR-0267 decision 4).
+  const [menuMissing, setMenuMissing] = createSignal(0);
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [outcomes, setOutcomes] = createSignal<PairOutcome[]>([]);
@@ -141,17 +125,12 @@ export function PendingBar() {
       setPairs([]);
       return;
     }
-    const found = await findPending(targets(), async (node, at) => {
-      if (STAGED.includes(node)) {
-        const args = stagedArgs(node, at);
-        // A form-driven node nobody has open is not known to differ: it is not counted.
-        return args === undefined ? { unchanged: true, diff: null } : api.previewNode(tenant, at, node, args);
-      }
-      return api.previewNode(tenant, at, node);
-    });
+    const found = await findPending(targets(), (node, at) => previewPair(api, tenant, node, at));
+    const unknown = await bounded(targets(), PREVIEW_CONCURRENCY, (at) => menuUnknown(api, tenant, at));
     // A scope or store switched mid-check answers for the old one; only the newest may write.
     if (tenantId() === tenant && scopeKey(applyScope()) + storeId() === asked) {
       setPairs(found);
+      setMenuMissing(unknown.filter(Boolean).length);
     }
   };
   // Re-checked when the scope, the store or the screen changes: a screen left is usually a change saved.
@@ -163,7 +142,7 @@ export function PendingBar() {
   const applyAll = async () => {
     setBusy(true);
     const tenant = tenantId();
-    const done = await applyPending(pairs(), (node, store) => publish(node, tenant, store), apiMessage);
+    const done = await applyPending(pairs(), (node, store) => publishPair(api, tenant, node, store), apiMessage);
     setBusy(false);
     setOutcomes(done);
     const applied = done.filter((row) => row.outcome === "applied").length;
@@ -177,7 +156,7 @@ export function PendingBar() {
 
   return (
     <Show when={mayApply() && tenantId() && (pairs().length > 0 || onConfigScreen())}>
-      <BarRow count={pairs().length} onReview={() => setOpen(true)} registry={registry()} />
+      <BarRow count={pairs().length} menuMissing={menuMissing()} onReview={() => setOpen(true)} registry={registry()} />
       <Drawer
         open={open()}
         title={t("pending.title")}
@@ -220,6 +199,7 @@ export function PendingBar() {
 /** One row of fixed height: the scope, what is pending in it, and where the menu is applied. */
 function BarRow(props: {
   count: number;
+  menuMissing: number;
   onReview: () => void;
   registry: { brands: Brand[]; groups: StoreGroup[] } | undefined;
 }) {
@@ -257,10 +237,12 @@ function BarRow(props: {
           {t("pending.review")}
         </button>
       </Show>
-      {/* The bar does not carry the menu: nothing records which menu a store runs (ADR-0262). */}
-      <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
-        {t("pending.menuElsewhere")}
-      </a>
+      {/* A store whose menu node names no menu has its menu applied once on the Menu screen (ADR-0267). */}
+      <Show when={props.menuMissing > 0}>
+        <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
+          {t("pending.menuElsewhere", { count: props.menuMissing })}
+        </a>
+      </Show>
     </div>
   );
 }

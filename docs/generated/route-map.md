@@ -345,6 +345,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/roles` | `admin_create_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | GET | `/admin/roles/{role_id}` | `admin_get_role` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
