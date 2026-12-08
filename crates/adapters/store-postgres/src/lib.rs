@@ -51,6 +51,7 @@ mod media;
 mod migrations_late;
 mod order_queue;
 mod ota;
+mod outbox_count;
 mod packages;
 mod people;
 mod people_republishes;

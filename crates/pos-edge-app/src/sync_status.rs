@@ -166,6 +166,8 @@ impl CloudLink {
 pub struct SyncReport {
     /// Events committed and not yet acknowledged by the cloud.
     pub outbox_depth: u64,
+    /// Of those, the settled bills: what staff read as "N hóa đơn chờ gửi" (ADR-0264).
+    pub outbox_bills: u64,
     /// [`Self::outbox_depth`] graded against the plan.
     pub outbox_level: OutboxLevel,
     /// What the drain last saw of the cloud.
@@ -186,6 +188,8 @@ pub struct SyncStatus {
     /// The level last logged, so a crossing logs once rather than on every read.
     level: AtomicU8,
     depth: Mutex<Option<(Instant, u64)>>,
+    /// The settled bills waiting, cached for [`DEPTH_TTL`] as the depth is (ADR-0264).
+    bills: Mutex<Option<(Instant, u64)>>,
 }
 
 impl Default for SyncStatus {
@@ -203,6 +207,7 @@ impl SyncStatus {
             last_sync_ms: AtomicI64::new(i64::MIN),
             level: AtomicU8::new(0),
             depth: Mutex::new(None),
+            bills: Mutex::new(None),
         }
     }
 
@@ -251,6 +256,20 @@ impl SyncStatus {
             return None;
         }
         Timestamp::from_milliseconds_since_epoch(ms).ok()
+    }
+
+    /// A count of the settled bills waiting, measured within [`DEPTH_TTL`] of `now`, if there is one.
+    #[must_use]
+    pub fn cached_bills(&self, now: Instant) -> Option<u64> {
+        let cached = *self.bills.lock().unwrap_or_else(PoisonError::into_inner);
+        cached.and_then(|(at, bills)| {
+            (now.saturating_duration_since(at) < DEPTH_TTL).then_some(bills)
+        })
+    }
+
+    /// Records a measured count of the settled bills waiting (ADR-0264).
+    pub fn record_bills(&self, bills: u64, now: Instant) {
+        *self.bills.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, bills));
     }
 
     /// A depth measured within [`DEPTH_TTL`] of `now`, if there is one.

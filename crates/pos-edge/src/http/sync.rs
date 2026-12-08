@@ -33,6 +33,9 @@ use crate::sync_status::{OUTBOX_PLANNED_DEPTH, SyncReport};
 pub(crate) struct SyncResponse {
     /// Events committed on this box and not yet acknowledged by the cloud.
     outbox_depth: u64,
+    /// Of those, the settled bills (`billing.bill.settled`): what the till says as "N hóa đơn chờ
+    /// gửi" ([ADR-0264](../../../../docs/adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)).
+    outbox_bills: u64,
     /// The depth the warnings are graded against. Not a limit: the store sells past it.
     outbox_planned_depth: u64,
     /// `OUTBOX_LEVEL_NORMAL`, `_ELEVATED` (half the plan), `_HIGH` (four fifths) or `_BEYOND`.
@@ -62,6 +65,7 @@ impl SyncResponse {
     fn new(report: SyncReport, clock: Option<ClockReading>) -> Self {
         Self {
             outbox_depth: report.outbox_depth,
+            outbox_bills: report.outbox_bills,
             outbox_planned_depth: OUTBOX_PLANNED_DEPTH,
             outbox_level: report.outbox_level.as_wire(),
             cloud_link: report.cloud_link.as_wire(),
