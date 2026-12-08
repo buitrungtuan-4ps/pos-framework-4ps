@@ -12,6 +12,8 @@ export type LineResponse = Schemas["LineResponse"];
 export type OrderLineRequest = Schemas["OrderLineRequest"];
 export type OpenedOrder = Schemas["OpenedOrderResponse"];
 export type Tab = Schemas["TabResponse"];
+/** A delivery order's recipient as the till sends and reads it (ADR-0265). */
+export type RecipientBody = Schemas["RecipientBody"];
 export type QuantityRequest = Schemas["QuantityRequest"];
 export type FireRequest = Schemas["FireRequest"];
 export type FloorGridPosition = Schemas["GridPosition"];
