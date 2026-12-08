@@ -3,15 +3,19 @@
 // only place the edit lives. While such a screen is open, its publish bar registers the form's
 // current arguments here, for the store in context; the pending-changes bar
 // previews them like any other node and applies them through the node's own route, with the same
-// body the screen's button sends.
+// body the screen's button sends. A copy from another store stages the nodes it may not write at
+// once here too, so they are reviewed and applied like any other change.
 //
 // Memory only, never browser storage, and bounded: at most `MAX_STAGED` entries, the oldest dropped
 // first. Leaving the page while one is pending asks first (`PendingBar`).
 
 import { createSignal } from "solid-js";
 
-/** A form-driven node the bar can carry. */
-export type StagedNode = "locale" | "store_profile" | "capabilities";
+/**
+ * A node the bar can carry from memory: a form-driven one, or one a copy from another store staged
+ * for a new store (channels, tender, its menu and its store-level settings, ADR-0262 decision 6).
+ */
+export type StagedNode = "locale" | "store_profile" | "capabilities" | "channels" | "tender" | "menu" | "settings";
 
 /** One form's current state: the node, the store, and the publish body the form would send. */
 export type Staged = {

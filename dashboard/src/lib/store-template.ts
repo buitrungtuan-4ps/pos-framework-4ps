@@ -5,12 +5,20 @@
 //
 // What is never copied: people or any personal data, the store's legal entity and tax code, its
 // devices and activation codes, its e-invoice symbol, and any payment, e-invoice or integration
-// credential. Settings are not copied either, because writing a setting applies it at once. None
-// of the calls below reads or writes any of those, so the rule holds by construction.
+// credential. None of the calls below reads or writes any of those, so the rule holds by
+// construction.
+//
+// A copy also carries what would apply at once if written: the source's channels, its accepted
+// tenders, the menu it runs and its store-level settings. Those are **staged** (`lib/staged.ts`),
+// never written: they show in the pending-changes bar and apply only with Áp dụng. A setting value
+// that needs a recorded confirmation is not staged, nor `permissions.enforced`, which a new store
+// keeps on (ADR-0266).
 
-import type { Area, FloorTable, Station, TaxClass, TaxRate } from "../api/schemas";
+import type { Area, FloorTable, SettingDefinition, Station, TaxClass, TaxRate, WrittenSetting } from "../api/schemas";
 import type { ETag, ReasonCode, ReasonCodeInput } from "../api/types";
-import { SALES_CHANNELS } from "./channels";
+import { type KnownSalesChannel, SALES_CHANNELS } from "./channels";
+import type { StagedSetting } from "./pending-calls";
+import type { Staged } from "./staged";
 
 /** The calls a template makes, handed in so the rules are tested without a cloud. */
 export type TemplateApi = {
@@ -44,9 +52,11 @@ export type TemplateReport = {
   stations: number;
   areas: number;
   tables: number;
+  /** Nodes a copy staged for the bar rather than writing (channels, tender, menu, settings). */
+  staged: number;
 };
 
-const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0 };
+const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: 0 };
 
 /**
  * The preset's values: Vietnam's two VAT rates on every channel, the reason codes a void, a
@@ -178,4 +188,67 @@ export async function copyFromStore(
     }
   }
   return report;
+}
+
+/** The reads a staged copy makes, handed in so the rules are tested without a cloud. */
+export type CopyReadApi = {
+  readChannels: (tenant: string, store: string) => Promise<{ enabled: KnownSalesChannel[] } | null>;
+  readTender: (tenant: string, store: string) => Promise<{ accepted: string[] } | null>;
+  configNodes: (tenant: string, store: string) => Promise<{ nodes: readonly { node: string; menu_id?: string }[] }>;
+  listSettingValues: (tenant: string) => Promise<WrittenSetting[]>;
+  settingsCatalogue: () => Promise<SettingDefinition[]>;
+};
+
+/** Settings a copy never stages: a new store checks each person's permissions (ADR-0266). */
+const NEVER_COPIED_SETTINGS: readonly string[] = ["permissions.enforced"];
+
+/** The source's store-level setting values a copy may stage. */
+function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly SettingDefinition[], source: string): StagedSetting[] {
+  return values
+    .filter((row) => row.scope === "SETTING_SCOPE_STORE" && row.scope_id === source)
+    .filter((row) => !NEVER_COPIED_SETTINGS.includes(row.setting_key))
+    .filter((row) => {
+      const definition = catalogue.find((entry) => entry.setting_key === row.setting_key);
+      // Unknown here (the package pin) or a value that needs a person's recorded confirmation.
+      return definition !== undefined && definition.confirm?.value !== row.value;
+    })
+    .map((row) => ({ setting_key: row.setting_key, value: row.value }));
+}
+
+/**
+ * Stages for `target` what `source` runs and a write would apply at once: its channels, its
+ * accepted tenders, the menu its node names and its store-level settings. Answers how many nodes
+ * were staged; nothing is written.
+ */
+export async function stageCopy(
+  api: CopyReadApi,
+  tenant: string,
+  source: string,
+  target: string,
+  stage: (entry: Staged) => void,
+): Promise<number> {
+  const [channels, tender, nodes, values, catalogue] = await Promise.all([
+    api.readChannels(tenant, source),
+    api.readTender(tenant, source),
+    api.configNodes(tenant, source),
+    api.listSettingValues(tenant),
+    api.settingsCatalogue(),
+  ]);
+  const entries: Staged[] = [];
+  if (channels !== null) {
+    entries.push({ node: "channels", storeId: target, args: { enabled: channels.enabled } });
+  }
+  if (tender !== null) {
+    entries.push({ node: "tender", storeId: target, args: { accepted: tender.accepted } });
+  }
+  const menuId = nodes.nodes.find((row) => row.node === "menu")?.menu_id;
+  if (menuId !== undefined) {
+    entries.push({ node: "menu", storeId: target, args: { menu_id: menuId } });
+  }
+  const settings = copiableSettings(values, catalogue, source);
+  if (settings.length > 0) {
+    entries.push({ node: "settings", storeId: target, args: { values: settings } });
+  }
+  entries.forEach(stage);
+  return entries.length;
 }

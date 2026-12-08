@@ -29,7 +29,8 @@ import {
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import { countryName } from "../lib/setting-source";
-import { applyVnPreset, copyFromStore, type TemplateReport } from "../lib/store-template";
+import { applyVnPreset, copyFromStore, stageCopy, type TemplateReport } from "../lib/store-template";
+import { stage } from "../lib/staged";
 import type { Brand, Country, Store } from "../api/schemas";
 
 // Scopes offered for the store's key, each mapped to a static i18n key (a template-literal key would
@@ -231,7 +232,11 @@ async function fillFromTemplate(choice: string, store: string, done: (state: Tem
     const report =
       choice === PRESET_VN
         ? await applyVnPreset(api, tenantId(), store)
-        : await copyFromStore(api, tenantId(), choice, store);
+        : {
+            ...(await copyFromStore(api, tenantId(), choice, store)),
+            // What a write would apply at once is staged for Áp dụng instead (ADR-0262 decision 6).
+            staged: await stageCopy(api, tenantId(), choice, store, stage),
+          };
     done({ state: "filled", report });
   } catch (caught) {
     done({ state: "failed", message: apiMessage(caught) });
