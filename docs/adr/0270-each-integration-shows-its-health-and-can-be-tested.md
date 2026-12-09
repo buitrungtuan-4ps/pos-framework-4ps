@@ -67,6 +67,6 @@ already knows each outcome. It just does not keep it.
 - One migration, two admin routes and their snapshots, and three run kinds. No event, port,
   `pos-proto` or edge change. The store keeps working offline as today; health is HQ's view.
 - A test makes one outbound request per press, to the address the tenant configured, under the
-  existing SSRF vet. It is rate limited with the console's other writes.
+  existing SSRF vet, and at most five tests a minute per connection.
 - A run's reason is a token, so a new failure needs a token and its words before it can be shown;
   until then it reads as the generic `INTEGRATION_REASON_FAILED`.
