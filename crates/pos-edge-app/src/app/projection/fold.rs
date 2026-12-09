@@ -289,7 +289,7 @@ impl<S: EventStore> Edge<S> {
         } else if known == EventType::SalesOrderLineRemoved {
             // A line never sent, taken off the order (ADR-0263): it ends where a void does.
             let event: SalesOrderLineRemoved = envelope.data.decode().map_err(AppError::Encode)?;
-            projection.set_line_state(event.order_line_id, OrderLineState::Voided);
+            projection.remove_line(event.order_line_id);
         } else {
             let event: BillingBillVoided = envelope.data.decode().map_err(AppError::Encode)?;
             // A paid bill's void gives its cash back from the drawer the void was stamped with

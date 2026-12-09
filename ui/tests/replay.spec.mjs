@@ -714,16 +714,24 @@ test("a removed line leaves the table's figure once the edge has removed it", as
     await page.getByRole("button", { name: /^Remove Iced tea/ }).click();
     await held.sent;
     held.release();
-    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    // It leaves the order rather than showing struck through as a void: nothing was made.
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remove Iced tea/ })).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
     await expect(total).toContainText("97,900₫");
     // No reason was asked, and the edge recorded a removal, not a void.
     await expect(page.locator('[data-step="voidReason"]')).toHaveCount(0);
+    // A reload rebuilds from the edge's live read, which leaves the removed line out as well.
+    await page.reload();
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await expect(total).toContainText("97,900₫");
   } finally {
     await edge.stop();
   }
 });
 
-// A removal paints first too: the line shows off the order at once. One that never reached the edge
+// A removal paints first too: the line leaves the order at once. One that never reached the edge
 // is put back, read again and found not made; a refusal (substituted: the real edge would not refuse
 // this unsent line) puts it back with the refusal's sentence.
 test("a removal paints at once, a refusal and a removal never made put the line back", async ({ page }) => {
@@ -743,15 +751,17 @@ test("a removal paints at once, a refusal and a removal never made put the line 
     await refusePost(page, "**/api/lines/*/remove", "TRANSITION_REFUSED");
     await page.locator('[data-step="removeLine"]').first().click();
     await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await page.unroute("**/api/lines/*/remove");
 
     const held = await holdPost(page, "**/api/lines/*/remove");
     await page.locator('[data-step="removeLine"]').first().click();
     await held.sent;
-    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
     held.release();
-    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
   } finally {
     await edge.stop();
@@ -2530,7 +2540,8 @@ test("a table seated by mistake is released, and every till follows", async ({ c
     await expect(release).toHaveCount(0);
     await expect(takePayment).toBeVisible();
     await till.locator('[data-step="removeLine"]').first().click();
-    await expect(till.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await expect(till.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
+    await expect(till.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(release).toBeVisible();
 
     await release.click();

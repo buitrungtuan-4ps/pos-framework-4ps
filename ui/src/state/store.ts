@@ -12,7 +12,7 @@ import { load, reload } from "./engine";
 import { ownOverride } from "./drawer-access";
 import { recordAllGuests, recordGuests } from "./flows";
 import { keptShift, shiftInfo } from "./shift-info";
-import { afterLastVoid, closeBill, forgetLines, settleBill, voidBillClosed } from "./closing";
+import { afterLastVoid, closeBill, forgetLine, forgetLines, settleBill, voidBillClosed } from "./closing";
 import { applyPayFirst } from "./pay-first";
 import { noteWalkInOpened, walkInsOpenedSince, type LiveOrdersRead } from "./live-orders-read";
 import { applyOrderChannels, type OrderRecording } from "./order-channels";
@@ -797,6 +797,15 @@ export function fold(event: ServerEvent): void {
       const lineId = str(payload, "order_line_id");
       if (lineId !== null && state.lines[lineId] !== undefined) {
         setState("lines", lineId, "state", "ORDER_LINE_STATE_VOIDED");
+      }
+      break;
+    }
+    // A line taken off before the kitchen saw it, on whichever till (ADR-0263): it leaves every
+    // screen, where a void stays struck through with its reason.
+    case "sales.order_line.removed": {
+      const lineId = str(payload, "order_line_id");
+      if (lineId !== null) {
+        setState(produce((draft) => forgetLine(draft, lineId)));
       }
       break;
     }
