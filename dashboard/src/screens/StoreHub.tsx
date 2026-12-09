@@ -30,7 +30,7 @@
 // rather than a zero that reads as "nothing is 86'd" when nobody is marking. Both cards are recorded
 // as follow-ups in ADR-0099 rather than dressed up here.
 
-import { createSignal, Show, type JSXElement } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
@@ -42,17 +42,16 @@ import {
   neverInstalled,
   onlineVerdict,
   stockAnswer,
-  type Tone,
 } from "../lib/posture";
 import { staleNodes, usePublishedNodes } from "../lib/published";
 import { contextReady, onScopedContext, RequireContext } from "../lib/scoped";
 import { formatAmount } from "../state/money";
 import { actingAdmin, storeId, tenantId } from "../state/session";
-import { screenHref, type ScreenId } from "../state/screens";
 import { CellCountryCard } from "../components/CellCountryCard";
 import { GetStarted } from "../components/GetStarted";
-import { Button, Card, PageHeader, Skeleton, TextArea } from "../components/ui";
-import { KpiTile } from "../components/kit";
+import { HubCard } from "./hub/HubCard";
+import { IntegrationsCard } from "./hub/IntegrationsCard";
+import { Button, Card, PageHeader, TextArea } from "../components/ui";
 import type { Alert, DailyRevenue, DailyRollup, FleetStore } from "../api/schemas";
 
 /** Owner/Admin see money (revenue is T2); the server re-checks, so this only hides what would 403. */
@@ -78,75 +77,6 @@ function counted(day: DailyRollup | undefined, type: string): number {
   return day?.by_type[type] ?? 0;
 }
 
-/** One card: a headline figure, a supporting line, and a link to the screen that owns the subject. */
-function HubCard<T>(props: {
-  title: string;
-  panel: Panel<T>;
-  link: ScreenId;
-  linkLabel: string;
-  children: (value: T) => { headline: string; support: string; tone?: Tone };
-  /**
-   * An optional affordance under the answer, rendered only when the panel is ready.
-   *
-   * One card uses it — the region warning, which ADR-0114 requires be answerable in the place it is
-   * drawn. Every other card stays read-only and links out, per ADR-0099: a hub that could edit five
-   * things would be a second copy of five editors, free to drift from the real ones.
-   */
-  action?: (value: T) => JSXElement;
-  /**
-   * The step gate's outcome mark, carried on the answer rather than on the card.
-   *
-   * The card renders while the panel is still loading and when the read has failed; only the ready
-   * branch below is the shop's actual answer, so that is where the mark goes and what the browser
-   * harness waits for.
-   */
-  "data-outcome"?: string;
-}) {
-  return (
-    <Card title={props.title}>
-      <Show
-        when={props.panel.state === "ready" ? props.panel : null}
-        fallback={
-          <Show
-            when={props.panel.state === "failed" ? props.panel : null}
-            // Two bars: a card answers with one figure and one supporting line, so that is the
-            // shape the placeholder holds. A refusal stays words — there is nothing arriving for a
-            // skeleton to stand in for.
-            fallback={<Skeleton label={t("common.loading")} rows={2} />}
-          >
-            {(failed) => <p class="text-sm text-ink-muted">{failed().message}</p>}
-          </Show>
-        }
-      >
-        {(ready) => {
-          const rendered = props.children(ready().value);
-          // The kit's tile rather than this card's own paragraph pair (V16): the hub had the only
-          // figure-first rendering in the console, written here, so every other screen that wanted
-          // one either did without or invented a second. `KpiTile` is that rendering, moved where
-          // the rest of the console can reach it; the card keeps what is particular to the hub —
-          // the panel states and the link out.
-          return (
-            <div data-outcome={props["data-outcome"]}>
-              <KpiTile
-                label={props.title}
-                value={rendered.headline}
-                support={rendered.support}
-                tone={rendered.tone ?? "plain"}
-                action={props.action?.(ready().value)}
-              />
-            </div>
-          );
-        }}
-      </Show>
-      <p class="mt-3 text-sm">
-        <a class="text-accent underline" href={screenHref(props.link, tenantId(), storeId())}>
-          {props.linkLabel}
-        </a>
-      </p>
-    </Card>
-  );
-}
-
 export function StoreHub() {
   const [fleet, setFleet] = createSignal<Panel<FleetStore>>(LOADING);
   const [activity, setActivity] = createSignal<Panel<DailyRollup[]>>(LOADING);
@@ -162,10 +92,8 @@ export function StoreHub() {
   // today" and "the latest day we have is yesterday" are different facts. Revenue reads one day; the
   // activity read covers `ACTIVITY_WINDOW_DAYS` for the stock card's sake.
   onScopedContext("store", (tenant, store) => {
-    setFleet(LOADING);
-    setActivity(LOADING);
-    setRevenue(LOADING);
-    setAlerts(LOADING);
+    // Every card shows its skeleton again until the new store's answer arrives.
+    setFleet(LOADING); setActivity(LOADING); setRevenue(LOADING); setAlerts(LOADING);
     void panelOf(api.fleetStore(tenant, store), setFleet);
     void panelOf(api.dailyRollups(tenant, store, { limit: ACTIVITY_WINDOW_DAYS }), setActivity);
     void panelOf(api.listAlerts(), setAlerts);
@@ -203,10 +131,8 @@ export function StoreHub() {
     return !contextReady("store") || panel.state === "failed";
   };
 
-  // The answer an admin is typing, and whether one is in flight. Kept on the screen rather than in
-  // the card, because the card is a pure render of a panel and this is the one place on the hub that
-  // writes anything (ADR-0114; ADR-0099's read-only rule bends here for exactly one action, because
-  // the warning it answers is drawn here and nowhere else).
+  // The answer an admin is typing, and whether one is in flight: kept on the screen, as the one place
+  // on the hub that writes anything (ADR-0114; ADR-0099's read-only rule bends for this one action).
   const [reason, setReason] = createSignal("");
   const [acknowledging, setAcknowledging] = createSignal(false);
   const [refusal, setRefusal] = createSignal<string | null>(null);
@@ -472,6 +398,7 @@ export function StoreHub() {
             }}
           </HubCard>
 
+          <IntegrationsCard />
           <HubCard
             title={t("hub.alerts.title")}
             panel={alerts()}

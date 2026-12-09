@@ -50,6 +50,7 @@ import { toast } from "../components/Toast";
 import { PublishIntegrations } from "./integrations/PublishIntegrations";
 import type { Connection, Provider } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { createHealth, healthColumn } from "./integrations/health";
 
 /** The families in the order the screen lists them, each with its name and what it is for. */
 const FAMILIES: readonly {
@@ -320,6 +321,7 @@ export function Integrations() {
       });
   };
 
+  const health = createHealth();
   const columns = (): Column<Connection>[] => [
     {
       key: "name",
@@ -339,16 +341,7 @@ export function Integrations() {
       header: t("integrations.scope"),
       cell: (row) => <span class="text-sm">{scopeLabel(row)}</span>,
     },
-    {
-      key: "standing",
-      header: t("integrations.standing"),
-      cell: (row) => (
-        <StatusBadge
-          tone={row.enabled ? "active" : "archived"}
-          label={row.enabled ? t("integrations.enabled") : t("integrations.disabled")}
-        />
-      ),
-    },
+    healthColumn(health, tenantId),
     { key: "processing", header: t("integrations.processing"), cell: processingCell },
     {
       key: "secrets",
