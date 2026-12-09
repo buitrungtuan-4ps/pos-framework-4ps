@@ -12,6 +12,7 @@ To find the files a change touches, start from the **[repository map](repository
 
 | Document | Purpose |
 |---|---|
+| [guides/first-30-minutes.md](guides/first-30-minutes.md) | For a partner: from a console account to a first test sale seen in the reports, in 30 minutes, with a Vietnamese summary |
 | [guides/start-from-zero.md](guides/start-from-zero.md) | From a fresh clone to a sale on your laptop, then the cloud on a real server |
 | [guides/bring-a-store-online.md](guides/bring-a-store-online.md) | From an empty store machine to a till taking money, driven from the console |
 
