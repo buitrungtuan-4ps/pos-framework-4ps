@@ -109,6 +109,16 @@ impl CountryModule for India {
         "India"
     }
 
+    /// What the seller's tax registration is called on this country's paper (ADR-0269).
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        Some("GSTIN")
+    }
+
+    /// The country's one civil time (ADR-0269).
+    fn civil_timezone(&self) -> Option<&'static str> {
+        Some("Asia/Kolkata")
+    }
+
     fn is_valid_tax_code(&self, tax_code: &str) -> bool {
         is_valid_gstin(tax_code)
     }
