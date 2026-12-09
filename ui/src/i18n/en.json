@@ -30,7 +30,7 @@
   "confirm.table": "Table {table}",
   "confirm.vendor": "Delivery: {vendor}",
   "confirm.title": "Guest orders",
-  "counter.back": "← Counter orders",
+  "counter.back": "← Counter",
   "counter.eat_in": "Eat in",
   "counter.empty": "No orders waiting to be paid for.",
   "counter.empty_hint": "Start one with New order, or wait for takeaway and delivery orders to arrive.",

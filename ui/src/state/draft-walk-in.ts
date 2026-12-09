@@ -124,15 +124,24 @@ const CHANNEL_WORDS: Readonly<Record<string, MessageKey>> = {
 };
 
 /**
+ * What a walk-in is, in words: HQ's name for the type it was opened as when the store lists it, else
+ * its channel in the till's words ("Giao hàng"), or `undefined` when the till knows neither.
+ */
+export function walkInTypeName(orderId: string): string | undefined {
+  const type = orderId === DRAFT ? recording()?.order_type : openedTypes.get(orderId);
+  const offered = offeredTypes().find((candidate) => candidate.order_type === type);
+  if (offered !== undefined) return typeLabel(offered);
+  const channelKey = CHANNEL_WORDS[orderId === DRAFT ? draftChannel() : walkInOrderChannel(orderId)];
+  return channelKey === undefined ? undefined : t(channelKey);
+}
+
+/**
  * A walk-in's heading (UX Phase 1, ux-store #9): the type it was opened as — HQ's name for a type
  * the store lists, else its channel in the till's words — and the number the guest is called by
  * once it has one, "Mang về · Số 9". It read "Counter order" whatever was chosen, with no number.
  */
 export function walkInHeading(orderId: string): string {
-  const type = orderId === DRAFT ? recording()?.order_type : openedTypes.get(orderId);
-  const offered = offeredTypes().find((candidate) => candidate.order_type === type);
-  const channelKey = CHANNEL_WORDS[orderId === DRAFT ? draftChannel() : walkInOrderChannel(orderId)];
-  const name = offered !== undefined ? typeLabel(offered) : channelKey !== undefined ? t(channelKey) : t("order.walk_in");
+  const name = walkInTypeName(orderId) ?? t("order.walk_in");
   const number = orderId === DRAFT ? undefined : queueNumberFor(orderId);
   // A walk-in reopened after a reload has lost the number its open returned: the counter list has
   // it. The read is throttled and keeps what it holds, so asking from a heading costs one request.
