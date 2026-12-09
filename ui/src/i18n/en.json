@@ -446,6 +446,7 @@
   "order.release_table": "Release table",
   "order.remove": "Remove",
   "order.remove_item": "Remove {item}",
+  "order.removed": "Removed {item}",
   "order.tax": "Tax",
   "order.total": "Total",
   "order.unavailable": "Unavailable",
