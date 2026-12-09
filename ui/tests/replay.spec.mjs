@@ -5212,7 +5212,8 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
     await opensOn("takeAway", "Take away", "79,000₫", "86,900₫");
     await navigateTo(page, "/counter");
     await expect(page.locator('[data-step="charge"]')).toHaveCount(2);
-    await expect(page.getByText("No. 2", { exact: true })).toBeVisible();
+    // The list names each order by what the guest answered, then its number (UX Phase 4).
+    await expect(page.getByText("Take away · No. 2", { exact: true })).toBeVisible();
 
     let older = 0;
     await page.route("**/api/menu*", async (route) => {
