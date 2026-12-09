@@ -94,7 +94,7 @@ export function StoreDataBanner() {
     <Show when={missing().length > 0}>
       <div
         role="alert"
-        class="flex flex-wrap items-center gap-3 border-b border-line border-l-4 border-l-awaiting bg-surface-raised px-4 py-2"
+        class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-awaiting bg-surface-raised px-4 py-2"
         data-outcome="store-data-missing"
       >
         <div class="flex-1">

@@ -44,7 +44,7 @@ function VersionDrift() {
     <Show when={edgeIsBehind()}>
       <div
         role="status"
-        class="border-b border-line border-l-4 border-l-accent bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-accent bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("version.behind_title")}</p>
         <p class="text-sm text-ink-muted">
@@ -68,7 +68,7 @@ function Superseded() {
     <Show when={edgeIsSuperseded()}>
       <div
         role="alert"
-        class="border-b border-line border-l-4 border-l-danger bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-danger bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("lease.superseded_title")}</p>
         <p class="text-sm text-ink-muted">{t("lease.superseded_detail")}</p>
@@ -87,7 +87,7 @@ function LeaseAhead() {
     <Show when={edgeLeaseIsAhead()}>
       <div
         role="status"
-        class="border-b border-line border-l-4 border-l-awaiting bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-awaiting bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("lease.ahead_title")}</p>
         <p class="text-sm text-ink-muted">{t("lease.ahead_detail")}</p>

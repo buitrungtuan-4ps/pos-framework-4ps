@@ -450,7 +450,7 @@ export function ComboboxField(props: {
         // The trigger is where a declared click lands: the budget counts choosing in a picker as
         // one step, so the harness presses this and takes an option rather than counting two.
         data-step={props["data-step"]}
-        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-left text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
+        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-start text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         disabled={props.disabled}
         aria-labelledby={labelId}
         aria-haspopup="listbox"
@@ -624,7 +624,7 @@ export function MultiComboboxField(props: {
         <ul class="mb-2 flex flex-wrap gap-1">
           <For each={chips()}>
             {(option) => (
-              <li class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised py-0.5 pl-2 pr-1 text-xs text-ink">
+              <li class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised py-0.5 ps-2 pe-1 text-xs text-ink">
                 <span>{option.label}</span>
                 <button
                   type="button"

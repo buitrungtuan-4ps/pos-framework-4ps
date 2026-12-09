@@ -104,7 +104,7 @@ function Reasons() {
           {(reason) => (
             <button
               type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
+              class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
               disabled={busy()}
               data-step="handoverReason"
               onClick={() => closeOut(reason.reason_code_id)}

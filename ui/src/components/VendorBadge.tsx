@@ -9,7 +9,7 @@ export function VendorBadge(props: { vendor: string | undefined }) {
     <Show when={props.vendor}>
       {(vendor) => (
         <span
-          class="ml-2 inline-block rounded-token border border-accent px-2 text-sm font-semibold text-accent"
+          class="ms-2 inline-block rounded-token border border-accent px-2 text-sm font-semibold text-accent"
           data-outcome="vendor-badge"
         >
           {t("confirm.vendor", { vendor: vendor() })}

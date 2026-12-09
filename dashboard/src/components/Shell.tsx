@@ -412,7 +412,7 @@ export function Shell(props: ParentProps) {
         <nav
           id="console-nav"
           aria-label={t("nav.menu")}
-          class={`${navOpen() ? "block" : "hidden"} border-b border-line bg-surface md:block md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r`}
+          class={`${navOpen() ? "block" : "hidden"} border-b border-line bg-surface md:block md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-e`}
         >
           {/* One click of vertical rhythm between groups: with the accordion the headings sit
               together as a list, and a wide gap between them reads as eight separate things
@@ -449,7 +449,7 @@ export function Shell(props: ParentProps) {
                   ▸
                 </span>
               </button>
-              <div id="nav-technical" class="flex flex-col gap-0.5 pl-2" hidden={!technicalOpen()}>
+              <div id="nav-technical" class="flex flex-col gap-0.5 ps-2" hidden={!technicalOpen()}>
                 <For each={technicalGroups}>{(group) => <NavGroupView group={group} {...navProps} />}</For>
               </div>
             </div>
