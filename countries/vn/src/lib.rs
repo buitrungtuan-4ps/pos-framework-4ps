@@ -104,6 +104,16 @@ impl CountryModule for Vietnam {
         "Vietnam"
     }
 
+    /// What the seller's tax registration is called on this country's paper (ADR-0269).
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        Some("MST")
+    }
+
+    /// The country's one civil time (ADR-0269).
+    fn civil_timezone(&self) -> Option<&'static str> {
+        Some("Asia/Ho_Chi_Minh")
+    }
+
     fn is_valid_tax_code(&self, tax_code: &str) -> bool {
         is_valid_mst(tax_code)
     }

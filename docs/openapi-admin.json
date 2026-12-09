@@ -15355,6 +15355,113 @@
         "x-permission": "console.integrations.manage"
       }
     },
+    "/admin/integrations/connections/{connection_id}/test": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "A console user tests one connection: \"Thử kết nối\".",
+        "operationId": "admin_test_connection",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "description": "The connection's 26-character ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant that owns it (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The test's run, already recorded: OK, or ERROR with its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or connection_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.integrations.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no connection with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "This connection was tested five times in the last minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.integrations.manage"
+      }
+    },
     "/admin/integrations/gateway-endpoints": {
       "get": {
         "tags": [
@@ -15811,6 +15918,87 @@
           }
         ],
         "x-permission": "console.integrations.manage"
+      }
+    },
+    "/admin/integrations/health": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "A console user reads whether each of a tenant's connections works.",
+        "operationId": "admin_integration_health",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose connections to read (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each of the tenant's connections, in id order, with its status (OK, ERROR, NOT_CONFIGURED or NOT_RUN), the reason, its newest and newest OK run times, and its newest runs. Never a setting's value, a secret or a vendor's body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionHealth"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection or run store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
       }
     },
     "/admin/integrations/providers": {
@@ -29469,6 +29657,46 @@
           }
         }
       },
+      "ConnectionHealth": {
+        "type": "object",
+        "description": "One connection's health, as `GET /admin/integrations/health` answers it.",
+        "required": [
+          "connection_id",
+          "status",
+          "runs"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "description": "The connection."
+          },
+          "last_ok_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it last ran and worked, in Unix milliseconds."
+          },
+          "last_run_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it last ran, in Unix milliseconds."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RunReason",
+            "description": "Why it is not configured, or why its newest run failed."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationRun"
+            },
+            "description": "Its kept runs, newest first: the short log."
+          },
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus",
+            "description": "Its health."
+          }
+        }
+      },
       "ConnectionRequest": {
         "type": "object",
         "description": "A create/update body for a connection. The id is server-owned: minted on create, the path id on\nupdate.\n\n`secrets` holds only the values this write sets. A secret field left out keeps the value the\nconnection already holds, because the console cannot show it to be sent back. `clear_secrets`\nremoves a stored value on purpose. Switching `provider_id` drops every stored secret: one\nvendor's key is never another's, even when both call the field `api_key`.",
@@ -29719,7 +29947,8 @@
           "cash_denominations",
           "cash_count_denominations",
           "setting_defaults",
-          "receipt_required_sections"
+          "receipt_required_sections",
+          "einvoice_symbols"
         ],
         "properties": {
           "cash_count_denominations": {
@@ -29775,6 +30004,10 @@
           "display_name": {
             "type": "string"
           },
+          "einvoice_symbols": {
+            "type": "boolean",
+            "description": "Whether the pack allocates e-invoice symbols to a store's issuing points (ADR-0240): the\nconsole shows a store's symbol only where this is true (ADR-0269 decision 3)."
+          },
           "group_separator": {
             "type": "string"
           },
@@ -29794,6 +30027,14 @@
               "$ref": "#/components/schemas/CountrySettingDefault"
             },
             "description": "The settings a new store in the country starts with, in its units\n([ADR-0183](../../../docs/adr/0183-a-country-pack-seeds-a-new-stores-settings.md)), which\nStore settings writes where no scope sets them when it publishes a locale naming the country.\nEmpty for a pack that gives none."
+          },
+          "tax_registration_label": {
+            "type": "string",
+            "description": "What the country's paper calls the seller's tax registration (\"MST\", \"登録番号\"), from the\npack ([ADR-0269](../../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)).\nAbsent where the pack names none."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone of the country's one civil time, from the pack (ADR-0269). Absent for a\npack that names none, where the operator chooses."
           }
         }
       },
@@ -32806,6 +33047,16 @@
           }
         }
       },
+      "HealthStatus": {
+        "type": "string",
+        "description": "What a connection's health is.",
+        "enum": [
+          "INTEGRATION_HEALTH_OK",
+          "INTEGRATION_HEALTH_ERROR",
+          "INTEGRATION_HEALTH_NOT_CONFIGURED",
+          "INTEGRATION_HEALTH_NOT_RUN"
+        ]
+      },
       "HostedArtifactResponse": {
         "type": "object",
         "description": "One hosted artifact, as the console reads it.",
@@ -32967,6 +33218,39 @@
           },
           "unit": {
             "$ref": "#/components/schemas/OpenUnitOfMeasure_UnitOfMeasure"
+          }
+        }
+      },
+      "IntegrationRun": {
+        "type": "object",
+        "description": "One use of a connection.",
+        "required": [
+          "connection_id",
+          "run_time_ms",
+          "kind",
+          "outcome"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "description": "The connection it used."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RunKind",
+            "description": "What it was."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RunOutcome",
+            "description": "How it ended."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RunReason",
+            "description": "Why it failed; absent for an `OK` run."
+          },
+          "run_time_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When, in Unix milliseconds."
           }
         }
       },
@@ -37114,6 +37398,38 @@
           }
         ],
         "description": "What an import would do to one row. Serialises with an `action` tag and, for a rejection, a\n`reason` — the shape the dashboard renders row-by-row."
+      },
+      "RunKind": {
+        "type": "string",
+        "description": "What a run was.",
+        "enum": [
+          "INTEGRATION_RUN_TEST",
+          "INTEGRATION_RUN_WEBHOOK_IN"
+        ]
+      },
+      "RunOutcome": {
+        "type": "string",
+        "description": "How a run ended.",
+        "enum": [
+          "INTEGRATION_RUN_OK",
+          "INTEGRATION_RUN_ERROR"
+        ]
+      },
+      "RunReason": {
+        "type": "string",
+        "description": "Why a run failed, or why a connection is not configured: a token the console words.",
+        "enum": [
+          "INTEGRATION_REASON_FAILED",
+          "INTEGRATION_REASON_DISABLED",
+          "INTEGRATION_REASON_UNKNOWN_PROVIDER",
+          "INTEGRATION_REASON_MISSING_SETTING",
+          "INTEGRATION_REASON_MISSING_SECRET",
+          "INTEGRATION_REASON_SECRET_UNREADABLE",
+          "INTEGRATION_REASON_UNREACHABLE",
+          "INTEGRATION_REASON_BAD_SIGNATURE",
+          "INTEGRATION_REASON_UNMAPPED_ITEM",
+          "INTEGRATION_REASON_INVALID_ORDER"
+        ]
       },
       "SalesChannel": {
         "type": "string",

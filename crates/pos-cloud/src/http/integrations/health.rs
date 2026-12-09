@@ -27,8 +27,8 @@ use pos_proto::integrations::SettingValue;
 use super::connections::connection_error_response;
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
-use crate::auth::rate_limit::SlidingRateLimiter;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::auth::rate_limit::SlidingRateLimiter;
 use crate::connections::{Connection, ConnectionStore, SealedFor};
 use crate::http::{Json, RegistryTenantQuery, not_found, too_many_requests};
 use crate::integration_runs::{
@@ -37,7 +37,7 @@ use crate::integration_runs::{
 };
 
 /// Tests one connection may be given in a minute.
-pub const TESTS_PER_CONNECTION_PER_MINUTE: usize = 5;
+const TESTS_PER_CONNECTION_PER_MINUTE: usize = 5;
 
 /// How long the reachability request may take before the vendor counts as unreachable.
 const REACH_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(8);
@@ -61,6 +61,12 @@ impl HttpsReach {
     }
 }
 
+impl core::fmt::Debug for HttpsReach {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("HttpsReach")
+    }
+}
+
 impl Default for HttpsReach {
     fn default() -> Self {
         Self::new()
@@ -79,7 +85,7 @@ impl Reach for HttpsReach {
 
 /// What the health and test routes share.
 #[derive(Clone)]
-struct HealthState<S, A, C> {
+pub(super) struct HealthState<S, A, C> {
     connections: S,
     runs: Arc<dyn IntegrationRuns>,
     providers: Arc<pos_providers::Registry>,
@@ -92,10 +98,6 @@ struct HealthState<S, A, C> {
 }
 
 /// The health read and the test, for the console.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each is one collaborator the routes need; a struct would only rename the list"
-)]
 pub fn integration_health_router<S, A, C>(
     connections: S,
     runs: Arc<dyn IntegrationRuns>,

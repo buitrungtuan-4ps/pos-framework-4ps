@@ -103,7 +103,6 @@ pub use custom_values::{
 pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
-pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
@@ -114,6 +113,7 @@ pub use floor::{
 };
 pub use gateway_calls::{GatewayCallRow, PostgresGatewayCalls};
 pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
+pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};

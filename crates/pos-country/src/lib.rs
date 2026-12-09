@@ -83,6 +83,23 @@ pub trait CountryModule: Send + Sync + 'static {
     /// English — not a user-facing string, which would go through the translation catalogue instead.
     fn display_name(&self) -> &'static str;
 
+    /// What this country's paper calls the seller's tax registration ("MST", "登録番号", "GSTIN")
+    /// ([ADR-0269](../../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)
+    /// decision 1): a caption the console offers on Store settings and the new-store wizard,
+    /// overwritable there. `None` by default: a pack that names none leaves the field blank rather
+    /// than guessing at a legal caption.
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The IANA timezone a store in this country keeps its business date in, for a country with one
+    /// civil time (ADR-0269 decision 1). A suggestion the console fills in, never a value the edge
+    /// reads from here. `None` by default, and for a country with several, where the operator
+    /// chooses.
+    fn civil_timezone(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `tax_code` is well-formed for this country.
     ///
     /// Format only, never existence: checking that a tax code is *registered* is a call to the tax

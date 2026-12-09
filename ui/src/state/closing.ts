@@ -45,6 +45,12 @@ function orderStillOwes(draft: StoreShape, orderId: string): boolean {
 // Forgets an order's lines once it is off every screen: paid, closed owing nothing, or voided after
 // a part was paid. Nothing draws them again, and keeping them made `lines` grow for as long as the
 // till stayed open — every dish of the day — where every in-memory structure has a limit.
+/** Forgets one line: taken off the order before the kitchen saw it (ADR-0263). */
+export function forgetLine(draft: StoreShape, lineId: string): void {
+  delete draft.lines[lineId];
+  delete draft.bumped[lineId];
+}
+
 export function forgetLines(draft: StoreShape, orderId: string): void {
   for (const line of Object.values(draft.lines)) {
     if (line.orderId === orderId) {
