@@ -291,7 +291,8 @@ export function useCountryPack(options: {
     // store moving to Japan) does not. A pack with no timezone suggestion leaves the field alone.
     const current = read();
     const label = current.registrationLabel.trim();
-    const typed = label !== "" && !Object.values(REGISTRATION_LABEL).includes(label);
+    const typed =
+      label !== "" && !options.countries().some((country) => country.tax_registration_label === label);
     write({
       ...found.pack,
       timezone: found.pack.timezone || current.timezone,

@@ -28,6 +28,7 @@ import {
 import { apiMessage } from "../lib/errors";
 import { applyVnPreset, copyFromStore, stageCopy, type TemplateReport } from "../lib/store-template";
 import { pendingNodeName } from "../components/PendingBar";
+import { PRESET_VN, StepOne } from "./new-store/StepOne";
 import { stage } from "../lib/staged";
 import type { Brand, Country, Store } from "../api/schemas";
 
