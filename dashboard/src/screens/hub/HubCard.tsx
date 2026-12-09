@@ -8,6 +8,7 @@ import { Card, Skeleton } from "../../components/ui";
 import { KpiTile } from "../../components/kit";
 import { t } from "../../i18n";
 import type { Panel } from "../../lib/panel";
+import type { Tone } from "../../lib/posture";
 import { storeId, tenantId } from "../../state/session";
 import { screenHref, type ScreenId } from "../../state/screens";
 

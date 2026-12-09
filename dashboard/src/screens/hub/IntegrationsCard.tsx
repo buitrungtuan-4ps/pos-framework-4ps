@@ -9,6 +9,7 @@
 import { createSignal } from "solid-js";
 
 import { api } from "../../api/client";
+import { integrationHealth } from "../../api/integration-health";
 import type { Connection, ConnectionHealth } from "../../api/schemas";
 import { t } from "../../i18n";
 import { LOADING, type Panel, panelOf } from "../../lib/panel";
@@ -31,7 +32,7 @@ export function serves(connection: Connection, store: string, brand: string | nu
 /** The health of the connections that serve `store`. */
 async function storeHealth(tenant: string, store: string): Promise<ConnectionHealth[]> {
   const [health, connections, stores] = await Promise.all([
-    api.integrationHealth(tenant),
+    integrationHealth(tenant),
     api.listConnections(tenant),
     api.listStores(tenant),
   ]);

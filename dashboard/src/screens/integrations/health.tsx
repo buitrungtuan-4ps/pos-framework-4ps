@@ -7,7 +7,7 @@
 
 import { createSignal, For, Show } from "solid-js";
 
-import { api } from "../../api/client";
+import { integrationHealth, testConnection } from "../../api/integration-health";
 import type { Connection, ConnectionHealth, IntegrationRun } from "../../api/schemas";
 import { Button, StatusBadge } from "../../components/ui";
 import type { Column } from "../../components/kit";
@@ -43,7 +43,7 @@ function runWords(run: IntegrationRun): string {
 
 /** The tenant's connections' health, by connection id, read again after a test. */
 export function createHealth() {
-  const read = createAdminResource(async (tenant) => (tenant ? await api.integrationHealth(tenant) : []), {
+  const read = createAdminResource(async (tenant) => (tenant ? await integrationHealth(tenant) : []), {
     scope: "tenant",
   });
   const byId = () => new Map((read.value() ?? []).map((row) => [row.connection_id, row]));
@@ -67,7 +67,7 @@ function HealthCell(props: { row: Connection; health: Health; tenant: string }) 
   const test = async () => {
     setBusy(true);
     try {
-      const run = await api.testConnection(props.tenant, props.row.connection_id);
+      const run = await testConnection(props.tenant, props.row.connection_id);
       if (run.outcome === "INTEGRATION_RUN_OK") toast.ok(t("integrations.testOk", { name: props.row.display_name }));
       else toast.error(t("integrations.testFailed", { reason: reasonWords(run.reason) }));
       await props.health.refetch();

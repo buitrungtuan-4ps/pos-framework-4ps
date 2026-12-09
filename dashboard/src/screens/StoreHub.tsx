@@ -42,7 +42,6 @@ import {
   neverInstalled,
   onlineVerdict,
   stockAnswer,
-  type Tone,
 } from "../lib/posture";
 import { staleNodes, usePublishedNodes } from "../lib/published";
 import { contextReady, onScopedContext, RequireContext } from "../lib/scoped";
@@ -93,10 +92,8 @@ export function StoreHub() {
   // today" and "the latest day we have is yesterday" are different facts. Revenue reads one day; the
   // activity read covers `ACTIVITY_WINDOW_DAYS` for the stock card's sake.
   onScopedContext("store", (tenant, store) => {
-    setFleet(LOADING);
-    setActivity(LOADING);
-    setRevenue(LOADING);
-    setAlerts(LOADING);
+    // Every card shows its skeleton again until the new store's answer arrives.
+    setFleet(LOADING); setActivity(LOADING); setRevenue(LOADING); setAlerts(LOADING);
     void panelOf(api.fleetStore(tenant, store), setFleet);
     void panelOf(api.dailyRollups(tenant, store, { limit: ACTIVITY_WINDOW_DAYS }), setActivity);
     void panelOf(api.listAlerts(), setAlerts);
