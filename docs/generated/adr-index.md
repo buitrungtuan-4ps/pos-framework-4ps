@@ -21,6 +21,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0268](../adr/0268-a-role-preset-holds-with-approval-only-the-acts-of-its-own-groups.md) A role preset holds with approval only the acts of its own groups
 - [ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md) The console shows a country's own content from its pack
 - [ADR-0270](../adr/0270-each-integration-shows-its-health-and-can-be-tested.md) Each integration shows its health and can be tested
+- [ADR-0271](../adr/0271-a-new-language-and-right-to-left-scripts.md) A new language, and right-to-left scripts
 
 ## Citations of ADRs that do not exist
 
