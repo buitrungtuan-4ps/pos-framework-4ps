@@ -34,6 +34,7 @@ use super::{MappingRefusal, OrderConnector, item_map, to_inbound};
 use crate::auth::rate_limit::SlidingRateLimiter;
 use crate::connections::{Connection, ConnectionStore, ScopeLevel, SealedFor};
 use crate::http::too_many_requests;
+use crate::integration_runs::{IntegrationRun, IntegrationRuns, RunKind, RunReason};
 use crate::keys::{Keys, TenantSealer};
 use crate::orders::{intake_error, order_response};
 
@@ -56,6 +57,8 @@ pub(crate) struct ConnectorState<S, X, C, R> {
     connectors: Arc<[Arc<dyn OrderConnector>]>,
     keys: Option<Keys>,
     limiter: SlidingRateLimiter,
+    /// Where each webhook's outcome is kept, for the connection's health (ADR-0270).
+    runs: Arc<dyn IntegrationRuns>,
 }
 
 impl<S: Clone, X: Clone, C: Clone, R: Clone> Clone for ConnectorState<S, X, C, R> {
@@ -68,17 +71,19 @@ impl<S: Clone, X: Clone, C: Clone, R: Clone> Clone for ConnectorState<S, X, C, R
             connectors: Arc::clone(&self.connectors),
             keys: self.keys.clone(),
             limiter: self.limiter.clone(),
+            runs: Arc::clone(&self.runs),
         }
     }
 }
 
 /// Builds the connector router over `connectors`, each serving one provider. A vendor order's
-/// recipient is kept in `recipients` (ADR-0215 decision 3).
+/// recipient is kept in `recipients` (ADR-0215 decision 3), and each webhook's outcome in `runs`
+/// (ADR-0270).
 pub fn connector_router<S, X, C, R>(
     (connections, intake, recipients): (S, X, R),
     clock: C,
     connectors: Vec<Arc<dyn OrderConnector>>,
-    keys: Option<Keys>,
+    (keys, runs): (Option<Keys>, Arc<dyn IntegrationRuns>),
 ) -> Router
 where
     S: ConnectionStore + Clone + Send + Sync + 'static,
@@ -100,6 +105,7 @@ where
             connectors: connectors.into(),
             keys,
             limiter: SlidingRateLimiter::new(PER_CONNECTION_PER_SECOND, 1),
+            runs,
         })
 }
 
@@ -143,12 +149,15 @@ where
         Some(keys) => keys.for_tenant(tenant_id).await.ok(),
         None => None,
     };
+    let ran = |reason| note_run(&state, tenant_id, &connection_id, reason);
     let Some(secret) = webhook_secret(&connection, tenant_id, tenant_keys.as_ref()) else {
         tracing::error!(%connection_id, "a connector's webhook secret cannot be opened");
+        ran(Some(RunReason::SecretUnreadable)).await;
         return api_error(ErrorStatus::Unavailable, "the connector is unavailable");
     };
     if !connector.verify(&headers, &body, secret.as_str()) {
         tracing::warn!(%connection_id, "a vendor webhook's signature did not verify");
+        ran(Some(RunReason::BadSignature)).await;
         return api_error(
             ErrorStatus::Unauthenticated,
             "the signature does not verify",
@@ -156,7 +165,10 @@ where
     }
     let order = match connector.read(&body) {
         Ok(order) => order,
-        Err(reason) => return api_error(ErrorStatus::InvalidArgument, reason),
+        Err(reason) => {
+            ran(Some(RunReason::InvalidOrder)).await;
+            return api_error(ErrorStatus::InvalidArgument, reason);
+        }
     };
     let map = match connection.settings.get(ITEM_MAP) {
         Some(SettingValue::Text(text)) => item_map(text),
@@ -164,7 +176,14 @@ where
     };
     let mut inbound = match map.and_then(|map| to_inbound(&connection_id, store_id, &order, &map)) {
         Ok(inbound) => inbound,
-        Err(refusal) => return mapping_refused(&connection_id, &refusal),
+        Err(refusal) => {
+            ran(Some(match refusal {
+                MappingRefusal::UnmappedItem(_) => RunReason::UnmappedItem,
+                MappingRefusal::BadItemMap | MappingRefusal::Invalid(_) => RunReason::InvalidOrder,
+            }))
+            .await;
+            return mapping_refused(&connection_id, &refusal);
+        }
     };
     if let Some(recipient) = &order.recipient {
         let subject_id =
@@ -178,14 +197,38 @@ where
         )
         .await;
         if let Err(error) = kept {
+            ran(Some(RunReason::Failed)).await;
             return recipient_refused(&connection_id, &error);
         }
         inbound.subject_id = Some(subject_id);
     }
     match state.intake.submit(&inbound).await {
-        Ok(acceptance) => order_response(&acceptance),
-        Err(error) => intake_error(&error),
+        Ok(acceptance) => {
+            ran(None).await;
+            order_response(&acceptance)
+        }
+        Err(error) => {
+            ran(Some(RunReason::Failed)).await;
+            intake_error(&error)
+        }
     }
+}
+
+/// Keeps a webhook's outcome as a run of its connection (ADR-0270): `None` worked.
+async fn note_run<S, X, C, R>(
+    state: &ConnectorState<S, X, C, R>,
+    tenant_id: TenantId,
+    connection_id: &str,
+    reason: Option<RunReason>,
+) where
+    C: ClockSource,
+{
+    let at = state.clock.now().as_milliseconds_since_epoch();
+    let run = match reason {
+        None => IntegrationRun::ok(connection_id, at, RunKind::WebhookIn),
+        Some(reason) => IntegrationRun::failed(connection_id, at, RunKind::WebhookIn, reason),
+    };
+    state.runs.record(tenant_id, run).await;
 }
 
 /// The connection, the store it serves and its connector, or the one `404`.

@@ -44,6 +44,7 @@ mod fleet;
 mod floor;
 mod gateway_calls;
 mod gateway_endpoints;
+mod integration_runs;
 mod inventory;
 mod liveness_devices;
 mod liveness_wake;
@@ -102,6 +103,7 @@ pub use custom_values::{
 pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
+pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};

@@ -94,6 +94,7 @@ mod gateway_endpoints;
 #[path = "cloud/hq_rollups.rs"]
 mod hq_rollups;
 #[path = "cloud/integrations.rs"]
+mod integration_health;
 mod integrations;
 #[path = "cloud/inventory.rs"]
 mod inventory;

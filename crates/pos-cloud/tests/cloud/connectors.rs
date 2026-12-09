@@ -183,6 +183,20 @@ fn app_keeping(
     keys: FakeKeys,
     recipients: FakeRecipients,
 ) -> axum::Router {
+    let runs = Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default());
+    app_recording(connections, queue, keys, (recipients, runs))
+}
+
+/// [`app_keeping`] keeping each webhook's outcome in `runs` (ADR-0270).
+fn app_recording(
+    connections: FakeConnections,
+    queue: FakeOrderQueue,
+    keys: FakeKeys,
+    (recipients, runs): (
+        FakeRecipients,
+        Arc<pos_cloud::integration_runs::MemoryIntegrationRuns>,
+    ),
+) -> axum::Router {
     let wake = SharedWake::new();
     connector_router(
         (
@@ -200,7 +214,10 @@ fn app_keeping(
         ),
         clock(),
         vec![Arc::new(DemoConnector)],
-        Some(crate::sealing_keys::file_keys("connectors", &key())),
+        (
+            Some(crate::sealing_keys::file_keys("connectors", &key())),
+            runs,
+        ),
     )
     .merge(recipient_sync_router(recipients, keys.clone(), clock()))
     .merge(orders_sync_router_with_cap(
@@ -702,4 +719,43 @@ impl DeliveryOrders for FakeOrders {
             && order_id.as_ulid() == TAKEN_ORDER)
             .then(|| format!("{CONNECTION}:D-1001")))
     }
+}
+
+/// Each webhook a connection receives is kept as one of its runs, so the console can say it works
+/// or why it does not (ADR-0270): a bad signature is an error with its reason, a good order is OK.
+/// Nothing of the body is kept.
+#[tokio::test(start_paused = true)]
+async fn each_webhook_is_kept_as_a_run_of_its_connection() {
+    use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome, RunReason};
+
+    let connections = FakeConnections::default();
+    connection(&connections, CONNECTION, "delivery.demo", store_scope(), true).await;
+    let runs = Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default());
+    let app = app_recording(
+        connections,
+        FakeOrderQueue::new(),
+        FakeKeys::default(),
+        (FakeRecipients::default(), Arc::clone(&runs)),
+    );
+    let refused = app
+        .clone()
+        .oneshot(webhook(tenant(), CONNECTION, body("D-9", "PIZZA-M"), "sha256=00"))
+        .await
+        .expect("route");
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let accepted = app
+        .oneshot(signed(tenant(), CONNECTION, body("D-9", "PIZZA-M")))
+        .await
+        .expect("route");
+    assert!(accepted.status().is_success(), "got {}", accepted.status());
+
+    let kept = runs.list(tenant()).await.expect("lists");
+    assert_eq!(kept.len(), 2, "got {kept:?}");
+    assert!(kept.iter().all(|run| run.connection_id == CONNECTION && run.kind == RunKind::WebhookIn));
+    assert!(kept.iter().any(|run| run.outcome == RunOutcome::Ok));
+    assert!(
+        kept.iter()
+            .any(|run| run.reason == Some(RunReason::BadSignature)),
+        "got {kept:?}"
+    );
 }
