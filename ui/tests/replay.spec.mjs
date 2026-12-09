@@ -717,6 +717,7 @@ test("a removed line leaves the table's figure once the edge has removed it", as
     // It leaves the order rather than showing struck through as a void: nothing was made.
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Remove Iced tea/ })).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-removed"]')).toHaveText("Removed Iced tea");
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
     await expect(total).toContainText("97,900₫");
     // No reason was asked, and the edge recorded a removal, not a void.

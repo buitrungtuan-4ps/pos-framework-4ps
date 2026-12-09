@@ -12,6 +12,8 @@ import { api } from "../api/client";
 import type { ApproverRequest, LineResponse } from "../api/schemas";
 import { checkChanged } from "./table-check";
 import { editWrite } from "./edge-write";
+import { announce } from "../components/ActNotice";
+import { t } from "../i18n";
 import { forgetLine } from "./closing";
 import { loadLiveOrders, state, updateStore } from "./store";
 
@@ -127,6 +129,7 @@ export async function fireCourse(tableId: string, courseId: string): Promise<voi
  * account for, and the edge's live read leaves it out too. A refusal puts it back as it was.
  */
 export async function removeLine(lineId: string): Promise<void> {
+  const name = state.lines[lineId]?.name;
   await editWrite("sales.line.remove", {
     paint: () => {
       const held = state.lines[lineId];
@@ -140,7 +143,10 @@ export async function removeLine(lineId: string): Promise<void> {
         });
     },
     send: () => api.removeLine(lineId),
-    confirmed: () => checkChanged(),
+    confirmed: () => {
+      if (name !== undefined) announce(t("order.removed", { item: name }), "line-removed");
+      checkChanged();
+    },
     reread: rereadOrders,
   });
 }
