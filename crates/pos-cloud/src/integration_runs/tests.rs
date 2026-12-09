@@ -18,13 +18,13 @@ use super::{
 };
 use crate::connections::{Connection, ScopeLevel};
 
-static URL: SettingField = SettingField {
+const URL: SettingField = SettingField {
     key: "base_url",
     label_key: "provider.field.base_url",
     kind: FieldKind::Url,
     required: true,
 };
-static KEY: SettingField = SettingField {
+const KEY: SettingField = SettingField {
     key: "api_key",
     label_key: "provider.field.api_key",
     kind: FieldKind::Secret { max_len: 200 },
@@ -84,7 +84,10 @@ fn the_newest_run_decides_and_the_last_ok_is_kept() {
     assert_eq!(health.last_ok_time_ms, Some(1_000));
     assert_eq!(health.runs.len(), 2, "only its own runs");
 
-    let healed = [runs[1].clone(), IntegrationRun::ok("01A", 4_000, RunKind::Test)];
+    let healed = [
+        runs[1].clone(),
+        IntegrationRun::ok("01A", 4_000, RunKind::Test),
+    ];
     assert_eq!(
         health_of(&connection("01A"), &registry(), &healed).status,
         HealthStatus::Ok
@@ -116,11 +119,21 @@ fn off_a_missing_secret_or_setting_or_an_unknown_provider_is_not_configured() {
 
 #[test]
 fn a_reason_token_round_trips_and_an_unknown_one_is_a_failure() {
-    for reason in [RunReason::Unreachable, RunReason::UnmappedItem, RunReason::Failed] {
+    for reason in [
+        RunReason::Unreachable,
+        RunReason::UnmappedItem,
+        RunReason::Failed,
+    ] {
         assert_eq!(RunReason::from_token(reason.token()), reason);
     }
-    assert_eq!(RunReason::from_token("INTEGRATION_REASON_NEW"), RunReason::Failed);
-    assert_eq!(RunKind::from_token("INTEGRATION_RUN_TEST"), Some(RunKind::Test));
+    assert_eq!(
+        RunReason::from_token("INTEGRATION_REASON_NEW"),
+        RunReason::Failed
+    );
+    assert_eq!(
+        RunKind::from_token("INTEGRATION_RUN_TEST"),
+        Some(RunKind::Test)
+    );
     assert_eq!(RunKind::from_token("INTEGRATION_RUN_NEW"), None);
 }
 

@@ -722,36 +722,60 @@ impl DeliveryOrders for FakeOrders {
 }
 
 /// Each webhook a connection receives is kept as one of its runs, so the console can say it works
-/// or why it does not (ADR-0270): a bad signature is an error with its reason, a good order is OK.
+/// or why it does not (ADR-0270): a bad signature is an error with its reason, a verified, mapped
+/// order is OK whether or not the store is reachable right now.
 /// Nothing of the body is kept.
 #[tokio::test(start_paused = true)]
 async fn each_webhook_is_kept_as_a_run_of_its_connection() {
     use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome, RunReason};
 
     let connections = FakeConnections::default();
-    connection(&connections, CONNECTION, "delivery.demo", store_scope(), true).await;
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
     let runs = Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default());
+    let keys = FakeKeys::default();
+    issue_store_key(
+        &keys,
+        tenant(),
+        order_store(),
+        &[pos_cloud::auth::apikey::Scope::RelayOrders],
+    );
     let app = app_recording(
         connections,
         FakeOrderQueue::new(),
-        FakeKeys::default(),
+        keys,
         (FakeRecipients::default(), Arc::clone(&runs)),
     );
     let refused = app
         .clone()
-        .oneshot(webhook(tenant(), CONNECTION, body("D-9", "PIZZA-M"), "sha256=00"))
+        .oneshot(webhook(
+            tenant(),
+            CONNECTION,
+            body("D-1001", "PIZZA-M"),
+            "sha256=00",
+        ))
         .await
         .expect("route");
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
     let accepted = app
-        .oneshot(signed(tenant(), CONNECTION, body("D-9", "PIZZA-M")))
+        .oneshot(signed(tenant(), CONNECTION, body("D-1001", "PIZZA-M")))
         .await
         .expect("route");
-    assert!(accepted.status().is_success(), "got {}", accepted.status());
+    // The store is silent, so the relay queues it (`503`): the connection still did its part.
+    assert_eq!(accepted.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     let kept = runs.list(tenant()).await.expect("lists");
     assert_eq!(kept.len(), 2, "got {kept:?}");
-    assert!(kept.iter().all(|run| run.connection_id == CONNECTION && run.kind == RunKind::WebhookIn));
+    assert!(
+        kept.iter()
+            .all(|run| run.connection_id == CONNECTION && run.kind == RunKind::WebhookIn)
+    );
     assert!(kept.iter().any(|run| run.outcome == RunOutcome::Ok));
     assert!(
         kept.iter()

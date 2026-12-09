@@ -8,18 +8,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::http::StatusCode;
+use pos_cloud::Cloud;
 use pos_cloud::audit::{AuditSink, NoopAuditRecorder};
 use pos_cloud::http::{self, Reach};
 use pos_cloud::integration_runs::{MemoryIntegrationRuns, RunFuture};
-use pos_cloud::Cloud;
 use pos_fakes::FakeStore;
 use tower::ServiceExt;
 
 use crate::integrations::FakeConnections;
 use crate::{
     FakeAdmin, FakeAudit, FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, admin_cookie,
-    app_all, clock, get_with_cookie, json_body, last_trail_entry, post_with_cookie, provisioned_admin,
-    ulid_text,
+    app_all, clock, get_with_cookie, json_body, last_trail_entry, post_with_cookie,
+    provisioned_admin, ulid_text,
 };
 
 /// An ERP whose form has an address and a required key: not a sandbox, so a test reaches it.
@@ -158,7 +158,10 @@ async fn a_connection_is_not_run_until_tested_then_ok_or_unreachable_and_never_s
     reach.up.store(true, Ordering::SeqCst);
     let passed = test(router.clone()).await;
     assert_eq!(passed["outcome"], "INTEGRATION_RUN_OK");
-    assert!(reach.asked.load(Ordering::SeqCst), "the vendor's address was tried");
+    assert!(
+        reach.asked.load(Ordering::SeqCst),
+        "the vendor's address was tried"
+    );
     let ok = health(router.clone()).await;
     assert_eq!(ok[0]["status"], "INTEGRATION_HEALTH_OK");
     assert!(ok[0]["last_ok_time_ms"].is_i64());
@@ -172,8 +175,14 @@ async fn a_connection_is_not_run_until_tested_then_ok_or_unreachable_and_never_s
     assert_eq!(down[0]["runs"].as_array().map(Vec::len), Some(2));
 
     for answer in [before, passed, ok, failed, down] {
-        assert!(!answer.to_string().contains(plaintext), "no key in {answer}");
-        assert!(!answer.to_string().contains("ledger.example"), "no setting in {answer}");
+        assert!(
+            !answer.to_string().contains(plaintext),
+            "no key in {answer}"
+        );
+        assert!(
+            !answer.to_string().contains("ledger.example"),
+            "no setting in {answer}"
+        );
     }
     assert!(
         last_trail_entry(&audit, "integrations.connection.test")

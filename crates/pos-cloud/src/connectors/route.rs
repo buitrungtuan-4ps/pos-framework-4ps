@@ -202,15 +202,12 @@ where
         }
         inbound.subject_id = Some(subject_id);
     }
+    // The connection did its part once the order is verified, read and mapped: whether the store
+    // is reachable right now is the store's health, not the vendor connection's.
+    ran(None).await;
     match state.intake.submit(&inbound).await {
-        Ok(acceptance) => {
-            ran(None).await;
-            order_response(&acceptance)
-        }
-        Err(error) => {
-            ran(Some(RunReason::Failed)).await;
-            intake_error(&error)
-        }
+        Ok(acceptance) => order_response(&acceptance),
+        Err(error) => intake_error(&error),
     }
 }
 
