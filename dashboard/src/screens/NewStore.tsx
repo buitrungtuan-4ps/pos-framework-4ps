@@ -392,9 +392,11 @@ export function NewStore() {
             stores={stores()}
             template={template()}
             onTemplate={setTemplate}
-            busy={busy()}
-            onCreate={() => void createStore()}
-          />
+          >
+            <Button data-step="createStore" disabled={busy()} onClick={() => void createStore()}>
+              {t("wizard.create")}
+            </Button>
+          </StepOne>
         </Show>
 
         {/* Step 2 — done: what was created, and what comes next, in order. */}

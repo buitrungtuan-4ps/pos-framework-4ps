@@ -6,10 +6,10 @@
 // country (ADR-0269 decision 3) and shows only for that country, where a copy of another store is
 // offered for any.
 
-import { createEffect } from "solid-js";
+import { createEffect, type JSXElement } from "solid-js";
 
 import type { Brand, Country, Store } from "../../api/schemas";
-import { Button, Card, SelectField, TextField } from "../../components/ui";
+import { Card, SelectField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
 import { countryName } from "../../lib/setting-source";
 import { VN_PRESET } from "../../lib/store-template";
@@ -51,8 +51,8 @@ export interface StepOneProps {
   readonly stores: readonly Store[];
   readonly template: string;
   readonly onTemplate: (choice: string) => void;
-  readonly busy: boolean;
-  readonly onCreate: () => void;
+  /** The Create button, which stays with the wizard that creates the store. */
+  readonly children: JSXElement;
 }
 
 /** Step 1: country, its pack, name, brand and template, then Create. */
@@ -91,11 +91,7 @@ export function StepOne(props: StepOneProps) {
           placeholder={t("stores.noBrand")}
         />
         <TemplateField value={props.template} onChange={props.onTemplate} stores={props.stores} country={props.country} />
-        <div>
-          <Button data-step="createStore" disabled={props.busy} onClick={() => props.onCreate()}>
-            {t("wizard.create")}
-          </Button>
-        </div>
+        <div>{props.children}</div>
       </div>
     </Card>
   );

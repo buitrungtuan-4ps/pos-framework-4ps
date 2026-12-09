@@ -104,9 +104,9 @@ describe("step 1", () => {
         stores={[]}
         template={template()}
         onTemplate={setTemplate}
-        busy={false}
-        onCreate={() => undefined}
-      />
+      >
+        {null}
+      </StepOne>
     ));
     return { setCountry, template };
   }
