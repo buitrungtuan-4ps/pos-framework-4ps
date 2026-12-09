@@ -139,8 +139,7 @@ impl<S: EventStore> Edge<S> {
         };
         self.commit_and_publish(&ctx, &payload).await?;
 
-        self.lock_projection()
-            .set_line_state(order_line_id, decision.next_state);
+        self.lock_projection().remove_line(order_line_id);
         self.forget_notes_off_screen();
         Ok(LineView {
             order_id: record.order_id,
