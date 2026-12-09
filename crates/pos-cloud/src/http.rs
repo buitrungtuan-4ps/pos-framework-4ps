@@ -226,12 +226,13 @@ pub(crate) use integrations::{
     __path_admin_get_gateway_endpoint, __path_admin_list_gateway_endpoints,
     __path_admin_update_gateway_endpoint,
 };
+pub(crate) use integrations::{__path_admin_integration_health, __path_admin_test_connection};
+pub use integrations::{
+    HttpsReach, Reach, config_integrations_router, connection_router, gateway_endpoint_router,
+    integration_health_router, provider_catalogue_router,
+};
 use integrations::{
     admin_delete_webhook, admin_enable_webhook, admin_list_webhooks, admin_register_webhook,
-};
-pub use integrations::{
-    config_integrations_router, connection_router, gateway_endpoint_router,
-    provider_catalogue_router,
 };
 pub use inventory::{config_inventory_router, inventory_router};
 pub use media::media_router;

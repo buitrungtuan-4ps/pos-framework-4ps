@@ -1,10 +1,10 @@
 // HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
-// choice of the Pizza 4P's VN preset or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
+// choice of a preset for that country (the Pizza 4P's VN preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
 // it on a store that names none.
 
 import { createSignal } from "solid-js";
 import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Country } from "../src/api/schemas";
@@ -17,7 +17,16 @@ vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
     listStores: () => Promise.resolve([{ store_id: "01SRCSTOREAAAAAAAAAAAAAAAA", name: "Bến Thành (demo)", status: "active" }]),
-    listCountries: () => Promise.resolve([{ code: "VN" }, { code: "JP" }, { code: "ZZ" }]),
+    listCountries: () =>
+      Promise.resolve(
+        ["VN", "JP", "ZZ"].map((code) => ({
+          code,
+          currency_code: code === "JP" ? "JPY" : "VND",
+          prices_include_tax: code === "JP",
+          receipt_required_sections: [],
+          einvoice_symbols: code === "VN",
+        })),
+      ),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -30,7 +39,7 @@ describe("the wizard's first step", () => {
     selectTenant("01M22190WCY5PS7KCA7ET7H679", "Chain (demo)");
   });
 
-  it("asks for the country, without the reference country, and offers the preset or a store to copy", async () => {
+  it("asks for the country, without the reference country, and offers the country's preset or a store to copy", async () => {
     render(() => (
       <MemoryRouter>
         <Route path="/" component={NewStore} />
@@ -43,7 +52,10 @@ describe("the wizard's first step", () => {
     const copy = screen.getByLabelText(new RegExp(`^${t("wizard.copyFrom")}`)) as HTMLSelectElement;
     expect(copy.disabled).toBe(false);
     await waitFor(() => expect(copy.textContent).toContain("Copy the setup of Bến Thành (demo)"));
-    expect(copy.textContent).toContain("Pizza 4P's VN");
+    // The VN preset names its country (ADR-0269): offered once Vietnam is chosen, not before.
+    expect(copy.textContent).not.toContain("Pizza 4P's VN");
+    fireEvent.change(country, { target: { value: "VN" } });
+    await waitFor(() => expect(copy.textContent).toContain("Pizza 4P's VN"));
     expect(screen.queryByText(t("wizard.issueKey"))).toBeNull();
   });
 });

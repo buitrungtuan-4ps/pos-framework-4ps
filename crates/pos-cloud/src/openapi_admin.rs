@@ -123,6 +123,8 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_update_connection,
         crate::http::admin_delete_connection,
         crate::http::admin_publish_integrations,
+        crate::http::admin_integration_health,
+        crate::http::admin_test_connection,
         crate::http::admin_list_gateway_endpoints,
         crate::http::admin_get_gateway_endpoint,
         crate::http::admin_create_gateway_endpoint,

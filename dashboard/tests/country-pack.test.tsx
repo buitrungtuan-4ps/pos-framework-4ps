@@ -43,6 +43,10 @@ const VIETNAM = {
   cash_denominations: [10000, 20000, 50000, 100000, 200000, 500000],
   cash_count_denominations: [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000],
   setting_defaults: [{ setting_key: "shift.variance_reason_minor", value: 20000 }],
+  receipt_required_sections: ["RECEIPT_SECTION_MODIFIERS"],
+  tax_registration_label: "MST",
+  timezone: "Asia/Ho_Chi_Minh",
+  einvoice_symbols: true,
 };
 
 /** The Japan pack: yen, prices quoted with tax, no cash rounding. */
@@ -57,10 +61,23 @@ const JAPAN = {
   cash_denominations: [1000, 5000, 10000],
   cash_count_denominations: [1, 5, 10, 50, 100, 500, 1000, 5000, 10000],
   setting_defaults: [],
+  receipt_required_sections: ["RECEIPT_SECTION_MODIFIERS"],
+  tax_registration_label: "登録番号",
+  timezone: "Asia/Tokyo",
+  einvoice_symbols: false,
 };
 
 /** The reference pack people copy to write a country; never a place a store trades in. */
-const REFERENCE = { ...VIETNAM, code: "ZZ", display_name: "Reference country", setting_defaults: [] };
+const REFERENCE = {
+  ...VIETNAM,
+  code: "ZZ",
+  display_name: "Reference country",
+  setting_defaults: [],
+  receipt_required_sections: [],
+  tax_registration_label: undefined,
+  timezone: undefined,
+  einvoice_symbols: false,
+};
 
 const VARIANCE = "shift.variance_reason_minor";
 

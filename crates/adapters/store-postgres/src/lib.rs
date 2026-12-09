@@ -44,6 +44,7 @@ mod fleet;
 mod floor;
 mod gateway_calls;
 mod gateway_endpoints;
+mod integration_runs;
 mod inventory;
 mod liveness_devices;
 mod liveness_wake;
@@ -112,6 +113,7 @@ pub use floor::{
 };
 pub use gateway_calls::{GatewayCallRow, PostgresGatewayCalls};
 pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
+pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
