@@ -17,7 +17,9 @@
 //! - a permission a role is a default for is granted **directly**;
 //! - a **PIN-flagged** permission it is not a default for is granted **with approval**, so its
 //!   holders can do it with somebody else's code and PIN, as any PIN-flagged act at a store goes
-//!   today;
+//!   today, but only in a permission group the role already holds something in directly
+//!   ([ADR-0268](../../../docs/adr/0268-a-role-preset-holds-with-approval-only-the-acts-of-its-own-groups.md)):
+//!   a cook, who works in sales and inventory, is not handed the drawer or a paid bill's void;
 //! - any other permission is not granted.
 //!
 //! No role has a discount ceiling, which the edge reads as zero, as it does for every role nobody
@@ -91,16 +93,23 @@ pub fn starting_role_id(tenant: TenantId, place: u8) -> RoleTemplateId {
 /// approval, each sorted.
 ///
 /// A permission `role` is a default for is granted directly; a PIN-flagged one it is not a default
-/// for is granted with approval; anything else is not granted.
+/// for is granted with approval when `role` holds a direct grant in the same group (ADR-0268);
+/// anything else is not granted.
 #[must_use]
 pub fn starting_role_grants(role: Role) -> (Vec<String>, Vec<String>) {
+    let works_in: BTreeSet<_> = Permission::ALL
+        .iter()
+        .map(|permission| permission.meta())
+        .filter(|meta| meta.default_roles.contains(&role))
+        .map(|meta| meta.group)
+        .collect();
     let mut directly = Vec::new();
     let mut with_approval = Vec::new();
     for permission in Permission::ALL {
         let meta = permission.meta();
         if meta.default_roles.contains(&role) {
             directly.push(meta.id.to_owned());
-        } else if meta.pin_required {
+        } else if meta.pin_required && works_in.contains(&meta.group) {
             with_approval.push(meta.id.to_owned());
         }
     }
@@ -284,11 +293,18 @@ mod tests {
     }
 
     /// Option B: a default role holds a permission directly; every other role holds a PIN-flagged
-    /// one with approval and nothing else.
+    /// one with approval where it works in that permission's group (ADR-0268), and nothing else.
     #[test]
-    fn a_starting_role_grants_its_defaults_directly_and_other_pin_flagged_acts_with_approval() {
+    fn a_starting_role_grants_its_defaults_directly_and_pin_flagged_acts_of_its_groups_with_approval()
+     {
         for role in Role::ALL {
             let (directly, with_approval) = starting_role_grants(*role);
+            let works_in: std::collections::BTreeSet<_> = Permission::ALL
+                .iter()
+                .map(|permission| permission.meta())
+                .filter(|meta| meta.default_roles.contains(role))
+                .map(|meta| meta.group)
+                .collect();
             for permission in Permission::ALL {
                 let meta = permission.meta();
                 let id = meta.id.to_owned();
@@ -296,7 +312,7 @@ mod tests {
                 assert_eq!(directly.contains(&id), default, "{role:?} {}", meta.id);
                 assert_eq!(
                     with_approval.contains(&id),
-                    !default && meta.pin_required,
+                    !default && meta.pin_required && works_in.contains(&meta.group),
                     "{role:?} {}",
                     meta.id
                 );
@@ -309,7 +325,16 @@ mod tests {
         let (cook_directly, cook_with_approval) = starting_role_grants(Role::Cook);
         assert!(cook_directly.contains(&"sales.ticket.bump".to_owned()));
         assert!(!cook_directly.contains(&"billing.bill.void".to_owned()));
-        assert!(cook_with_approval.contains(&"billing.bill.void".to_owned()));
+        // The kitchen and the pass, and nothing of the money screens, even with approval.
+        assert_eq!(cook_with_approval, vec!["sales.line.void_fired".to_owned()]);
+        let (_, server_with_approval) = starting_role_grants(Role::Server);
+        assert!(server_with_approval.contains(&"billing.bill.void".to_owned()));
+        assert!(
+            !server_with_approval
+                .iter()
+                .any(|id| id.starts_with("cash.") || id == "admin.kiosk.exit"),
+            "a server holds nothing in the drawer's group, got {server_with_approval:?}"
+        );
         let (owner_directly, owner_with_approval) = starting_role_grants(Role::Owner);
         assert!(owner_directly.contains(&"billing.bill.void".to_owned()));
         assert!(
