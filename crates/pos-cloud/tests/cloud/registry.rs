@@ -147,11 +147,10 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
         .iter()
         .find(|seeded| seeded.record.name == cook)
         .expect("the cook");
-    assert!(
-        cook.record
-            .permissions_with_approval
-            .contains(&"billing.bill.void".to_owned()),
-        "a role the catalogue does not default to a PIN-flagged act holds it with approval"
+    assert_eq!(
+        cook.record.permissions_with_approval,
+        vec!["sales.line.void_fired".to_owned()],
+        "a cook holds with approval only the PIN-flagged acts of the groups it works in (ADR-0268)"
     );
 
     let recorded = audit.list(None, 10).await.expect("list audit entries");
