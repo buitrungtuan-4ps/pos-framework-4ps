@@ -123,6 +123,11 @@ pub(in crate::app) struct LineRecord {
     /// ([ADR-0219](../../../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)):
     /// a line is comped at most once, whichever bill it sits on after a split or a merge.
     pub(in crate::app) comped: bool,
+    /// Whether the line was taken off before the kitchen saw it, by `sales.order_line.removed`
+    /// ([ADR-0263](../../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+    /// Its state is `VOIDED` like a void's; this is what lets the live read leave it out, so a till
+    /// never shows a typo struck through as "Đã hủy".
+    pub(in crate::app) removed: bool,
 }
 
 impl From<SalesOrderLineAdded> for LineRecord {
@@ -152,6 +157,8 @@ impl From<SalesOrderLineAdded> for LineRecord {
             note_present: event.note_present,
             // A line is added sold; `billing.comp.applied` gives it away later.
             comped: false,
+            // Only `sales.order_line.removed` takes a line off unsent.
+            removed: false,
         }
     }
 }

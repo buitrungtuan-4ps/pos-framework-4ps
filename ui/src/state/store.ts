@@ -12,7 +12,7 @@ import { load, reload } from "./engine";
 import { ownOverride } from "./drawer-access";
 import { recordAllGuests, recordGuests } from "./flows";
 import { keptShift, shiftInfo } from "./shift-info";
-import { afterLastVoid, closeBill, forgetLines, settleBill, voidBillClosed } from "./closing";
+import { afterLastVoid, closeBill, forgetLine, forgetLines, settleBill, voidBillClosed } from "./closing";
 import { applyPayFirst } from "./pay-first";
 import { noteWalkInOpened, walkInsOpenedSince, type LiveOrdersRead } from "./live-orders-read";
 import { applyOrderChannels, type OrderRecording } from "./order-channels";
@@ -634,6 +634,13 @@ function foldOpened(payload: Record<string, unknown>): void {
   if (str(payload, "vendor_id") !== null) void loadLiveOrders();
 }
 
+// A line taken off before the kitchen saw it, on whichever till (ADR-0263): it leaves every screen,
+// where a void stays struck through with its reason.
+function foldRemoved(payload: Record<string, unknown>): void {
+  const lineId = str(payload, "order_line_id");
+  if (lineId !== null) setState(produce((draft) => forgetLine(draft, lineId)));
+}
+
 export function fold(event: ServerEvent): void {
   const payload = record(event.payload);
   if (payload === null) {
@@ -800,6 +807,7 @@ export function fold(event: ServerEvent): void {
       }
       break;
     }
+    case "sales.order_line.removed": return foldRemoved(payload); // Off unsent, any till (ADR-0263).
     // A voided bill releases its table back to occupied: the money was never taken, and the order
     // is still sitting there to be charged again. Only once nothing else on the table is open — a
     // voided part of a split leaves the other parts owing.
