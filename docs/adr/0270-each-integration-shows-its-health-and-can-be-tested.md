@@ -30,8 +30,9 @@ already knows each outcome. It just does not keep it.
 
 1. **A run is one use of a connection, recorded by the cloud.** Each has a time, a kind and an
    outcome:
-   - kinds: `INTEGRATION_RUN_TEST` (the test below), `INTEGRATION_RUN_WEBHOOK_IN` (a vendor's
-     webhook reached its connection), `INTEGRATION_RUN_ANSWER_OUT` (the cloud answered the vendor);
+   - kinds: `INTEGRATION_RUN_TEST` (the test below) and `INTEGRATION_RUN_WEBHOOK_IN` (a vendor's
+     webhook reached its connection). Another use the cloud makes of a connection, such as its
+     answer to a delivery vendor, gains its own kind when it starts recording;
    - outcome: `OK` or `ERROR`, and for an error one reason token, such as
      `INTEGRATION_REASON_UNREACHABLE`, `INTEGRATION_REASON_BAD_SIGNATURE` or
      `INTEGRATION_REASON_UNMAPPED_ITEM`. The console words each token. A vendor's body, a setting's
@@ -64,7 +65,7 @@ already knows each outcome. It just does not keep it.
 
 ## Consequences accepted
 
-- One migration, two admin routes and their snapshots, and three run kinds. No event, port,
+- One migration, two admin routes and their snapshots, and two run kinds. No event, port,
   `pos-proto` or edge change. The store keeps working offline as today; health is HQ's view.
 - A test makes one outbound request per press, to the address the tenant configured, under the
   existing SSRF vet, and at most five tests a minute per connection.
