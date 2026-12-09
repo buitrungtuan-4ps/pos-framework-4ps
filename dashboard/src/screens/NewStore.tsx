@@ -24,13 +24,11 @@ import {
   Button,
   Card,
   PageHeader,
-  SelectField,
-  TextField,
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
-import { countryName } from "../lib/setting-source";
 import { applyVnPreset, copyFromStore, stageCopy, type TemplateReport } from "../lib/store-template";
 import { pendingNodeName } from "../components/PendingBar";
+import { PRESET_VN, StepOne } from "./new-store/StepOne";
 import { stage } from "../lib/staged";
 import type { Brand, Country, Store } from "../api/schemas";
 
@@ -214,8 +212,6 @@ export function NextSteps(props: {
   );
 }
 
-/** The choice that means the "Pizza 4P's VN" preset rather than a store to copy from. */
-const PRESET_VN = "preset:vn";
 
 /** Where filling the new store from its template stands. */
 type Templated =
@@ -273,27 +269,6 @@ function TemplateNote(props: { state: Templated }) {
     >
       {(report) => <Banner tone="ok" message={templateMessage(report())} />}
     </Show>
-  );
-}
-
-/** The wizard's starting setup: nothing, the Pizza 4P's VN preset, or another store to copy. */
-function TemplateField(props: { value: string; onChange: (choice: string) => void; stores: readonly Store[] }) {
-  return (
-    <>
-    {/* ADR-0262 decision 6: a preset or another store fills the new store's authoring;
-        nothing is applied until HQ applies it from the pending-changes bar. */}
-    <SelectField
-      label={t("wizard.copyFrom")}
-      value={props.value}
-      options={[
-        { value: PRESET_VN, label: t("wizard.presetVn") },
-        ...props.stores.map((row) => ({ value: row.store_id, label: t("wizard.copyStore", { name: row.name }) })),
-      ]}
-      onChange={props.onChange}
-      placeholder={t("wizard.copyNone")}
-      hint={t("wizard.copyHint")}
-    />
-    </>
   );
 }
 
@@ -403,40 +378,25 @@ export function NewStore() {
 
         <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
-        {/* Step 1 — what HQ knows: the name, the brand, the country (UX Phase 2). */}
+        {/* Step 1 — what HQ knows, the country first (UX Phase 4): its pack decides what follows. */}
         <Show when={step() === 1}>
-          <Card title={t("wizard.step1")}>
-            <div class="flex flex-col gap-4">
-              <p class="text-sm text-ink-muted">{t("wizard.step1Hint")}</p>
-              <TextField
-                label={t("stores.name")}
-                value={name()}
-                onInput={setName}
-                placeholder={t("stores.namePlaceholder")}
-              />
-              <SelectField
-                label={t("stores.brand")}
-                value={brandId()}
-                options={brands().map((brand) => ({ value: brand.brand_id, label: brand.name }))}
-                onChange={setBrandId}
-                placeholder={t("stores.noBrand")}
-              />
-              <SelectField
-                label={t("wizard.country")}
-                value={country()}
-                options={countries().map((row) => ({ value: row.code, label: countryName(row.code) }))}
-                onChange={setCountry}
-                placeholder={t("wizard.countryChoose")}
-                hint={t("wizard.countryHint")}
-              />
-              <TemplateField value={template()} onChange={setTemplate} stores={stores()} />
-              <div>
-                <Button data-step="createStore" disabled={busy()} onClick={() => void createStore()}>
-                  {t("wizard.create")}
-                </Button>
-              </div>
-            </div>
-          </Card>
+          <StepOne
+            countries={countries()}
+            country={country()}
+            onCountry={setCountry}
+            name={name()}
+            onName={setName}
+            brands={brands()}
+            brandId={brandId()}
+            onBrand={setBrandId}
+            stores={stores()}
+            template={template()}
+            onTemplate={setTemplate}
+          >
+            <Button data-step="createStore" disabled={busy()} onClick={() => void createStore()}>
+              {t("wizard.create")}
+            </Button>
+          </StepOne>
         </Show>
 
         {/* Step 2 — done: what was created, and what comes next, in order. */}
