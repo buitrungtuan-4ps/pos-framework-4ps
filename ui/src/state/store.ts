@@ -634,6 +634,13 @@ function foldOpened(payload: Record<string, unknown>): void {
   if (str(payload, "vendor_id") !== null) void loadLiveOrders();
 }
 
+// A line taken off before the kitchen saw it, on whichever till (ADR-0263): it leaves every screen,
+// where a void stays struck through with its reason.
+function foldRemoved(payload: Record<string, unknown>): void {
+  const lineId = str(payload, "order_line_id");
+  if (lineId !== null) setState(produce((draft) => forgetLine(draft, lineId)));
+}
+
 export function fold(event: ServerEvent): void {
   const payload = record(event.payload);
   if (payload === null) {
@@ -800,15 +807,8 @@ export function fold(event: ServerEvent): void {
       }
       break;
     }
-    // A line taken off before the kitchen saw it, on whichever till (ADR-0263): it leaves every
-    // screen, where a void stays struck through with its reason.
-    case "sales.order_line.removed": {
-      const lineId = str(payload, "order_line_id");
-      if (lineId !== null) {
-        setState(produce((draft) => forgetLine(draft, lineId)));
-      }
-      break;
-    }
+    case "sales.order_line.removed": // Off before the kitchen saw it, on any till (ADR-0263).
+      return foldRemoved(payload);
     // A voided bill releases its table back to occupied: the money was never taken, and the order
     // is still sitting there to be charged again. Only once nothing else on the table is open — a
     // voided part of a split leaves the other parts owing.
