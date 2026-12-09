@@ -6,13 +6,15 @@
 // node, is checked against the store's country by the cloud and is audited there. The screen shows
 // what is published now, takes a new one, and shows the store's audit trail beside it.
 
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createResource, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { OfflineSymbol } from "./einvoices/OfflineSymbol";
 import { allocateEInvoiceSymbol, publishEInvoiceSymbol } from "../api/einvoices";
 import type { Json } from "../api/types";
+import type { Country } from "../api/schemas";
 import { t } from "../i18n";
+import { countryName } from "../lib/setting-source";
 import { RequireContext } from "../lib/scoped";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { apiMessage } from "../lib/errors";
@@ -144,7 +146,18 @@ function SymbolForm(props: { current: string | null; onPublished: () => Promise<
   );
 }
 
+/**
+ * Whether the store's country numbers its e-invoices by symbol (ADR-0269 decision 3), from its
+ * pack. A store that names no country yet, or a country this console cannot read, keeps the symbol
+ * content: hiding it there would hide Vietnam's from a Vietnamese store on a slow read.
+ */
+export function usesSymbols(country: string | null, countries: readonly Country[] | undefined): boolean {
+  const pack = country === null ? undefined : countries?.find((row) => row.code === country);
+  return pack === undefined || pack.einvoice_symbols;
+}
+
 export function EInvoices() {
+  const [countries] = createResource(() => api.listCountries().catch(() => [] as Country[]));
   const read = createAdminResource(
     async (tenant, store) => (store ? readInvoicing(await api.effectiveConfig(tenant, store)) : null),
     { scope: "tenant" },
@@ -159,11 +172,20 @@ export function EInvoices() {
             <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
             <Show when={read.value()}>
               {(state) => (
-                <div class="grid max-w-xl gap-4">
-                  <SymbolState state={state()} />
-                  <SymbolForm current={state().symbol} onPublished={read.refetch} />
-                  <OfflineSymbol />
-                </div>
+                <Show
+                  when={usesSymbols(state().country, countries())}
+                  fallback={
+                    <p class="text-sm text-ink-muted" data-testid="einvoice-no-symbols">
+                      {t("einvoices.noSymbols", { country: countryName(state().country ?? "") })}
+                    </p>
+                  }
+                >
+                  <div class="grid max-w-xl gap-4">
+                    <SymbolState state={state()} />
+                    <SymbolForm current={state().symbol} onPublished={read.refetch} />
+                    <OfflineSymbol />
+                  </div>
+                </Show>
               )}
             </Show>
           </Card>

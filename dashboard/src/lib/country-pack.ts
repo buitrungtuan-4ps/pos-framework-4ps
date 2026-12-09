@@ -67,40 +67,18 @@ export const PACK_FIELD_LABEL: Readonly<Record<PackField, MessageKey>> = {
 };
 
 /**
- * What each country's paper calls the seller's tax registration — a *suggestion*, overwritable.
- *
- * The values live in the country packs' own documentation; the console cannot read them from the
- * registry because a label is text somebody prints, not a fact the `CountryModule` trait carries. A
- * code with no row here leaves the field blank rather than guessing at a legal caption.
- */
-const REGISTRATION_LABEL: Record<string, string> = {
-  VN: "MST",
-  JP: "登録番号",
-  IN: "GSTIN",
-};
-
-/**
- * The timezone a store in each country most likely keeps its business date in — a *suggestion*,
- * overwritable, for the same reason as the label above: the compiled pack (`LocalePack`) carries no
- * timezone, and carrying one is a protocol change. Each of these countries has one civil time; a
- * country with several would leave the field to the operator rather than guess. A code with no row
- * leaves the field as it is.
- */
-const TIMEZONE: Record<string, string> = {
-  VN: "Asia/Ho_Chi_Minh",
-  JP: "Asia/Tokyo",
-  IN: "Asia/Kolkata",
-};
-
-/**
  * The fields where an empty pack value means "this pack has no suggestion", not "set it blank".
  * A blank rounding is an answer (do not round); a blank timezone or label is the absence of one.
  */
 const SUGGESTION_ONLY: readonly PackField[] = ["timezone", "registrationLabel"];
 
-/** A country's pack in the form's shape, with the console's suggestions for label and timezone. */
+/**
+ * A country's pack in the form's shape. The tax-registration caption and the timezone are the
+ * pack's own suggestions (ADR-0269), overwritable; a pack that names none leaves the field as it
+ * is rather than guessing at a legal caption or a civil time.
+ */
 export function packOfCountry(country: Country): PackFields {
-  return packFields(country, REGISTRATION_LABEL[country.code] ?? "", TIMEZONE[country.code] ?? "");
+  return packFields(country, country.tax_registration_label ?? "", country.timezone ?? "");
 }
 
 /**

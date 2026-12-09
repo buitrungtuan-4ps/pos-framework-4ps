@@ -63,6 +63,8 @@ const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stat
  * discount and a drawer need, and two stations. Public, generic values, not any store's own.
  */
 export const VN_PRESET = {
+  /** The country the preset is for (ADR-0269 decision 3): the wizard offers it only there. */
+  country: "VN",
   taxClasses: [
     { name: "Thuế GTGT 8%", rateBps: 800 },
     { name: "Thuế GTGT 10%", rateBps: 1000 },
