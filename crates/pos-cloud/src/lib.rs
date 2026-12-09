@@ -94,6 +94,7 @@ pub mod erasures;
 pub mod fleet;
 pub mod gateway;
 pub mod http;
+pub mod integration_runs;
 pub mod keys;
 pub mod lease;
 pub mod metrics;

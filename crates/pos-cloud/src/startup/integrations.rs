@@ -72,6 +72,18 @@ pub(super) fn integration_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             keys.clone(),
         ))
+        // Whether each connection works, and "Thử kết nối" (ADR-0270): the newest runs the cloud
+        // kept for each, and one test that checks what the cloud holds and reaches the vendor.
+        .merge(http::integration_health_router(
+            store.connections(),
+            runs(store),
+            Arc::clone(providers),
+            keys.clone(),
+            Arc::new(http::HttpsReach::new()),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+        ))
         .merge(delivery_routes(store, keys.as_ref(), relay_wake))
         // Sending a store the connections that serve it (ADR-0153 decision 5): its own, its
         // brand's, its tenant's, resolved into the `integrations` node on its Store layer. A
@@ -109,7 +121,7 @@ fn delivery_routes(store: &PostgresStore, keys: Option<&Keys>, relay_wake: &Shar
             ),
             SystemClock,
             vec![Arc::new(pos_cloud::connectors::demo::DemoConnector)],
-            keys.cloned(),
+            (keys.cloned(), runs(store)),
         ))
         // A store's answer to a delivery vendor (ADR-0215 decision 4): accept, reject, ready or
         // busy, sent on by the vendor's connector to its connection's answer_url over the guarded
@@ -122,6 +134,11 @@ fn delivery_routes(store: &PostgresStore, keys: Option<&Keys>, relay_wake: &Shar
             keys.cloned(),
         ))
         .merge(recipient_routes(store))
+}
+
+/// What each connection last did (ADR-0270), kept in the cloud's database.
+fn runs(store: &PostgresStore) -> Arc<dyn pos_cloud::integration_runs::IntegrationRuns> {
+    Arc::new(store.integration_runs())
 }
 
 /// A delivery order's recipient, kept apart on the cloud under its store's retention (ADR-0215
