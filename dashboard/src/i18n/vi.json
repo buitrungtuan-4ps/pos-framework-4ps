@@ -3009,7 +3009,7 @@
   "wizard.skipKey": "Bỏ qua khoá — sang bước tệp cài",
   "wizard.skipKeyHint": "Máy của cửa hàng đồng bộ bằng thông tin xác thực mà mã kích hoạt cấp cho nó, nên vẫn bán và đồng bộ được khi không có khoá.",
   "wizard.step1": "Thông tin",
-  "wizard.step1Hint": "Đặt tên cửa hàng, (tuỳ chọn) gán vào một thương hiệu, và chọn quốc gia.",
+  "wizard.step1Hint": "Chọn quốc gia trước: gói quốc gia điền sẵn tiền tệ, thuế và hóa đơn. Sau đó đặt tên cửa hàng và (tuỳ chọn) gán vào một thương hiệu.",
   "wizard.step2": "Khoá API",
   "wizard.step2Hint": "Không bắt buộc. Khoá cửa hàng giúp máy cài tay kết nối cloud; máy kích hoạt bằng mã thì đồng bộ được mà không cần khoá. Khoá chỉ hiện một lần.",
   "wizard.step3": "Bàn giao",
@@ -3669,5 +3669,14 @@
   "channels.vendorsFromIntegrations": "Các ứng dụng giao hàng của cửa hàng này được thiết lập ở màn hình Tích hợp, nên không thể áp dụng chính sách đối tác từ đây: việc áp dụng sẽ ghi đè lên chúng.",
   "nav.activity": "Hoạt động máy",
   "nav.openStore": "Mở cửa hàng",
-  "nav.storeTechnician": "Dành cho kỹ thuật viên"
+  "nav.storeTechnician": "Dành cho kỹ thuật viên",
+  "wizard.packTitle": "Gói quốc gia {country} điền sẵn cho cửa hàng mới:",
+  "wizard.packCurrency": "Tiền tệ: {currency}",
+  "wizard.packPricesIncluded": "Giá niêm yết đã gồm thuế",
+  "wizard.packPricesExcluded": "Giá niêm yết chưa gồm thuế",
+  "wizard.packTaxLabel": "Mã số thuế in trên hóa đơn với nhãn \"{label}\"",
+  "wizard.packTimezone": "Múi giờ: {timezone}",
+  "wizard.packReceipt": "Hóa đơn in luôn có: {sections}",
+  "wizard.packEinvoiceSymbol": "Hóa đơn điện tử: mỗi điểm bán cần một ký hiệu, cấp ở màn Hóa đơn điện tử",
+  "einvoices.noSymbols": "Gói quốc gia {country} không đánh số hóa đơn điện tử theo ký hiệu, nên cửa hàng này không cần ký hiệu."
 }
