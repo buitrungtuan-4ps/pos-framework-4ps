@@ -4,12 +4,11 @@
 -- 0110 — what each integration connection last did
 -- ([ADR-0270](../../../../docs/adr/0270-each-integration-shows-its-health-and-can-be-tested.md)).
 --
--- One row per run: a console test, a vendor's webhook reaching the connection, or the cloud
--- answering the vendor. The console reads a connection's health from its newest runs.
+-- One row per run: a console test, or a vendor's webhook reaching the connection. The console reads a connection's health from its newest runs.
 --
 --   * `run_seq`      — the insert order, so two runs in one millisecond keep theirs.
 --   * `run_time_ms`  — when, in Unix milliseconds.
---   * `kind`         — `INTEGRATION_RUN_TEST`, `_WEBHOOK_IN` or `_ANSWER_OUT`.
+--   * `kind`         — `INTEGRATION_RUN_TEST` or `INTEGRATION_RUN_WEBHOOK_IN`.
 --   * `outcome`      — `INTEGRATION_RUN_OK` or `INTEGRATION_RUN_ERROR`.
 --   * `reason`       — for an error, one `INTEGRATION_REASON_*` token.
 --

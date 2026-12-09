@@ -4,8 +4,8 @@
 //! What each integration connection last did, and so whether it works
 //! ([ADR-0270](../../../docs/adr/0270-each-integration-shows-its-health-and-can-be-tested.md)).
 //!
-//! A **run** is one use of a connection the cloud saw: a test from the console, a vendor's webhook
-//! reaching it, or the cloud answering the vendor. Each keeps its time, its kind, `OK` or `ERROR`
+//! A **run** is one use of a connection the cloud saw: a test from the console, or a vendor's
+//! webhook reaching it. Each keeps its time, its kind, `OK` or `ERROR`
 //! and, for an error, one reason token the console words. Never a vendor's body, a setting's value,
 //! a secret or personal data: a run says *that* something failed and *which kind* of failure, and
 //! the connection's own log line, keyed by its id, says the rest.
@@ -38,9 +38,6 @@ pub enum RunKind {
     /// A vendor's webhook reached the connection.
     #[serde(rename = "INTEGRATION_RUN_WEBHOOK_IN")]
     WebhookIn,
-    /// The cloud answered the vendor on the store's behalf.
-    #[serde(rename = "INTEGRATION_RUN_ANSWER_OUT")]
-    AnswerOut,
 }
 
 /// How a run ended.
@@ -88,9 +85,6 @@ pub enum RunReason {
     /// A vendor's order could not be read, or the item map is malformed.
     #[serde(rename = "INTEGRATION_REASON_INVALID_ORDER")]
     InvalidOrder,
-    /// The vendor answered with a refusal.
-    #[serde(rename = "INTEGRATION_REASON_VENDOR_REFUSED")]
-    VendorRefused,
 }
 
 impl RunReason {
@@ -108,7 +102,6 @@ impl RunReason {
             Self::BadSignature => "INTEGRATION_REASON_BAD_SIGNATURE",
             Self::UnmappedItem => "INTEGRATION_REASON_UNMAPPED_ITEM",
             Self::InvalidOrder => "INTEGRATION_REASON_INVALID_ORDER",
-            Self::VendorRefused => "INTEGRATION_REASON_VENDOR_REFUSED",
         }
     }
 
@@ -125,7 +118,6 @@ impl RunReason {
             Self::BadSignature,
             Self::UnmappedItem,
             Self::InvalidOrder,
-            Self::VendorRefused,
         ]
         .into_iter()
         .find(|reason| reason.token() == token)
@@ -140,14 +132,13 @@ impl RunKind {
         match self {
             Self::Test => "INTEGRATION_RUN_TEST",
             Self::WebhookIn => "INTEGRATION_RUN_WEBHOOK_IN",
-            Self::AnswerOut => "INTEGRATION_RUN_ANSWER_OUT",
         }
     }
 
     /// The kind a stored token names, or `None` for one this build does not know.
     #[must_use]
     pub fn from_token(token: &str) -> Option<Self> {
-        [Self::Test, Self::WebhookIn, Self::AnswerOut]
+        [Self::Test, Self::WebhookIn]
             .into_iter()
             .find(|kind| kind.token() == token)
     }
