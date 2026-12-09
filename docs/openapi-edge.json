@@ -2570,7 +2570,7 @@
           "orders"
         ],
         "summary": "`GET /api/orders/live` — every open order with its lines.",
-        "description": "A pure read of the projection: no decision, no write, and nothing that can fail. An order the\nstore has settled is gone from it, which is what keeps the answer the size of the store's live\ntrading rather than of its history.",
+        "description": "A pure read of the projection: no decision, no write, and nothing that can fail. An order the\nstore has settled is gone from it, which is what keeps the answer the size of the store's live\ntrading rather than of its history. A line taken off before the kitchen saw it is left out too\n(ADR-0263): it was never on the order for anyone, where a void stays listed as `VOIDED`.",
         "operationId": "live_orders",
         "responses": {
           "200": {
