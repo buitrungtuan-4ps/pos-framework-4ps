@@ -9064,6 +9064,32 @@ test("a delivery order keeps its recipient on the store, and reads it back", asy
   }
 });
 
+// A delivery order on the counter list and its pay screen says what it is, "Delivery · No. 1", and
+// the pay screen's way back names the screen it returns to (UX Phase 4): it read "← Counter orders"
+// above a bare "No. 1", which called a delivery order a counter order.
+test("a delivery order at the counter is named as one on its pay screen", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await sendOrder(page);
+    await page.locator('a[href="/counter"]').first().click();
+    await page.waitForURL((url) => url.pathname === "/counter");
+    const heading = page.locator('[data-outcome="counter-order-heading"]');
+    await expect(heading.first()).toHaveText("Delivery · No. 1");
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(page.getByRole("button", { name: "← Counter" })).toBeVisible();
+    await expect(heading).toHaveText("Delivery · No. 1");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // Only a delivery order asks for its recipient: a takeaway at the same store asks for none.
 test("a takeaway order asks for no recipient", async ({ page }) => {
   const edge = await startEdge("delivery-recipient");
