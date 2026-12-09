@@ -12,6 +12,9 @@ import { api } from "../api/client";
 import type { ApproverRequest, LineResponse } from "../api/schemas";
 import { checkChanged } from "./table-check";
 import { editWrite } from "./edge-write";
+import { announce } from "../components/ActNotice";
+import { t } from "../i18n";
+import { forgetLine } from "./closing";
 import { loadLiveOrders, state, updateStore } from "./store";
 
 /** The lines an act painted, and the state each stood in before it. */
@@ -120,14 +123,28 @@ export async function fireCourse(tableId: string, courseId: string): Promise<voi
 //
 // The PIN is never held: it arrives as an argument, goes out on the one request, and the screen
 // clears the field it was typed into.
-/** Takes a line the kitchen never saw off the order, with no reason (ADR-0263). */
+/**
+ * Takes a line the kitchen never saw off the order, with no reason (ADR-0263). It leaves the screen
+ * at once rather than showing struck through as "Đã hủy": nothing was made, so there is nothing to
+ * account for, and the edge's live read leaves it out too. A refusal puts it back as it was.
+ */
 export async function removeLine(lineId: string): Promise<void> {
-  const was: Painted = new Map();
+  const name = state.lines[lineId]?.name;
   await editWrite("sales.line.remove", {
-    paint: () => paintLines(was, [lineId], "ORDER_LINE_STATE_VOIDED"),
+    paint: () => {
+      const held = state.lines[lineId];
+      const kept = held === undefined ? undefined : { ...held };
+      updateStore((draft) => forgetLine(draft, lineId));
+      return () =>
+        updateStore((draft) => {
+          if (kept !== undefined) {
+            draft.lines[lineId] = kept;
+          }
+        });
+    },
     send: () => api.removeLine(lineId),
-    confirmed: (removed) => {
-      answerLines([removed]);
+    confirmed: () => {
+      if (name !== undefined) announce(t("order.removed", { item: name }), "line-removed");
       checkChanged();
     },
     reread: rereadOrders,

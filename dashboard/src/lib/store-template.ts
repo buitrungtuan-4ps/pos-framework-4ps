@@ -52,11 +52,11 @@ export type TemplateReport = {
   stations: number;
   areas: number;
   tables: number;
-  /** Nodes a copy staged for the bar rather than writing (channels, tender, menu, settings). */
-  staged: number;
+  /** Nodes a copy staged for the bar rather than writing: channels, tender, menu, settings. */
+  staged: readonly Staged["node"][];
 };
 
-const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: 0 };
+const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] };
 
 /**
  * The preset's values: Vietnam's two VAT rates on every channel, the reason codes a void, a
@@ -219,8 +219,8 @@ function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly
 
 /**
  * Stages for `target` what `source` runs and a write would apply at once: its channels, its
- * accepted tenders, the menu its node names and its store-level settings. Answers how many nodes
- * were staged; nothing is written.
+ * accepted tenders, the menu its node names and its store-level settings. Answers the nodes it
+ * staged, in that order, so the wizard can name them; nothing is written.
  */
 export async function stageCopy(
   api: CopyReadApi,
@@ -228,7 +228,7 @@ export async function stageCopy(
   source: string,
   target: string,
   stage: (entry: Staged) => void,
-): Promise<number> {
+): Promise<readonly Staged["node"][]> {
   const [channels, tender, nodes, values, catalogue] = await Promise.all([
     api.readChannels(tenant, source),
     api.readTender(tenant, source),
@@ -252,5 +252,5 @@ export async function stageCopy(
     entries.push({ node: "settings", storeId: target, args: { values: settings } });
   }
   entries.forEach(stage);
-  return entries.length;
+  return entries.map((entry) => entry.node);
 }

@@ -27,6 +27,7 @@ import {
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import { applyVnPreset, copyFromStore, stageCopy, type TemplateReport } from "../lib/store-template";
+import { pendingNodeName } from "../components/PendingBar";
 import { stage } from "../lib/staged";
 import type { Brand, Country, Store } from "../api/schemas";
 
@@ -238,6 +239,21 @@ async function fillFromTemplate(choice: string, store: string, done: (state: Tem
   }
 }
 
+/**
+ * What the template filled in, then what it staged for the bar, named kind by kind, so the count
+ * and the kinds always agree (UX Phase 4: it said "3 mục" beside four kinds whenever the source
+ * named no menu). A preset stages nothing and says nothing about the bar.
+ */
+function templateMessage(report: TemplateReport): string {
+  const { staged, ...filled } = report;
+  const kinds = staged.map(pendingNodeName).join(", ");
+  return [
+    t("wizard.templateFilled", { ...filled }),
+    ...(staged.length > 0 ? [t("wizard.templateStaged", { staged: staged.length, kinds })] : []),
+    t("wizard.templateNotApplied"),
+  ].join(" ");
+}
+
 /** What the template wrote, and that it is not applied yet. */
 function TemplateNote(props: { state: Templated }) {
   return (
@@ -250,7 +266,7 @@ function TemplateNote(props: { state: Templated }) {
         />
       }
     >
-      {(report) => <Banner tone="ok" message={t("wizard.templateFilled", { ...report() })} />}
+      {(report) => <Banner tone="ok" message={templateMessage(report())} />}
     </Show>
   );
 }

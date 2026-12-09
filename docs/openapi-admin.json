@@ -29719,7 +29719,8 @@
           "cash_denominations",
           "cash_count_denominations",
           "setting_defaults",
-          "receipt_required_sections"
+          "receipt_required_sections",
+          "einvoice_symbols"
         ],
         "properties": {
           "cash_count_denominations": {
@@ -29775,6 +29776,10 @@
           "display_name": {
             "type": "string"
           },
+          "einvoice_symbols": {
+            "type": "boolean",
+            "description": "Whether the pack allocates e-invoice symbols to a store's issuing points (ADR-0240): the\nconsole shows a store's symbol only where this is true (ADR-0269 decision 3)."
+          },
           "group_separator": {
             "type": "string"
           },
@@ -29794,6 +29799,14 @@
               "$ref": "#/components/schemas/CountrySettingDefault"
             },
             "description": "The settings a new store in the country starts with, in its units\n([ADR-0183](../../../docs/adr/0183-a-country-pack-seeds-a-new-stores-settings.md)), which\nStore settings writes where no scope sets them when it publishes a locale naming the country.\nEmpty for a pack that gives none."
+          },
+          "tax_registration_label": {
+            "type": "string",
+            "description": "What the country's paper calls the seller's tax registration (\"MST\", \"登録番号\"), from the\npack ([ADR-0269](../../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)).\nAbsent where the pack names none."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA timezone of the country's one civil time, from the pack (ADR-0269). Absent for a\npack that names none, where the operator chooses."
           }
         }
       },

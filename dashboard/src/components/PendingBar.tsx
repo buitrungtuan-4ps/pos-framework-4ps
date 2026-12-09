@@ -45,6 +45,11 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   campaigns: "pending.node.campaigns",
 };
 
+/** A pending node in words, as the bar names it ("Kênh bán"). */
+export function pendingNodeName(node: PendingNode): string {
+  return t(NODE_NAME[node]);
+}
+
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
   "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings",

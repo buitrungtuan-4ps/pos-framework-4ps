@@ -170,6 +170,15 @@ impl Projection {
         self.refresh_live(order_id);
     }
 
+    /// Takes a line off the order before the kitchen saw it (ADR-0263): `VOIDED`, as a void, and
+    /// marked removed, so the live read leaves it out.
+    pub(in crate::app) fn remove_line(&mut self, line_id: OrderLineId) {
+        if let Some(record) = self.lines.get_mut(&line_id) {
+            record.removed = true;
+        }
+        self.set_line_state(line_id, OrderLineState::Voided);
+    }
+
     /// Records when a line went to the kitchen, beside the state change that sent it.
     ///
     /// Its own method rather than a second argument to [`Self::set_line_state`], because a void and
