@@ -299,7 +299,7 @@ mod tests {
      {
         for role in Role::ALL {
             let (directly, with_approval) = starting_role_grants(*role);
-            let works_in: std::collections::BTreeSet<_> = Permission::ALL
+            let works_in: BTreeSet<_> = Permission::ALL
                 .iter()
                 .map(|permission| permission.meta())
                 .filter(|meta| meta.default_roles.contains(role))
