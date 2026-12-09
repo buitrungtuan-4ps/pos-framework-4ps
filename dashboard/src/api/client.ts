@@ -69,6 +69,8 @@ import type {
   ConfigNodes,
   ConfigVersion,
   Connection,
+  ConnectionHealth,
+  IntegrationRun,
   Country,
   CreateApiKeyResponse,
   CreateTerminalResponse,
@@ -1794,6 +1796,14 @@ export const api = {
     requestVoid(
       "DELETE",
       `/admin/integrations/connections/${encodeURIComponent(id)}?${tenantQuery(tenantId)}`,
+    ),
+  // Whether each connection works (ADR-0270): its status, newest run and short log, and one test.
+  integrationHealth: (tenantId: string) =>
+    requestJson<ConnectionHealth[]>("GET", `/admin/integrations/health?${tenantQuery(tenantId)}`),
+  testConnection: (tenantId: string, id: string) =>
+    requestJson<IntegrationRun>(
+      "POST",
+      `/admin/integrations/connections/${encodeURIComponent(id)}/test?${tenantQuery(tenantId)}`,
     ),
   // Settings (ADR-0160 decision 3): every value a store may run differently, written once at the
   // tenant, a brand, a store group or one store. The catalogue is the register and carries no
