@@ -9,7 +9,6 @@ import { IdleLock } from "./components/IdleLock";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
-import { ActNotice } from "./components/ActNotice";
 import { t } from "./i18n";
 import { Devices } from "./screens/Devices";
 import { Expo } from "./screens/Expo";
@@ -113,7 +112,6 @@ function Shell(props: ParentProps) {
         <LeaseAhead />
         <VersionDrift />
         <StoreDataBanner />
-        <ActNotice />
         <main class="flex-1 overflow-y-auto">
           <StoreGate>{props.children}</StoreGate>
         </main>

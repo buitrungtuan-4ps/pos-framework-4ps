@@ -18,11 +18,15 @@ export function announce(text: string, outcome: string): void {
   clearing = setTimeout(() => setNotice(null), SHOWN_MS);
 }
 
-/** The notice line, drawn once by the shell. */
-export function ActNotice() {
+/** The notice line for the acts that announce `data-outcome`, drawn by the screen they happen on. */
+export function ActNotice(props: { "data-outcome": string }) {
+  const shown = () => {
+    const held = notice();
+    return held !== null && held.outcome === props["data-outcome"] ? held : null;
+  };
   return (
-    <p role="status" aria-live="polite" class="px-4 text-sm text-ink-muted empty:hidden">
-      <Show when={notice()}>{(shown) => <span data-outcome={shown().outcome}>{shown().text}</span>}</Show>
+    <p role="status" aria-live="polite" class="text-sm text-ink-muted empty:hidden">
+      <Show when={shown()}>{(held) => <span data-outcome={held().outcome}>{held().text}</span>}</Show>
     </p>
   );
 }

@@ -807,8 +807,7 @@ export function fold(event: ServerEvent): void {
       }
       break;
     }
-    case "sales.order_line.removed": // Off before the kitchen saw it, on any till (ADR-0263).
-      return foldRemoved(payload);
+    case "sales.order_line.removed": return foldRemoved(payload); // Off unsent, any till (ADR-0263).
     // A voided bill releases its table back to occupied: the money was never taken, and the order
     // is still sitting there to be charged again. Only once nothing else on the table is open — a
     // voided part of a split leaves the other parts owing.
