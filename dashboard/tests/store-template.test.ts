@@ -64,7 +64,7 @@ describe("the Pizza 4P's VN preset", () => {
   it("adds VAT 8% and 10% on every channel, reason codes and two stations", async () => {
     const { api, calls } = fakeCloud();
     const report = await applyVnPreset(api, "t", "s");
-    expect(report).toEqual({ taxClasses: 2, taxRates: 10, reasonCodes: 5, stations: 2, areas: 0, tables: 0, staged: 0 });
+    expect(report).toEqual({ taxClasses: 2, taxRates: 10, reasonCodes: 5, stations: 2, areas: 0, tables: 0, staged: [] });
     expect(calls).toContain("rates:10@\"r1\"");
     expect(calls).toContain("station:s:Bếp pizza*");
     expect(calls).toContain("station:s:Quầy bar");
@@ -74,7 +74,7 @@ describe("the Pizza 4P's VN preset", () => {
     const { api, calls } = fakeCloud();
     await applyVnPreset(api, "t", "s");
     calls.length = 0;
-    expect(await applyVnPreset(api, "t", "s")).toEqual({ taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: 0 });
+    expect(await applyVnPreset(api, "t", "s")).toEqual({ taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] });
     expect(calls).toEqual([]);
   });
 });
