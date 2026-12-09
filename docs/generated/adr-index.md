@@ -20,6 +20,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
 - [ADR-0268](../adr/0268-a-role-preset-holds-with-approval-only-the-acts-of-its-own-groups.md) A role preset holds with approval only the acts of its own groups
 - [ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md) The console shows a country's own content from its pack
+- [ADR-0270](../adr/0270-each-integration-shows-its-health-and-can-be-tested.md) Each integration shows its health and can be tested
 
 ## Citations of ADRs that do not exist
 
