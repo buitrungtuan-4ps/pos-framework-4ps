@@ -142,3 +142,38 @@ async fn a_country_lists_the_receipt_sections_its_law_requires() {
     );
     assert_eq!(required("ZZ"), Some(serde_json::json!([])));
 }
+
+#[tokio::test]
+async fn a_country_names_its_tax_caption_timezone_and_whether_it_has_symbols() {
+    // ADR-0269: the console shows a country's own content from its pack, so the catalogue carries
+    // the caption, the civil time and the symbol rule. The reference country names none of them,
+    // which the console reads as "nothing to show", never as Vietnam's.
+    let router = country_app(provisioned_admin());
+    let cookie = admin_cookie(&router).await;
+    let body = json_body(
+        router
+            .oneshot(get_with_cookie("/admin/countries", &cookie))
+            .await
+            .expect("route countries"),
+    )
+    .await;
+    let list = body.as_array().expect("array");
+    let country = |code: &str| {
+        list.iter()
+            .find(|country| country["code"] == code)
+            .cloned()
+            .unwrap_or_else(|| panic!("{code} is compiled in"))
+    };
+    let vn = country("VN");
+    assert_eq!(vn["tax_registration_label"], "MST");
+    assert_eq!(vn["timezone"], "Asia/Ho_Chi_Minh");
+    assert_eq!(vn["einvoice_symbols"], true);
+    let jp = country("JP");
+    assert_eq!(jp["tax_registration_label"], "登録番号");
+    assert_eq!(jp["timezone"], "Asia/Tokyo");
+    assert_eq!(jp["einvoice_symbols"], false);
+    let zz = country("ZZ");
+    assert!(zz.get("tax_registration_label").is_none(), "got {zz}");
+    assert!(zz.get("timezone").is_none(), "got {zz}");
+    assert_eq!(zz["einvoice_symbols"], false);
+}

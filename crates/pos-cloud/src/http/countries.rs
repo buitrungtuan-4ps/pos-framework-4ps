@@ -66,6 +66,20 @@ struct CountryView {
     /// decision 3): a receipt template written anywhere cannot turn one off. Empty for a country
     /// that requires none.
     receipt_required_sections: Vec<String>,
+    /// What the country's paper calls the seller's tax registration ("MST", "登録番号"), from the
+    /// pack ([ADR-0269](../../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)).
+    /// Absent where the pack names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    tax_registration_label: Option<String>,
+    /// The IANA timezone of the country's one civil time, from the pack (ADR-0269). Absent for a
+    /// pack that names none, where the operator chooses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    timezone: Option<String>,
+    /// Whether the pack allocates e-invoice symbols to a store's issuing points (ADR-0240): the
+    /// console shows a store's symbol only where this is true (ADR-0269 decision 3).
+    einvoice_symbols: bool,
 }
 
 /// One setting a country pack seeds: the register's key and the value, as the setting's node
@@ -133,6 +147,9 @@ where
                 .into_iter()
                 .map(|section| section.as_wire().to_owned())
                 .collect(),
+            tax_registration_label: module.tax_registration_label().map(str::to_owned),
+            timezone: module.civil_timezone().map(str::to_owned),
+            einvoice_symbols: module.allocate_invoice_symbol(2026, 1).is_some(),
         });
     }
     Router::new()

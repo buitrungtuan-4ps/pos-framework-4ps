@@ -112,6 +112,13 @@ half-finished country fails CI rather than looking finished.
   [register](../configuration.md) and each value one its setting takes; a test in `pos-cloud` checks
   every compiled-in pack. Name a value only when an owner has confirmed the figure — the default is
   none, and none is guessed. Vietnam's pack is the example.
+- **What the console shows for the country** — `tax_registration_label()` names the seller's tax
+  registration as the country's paper prints it ("MST", "登録番号", "GSTIN"), and `civil_timezone()`
+  the IANA timezone of a country with one civil time. Both default to none. The console reads them
+  on `GET /admin/countries` and offers them on the new-store wizard and Store settings, and shows a
+  store's e-invoice symbol only where `allocate_invoice_symbol` answers
+  ([ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)), so a new country
+  needs no console change for its own content.
 - **`Fiscalization`** — if the country has electronic tax invoices, implement the port
   (allocate-range / issue / look-up / reconcile). Its contract suite in `pos-contract-tests` is the
   spec. Invoices key on the **calendar** date, never the business date.

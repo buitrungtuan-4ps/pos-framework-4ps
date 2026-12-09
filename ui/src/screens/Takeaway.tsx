@@ -28,7 +28,7 @@ import { createScreenRead } from "../state/screen-read";
 import { openCounterBill } from "../state/floor-writes";
 import { SendFirst } from "../components/SendFirst";
 import { counterKey, createSendFirst } from "../state/unsent";
-import { draftWalkIn } from "../state/draft-walk-in";
+import { draftWalkIn, walkInTypeName } from "../state/draft-walk-in";
 import { listsBeyondBuiltIns, type OrderRecording } from "../state/order-channels";
 import { OrderTypePicker } from "../components/OrderTypePicker";
 import { invoiceLine } from "../state/settle-act";
@@ -39,12 +39,18 @@ import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // A counter order's heading: the number the guest was given, and the vendor's badge on a delivery
 // order (ADR-0248 decision 5).
+// The order's number, after what it is ("Giao hàng · Số 1") when the till knows its type or
+// channel (UX Phase 4): a delivery order read as one more counter order.
 function OrderHeading(props: { order: CounterOrder }) {
+  const number = () =>
+    props.order.queue_number === undefined
+      ? t("counter.no_queue_number")
+      : t("counter.queue_number", { number: props.order.queue_number });
   return (
     <>
-      {props.order.queue_number === undefined
-        ? t("counter.no_queue_number")
-        : t("counter.queue_number", { number: props.order.queue_number })}
+      <span data-outcome="counter-order-heading">
+        {((type) => (type === undefined ? number() : `${type} · ${number()}`))(walkInTypeName(props.order.order_id))}
+      </span>
       <VendorBadge vendor={props.order.vendor_name} />
       <Show when={props.order.price_differs === true}>
         <span class="ml-2 text-sm font-semibold text-danger" data-outcome="price-differs">

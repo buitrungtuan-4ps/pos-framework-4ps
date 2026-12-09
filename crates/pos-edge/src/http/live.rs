@@ -154,7 +154,8 @@ struct LiveOrderResponse {
 ///
 /// A pure read of the projection: no decision, no write, and nothing that can fail. An order the
 /// store has settled is gone from it, which is what keeps the answer the size of the store's live
-/// trading rather than of its history.
+/// trading rather than of its history. A line taken off before the kitchen saw it is left out too
+/// (ADR-0263): it was never on the order for anyone, where a void stays listed as `VOIDED`.
 pub(crate) async fn live_orders<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
     S: EventStore + Send + Sync + 'static,

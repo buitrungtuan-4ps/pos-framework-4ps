@@ -47,8 +47,8 @@ afterEach(() => clearStaged());
 
 describe("a staged copy", () => {
   it("stages channels, tender, the menu and the source's own settings for the new store, and writes nothing", async () => {
-    const count = await stageCopy(reads(), "01TENANT", SOURCE, TARGET, stage);
-    expect(count).toBe(4);
+    const nodes = await stageCopy(reads(), "01TENANT", SOURCE, TARGET, stage);
+    expect(nodes).toEqual(["channels", "tender", "menu", "settings"]);
     const staged = Object.fromEntries(stagedFor(TARGET).map((row) => [row.node, row.args]));
     expect(staged["channels"]).toEqual({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_TAKEAWAY"] });
     expect(staged["tender"]).toEqual({ accepted: ["TENDER_CASH", "TENDER_CARD"] });
@@ -61,7 +61,7 @@ describe("a staged copy", () => {
 
   it("stages nothing for what the source does not have", async () => {
     const api = { ...reads(), readChannels: async () => null, readTender: async () => null, configNodes: async () => ({ nodes: [] }), listSettingValues: async () => [] };
-    expect(await stageCopy(api, "01TENANT", SOURCE, TARGET, stage)).toBe(0);
+    expect(await stageCopy(api, "01TENANT", SOURCE, TARGET, stage)).toEqual([]);
   });
 });
 
