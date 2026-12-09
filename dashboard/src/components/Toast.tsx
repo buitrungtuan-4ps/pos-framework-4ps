@@ -134,7 +134,7 @@ export function NotificationBell() {
         <div
           role="region"
           aria-label={t("notifications.open")}
-          class="absolute right-0 z-30 mt-1 w-80 rounded-token border border-line bg-surface shadow-overlay"
+          class="absolute end-0 z-30 mt-1 w-80 rounded-token border border-line bg-surface shadow-overlay"
         >
           <div class="flex items-center justify-between border-b border-line px-3 py-2">
             <span class="text-sm font-semibold text-ink">{t("notifications.open")}</span>

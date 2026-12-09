@@ -53,9 +53,33 @@ function loadLocale(): Locale {
 const [locale, setLocaleSignal] = createSignal<Locale>(loadLocale());
 export { locale };
 
+// The languages written right to left, for a browser whose `Intl.Locale` cannot say (ADR-0271).
+const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["ar", "fa", "he", "ur"]);
+
+/**
+ * Which way `tag` is written, for `<html dir>` (ADR-0271 decision 3): the browser's own answer where
+ * `Intl.Locale` gives one, else the list above. Every language shipped today is `ltr`.
+ */
+export function directionOf(tag: string): "ltr" | "rtl" {
+  try {
+    const info = new Intl.Locale(tag) as unknown as {
+      getTextInfo?: () => { direction?: string };
+      textInfo?: { direction?: string };
+    };
+    const direction = info.getTextInfo?.().direction ?? info.textInfo?.direction;
+    if (direction === "rtl" || direction === "ltr") {
+      return direction;
+    }
+  } catch {
+    // A tag the browser cannot parse falls through to the list.
+  }
+  return RIGHT_TO_LEFT.has(tag.toLowerCase().split("-")[0] ?? "") ? "rtl" : "ltr";
+}
+
 export function setLocale(next: Locale): void {
   setLocaleSignal(next);
   document.documentElement.lang = next;
+  document.documentElement.dir = directionOf(next);
   try {
     localStorage.setItem(LOCALE_KEY, next);
   } catch {

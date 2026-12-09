@@ -170,7 +170,7 @@ function Calendar(props: {
       role="dialog"
       aria-label={monthName(at().year, at().month)}
       onKeyDown={(event) => event.key === "Escape" && props.onClose()}
-      class="absolute left-0 z-20 mt-1 rounded-token border border-line bg-surface p-2 shadow-overlay"
+      class="absolute start-0 z-20 mt-1 rounded-token border border-line bg-surface p-2 shadow-overlay"
     >
       <div class="mb-2 flex items-center justify-between gap-2">
         <button type="button" aria-label={t("date.previousMonth")} onClick={() => props.onMonth(-1)} class="px-2 text-ink">

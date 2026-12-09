@@ -438,7 +438,7 @@ export function DataTable<T>(props: {
                             <span class="shrink-0 text-xs font-medium text-ink-muted">
                               {column.header}
                             </span>
-                            <span class={`min-w-0 text-right ${column.class ?? ""}`}>
+                            <span class={`min-w-0 text-end ${column.class ?? ""}`}>
                               {column.cell(row)}
                             </span>
                           </div>
@@ -454,13 +454,13 @@ export function DataTable<T>(props: {
             }
           >
             <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm">
+              <table class="w-full text-start text-sm">
                 <thead>
                   <tr class="border-b border-line text-ink-muted">
                     <For each={technical.columns()}>
                       {(column) => (
                         <th
-                          class={`${rowPadding()} pr-4 font-medium ${column.class ?? ""}`}
+                          class={`${rowPadding()} pe-4 font-medium ${column.class ?? ""}`}
                           aria-sort={ariaSort(sortKey() === column.key, ascending())}
                         >
                           <Show when={sortable(column)} fallback={<span>{column.header}</span>}>
@@ -489,7 +489,7 @@ export function DataTable<T>(props: {
                       <tr class="border-b border-line text-ink">
                         <For each={technical.columns()}>
                           {(column) => (
-                            <td class={`${rowPadding()} pr-4 ${column.class ?? ""}`}>
+                            <td class={`${rowPadding()} pe-4 ${column.class ?? ""}`}>
                               {column.cell(row)}
                             </td>
                           )}
@@ -595,7 +595,7 @@ export function Drawer(
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          class="flex h-full w-full max-w-md flex-col border-l border-line bg-surface shadow-overlay"
+          class="flex h-full w-full max-w-md flex-col border-s border-line bg-surface shadow-overlay"
           onClick={(event) => event.stopPropagation()}
         >
           <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
@@ -1145,7 +1145,7 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         <div
           role="menu"
           onClick={() => setOpen(false)}
-          class="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
+          class="absolute end-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
         >
           {props.children}
         </div>

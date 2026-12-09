@@ -71,6 +71,28 @@ list names its items the same way. A receipt follows its own language rule (`pri
 - **A key the server names at run time** that this front end does not ship yet (`tFromServer`) shows
   its fallback, usually the key or token itself.
 
+## Right to left, and what a language needs before it ships
+
+[ADR-0271](adr/0271-a-new-language-and-right-to-left-scripts.md) sets the plan for Japanese, Arabic
+and any other language:
+
+- **Ready means reviewed.** A language enters the register only with both catalogues complete and
+  reviewed by a native speaker. No machine-translated or stub catalogue is listed or offered.
+- **Direction follows the locale.** Each front end sets `<html dir>` beside `lang`, from
+  `directionOf` in its `src/i18n/index.ts`: `rtl` for a language written right to left (the
+  browser's `Intl.Locale` answer, else Arabic, Hebrew, Persian and Urdu), `ltr` for the rest. Every
+  language shipped today is `ltr`.
+- **Layout is logical.** New code uses `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`,
+  `border-s`/`border-e` and `rounded-s`/`rounded-e`, never their left and right forms. They are the
+  same on a left-to-right page. `ui/unit/logical-direction.test.ts` and
+  `dashboard/tests/logical-direction.test.ts` count the physical classes left in each front end and
+  fail when the count rises; the shared components and the till's status bar are already logical.
+- **Numbers, dates and money** go through the store's pack and `Intl`, never a format a language
+  carries: digits stay Latin, the currency's symbol and position come from the pack.
+- **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
+  order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
+  delivery, X/Z, product mix), which hold most of the physical classes left.
+
 ## Adding a language
 
 1. Both catalogues, `ui/src/i18n/<language>.json` and `dashboard/src/i18n/<language>.json`, with every

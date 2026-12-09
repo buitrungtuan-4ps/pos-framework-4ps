@@ -282,7 +282,7 @@ export function StatusBar() {
       */}
       <button
         type="button"
-        class="ml-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         aria-expanded={menuOpen()}
         aria-controls="status-menu"
         onClick={() => setMenuOpen(!menuOpen())}

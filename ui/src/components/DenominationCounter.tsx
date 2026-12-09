@@ -113,7 +113,7 @@ export function DenominationCounter(props: {
           <span class="font-semibold">{t("counter.uncounted")}</span>
           <input
             inputmode="numeric"
-            class={`${FIELD} ml-auto w-32`}
+            class={`${FIELD} ms-auto w-32`}
             value={uncountedText()}
             data-outcome="counter-uncounted"
             onFocus={() => setTarget("uncounted")}
@@ -174,7 +174,7 @@ function NoteRow(props: {
       >
         +
       </button>
-      <span class="ml-auto text-ink-muted tabular-nums" data-outcome="counter-row-value">
+      <span class="ms-auto text-ink-muted tabular-nums" data-outcome="counter-row-value">
         {props.value}
       </span>
     </div>

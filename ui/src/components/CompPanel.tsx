@@ -27,7 +27,7 @@ function LinePicker(props: { readonly lineIds: readonly string[]; readonly picke
               {(id) => (
                 <button
                   type="button"
-                  class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line px-3 text-left"
+                  class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line px-3 text-start"
                   classList={{ "border-accent": props.picked === id }}
                   aria-pressed={props.picked === id}
                   data-step="compLine"
@@ -109,7 +109,7 @@ export function CompPanel(props: {
               {(reason) => (
                 <button
                   type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
+                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
                   disabled={picked() === null || (asks() && !approver.typed()) || act.phase() !== "idle"}
                   data-step="compReason"
                   onClick={() => send(reason.reason_code_id)}

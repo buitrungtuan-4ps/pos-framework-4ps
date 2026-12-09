@@ -137,7 +137,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
       </button>
 
       <Show when={open()}>
-        <div class="absolute right-0 z-30 mt-1 w-72 rounded-token border border-line bg-surface shadow-overlay">
+        <div class="absolute end-0 z-30 mt-1 w-72 rounded-token border border-line bg-surface shadow-overlay">
           <Show when={admin()}>
             {(who) => (
               <div class="flex flex-col gap-1 border-b border-line px-3 py-3">
@@ -215,7 +215,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
               <button
                 type="button"
                 onClick={props.onSignOut}
-                class="flex min-h-touch w-full items-center rounded-token px-2 text-left text-sm text-danger transition-colors hover:bg-surface-raised"
+                class="flex min-h-touch w-full items-center rounded-token px-2 text-start text-sm text-danger transition-colors hover:bg-surface-raised"
               >
                 {t("action.logout")}
               </button>

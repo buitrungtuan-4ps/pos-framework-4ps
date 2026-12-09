@@ -20,7 +20,7 @@ export function HiddenNotices(props: { lines: readonly string[]; store: string; 
           <summary class="cursor-pointer select-none">
             {t("notices.hiddenSummary", { count: props.lines.length, store: props.store })}
           </summary>
-          <ul class="mt-2 flex list-disc flex-col gap-1 pl-5 text-ink-muted">
+          <ul class="mt-2 flex list-disc flex-col gap-1 ps-5 text-ink-muted">
             <For each={props.lines}>{(line) => <li>{line}</li>}</For>
           </ul>
         </details>

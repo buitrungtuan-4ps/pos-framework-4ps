@@ -22,7 +22,7 @@ export function KioskMenu() {
         {(item) => (
           <button
             type="button"
-            class="min-h-24 rounded-token border border-line bg-surface p-3 text-left"
+            class="min-h-24 rounded-token border border-line bg-surface p-3 text-start"
             disabled={!item.available || item.sold_out}
             data-step="kioskItem"
             onClick={() => void ring(item)}
