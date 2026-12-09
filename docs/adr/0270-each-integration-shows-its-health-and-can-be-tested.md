@@ -40,8 +40,8 @@ already knows each outcome. It just does not keep it.
    deleted connection's runs go with it. Migration `0110` adds the table, tenant-scoped under row
    level security like every tenant table.
 3. **A connection's health is read, not stored**, by `GET /admin/integrations/health`
-   (`tenant_id`, optionally `store_id` for the connections that serve that store), under the
-   console's read permission. Per connection:
+   (`tenant_id`), under the console's read permission. The console picks the connections that
+   serve a store by their scope, as it already does on the Integrations screen. Per connection:
    - `NOT_CONFIGURED` when it is off, its provider is not in this build, or a required setting or
      secret has no value;
    - otherwise `OK` or `ERROR` by its newest run, or `NOT_RUN` when it has none;
@@ -51,7 +51,7 @@ already knows each outcome. It just does not keep it.
    - the connection is on and its provider is in the catalogue;
    - every required setting and secret has a value, and each sealed secret opens under the cloud's
      key. The value is opened and dropped, never returned or logged;
-   - where the provider has a base URL (`fields::BASE_URL`), one HTTPS request to it through the
+   - where the provider has a URL setting (such as `fields::BASE_URL`), one HTTPS request to it through the
      SSRF-vetted client the webhook sender and the federation use, with no credential and a short
      timeout. Any HTTP answer means reachable; a vet refusal, DNS, TLS or connect failure is
      `INTEGRATION_REASON_UNREACHABLE`. A sandbox provider makes no call.
