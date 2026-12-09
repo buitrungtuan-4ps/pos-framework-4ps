@@ -310,9 +310,9 @@ export const TASKS = [
   {
     task: "Remove a line the kitchen has not been sent",
     budget: 2,
-    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on. A sent line is a void, below.",
+    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
     steps: [{ route: "/table/:id", action: "removeLine" }],
-    outcome: { route: "/table/:id", mark: "line-voided" },
+    outcome: { route: "/table/:id", mark: "line-removed" },
   },
   {
     task: "Void a line the kitchen has already been given",

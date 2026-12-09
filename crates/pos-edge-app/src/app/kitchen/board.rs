@@ -128,6 +128,9 @@ impl<S: EventStore> Edge<S> {
                 lines: projection
                     .identified_lines_for_order(order_id)
                     .into_iter()
+                    // A line taken off unsent (ADR-0263) was never on the order for anyone: no
+                    // screen shows it, where a void stays struck through with its reason.
+                    .filter(|(_, record)| !record.removed)
                     .map(|(id, record)| {
                         let bumped = projection.bumped_lines.contains(&id);
                         (id, record, bumped)

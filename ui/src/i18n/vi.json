@@ -446,6 +446,7 @@
   "order.release_table": "Trả bàn",
   "order.remove": "Xóa",
   "order.remove_item": "Xóa {item}",
+  "order.removed": "Đã xóa {item}",
   "order.tax": "Thuế",
   "order.total": "Tổng",
   "order.unavailable": "Không bán",

@@ -7,13 +7,8 @@ import { t } from "../i18n";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
-import type {
-  FeeLine,
-  LayoutButton,
-  LayoutCategory,
-  MenuItemResponse,
-  ModifierGroup,
-} from "../api/schemas";
+import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse, ModifierGroup } from "../api/schemas";
+import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
   groupsFor,
@@ -599,12 +594,11 @@ export function Order() {
         <h1 class="text-lg font-semibold" data-outcome="order-open">
           {walkIn() ? walkInHeading(params.id) : t("common.table", { label: label() })}
         </h1>
+        {/* A dish taken off unsent leaves the order, and this names it for a moment (ADR-0263). */}
+        <ActNotice data-outcome="line-removed" />
         {/* What the guest answered, where the store asks each walk-in (ADR-0160 decision 2). */}
         <Show when={walkIn() && walkInAsks() && eatenIn(params.id) !== undefined}>
-          <span
-            class="rounded-token bg-surface-muted px-2 text-sm font-semibold"
-            data-outcome="walk-in-channel"
-          >
+          <span class="rounded-token bg-surface-muted px-2 text-sm font-semibold" data-outcome="walk-in-channel">
             {t(eatenIn(params.id) ? "counter.eat_in" : "counter.take_away")}
           </span>
         </Show>
