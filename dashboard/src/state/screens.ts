@@ -416,6 +416,7 @@ export const SCREENS = {
   activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
   openStore: { path: "/open-store", key: "nav.openStore", scope: "store", tenantScoped: true, icon: "clipboard-list" },
   storeTechnician: { path: "/stores/technician", key: "nav.storeTechnician", scope: "store", tenantScoped: true, icon: "key" },
+  wording: { path: "/wording", key: "nav.wording", scope: "tenant", tenantScoped: true, icon: "languages" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */
@@ -507,7 +508,7 @@ export const NAV_GROUPS: readonly {
   { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
   // Running one store: how it sells and is paid, its shared settings, its floor and kitchen, and
   // its e-invoices.
-  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations"] },
+  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations", "wording"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.

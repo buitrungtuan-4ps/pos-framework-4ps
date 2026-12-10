@@ -20,7 +20,10 @@ console's account menu beside the language and on its option, the till's status 
 language button while it is shown. The label stays until HQ marks the language reviewed for its
 chain, or a reviewed catalogue lands and the language leaves `ai_drafted`. No model is named in the
 repository. HQ corrects any wording from the console as published configuration (the `wording`
-node in [`configuration.md`](configuration.md)); the catalogue stays the floor under a correction.
+node in [`configuration.md`](configuration.md)) on **Languages & wording** ([`ui-ux.md`](ui-ux.md)
+§5); the catalogue stays the floor under a correction, and a front end shows a correction only
+for a key it ships, with its English message's placeholders (`ui/src/i18n/overrides.ts`,
+`dashboard/src/lib/wording.ts`).
 
 `cargo xtask i18n`, in `just preflight`, holds the register to the code. For each front end it fails
 when a supported language has no catalogue, when a catalogue ships for a language the register does

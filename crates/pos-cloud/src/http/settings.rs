@@ -47,6 +47,7 @@ mod publish;
 mod receipt;
 mod rollback_hold;
 mod values;
+mod wording_catalogue;
 
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
@@ -54,6 +55,7 @@ pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
 pub(crate) use package_status::__path_admin_store_package;
+pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 pub(crate) use permissions_switch::{
     __path_admin_enforce_permissions, __path_admin_pause_permissions,
 };
@@ -138,6 +140,11 @@ where
         .route(
             "/admin/settings/catalogue",
             get(admin_settings_catalogue::<St, Rg, Grp, Cfg, A, C>),
+        )
+        // The till's shipped messages, for the console's wording editor (ADR-0273).
+        .route(
+            "/admin/settings/wording/till-catalogue",
+            get(wording_catalogue::admin_till_catalogue::<St, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/settings",

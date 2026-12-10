@@ -22,6 +22,9 @@ export const LOCALES: readonly Locale[] = ["en", "vi", "ja"];
  */
 export const AI_DRAFTED: readonly Locale[] = ["ja"];
 
+// The AI-drafted languages the chain marked reviewed (ADR-0273 decision 3), from its settings.
+const [reviewed, setReviewed] = createSignal<readonly string[]>([]);
+
 const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
 
 // A language's own name, shown in the switcher. An endonym is written in that language and is never
@@ -34,9 +37,9 @@ export function localeName(code: Locale): string {
   return ENDONYMS[code];
 }
 
-/** Whether `code`'s catalogue is an AI draft that must be labelled as one. */
+/** Whether `code`'s catalogue is an AI draft that must be labelled as one: until the chain marks it reviewed. */
 export function isAiDrafted(code: Locale): boolean {
-  return AI_DRAFTED.includes(code);
+  return AI_DRAFTED.includes(code) && !reviewed().includes(code);
 }
 
 const LOCALE_KEY = "pos.dashboard.locale";
@@ -113,6 +116,31 @@ export function messageIn(catalogue: Record<string, string>, key: MessageKey): s
 // Compiled formatters are cached by locale+key: intl-messageformat parses the ICU pattern once.
 const cache = new Map<string, IntlMessageFormat>();
 
+// HQ's corrections to the console's words (ADR-0273), the chain's `wording.console`. Empty until
+// the chain sets them.
+const [overrides, setOverrides] = createSignal<Record<string, Record<string, string>>>({});
+
+/**
+ * Takes the chain's console texts, each already checked against this console's English catalogue
+ * (`soundTexts` in `lib/wording.ts`), and the languages it marked reviewed. Clears the compiled
+ * messages, so the next draw shows the new words.
+ */
+export function applyWording(texts: Record<string, Record<string, string>>, reviewedLanguages: readonly string[]): void {
+  setOverrides(texts);
+  setReviewed(reviewedLanguages);
+  cache.clear();
+}
+
+/** Whether the chain marked `code` reviewed, so its AI label no longer shows (ADR-0273 decision 3). */
+export function isReviewed(code: string): boolean {
+  return reviewed().includes(code);
+}
+
+/** The text a key shows in `active`: the chain's correction, else the catalogue's, else English. */
+function textOf(active: Locale, key: MessageKey): string {
+  return overrides()[active]?.[key] ?? messageIn(CATALOGUES[active], key);
+}
+
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
   const cacheKey = `${active}:${key}`;
   const cached = cache.get(cacheKey);
@@ -120,7 +148,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
     return cached;
   }
   // en is the floor: a key missing from the active catalogue resolves to English.
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   const compiled = new IntlMessageFormat(message, active);
   cache.set(cacheKey, compiled);
   return compiled;
@@ -128,7 +156,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
 
 export function t(key: MessageKey, args?: Record<string, string | number>): string {
   const active = locale();
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   // Fast path: a static string with no interpolation is returned as-is, skipping the
   // IntlMessageFormat parse and format. Two characters disqualify it, and both were measured
   // against the real library rather than assumed: `{` opens an argument, and `''` is ICU's escape

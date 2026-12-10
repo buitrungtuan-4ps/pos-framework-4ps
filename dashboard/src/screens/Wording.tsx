@@ -1,0 +1,206 @@
+// "Ngôn ngữ & câu chữ" (ADR-0273): HQ corrects any word of the till or the console, per language
+// and key, and marks an AI-drafted language reviewed. The till's texts are written at a place — the
+// chain, a brand, a store group or a store — and a store runs, for each key, the most specific
+// place's text; the console's are the chain's. An edit is staged here and written only by Áp dụng,
+// through the ordinary setting write, which checks it again, publishes it to the stores the place
+// reaches and audits it. Taking a text away restores the next place's, else the shipped one.
+
+import { createMemo, createSignal, Show } from "solid-js";
+
+import { api } from "../api/client";
+import type { Json, SettingScope } from "../api/types";
+import { tillCatalogue } from "../api/wording";
+import en from "../i18n/en.json";
+import ja from "../i18n/ja.json";
+import vi from "../i18n/vi.json";
+import { LOCALES, type Locale, localeName, t } from "../i18n";
+import { Banner, Button, Card, CheckboxField, PageHeader, SelectField, TextField } from "../components/ui";
+import { toast } from "../components/Toast";
+import { apiMessage } from "../lib/errors";
+import { createAdminResource, failureOf } from "../lib/resource";
+import { RequireContext } from "../lib/scoped";
+import {
+  MAX_TEXTS,
+  REVIEWED,
+  SETTING,
+  type Staged,
+  type Surface,
+  countTexts,
+  markReviewed,
+  rowsOf,
+  stagedKey,
+  textFault,
+  withStaged,
+  writtenAt,
+} from "../lib/wording";
+import { loadChainWording } from "../state/wording";
+import { tenantId } from "../state/session";
+import { LanguagesCard } from "./wording/LanguagesCard";
+import { WordingRows } from "./wording/WordingRows";
+
+const LIMIT = 60;
+const CONSOLE: Record<string, Record<string, string>> = { en, vi, ja };
+
+/** What the screen reads: the chain's written settings, its places by name, the till's catalogues. */
+async function loadWording(tenant: string) {
+  const [values, stores, brands, groups, till] = await Promise.all([
+    api.listSettingValues(tenant),
+    api.listStores(tenant),
+    api.listBrands(tenant),
+    api.listStoreGroups(tenant),
+    tillCatalogue(),
+  ]);
+  const places = new Map<string, string>([[`SETTING_SCOPE_TENANT:${tenant}`, t("settingsHistory.everyStore")]]);
+  for (const brand of brands) places.set(`SETTING_SCOPE_BRAND:${brand.brand_id}`, t("settingsHistory.brand", { name: brand.name }));
+  for (const group of groups)
+    places.set(`SETTING_SCOPE_STORE_GROUP:${group.group_id}`, t("settingsHistory.group", { name: group.name }));
+  for (const store of stores) places.set(`SETTING_SCOPE_STORE:${store.store_id}`, t("settingsHistory.store", { name: store.name }));
+  const reviewed = values.find((value) => value.setting_key === REVIEWED && value.scope === "SETTING_SCOPE_TENANT")?.value;
+  return {
+    values,
+    places,
+    till,
+    reviewed: Array.isArray(reviewed) ? reviewed.filter((tag): tag is string => typeof tag === "string") : [],
+  };
+}
+
+/** The place a value is written at, from the picker's `scope:id`. */
+function placeOf(token: string): { scope: SettingScope; scopeId: string } {
+  const [scope, scopeId] = token.split(":");
+  return { scope: scope as SettingScope, scopeId: scopeId ?? "" };
+}
+
+export function Wording() {
+  const read = createAdminResource(loadWording, { scope: "tenant" });
+  const [surface, setSurface] = createSignal<Surface>("till");
+  const [language, setLanguage] = createSignal<string>("ja");
+  const [place, setPlace] = createSignal("");
+  const [query, setQuery] = createSignal("");
+  const [onlyChanged, setOnlyChanged] = createSignal(false);
+  const [staged, setStaged] = createSignal<Staged>(new Map());
+  const [busy, setBusy] = createSignal(false);
+
+  const chain = () => `SETTING_SCOPE_TENANT:${tenantId()}`;
+  // The console's texts are the chain's alone; the till's may be written at any place.
+  const at = () => (surface() === "console" || place() === "" ? chain() : place());
+  const placeName = () => read.value()?.places.get(at()) ?? "";
+  const values = () => read.value()?.values ?? [];
+  const written = () => writtenAt(values(), SETTING[surface()], placeOf(at()));
+  // What a narrower place inherits and does not override: the chain's texts.
+  const inherited = () => (at() === chain() ? {} : writtenAt(values(), SETTING[surface()], placeOf(chain())));
+  const english = () => (surface() === "till" ? (read.value()?.till.en ?? {}) : en);
+  const catalogue = () => (surface() === "till" ? (read.value()?.till[language()] ?? {}) : (CONSOLE[language()] ?? {}));
+  const rows = createMemo(() =>
+    rowsOf({
+      language: language(),
+      english: english(),
+      catalogue: catalogue(),
+      here: written(),
+      inherited: inherited(),
+      staged: staged(),
+      query: query(),
+      onlyChanged: onlyChanged(),
+      limit: LIMIT,
+    }),
+  );
+  const next = () => withStaged(written(), staged());
+  const faulty = () =>
+    [...staged()].some(([both, text]) => typeof text === "string" && textFault(text, english()[both.slice(both.indexOf(":") + 1)] ?? "") !== null);
+
+  const stage = (key: string, text: string | null | undefined) => {
+    const copy = new Map(staged());
+    if (text === undefined) copy.delete(stagedKey(language(), key));
+    else copy.set(stagedKey(language(), key), text);
+    setStaged(copy);
+  };
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+    } catch (caught) {
+      toast.error(apiMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const apply = () =>
+    run(async () => {
+      const { scope, scopeId } = placeOf(at());
+      const value = next();
+      if (countTexts(value) === 0) await api.clearSetting(tenantId(), SETTING[surface()], scope, scopeId);
+      else await api.putSetting(tenantId(), SETTING[surface()], scope, scopeId, value as Json);
+      toast.ok(t("wording.applied", { count: staged().size, where: placeName() }));
+      setStaged(new Map());
+      await read.refetch();
+      if (surface() === "console") await loadChainWording(tenantId());
+    });
+
+  const markReviewedNow = (code: string) =>
+    run(async () => {
+      await api.putSetting(tenantId(), REVIEWED, "SETTING_SCOPE_TENANT", tenantId(), markReviewed(read.value()?.reviewed ?? [], code));
+      toast.ok(t("wording.markedReviewed", { language: localeName(code as Locale) }));
+      await read.refetch();
+      await loadChainWording(tenantId());
+    });
+
+  return (
+    <div>
+      <PageHeader title={t("nav.wording")} description={t("wording.description")} />
+      <RequireContext need="tenant">
+        <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+        <LanguagesCard reviewed={read.value()?.reviewed ?? []} busy={busy()} canWrite onMarkReviewed={(code) => void markReviewedNow(code)} />
+        <Card title={t("wording.editTitle")}>
+          <div class="grid gap-3 md:grid-cols-2" data-testid="wording-editor">
+            <SelectField
+              label={t("wording.surface")}
+              value={surface()}
+              options={[
+                { value: "till", label: t("wording.surface.till") },
+                { value: "console", label: t("wording.surface.console") },
+              ]}
+              onChange={(value) => (setSurface(value as Surface), setStaged(new Map()))}
+            />
+            <SelectField
+              label={t("locale.label")}
+              value={language()}
+              options={LOCALES.map((code) => ({ value: code, label: localeName(code) }))}
+              onChange={setLanguage}
+            />
+            <Show when={surface() === "till"} fallback={<p class="text-sm text-ink-muted">{t("wording.consoleIsChain")}</p>}>
+              <SelectField
+                label={t("wording.place")}
+                value={at()}
+                options={[...(read.value()?.places ?? new Map<string, string>())].map(([value, label]) => ({ value, label }))}
+                onChange={(value) => (setPlace(value), setStaged(new Map()))}
+                hint={t("wording.placeHint")}
+              />
+            </Show>
+            <TextField label={t("wording.search")} value={query()} onInput={setQuery} placeholder={t("wording.searchHint")} />
+            <CheckboxField label={t("wording.onlyChanged")} checked={onlyChanged()} onChange={setOnlyChanged} />
+          </div>
+          <WordingRows
+            rows={rows()}
+            limit={LIMIT}
+            placeName={placeName()}
+            inheritedFrom={t("settingsHistory.everyStore")}
+            disabled={busy()}
+            onStage={stage}
+          />
+          <Show when={countTexts(next()) > MAX_TEXTS}>
+            <Banner tone="danger" message={t("wording.tooMany", { max: MAX_TEXTS })} />
+          </Show>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <Button onClick={() => void apply()} disabled={busy() || staged().size === 0 || faulty() || countTexts(next()) > MAX_TEXTS}>
+              {t("wording.apply", { count: staged().size })}
+            </Button>
+            <Button variant="ghost" onClick={() => setStaged(new Map())} disabled={busy() || staged().size === 0}>
+              {t("wording.discard")}
+            </Button>
+          </div>
+        </Card>
+      </RequireContext>
+    </div>
+  );
+}
