@@ -72,6 +72,36 @@ function onThemeKeyDown(event: KeyboardEvent, currentChoice: Theme) {
   }
 }
 
+/**
+ * The console's language, with each AI-drafted one labelled as such (ADR-0273 decision 1): on its
+ * option, and in full under the field while it is the one shown.
+ */
+function LanguagePicker() {
+  return (
+    <label class="flex flex-col gap-1">
+      <span class="text-xs uppercase tracking-wide text-ink-muted">{t("locale.label")}</span>
+      <select
+        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-2 text-sm text-ink"
+        value={locale()}
+        onChange={(event) => setLocale(event.currentTarget.value as Locale)}
+      >
+        <For each={LOCALES}>
+          {(code) => (
+            <option value={code}>
+              {isAiDrafted(code) ? `${localeName(code)} · ${t("language.ai_draft_short")}` : localeName(code)}
+            </option>
+          )}
+        </For>
+      </select>
+      <Show when={isAiDrafted(locale())}>
+        <span class="text-xs text-ink-muted" data-testid="ai-draft-label">
+          {t("language.ai_draft")}
+        </span>
+      </Show>
+    </label>
+  );
+}
+
 export function AccountMenu(props: { onSignOut: () => void }) {
   const [open, setOpen] = createSignal(false);
   const location = useLocation();
@@ -184,27 +214,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
               </For>
             </div>
 
-            <label class="flex flex-col gap-1">
-              <span class="text-xs uppercase tracking-wide text-ink-muted">{t("locale.label")}</span>
-              <select
-                class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-2 text-sm text-ink"
-                value={locale()}
-                onChange={(event) => setLocale(event.currentTarget.value as Locale)}
-              >
-                <For each={LOCALES}>
-                  {(code) => (
-                    <option value={code}>
-                      {isAiDrafted(code) ? `${localeName(code)} · ${t("language.ai_draft_short")}` : localeName(code)}
-                    </option>
-                  )}
-                </For>
-              </select>
-              <Show when={isAiDrafted(locale())}>
-                <span class="text-xs text-ink-muted" data-testid="ai-draft-label">
-                  {t("language.ai_draft")}
-                </span>
-              </Show>
-            </label>
+            <LanguagePicker />
           </div>
 
           <ul class="flex flex-col p-2">

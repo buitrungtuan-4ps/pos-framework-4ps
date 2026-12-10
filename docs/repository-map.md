@@ -157,7 +157,7 @@ and its properties are literals.
 **Till** (`ui/`). One registry: `SCREENS` in `ui/src/state/screens.ts` is the list the router is built
 from, and `COMPONENTS` in `ui/src/App.tsx` maps each screen's id to its component, so one without the
 other does not compile. `cargo xtask new screen --app ui <id> --path <path> --title <English>
---title-vi <Vietnamese>` writes the screen and its lines in each file below except the task budget.
+--title-vi <Vietnamese> --title-ja <Japanese>` writes the screen and its lines in each file below except the task budget.
 Each catalogue in `ui/src/i18n/` other than English needs its `--title-<locale>`; the generator
 never writes a string nobody gave it.
 
@@ -166,12 +166,12 @@ never writes a string nobody gave it.
 | Screen | `ui/src/screens/<Screen>.tsx` | `ui build`, `pnpm lint` |
 | Route | its entry in `SCREENS` (`ui/src/state/screens.ts`) and in `COMPONENTS` (`ui/src/App.tsx`) | `ui build` (the type check, and the step budget reads both); replay (every route opens its screen) |
 | Task budget | `TASKS` in `ui/scripts/step-tasks.mjs` | `ui build` |
-| Strings | `ui/src/i18n/en.json`, `vi.json` | `ui build` (i18n lint and parity) |
+| Strings | `ui/src/i18n/en.json`, `vi.json`, `ja.json` | `ui build` (i18n lint and parity) |
 | Flow | `ui/tests/replay.spec.mjs` | replay, which also requires every flow to be replayed or to say why not |
 
 **Console** (`dashboard/`). Already one registry: `SCREENS` in `dashboard/src/state/screens.ts`
 feeds the router, nav, breadcrumbs and command palette ([ADR-0060](adr/0060-cloud-back-office-dashboard.md)).
-`cargo xtask new screen --app dashboard <id> --path <path> --title <English> --title-vi <Vietnamese>
+`cargo xtask new screen --app dashboard <id> --path <path> --title <English> --title-vi <Vietnamese> --title-ja <Japanese>
 --scope <tenant|store|console> --icon <name> --nav-group <group>` writes every row below. The scope,
 the icon and the nav group are design choices, so each is required: the icon must already be in
 `ICON_NAMES`, and a group that holds six screens, the ceiling, is refused. The titles follow the
@@ -181,7 +181,7 @@ till's rule. Rules for any screen are in [`ui-ux.md`](ui-ux.md).
 |---|---|---|
 | Screen | `dashboard/src/screens/<Screen>.tsx` | `pnpm build`, `pnpm lint` |
 | Route and nav | its entry in `SCREENS` and its id in its group in `NAV_GROUPS` (`dashboard/src/state/screens.ts`); its `lazy()` block and `COMPONENTS` entry (`dashboard/src/App.tsx`) | `pnpm build` (the type check); the nav-groups, icons and dev-proxy tests |
-| Strings | `dashboard/src/i18n/en.json`, `vi.json`, the key `nav.<id>` | `pnpm build` (i18n lint and parity) |
+| Strings | `dashboard/src/i18n/en.json`, `vi.json`, `ja.json`, the key `nav.<id>` | `pnpm build` (i18n lint and parity) |
 | Test | `dashboard/tests/<kebab-id>.test.tsx`, that the screen draws its title | `pnpm test` |
 
 ## New crate
