@@ -7343,8 +7343,11 @@ async function snapshotRecords(page) {
   );
 }
 
-/** The configuration entries the snapshot may hold on the demo store, whose walk-ins are takeaway. */
-const KEPT = ["layout", "locale", "menu", "menu_takeaway", "reason_codes"];
+/**
+ * The configuration entries the snapshot may hold on the demo store, whose walk-ins are takeaway:
+ * HQ's wording among them (ADR-0273), so the sign-in screens after a reload are worded too.
+ */
+const KEPT = ["layout", "locale", "menu", "menu_takeaway", "reason_codes", "wording"];
 
 test("the snapshot holds the store's configuration and nothing about anyone", async ({ page }) => {
   const edge = await startEdge();

@@ -1,10 +1,9 @@
 // HQ's corrections to the till's words (ADR-0273): a sound text replaces the catalogue's message
 // in its language, and anything else is dropped so the catalogue shows. Fake wording only.
 
-import { readFileSync } from "node:fs";
-
 import { afterEach, describe, expect, it } from "vitest";
 
+import rules from "../../packages/shared/i18n/wording-rules.json";
 import { applyWording, isReviewed, setLocale, t } from "../src/i18n";
 import en from "../src/i18n/en.json";
 import { FIXED, argumentsOf, soundTexts } from "../src/i18n/overrides";
@@ -59,9 +58,6 @@ describe("HQ's wording", () => {
   });
 
   it("holds the fixed keys to the shared rules file", () => {
-    const rules = JSON.parse(readFileSync(new URL("../../packages/shared/i18n/wording-rules.json", import.meta.url), "utf8")) as {
-      fixed: string[];
-    };
     expect(rules.fixed.filter((pattern) => !pattern.startsWith("settings."))).toEqual([...FIXED]);
   });
 });
