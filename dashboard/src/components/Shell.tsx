@@ -15,7 +15,6 @@ import {
   type ParentProps,
   Show,
 } from "solid-js";
-import { useChainWording } from "../state/wording";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
@@ -280,8 +279,6 @@ function OpenedFromStrip(props: {
 export function Shell(props: ParentProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  // The chain's corrections to the console's words (ADR-0273).
-  useChainWording();
 
   // The nav under `md`. A disclosure rather than a modal overlay: it stays in the document flow and
   // pushes the page down, so there is no focus trap to get wrong and no scroll to lock. Navigating

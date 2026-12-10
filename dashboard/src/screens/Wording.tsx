@@ -64,10 +64,95 @@ async function loadWording(tenant: string) {
   };
 }
 
+/** `staged` with `both` set to `text`, or taken out when `text` is `undefined`. */
+function restaged(staged: Staged, both: string, text: string | null | undefined): Staged {
+  const copy = new Map(staged);
+  if (text === undefined) copy.delete(both);
+  else copy.set(both, text);
+  return copy;
+}
+
+/** Runs `work` with the screen busy, saying a refusal in its own words. */
+async function whileBusy(setBusy: (busy: boolean) => void, work: () => Promise<void>): Promise<void> {
+  setBusy(true);
+  try {
+    await work();
+  } catch (caught) {
+    toast.error(apiMessage(caught));
+  } finally {
+    setBusy(false);
+  }
+}
+
 /** The place a value is written at, from the picker's `scope:id`. */
 function placeOf(token: string): { scope: SettingScope; scopeId: string } {
   const [scope, scopeId] = token.split(":");
   return { scope: scope as SettingScope, scopeId: scopeId ?? "" };
+}
+
+/** What the editor lists: whose words, the language, the place, and a search. */
+function EditorFilters(props: {
+  surface: Surface;
+  onSurface: (value: Surface) => void;
+  language: string;
+  onLanguage: (value: string) => void;
+  place: string;
+  places: ReadonlyMap<string, string>;
+  onPlace: (value: string) => void;
+  query: string;
+  onQuery: (value: string) => void;
+  onlyChanged: boolean;
+  onOnlyChanged: (value: boolean) => void;
+}) {
+  return (
+    <div class="grid gap-3 md:grid-cols-2" data-testid="wording-editor">
+      <SelectField
+        label={t("wording.surface")}
+        value={props.surface}
+        options={[
+          { value: "till", label: t("wording.surface.till") },
+          { value: "console", label: t("wording.surface.console") },
+        ]}
+        onChange={(value) => props.onSurface(value as Surface)}
+      />
+      <SelectField
+        label={t("locale.label")}
+        value={props.language}
+        options={LOCALES.map((code) => ({ value: code, label: localeName(code) }))}
+        onChange={props.onLanguage}
+      />
+      <Show when={props.surface === "till"} fallback={<p class="text-sm text-ink-muted">{t("wording.consoleIsChain")}</p>}>
+        <SelectField
+          label={t("wording.place")}
+          value={props.place}
+          options={[...props.places].map(([value, label]) => ({ value, label }))}
+          onChange={props.onPlace}
+          hint={t("wording.placeHint")}
+        />
+      </Show>
+      <TextField label={t("wording.search")} value={props.query} onInput={props.onQuery} placeholder={t("wording.searchHint")} />
+      <CheckboxField label={t("wording.onlyChanged")} checked={props.onlyChanged} onChange={props.onOnlyChanged} />
+    </div>
+  );
+}
+
+/** Áp dụng and Bỏ, under what would stop the write. */
+function ApplyBar(props: { count: number; tooMany: boolean; blocked: boolean; onApply: () => void; onDiscard: () => void }) {
+  return (
+    <>
+      <Show when={props.tooMany}>
+        <Banner tone="danger" message={t("wording.tooMany", { max: MAX_TEXTS })} />
+      </Show>
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <Button onClick={() => props.onApply()} disabled={props.blocked || props.count === 0 || props.tooMany}>
+          {t("wording.apply", { count: props.count })}
+        </Button>
+        <Button variant="ghost" onClick={() => props.onDiscard()} disabled={props.blocked || props.count === 0}>
+          {t("wording.discard")}
+        </Button>
+      </div>
+    </>
+  );
 }
 
 export function Wording() {
@@ -88,7 +173,7 @@ export function Wording() {
   const written = () => writtenAt(values(), SETTING[surface()], placeOf(at()));
   // What a narrower place inherits and does not override: the chain's texts.
   const inherited = () => (at() === chain() ? {} : writtenAt(values(), SETTING[surface()], placeOf(chain())));
-  const english = () => (surface() === "till" ? (read.value()?.till.en ?? {}) : en);
+  const english = (): Record<string, string> => (surface() === "till" ? (read.value()?.till.en ?? {}) : en);
   const catalogue = () => (surface() === "till" ? (read.value()?.till[language()] ?? {}) : (CONSOLE[language()] ?? {}));
   const rows = createMemo(() =>
     rowsOf({
@@ -107,23 +192,9 @@ export function Wording() {
   const faulty = () =>
     [...staged()].some(([both, text]) => typeof text === "string" && textFault(text, english()[both.slice(both.indexOf(":") + 1)] ?? "") !== null);
 
-  const stage = (key: string, text: string | null | undefined) => {
-    const copy = new Map(staged());
-    if (text === undefined) copy.delete(stagedKey(language(), key));
-    else copy.set(stagedKey(language(), key), text);
-    setStaged(copy);
-  };
+  const stage = (key: string, text: string | null | undefined) => setStaged(restaged(staged(), stagedKey(language(), key), text));
 
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await work();
-    } catch (caught) {
-      toast.error(apiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const run = (work: () => Promise<void>) => whileBusy(setBusy, work);
 
   const apply = () =>
     run(async () => {
@@ -152,34 +223,19 @@ export function Wording() {
         <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
         <LanguagesCard reviewed={read.value()?.reviewed ?? []} busy={busy()} canWrite onMarkReviewed={(code) => void markReviewedNow(code)} />
         <Card title={t("wording.editTitle")}>
-          <div class="grid gap-3 md:grid-cols-2" data-testid="wording-editor">
-            <SelectField
-              label={t("wording.surface")}
-              value={surface()}
-              options={[
-                { value: "till", label: t("wording.surface.till") },
-                { value: "console", label: t("wording.surface.console") },
-              ]}
-              onChange={(value) => (setSurface(value as Surface), setStaged(new Map()))}
-            />
-            <SelectField
-              label={t("locale.label")}
-              value={language()}
-              options={LOCALES.map((code) => ({ value: code, label: localeName(code) }))}
-              onChange={setLanguage}
-            />
-            <Show when={surface() === "till"} fallback={<p class="text-sm text-ink-muted">{t("wording.consoleIsChain")}</p>}>
-              <SelectField
-                label={t("wording.place")}
-                value={at()}
-                options={[...(read.value()?.places ?? new Map<string, string>())].map(([value, label]) => ({ value, label }))}
-                onChange={(value) => (setPlace(value), setStaged(new Map()))}
-                hint={t("wording.placeHint")}
-              />
-            </Show>
-            <TextField label={t("wording.search")} value={query()} onInput={setQuery} placeholder={t("wording.searchHint")} />
-            <CheckboxField label={t("wording.onlyChanged")} checked={onlyChanged()} onChange={setOnlyChanged} />
-          </div>
+          <EditorFilters
+            surface={surface()}
+            onSurface={(value) => (setSurface(value), setStaged(new Map()))}
+            language={language()}
+            onLanguage={setLanguage}
+            place={at()}
+            places={read.value()?.places ?? new Map<string, string>()}
+            onPlace={(value) => (setPlace(value), setStaged(new Map()))}
+            query={query()}
+            onQuery={setQuery}
+            onlyChanged={onlyChanged()}
+            onOnlyChanged={setOnlyChanged}
+          />
           <WordingRows
             rows={rows()}
             limit={LIMIT}
@@ -188,17 +244,13 @@ export function Wording() {
             disabled={busy()}
             onStage={stage}
           />
-          <Show when={countTexts(next()) > MAX_TEXTS}>
-            <Banner tone="danger" message={t("wording.tooMany", { max: MAX_TEXTS })} />
-          </Show>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <Button onClick={() => void apply()} disabled={busy() || staged().size === 0 || faulty() || countTexts(next()) > MAX_TEXTS}>
-              {t("wording.apply", { count: staged().size })}
-            </Button>
-            <Button variant="ghost" onClick={() => setStaged(new Map())} disabled={busy() || staged().size === 0}>
-              {t("wording.discard")}
-            </Button>
-          </div>
+          <ApplyBar
+            count={staged().size}
+            tooMany={countTexts(next()) > MAX_TEXTS}
+            blocked={busy() || faulty()}
+            onApply={() => void apply()}
+            onDiscard={() => setStaged(new Map())}
+          />
         </Card>
       </RequireContext>
     </div>

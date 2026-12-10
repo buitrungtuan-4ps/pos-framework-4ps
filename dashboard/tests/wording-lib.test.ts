@@ -1,10 +1,9 @@
 // The wording editor's rules (ADR-0273), without a screen. Fake wording only.
 
-import { readFileSync } from "node:fs";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyWording, isAiDrafted, setLocale, t } from "../src/i18n";
+import rules from "../../packages/shared/i18n/wording-rules.json";
 import en from "../src/i18n/en.json";
 import {
   FIXED,
@@ -113,9 +112,6 @@ describe("the AI label", () => {
 
 describe("the shared rules", () => {
   it("are the ones the cloud checks", () => {
-    const rules = JSON.parse(
-      readFileSync(new URL("../../packages/shared/i18n/wording-rules.json", import.meta.url), "utf8"),
-    ) as { fixed: string[]; warned_words: string[] };
     expect([...FIXED]).toEqual(rules.fixed);
     expect([...WARNED_WORDS]).toEqual(rules.warned_words);
   });
