@@ -8,23 +8,35 @@ import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
+import ja from "./ja.json";
 import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
-export type Locale = "en" | "vi";
+export type Locale = "en" | "vi" | "ja";
 
-export const LOCALES: readonly Locale[] = ["en", "vi"];
+export const LOCALES: readonly Locale[] = ["en", "vi", "ja"];
 
-const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi };
+/**
+ * The languages whose catalogue an AI drafted (ADR-0273 decision 1, the register's `ai_drafted`):
+ * the locale switcher labels them as an AI translation until HQ marks them reviewed.
+ */
+export const AI_DRAFTED: readonly Locale[] = ["ja"];
+
+const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
 
 // A language's own name, shown in the switcher. An endonym is written in that language and is never
 // itself translated — "Tiếng Việt" reads the same whatever the active locale — so it lives here, not
 // in the message catalogues.
-const ENDONYMS: Record<Locale, string> = { en: "English", vi: "Tiếng Việt" };
+const ENDONYMS: Record<Locale, string> = { en: "English", vi: "Tiếng Việt", ja: "日本語" };
 
 /** The language's own name, for the locale switcher. */
 export function localeName(code: Locale): string {
   return ENDONYMS[code];
+}
+
+/** Whether `code`'s catalogue is an AI draft that must be labelled as one. */
+export function isAiDrafted(code: Locale): boolean {
+  return AI_DRAFTED.includes(code);
 }
 
 const LOCALE_KEY = "pos.dashboard.locale";
@@ -34,15 +46,18 @@ const LOCALE_KEY = "pos.dashboard.locale";
 function loadLocale(): Locale {
   try {
     const stored = localStorage.getItem(LOCALE_KEY);
-    if (stored === "en" || stored === "vi") {
-      return stored;
+    const known = LOCALES.find((code) => code === stored);
+    if (known !== undefined) {
+      return known;
     }
   } catch {
     // Private windows and blocked site-data throw on access; fall through to the browser hint.
   }
   try {
-    if (navigator.language.toLowerCase().startsWith("vi")) {
-      return "vi";
+    const primary = navigator.language.toLowerCase().split("-")[0];
+    const preferred = LOCALES.find((code) => code === primary);
+    if (preferred !== undefined) {
+      return preferred;
     }
   } catch {
     // No navigator (non-browser context): the en floor.

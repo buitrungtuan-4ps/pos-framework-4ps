@@ -3671,6 +3671,8 @@
   "hub.integrationsCount": "{ok}/{of} hoạt động tốt",
   "hub.integrationsNone": "Chưa có kết nối nào",
   "hub.integrationsLink": "Mở màn Tích hợp",
+  "language.ai_draft": "Bản dịch AI — có thể sửa trong console",
+  "language.ai_draft_short": "Bản dịch AI",
   "layout.dragHint": "Kéo một nút vào ô để đặt hoặc đổi chỗ. Bằng bàn phím: chọn một nút trên lưới rồi dùng phím mũi tên để di chuyển, phím Delete để đưa ra khỏi lưới.",
   "layout.tray": "Nút chưa đặt trên lưới",
   "layout.trayEmpty": "Mọi nút đều đã ở trên lưới. Kéo một nút vào đây để đưa ra khỏi lưới.",

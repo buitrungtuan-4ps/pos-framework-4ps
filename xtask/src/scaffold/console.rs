@@ -622,12 +622,17 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("root");
+        // The repository's own catalogues, which hold every supported language's.
+        let mut every_title = spec();
+        every_title
+            .titles
+            .insert("ja".to_owned(), "棚卸し".to_owned());
         let entry = |flags: &[(&str, &str)]| {
             let flags: BTreeMap<String, String> = flags
                 .iter()
                 .map(|(flag, value)| ((*flag).to_owned(), (*value).to_owned()))
                 .collect();
-            super::plan_from_args(root, &spec(), flags)
+            super::plan_from_args(root, &every_title, flags)
                 .map(|planned| {
                     planned
                         .edits

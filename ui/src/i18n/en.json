@@ -711,7 +711,6 @@
   "status.cloud_offline": "Offline — selling normally",
   "status.connected": "Store connected",
   "status.connecting": "Connecting…",
-  "status.english": "English",
   "status.language": "Language",
   "status.no_shift": "No shift open",
   "status.outbox_elevated": "The cloud has not had this store's sales for days — check the internet",
@@ -723,7 +722,6 @@
   "status.shift_open": "Shift open",
   "status.theme_dark": "Dark theme",
   "status.theme_light": "Light theme",
-  "status.vietnamese": "Tiếng Việt",
   "table.awaiting": "Awaiting payment",
   "table.cleaning": "Needs cleaning",
   "table.free": "Free",
@@ -851,5 +849,7 @@
   "card.confirm_approved": "Confirm with the manager",
   "confirm.price_differs": "The app's price differs from the menu. Check the order before accepting.",
   "counter.price_differs": "App price differs from the menu",
-  "data.name.wording": "Wording corrections"
+  "data.name.wording": "Wording corrections",
+  "language.ai_draft": "AI translation — correctable in the console",
+  "language.ai_draft_short": "AI translation"
 }
