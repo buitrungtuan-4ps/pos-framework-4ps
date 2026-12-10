@@ -54,7 +54,10 @@ pub(super) async fn package_write_refusal<P: PackageStore>(
     }
     if setting_key == package_pin::CHOSEN_KEY {
         return Some(setting_refusal_response(
-            &SettingRefusal::WrittenThroughItsRoute(setting_key.to_owned()),
+            &SettingRefusal::WrittenThroughItsRoute {
+                setting_key: setting_key.to_owned(),
+                route: "PUT /admin/stores/{store_id}/package/choice",
+            },
         ));
     }
     let ids: Vec<&str> = match value {

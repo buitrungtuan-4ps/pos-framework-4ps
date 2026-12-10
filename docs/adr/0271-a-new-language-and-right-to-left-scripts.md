@@ -1,6 +1,6 @@
 # ADR-0271 — A new language, and right-to-left scripts
 
-**Status** Accepted 2026-12-09 under the owner's approval of UX Phase 4 · **Owner** @maintainers-architecture ·
+**Status** Accepted 2026-12-09 under the owner's approval of UX Phase 4; superseded in part by [ADR-0273](0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md) (decision 1: a language may ship AI-drafted, disclosed, and HQ corrects its wording from the console) · **Owner** @maintainers-architecture ·
 **Date** 2026-12-09 · UX Phase 4 ("Sẵn sàng đa quốc gia") · Extends
 [ADR-0020](0020-i18n-runtime.md) · Relates to [ADR-0074](0074-localization-and-tax.md),
 [ADR-0105](0105-a-country-pack-is-values.md)

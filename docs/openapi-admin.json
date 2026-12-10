@@ -21532,7 +21532,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true, or a tenant-scope value names another tenant",
+            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true, a tenant-scope value names another tenant, or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, permissions.enforced)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21655,7 +21655,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID or the scope is not a scope",
+            "description": "An id is not a ULID, the scope is not a scope, or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25156,6 +25156,212 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/stores/{store_id}/permissions/enforce": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "`POST /admin/stores/{store_id}/permissions/enforce` — the store checks each person's own\npermissions from now on, once nobody on its roster would be stuck (ADR-0272 decision 4).",
+        "operationId": "admin_enforce_permissions",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionsSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`permissions.enforced` is `true` at the store's own scope and the store is republished, with the same outcome as a settings write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoresPublished_SettingPublishResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id or tenant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PERMISSIONS_NOT_READY: the store's permissions readiness is not ready (somebody holds no role, an everyday act is held by no role, or an act held with approval has nobody to approve it). Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the settings store, the registry, the store groups or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
+    "/admin/stores/{store_id}/permissions/pause": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "`POST /admin/stores/{store_id}/permissions/pause` — the recorded way back for a store that\nturned out not ready: it decides with the store-wide set again until it is moved once more\n(ADR-0272 decision 6).",
+        "operationId": "admin_pause_permissions",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionsSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`permissions.enforced` is `false` at the store's own scope and the store is republished, with the same outcome as a settings write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoresPublished_SettingPublishResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id or tenant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The settings store, the registry, the store groups or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
     "/admin/stores/{store_id}/permissions/readiness": {
       "get": {
         "tags": [
@@ -25186,7 +25392,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`store_id`; `enforced`, what the store runs for `permissions.enforced`, with `enforced_scope` and `enforced_scope_id` naming the value's level, both absent for the default; `roles`, one per active role an active person holds at the store through any assignment that reaches it, by name, each with `role_template_id`, `name`, `people` (how many hold it, each once) and `missing` — every permission a store decides that the role grants neither directly nor with approval, as `id`, `group` and `risk`, low risk first and catalogue order within a level; and `people_without_role`, how many people at the store hold no active role there. No person is named",
+            "description": "`store_id`; `enforced`, what the store runs for `permissions.enforced`, with `enforced_scope` and `enforced_scope_id` naming the value's level, both absent for the default; `roles`, one per active role an active person holds at the store through any assignment that reaches it, by name, each with `role_template_id`, `name`, `people` (how many hold it, each once) and `missing` — every permission a store decides that the role grants neither directly nor with approval, as `id`, `group` and `risk`, low risk first and catalogue order within a level; and `people_without_role`, how many people at the store hold no active role there; `uncovered`, each everyday permission no role at the store grants; `without_approver`, each permission held there only with approval that no role there grants directly; and `ready`, whether the store may move to enforcing (a role is held, nobody lacks one, both lists are empty; ADR-0272). No person is named",
             "content": {
               "application/json": {
                 "schema": {
@@ -35081,7 +35287,10 @@
           "store_id",
           "enforced",
           "roles",
-          "people_without_role"
+          "people_without_role",
+          "uncovered",
+          "without_approver",
+          "ready"
         ],
         "properties": {
           "enforced": {
@@ -35100,6 +35309,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether the store may move to enforcing: nobody on its roster would be stuck."
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -35108,6 +35321,33 @@
           },
           "store_id": {
             "type": "string"
+          },
+          "uncovered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPermission"
+            },
+            "description": "Each everyday permission no role at the store grants (ADR-0272 decision 3)."
+          },
+          "without_approver": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPermission"
+            },
+            "description": "Each permission held there only with approval that no role there grants directly."
+          }
+        }
+      },
+      "PermissionsSwitchRequest": {
+        "type": "object",
+        "description": "The tenant a switch write is for.",
+        "required": [
+          "tenant_id"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "description": "The store's tenant (a 26-character ULID)."
           }
         }
       },

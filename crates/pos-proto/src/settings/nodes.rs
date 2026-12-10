@@ -325,11 +325,15 @@ pub(super) fn permission_settings() -> Vec<Setting> {
         scopes: STORE_WIDE,
         since: NEXT_RELEASE,
         confirm: None,
-        summary: "A security setting: whether the till decides every act with the signed-in \
-                      person's own permissions. What they hold directly they do alone, what they \
-                      hold with approval needs the PIN of someone who holds it directly, and \
-                      anything else is refused. Off, every act works as before. Set each role up \
-                      before turning it on.",
+        // Deprecated by ADR-0272: kept so a stored value and an older edge still read it, and
+        // written only through the enforce and pause routes, never as a plain setting.
+        summary: "A security setting, deprecated: whether the till decides every act with the \
+                      signed-in person's own permissions. What they hold directly they do alone, \
+                      what they hold with approval needs the PIN of someone who holds it \
+                      directly, and anything else is refused. Off, every act works as before. It \
+                      is not written as a setting: a store moves to it with `POST \
+                      /admin/stores/{store_id}/permissions/enforce` once its permissions readiness \
+                      is ready, and `…/pause` is the recorded way back (ADR-0272).",
     }]
 }
 
