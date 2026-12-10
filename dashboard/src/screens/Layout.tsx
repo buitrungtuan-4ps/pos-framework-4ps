@@ -4,12 +4,16 @@
 // these into the `layout` config node alongside the priced `menu` node — moving a button reprices
 // nothing. `pos-core` never reads any of this; only the POS / tablet / QR UI does.
 //
-// F3 turns the hand-typed integer grid into a visual editor: per channel, positioned buttons render
-// on a device-shaped grid preview (with a client-side collision check on shared cells), flowing
-// buttons reorder through the kit's `ReorderList`, and a channel's buttons can be copied to another
-// channel. The display taxonomy moves onto kit `DataTable`s + `Drawer`s like the rest of F3.
+// UX Phase 5 (ux-hq #14) puts it inside Thực đơn as the **Màn hình bán** tab (`?tab=layout`; the
+// old `/layout` address redirects there) with no publish of its own: it goes to stores with the menu,
+// through the Áp dụng bar. Buttons are placed by dragging them on the grid, or with the arrow keys
+// (`layout/LayoutGrid.tsx`), never by typing a column and a row; flowing buttons reorder through the
+// kit's `ReorderList`, and a channel's buttons can be copied to another channel. A channel with no
+// buttons is offered a default made from the item groups (`layout/DefaultLayoutOffer.tsx`), written
+// as authoring and applied like anything else. The layout's own groups are called screen tabs
+// ("Thẻ màn hình bán") so they are not mistaken for the item groups ("Nhóm món").
 
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { ETag } from "../api/types";
@@ -38,13 +42,12 @@ import {
 import { toast } from "../components/Toast";
 import { errorMessage, isStale, StatusCell } from "./catalog/shared";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
+import { type Cell, LayoutGrid } from "./layout/LayoutGrid";
+import { DefaultLayoutOffer } from "./layout/DefaultLayoutOffer";
 import type { DisplayCategory, DisplaySubcategory, LayoutButton } from "../api/schemas";
 
-// Cap the rendered grid extent so a stray large column/row never blows up the preview; buttons beyond
-// it still appear in the flowing list and are editable.
-const MAX_GRID = 20;
-
-export function Layout() {
+/** The Màn hình bán editor; `embedded` inside the Thực đơn tabs, which own the header and context. */
+export function Layout(props: { embedded?: boolean } = {}) {
   // The four reads as one state. A button names an item and a sub-category names its parent, so a
   // grid drawn from a half-arrived set renders ULIDs where names belong.
   const layout = createAdminResource(
@@ -76,8 +79,8 @@ export function Layout() {
   const [buttonCategory, setButtonCategory] = createSignal("");
   const [buttonSubcategory, setButtonSubcategory] = createSignal("");
   const [buttonLabel, setButtonLabel] = createSignal("");
-  const [buttonColumn, setButtonColumn] = createSignal("");
-  const [buttonRow, setButtonRow] = createSignal("");
+  // Where the edited button sits; the drawer keeps it, and the grid is where it moves.
+  const [buttonPosition, setButtonPosition] = createSignal<Cell>(null);
   const [buttonSort, setButtonSort] = createSignal(0);
   const [pendingRemove, setPendingRemove] = createSignal<LayoutButton | null>(null);
 
@@ -164,51 +167,6 @@ export function Layout() {
     return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([key]) => key));
   });
 
-  const gridExtent = createMemo(() => {
-    let cols = 1;
-    let rows = 1;
-    for (const button of positionedButtons()) {
-      if (button.position) {
-        cols = Math.max(cols, button.position.column + 1);
-        rows = Math.max(rows, button.position.row + 1);
-      }
-    }
-    return { cols: Math.min(MAX_GRID, cols), rows: Math.min(MAX_GRID, rows) };
-  });
-
-  // A reactive rows×cols grid of the buttons at each cell — usually one, more than one on a collision.
-  // Derived (not index-mapped) so it recomputes whenever the buttons change, and so a colliding button
-  // is shown stacked rather than hidden behind the cell's first occupant.
-  // Optimization: Pre-group buttons into a cell Map in O(N) time instead of filtering the array in
-  // nested loops O(R * C * N). Reduces operations from O(R * C * N) to O(N + R * C) (~44x speedup for 20x20 grid).
-  const grid = createMemo((): LayoutButton[][][] => {
-    const { cols, rows } = gridExtent();
-    const positioned = positionedButtons();
-
-    const cellMap = new Map<string, LayoutButton[]>();
-    for (const button of positioned) {
-      if (button.position) {
-        const key = cellKey(button.position.column, button.position.row);
-        const cell = cellMap.get(key);
-        if (cell) {
-          cell.push(button);
-        } else {
-          cellMap.set(key, [button]);
-        }
-      }
-    }
-
-    const out: LayoutButton[][][] = [];
-    for (let row = 0; row < rows; row += 1) {
-      const cells: LayoutButton[][] = [];
-      for (let column = 0; column < cols; column += 1) {
-        cells.push(cellMap.get(cellKey(column, row)) ?? []);
-      }
-      out.push(cells);
-    }
-    return out;
-  });
-
   // --- button editor ---
 
   const openAddButton = () => {
@@ -217,8 +175,7 @@ export function Layout() {
     setButtonCategory("");
     setButtonSubcategory("");
     setButtonLabel("");
-    setButtonColumn("");
-    setButtonRow("");
+    setButtonPosition(null);
     setButtonSort(channelButtons().length);
     setButtonOpen(true);
   };
@@ -229,8 +186,7 @@ export function Layout() {
     setButtonCategory(button.display_category_id);
     setButtonSubcategory(button.display_subcategory_id ?? "");
     setButtonLabel(button.label);
-    setButtonColumn(button.position ? String(button.position.column) : "");
-    setButtonRow(button.position ? String(button.position.row) : "");
+    setButtonPosition(button.position ?? null);
     setButtonSort(button.sort);
     setButtonOpen(true);
   };
@@ -249,27 +205,12 @@ export function Layout() {
       toast.error(t("layout.labelRequired"));
       return;
     }
-    // A grid slot needs both column and row, or neither (a flowing button).
-    const rawColumn = buttonColumn().trim();
-    const rawRow = buttonRow().trim();
-    let gridColumn: number | null = null;
-    let gridRow: number | null = null;
-    if (rawColumn || rawRow) {
-      const column = Number(rawColumn);
-      const row = Number(rawRow);
-      if (!Number.isInteger(column) || column < 0 || !Number.isInteger(row) || row < 0) {
-        toast.error(t("layout.gridInvalid"));
-        return;
-      }
-      gridColumn = column;
-      gridRow = row;
-    }
     const fields = {
       displayCategoryId: buttonCategory(),
       displaySubcategoryId: buttonSubcategory() || null,
       label,
-      gridColumn,
-      gridRow,
+      gridColumn: buttonPosition()?.column ?? null,
+      gridRow: buttonPosition()?.row ?? null,
       sort: buttonSort(),
     };
     setBusy(true);
@@ -306,6 +247,33 @@ export function Layout() {
       await reloadButtons();
     } catch (caught) {
       toast.error(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Move a button on the grid (or off it), swapping with the one that held the cell. Each write is
+  // conditional on the version the button was read at (ADR-0095).
+  const moveButton = async (button: LayoutButton, to: Cell, displaced: LayoutButton | null) => {
+    const place = (moved: LayoutButton, cell: Cell) =>
+      api.updateLayoutButton(tenantId(), channel(), moved.menu_item_id, moved.etag, {
+        displayCategoryId: moved.display_category_id,
+        displaySubcategoryId: moved.display_subcategory_id,
+        label: moved.label,
+        gridColumn: cell?.column ?? null,
+        gridRow: cell?.row ?? null,
+        sort: moved.sort,
+      });
+    setBusy(true);
+    try {
+      if (displaced) {
+        await place(displaced, button.position ?? null);
+      }
+      await place(button, to);
+      await reloadButtons();
+    } catch (caught) {
+      toast.error(errorMessage(caught));
+      await reloadButtons();
     } finally {
       setBusy(false);
     }
@@ -598,7 +566,9 @@ export function Layout() {
 
   return (
     <div>
-      <PageHeader title={t("layout.title")} description={t("layout.description")} />
+      <Show when={!props.embedded}>
+        <PageHeader title={t("layout.title")} description={t("layout.description")} />
+      </Show>
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
           {/* A refusal is its own state, not an empty grid (D5). */}
@@ -662,56 +632,22 @@ export function Layout() {
                   </Button>
                 </div>
 
-                {/* Device-shaped grid preview of the positioned buttons. */}
+                <Show when={channelButtons().length === 0}>
+                  <DefaultLayoutOffer
+                    tenant={tenantId()}
+                    channel={channel()}
+                    displayCategories={categories() ?? []}
+                    onWritten={() => void reloadButtons()}
+                  />
+                </Show>
                 <div>
                   <h3 class="mb-2 text-base font-semibold text-ink">{t("layout.gridPreview")}</h3>
-                  <Show
-                    when={positionedButtons().length > 0}
-                    fallback={<p class="text-sm text-ink-muted">{t("layout.gridEmpty")}</p>}
-                  >
-                    <div class="w-fit max-w-full overflow-x-auto rounded-token border-4 border-line bg-surface-raised p-3">
-                      <div
-                        class="grid gap-2"
-                        style={{
-                          "grid-template-columns": `repeat(${gridExtent().cols}, minmax(4rem, 1fr))`,
-                        }}
-                      >
-                        <For each={grid()}>
-                          {(rowCells) => (
-                            <For each={rowCells}>
-                              {(cell) => (
-                                <Show
-                                  when={cell.length > 0}
-                                  fallback={
-                                    <div class="min-h-touch rounded-token border border-dashed border-line" />
-                                  }
-                                >
-                                  <div
-                                    class={`flex min-h-touch flex-col gap-1 rounded-token border p-1 ${
-                                      cell.length > 1 ? "border-danger" : "border-accent"
-                                    }`}
-                                  >
-                                    <For each={cell}>
-                                      {(button) => (
-                                        <button
-                                          type="button"
-                                          disabled={busy()}
-                                          class="rounded-token px-1 text-left text-sm text-ink hover:underline"
-                                          onClick={() => openEditButton(button)}
-                                        >
-                                          {button.label}
-                                        </button>
-                                      )}
-                                    </For>
-                                  </div>
-                                </Show>
-                              )}
-                            </For>
-                          )}
-                        </For>
-                      </div>
-                    </div>
-                  </Show>
+                  <LayoutGrid
+                    buttons={channelButtons()}
+                    busy={busy()}
+                    onEdit={openEditButton}
+                    onMove={(button, to, displaced) => void moveButton(button, to, displaced)}
+                  />
                 </div>
 
                 {/* Flowing buttons (no grid slot) — ordered by the kit's ReorderList. */}
@@ -932,21 +868,6 @@ export function Layout() {
               placeholder={t("layout.noSubcategory")}
               disabled={!buttonCategory()}
             />
-            <p class="text-xs text-ink-muted">{t("layout.gridHint")}</p>
-            <div class="grid grid-cols-2 gap-3">
-              <TextField
-                label={t("layout.gridColumn")}
-                type="number"
-                value={buttonColumn()}
-                onInput={setButtonColumn}
-              />
-              <TextField
-                label={t("layout.gridRow")}
-                type="number"
-                value={buttonRow()}
-                onInput={setButtonRow}
-              />
-            </div>
           </div>
         </Drawer>
 
