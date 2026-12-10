@@ -42,6 +42,7 @@ buttons do different things. A catalogue change keeps the key and changes the va
 | Take an order away | **Take-away** | **Mang về** (never "Mang đi") | **テイクアウト** | — |
 | Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | **キャンセル**, **取消** | — |
 | X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | **店内飲食 / テイクアウト / デリバリー別の合計** | not "base kind", "(all)", "loại gốc" or "(gộp)" |
+| A group of buttons on the till's sale screen | **Screen tab**, **Sub-tab** | **Thẻ màn hình bán**, **Thẻ con** (never "Nhóm hiển thị") | **販売画面のタブ**, **サブタブ** | an item group of the catalogue, *Item group* / "Nhóm món" / 商品グループ |
 
 The Japanese catalogues use the words of a Japanese restaurant till: お会計 (take payment), 伝票 (a
 bill or check), 厨房 (kitchen), 取消 (void), レジ (a till), ドロワー (a cash drawer), 釣り銭準備金 (a
