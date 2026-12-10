@@ -331,7 +331,7 @@ export function StoreGroups() {
                       {t("storeGroups.editMembers")}
                     </Button>
                     <a
-                      class="min-h-touch inline-flex items-center rounded-token px-3 text-sm text-ink hover:bg-surface-sunken"
+                      class="min-h-touch inline-flex items-center rounded-token px-3 text-sm text-ink transition-colors hover:bg-surface-sunken"
                       href={`${screenHref("releases", tenantId(), "")}?${RELEASE_GROUP_PARAM}=${encodeURIComponent(row.group_id)}`}
                     >
                       {t("storeGroups.pushInRelease")}
