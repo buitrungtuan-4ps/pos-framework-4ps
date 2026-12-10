@@ -53,11 +53,14 @@ const CONSOLE_EN: &str = include_str!("../../../dashboard/src/i18n/en.json");
 /// The console's Vietnamese language pack.
 const CONSOLE_VI: &str = include_str!("../../../dashboard/src/i18n/vi.json");
 
+/// The console's Japanese language pack, AI-drafted (ADR-0273).
+const CONSOLE_JA: &str = include_str!("../../../dashboard/src/i18n/ja.json");
+
 /// The packs by language, parsed once. A pack that does not parse reads as empty, which falls
 /// through to English and then to the role's token; the tests prove neither is reached.
 static CONSOLE_PACKS: LazyLock<BTreeMap<&'static str, BTreeMap<String, String>>> =
     LazyLock::new(|| {
-        [("en", CONSOLE_EN), ("vi", CONSOLE_VI)]
+        [("en", CONSOLE_EN), ("vi", CONSOLE_VI), ("ja", CONSOLE_JA)]
             .into_iter()
             .map(|(language, pack)| (language, serde_json::from_str(pack).unwrap_or_default()))
             .collect()
@@ -288,7 +291,9 @@ mod tests {
         assert_eq!(starting_role_name(Role::Cashier, Some("vi-VN")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some(" VI ")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some("en")), english);
-        assert_eq!(starting_role_name(Role::Cashier, Some("ja")), english);
+        let japanese = starting_role_name(Role::Cashier, Some("ja"));
+        assert_ne!(japanese, english, "the Japanese pack names it differently");
+        assert_eq!(starting_role_name(Role::Cashier, Some("ko")), english);
         assert_eq!(starting_role_name(Role::Cashier, Some("")), english);
     }
 

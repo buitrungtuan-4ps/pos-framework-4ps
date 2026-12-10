@@ -8,14 +8,49 @@ import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
+import ja from "./ja.json";
 import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
-export type Locale = "en" | "vi";
+export type Locale = "en" | "vi" | "ja";
 
-export const LOCALES: readonly Locale[] = ["en", "vi"];
+export const LOCALES: readonly Locale[] = ["en", "vi", "ja"];
 
-const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi };
+/**
+ * The languages whose catalogue an AI drafted (ADR-0273 decision 1, the register's `ai_drafted`):
+ * the language button labels them as an AI translation until HQ marks them reviewed.
+ */
+export const AI_DRAFTED: readonly Locale[] = ["ja"];
+
+const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
+
+// A language's own name, on the language button. An endonym reads the same whatever the active
+// language, so it lives here, not in the catalogues.
+const ENDONYMS: Record<Locale, string> = { en: "English", vi: "Tiếng Việt", ja: "日本語" };
+
+/** The language's own name. */
+export function localeName(code: Locale): string {
+  return ENDONYMS[code];
+}
+
+/** The language the language button switches to from `code`: the next one, in the register's order. */
+export function nextLocale(code: Locale): Locale {
+  return LOCALES[(LOCALES.indexOf(code) + 1) % LOCALES.length] ?? "en";
+}
+
+/** Whether `code`'s catalogue is an AI draft that must be labelled as one. */
+export function isAiDrafted(code: Locale): boolean {
+  return AI_DRAFTED.includes(code);
+}
+
+// The tag a date or a time is written with: the language with the region whose conventions the
+// till's screens were laid out for (a 24-hour clock, the day before the month in English).
+const TAGS: Record<Locale, string> = { en: "en-GB", vi: "vi-VN", ja: "ja-JP" };
+
+/** The BCP 47 tag `Intl` formats dates and times with for the active language. */
+export function localeTag(): string {
+  return TAGS[locale()];
+}
 
 // The language this device's operator chose, kept across reloads (F10). Until it was kept, every
 // reload, every tablet that woke and every till that restarted came back in English, and a

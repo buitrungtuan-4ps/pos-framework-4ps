@@ -1,6 +1,6 @@
 # UI languages
 
-**Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-10-21
+**Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-12-10
 
 Which languages the till (`ui/`) and the console (`dashboard/`) speak, how a language is added, and
 what a person sees when a message is missing. The runtime is
@@ -9,14 +9,24 @@ what a person sees when a message is missing. The runtime is
 ## The register
 
 [`packages/shared/i18n/languages.json`](../packages/shared/i18n/languages.json) lists the supported
-languages: today `en` and `vi`. A language is listed only when **both** front ends ship a complete
-catalogue for it, `src/i18n/<language>.json`, reviewed by a native speaker. A machine translation is
-never shipped as a product string: it can be a draft for that reviewer, kept outside the repository.
+languages: today `en`, `vi` and `ja`. A language is listed only when **both** front ends ship a
+complete catalogue for it, `src/i18n/<language>.json`.
+
+A catalogue may be drafted by an AI ([ADR-0273](adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md),
+which supersedes ADR-0271 decision 1). Such a language is also listed in the register's
+`ai_drafted`, today `ja`, and in `AI_DRAFTED` in each front end's `src/i18n/index.ts`. Both language
+pickers label it as one, "AI translation — correctable in the console" (`language.ai_draft`): the
+console's account menu beside the language and on its option, the till's status bar beside the
+language button while it is shown. The label stays until HQ marks the language reviewed for its
+chain, or a reviewed catalogue lands and the language leaves `ai_drafted`. No model is named in the
+repository. HQ corrects any wording from the console as published configuration (the `wording`
+node in [`configuration.md`](configuration.md)); the catalogue stays the floor under a correction.
 
 `cargo xtask i18n`, in `just preflight`, holds the register to the code. For each front end it fails
 when a supported language has no catalogue, when a catalogue ships for a language the register does
 not list, when `LOCALES` in `src/i18n/index.ts` is not the register, and when a catalogue lacks a key
-`en.json` has or carries one it does not. In the console it also fails when a supported catalogue
+`en.json` has or carries one it does not, and when `AI_DRAFTED` is not the register's `ai_drafted` (or
+`ai_drafted` names a language the register does not support). In the console it also fails when a supported catalogue
 lacks a setting's words: the title and help of every key in
 [`snapshots/settings.txt`](snapshots/settings.txt), the label of every token value, and the notice of
 every value that needs a recorded confirmation. Without them the Settings screen shows the raw key.
@@ -26,13 +36,18 @@ every value that needs a recorded confirmation. Without them the Settings screen
 One act has one word in every screen of both front ends, so an operator never wonders whether two
 buttons do different things. A catalogue change keeps the key and changes the value.
 
-| Act | `en` | `vi` | Not to be confused with |
-|---|---|---|---|
-| Send configuration to stores | **Publish** | **Áp dụng** (never "Phát hành", "Xuất bản" or "Công bố") | a scheduled bundle, *Release* / "đợt phát hành"; a software build, "bản phát hành"; issuing an e-invoice, "phát hành hóa đơn" |
-| Take an order away | **Take-away** | **Mang về** (never "Mang đi") | — |
-| Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | — |
-| X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | not "base kind", "(all)", "loại gốc" or "(gộp)" |
-| A group of buttons on the till's sale screen | **Screen tab**, **Sub-tab** | **Thẻ màn hình bán**, **Thẻ con** (never "Nhóm hiển thị") | an item group of the catalogue, *Item group* / "Nhóm món" |
+| Act | `en` | `vi` | `ja` (AI-drafted) | Not to be confused with |
+|---|---|---|---|---|
+| Send configuration to stores | **Publish** | **Áp dụng** (never "Phát hành", "Xuất bản" or "Công bố") | **適用** | a scheduled bundle, *Release* / "đợt phát hành" / リリース; a software build, "bản phát hành"; issuing an e-invoice, "phát hành hóa đơn" / 発行 |
+| Take an order away | **Take-away** | **Mang về** (never "Mang đi") | **テイクアウト** | — |
+| Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | **キャンセル**, **取消** | — |
+| X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | **店内飲食 / テイクアウト / デリバリー別の合計** | not "base kind", "(all)", "loại gốc" or "(gộp)" |
+| A group of buttons on the till's sale screen | **Screen tab**, **Sub-tab** | **Thẻ màn hình bán**, **Thẻ con** (never "Nhóm hiển thị") | **販売画面のタブ**, **サブタブ** | an item group of the catalogue, *Item group* / "Nhóm món" / 商品グループ |
+
+The Japanese catalogues use the words of a Japanese restaurant till: お会計 (take payment), 伝票 (a
+bill or check), 厨房 (kitchen), 取消 (void), レジ (a till), ドロワー (a cash drawer), 釣り銭準備金 (a
+float), and the JP pack's 登録番号 and 適格請求書 for the seller's registration and the qualified
+invoice.
 
 `dashboard/tests/publish-verb.test.ts` and `ui/unit/publish-verb.test.ts` hold these rows for each catalogue.
 
@@ -43,13 +58,13 @@ Each country module names its default language (`default_language` in `countries
 | Country module | Declares | In the register |
 |---|---|---|
 | `vn` | `vi` | yes |
-| `jp` | `ja` | not yet |
+| `jp` | `ja` | yes (AI-drafted) |
 | `in` | `en` (an Indian tax invoice is written in English; a store serving guests in another language publishes it as its display language) | yes |
 | `zz` (the template) | `en` | yes |
 
 `cargo xtask i18n` names each declared language the register does not list as *declared by a
 country, not yet supported*. That is a report, not a failure: the language enters the register only
-with its complete, reviewed catalogues.
+with its complete catalogues.
 
 ## The menu's own names
 
@@ -66,19 +81,19 @@ list names its items the same way. A receipt follows its own language rule (`pri
 - **A key a catalogue lacks** falls back to the English message for that key, never to a blank or the
   raw key (`messageIn` in each front end's `src/i18n/index.ts`; `dashboard/tests/i18n-fallback.test.ts`).
   A supported catalogue lacks none, which `cargo xtask i18n` and each build's `i18n:parity` hold.
-- **A language the front end has no catalogue for**, such as a store whose display language is `ja`
-  today, leaves the device in the language it already shows: English, unless its operator chose
+- **A language the front end has no catalogue for**, such as a store whose display language is `ko`,
+  leaves the device in the language it already shows: English, unless its operator chose
   another (`adoptStoreLanguage` in `ui/src/i18n/index.ts`).
 - **A key the server names at run time** that this front end does not ship yet (`tFromServer`) shows
   its fallback, usually the key or token itself.
 
 ## Right to left, and what a language needs before it ships
 
-[ADR-0271](adr/0271-a-new-language-and-right-to-left-scripts.md) sets the plan for Japanese, Arabic
-and any other language:
+[ADR-0271](adr/0271-a-new-language-and-right-to-left-scripts.md) sets the plan for any other
+language; its decision 1 is superseded by ADR-0273:
 
-- **Ready means reviewed.** A language enters the register only with both catalogues complete and
-  reviewed by a native speaker. No machine-translated or stub catalogue is listed or offered.
+- **Ready means complete.** A language enters the register only with both catalogues complete. No stub
+  catalogue is listed or offered; an AI-drafted one is, labelled as above.
 - **Direction follows the locale.** Each front end sets `<html dir>` beside `lang`, from
   `directionOf` in its `src/i18n/index.ts`: `rtl` for a language written right to left (the
   browser's `Intl.Locale` answer, else Arabic, Hebrew, Persian and Urdu), `ltr` for the rest. Every
@@ -89,7 +104,9 @@ and any other language:
   `dashboard/tests/logical-direction.test.ts` count the physical classes left in each front end and
   fail when the count rises; the shared components and the till's status bar are already logical.
 - **Numbers, dates and money** go through the store's pack and `Intl`, never a format a language
-  carries: digits stay Latin, the currency's symbol and position come from the pack.
+  carries: digits stay Latin, the currency's symbol and position come from the pack (¥ and no minor
+  unit for the JP pack). The console formats with the language's tag; the till writes a time with
+  `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
   order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
   delivery, X/Z, product mix), which hold most of the physical classes left.
@@ -97,8 +114,9 @@ and any other language:
 ## Adding a language
 
 1. Both catalogues, `ui/src/i18n/<language>.json` and `dashboard/src/i18n/<language>.json`, with every
-   key `en.json` has, the settings' words among them, written or reviewed by a native speaker.
-2. The language in each front end's `index.ts`: its import, `Locale`, `LOCALES`, `CATALOGUES` and its
-   endonym.
-3. The language in the register.
+   key `en.json` has, the settings' words among them.
+2. The language in each front end's `index.ts`: its import, `Locale`, `LOCALES`, `CATALOGUES`, its
+   endonym and, in the till, its `localeTag`.
+3. The language in the register; if an AI drafted the catalogues, in `ai_drafted` and `AI_DRAFTED`
+   too, so the pickers label it.
 4. A `changes/` file.

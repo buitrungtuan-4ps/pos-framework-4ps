@@ -711,7 +711,6 @@
   "status.cloud_offline": "Mất kết nối máy chủ trung tâm — vẫn bán bình thường",
   "status.connected": "Đã kết nối cửa hàng",
   "status.connecting": "Đang kết nối…",
-  "status.english": "English",
   "status.language": "Ngôn ngữ",
   "status.no_shift": "Chưa mở ca",
   "status.outbox_elevated": "Máy chủ trung tâm chưa nhận doanh số của cửa hàng nhiều ngày — hãy kiểm tra internet",
@@ -723,7 +722,6 @@
   "status.shift_open": "Đang mở ca",
   "status.theme_dark": "Giao diện tối",
   "status.theme_light": "Giao diện sáng",
-  "status.vietnamese": "Tiếng Việt",
   "table.awaiting": "Chờ thanh toán",
   "table.cleaning": "Cần dọn",
   "table.free": "Trống",
@@ -850,5 +848,7 @@
   "card.approver_pin": "Mã PIN của quản lý",
   "card.confirm_approved": "Xác nhận cùng quản lý",
   "confirm.price_differs": "Giá trên app khác giá thực đơn. Kiểm tra đơn trước khi nhận.",
-  "counter.price_differs": "Giá app khác thực đơn"
+  "counter.price_differs": "Giá app khác thực đơn",
+  "language.ai_draft": "Bản dịch AI — có thể sửa trong console",
+  "language.ai_draft_short": "Bản dịch AI"
 }

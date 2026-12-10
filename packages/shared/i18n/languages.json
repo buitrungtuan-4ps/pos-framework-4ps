@@ -1,4 +1,5 @@
 {
-  "$comment": "The UI languages the till (ui/) and the console (dashboard/) support. A language is listed here only when both front ends ship a complete catalogue for it, reviewed by a native speaker: never a machine translation. `cargo xtask i18n` holds each front end's catalogues and LOCALES to this list, and names a language a country module declares that is not listed as declared, not yet supported. A missing message falls back to `en`. See docs/languages.md.",
-  "supported": ["en", "vi"]
+  "$comment": "The UI languages the till (ui/) and the console (dashboard/) support. A language is listed here only when both front ends ship a complete catalogue for it. `ai_drafted` lists the supported languages whose catalogue an AI drafted: both language pickers label them as an AI translation, correctable in the console, until HQ marks them reviewed for its chain or a reviewed catalogue lands and the language leaves this list (ADR-0273). `cargo xtask i18n` holds each front end's catalogues, LOCALES and AI_DRAFTED to this file, and names a language a country module declares that is not listed as declared, not yet supported. A missing message falls back to `en`. See docs/languages.md.",
+  "supported": ["en", "vi", "ja"],
+  "ai_drafted": ["ja"]
 }

@@ -3,7 +3,7 @@ import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
-import { type MessageKey, locale, setLocale, t } from "../i18n";
+import { type MessageKey, isAiDrafted, locale, localeName, nextLocale, setLocale, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
@@ -168,6 +168,32 @@ export function navDestinations(): readonly { href: string; key: MessageKey }[] 
   return NAV.filter((item) => item.needs === undefined || item.needs());
 }
 
+// The language button: it names the language it switches to, in that language, and beside an
+// AI-drafted language while it is shown says so (ADR-0273 decision 1).
+function LanguageButton() {
+  return (
+    <>
+      <button
+        type="button"
+        class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        aria-label={t("status.language")}
+        onClick={() => setLocale(nextLocale(locale()))}
+      >
+        {localeName(nextLocale(locale()))}
+      </button>
+      <Show when={isAiDrafted(locale())}>
+        <span
+          class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
+          title={t("language.ai_draft")}
+          data-testid="ai-draft-label"
+        >
+          {t("language.ai_draft_short")}
+        </span>
+      </Show>
+    </>
+  );
+}
+
 export function StatusBar() {
   const linkKey = (): MessageKey => {
     switch (state.link) {
@@ -314,14 +340,7 @@ export function StatusBar() {
           </For>
         </nav>
         </Show>
-        <button
-          type="button"
-          class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          aria-label={t("status.language")}
-          onClick={() => setLocale(locale() === "vi" ? "en" : "vi")}
-        >
-          {t(locale() === "vi" ? "status.english" : "status.vietnamese")}
-        </button>
+        <LanguageButton />
         <button
           type="button"
           class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
