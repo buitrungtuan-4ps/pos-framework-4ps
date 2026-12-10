@@ -34,7 +34,6 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type {
-  Json,
   ReleaseNode,
   ReleaseStatus,
   ScheduledPublishStatus,
@@ -42,19 +41,20 @@ import type {
 import { type MessageKey, t } from "../i18n";
 import { apiMessage } from "../lib/errors";
 import { formatInstant, formatInstantIn } from "../lib/format";
-import { RELEASE_NODE_PARAM } from "../lib/publish-copy";
+import { RELEASE_GROUP_PARAM, RELEASE_NODE_PARAM } from "../lib/publish-copy";
+import { NODE_KINDS, releaseNodes } from "../lib/release-nodes";
+import { ContentFields } from "./releases/ContentFields";
+import { NewRelease } from "./releases/NewRelease";
 import { createAdminResource, failureOf } from "../lib/resource";
-import { RequireContext } from "../lib/scoped";
+import { onScopedContext, RequireContext } from "../lib/scoped";
 import { tenantId } from "../state/session";
 import {
   Banner,
   Button,
   Card,
-  ComboboxField,
   MultiComboboxField,
   PageHeader,
   StatusBadge,
-  TextField,
 } from "../components/ui";
 import {
   type Column,
@@ -67,26 +67,6 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { Release, ReleasePair, ReleaseReport } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
-
-/**
- * The nodes a release may carry, in the order an operator reaches for them.
- *
- * The same table the batch publish offers, minus the six `copy` kinds. Those are settings taken
- * *from a named source store* — "make the rest of the group look like this one" — and that question
- * has no good answer inside a release, which is a set of nodes chosen once and applied at forty
- * shops at a future instant: the source store's value could change between the choosing and the
- * firing, which is precisely the leak snapshot-at-schedule exists to prevent. They stay on the
- * Store groups screen, where the publish is immediate and the source is visible.
- */
-const RELEASE_NODES: readonly { key: string; label: MessageKey }[] = [
-  { key: "menu", label: "releases.node.menu" },
-  { key: "tax", label: "releases.node.tax" },
-  { key: "campaigns", label: "releases.node.campaigns" },
-  { key: "inventory", label: "releases.node.inventory" },
-  { key: "reason_codes", label: "releases.node.reasonCodes" },
-  { key: "permissions", label: "releases.node.permissions" },
-  { key: "floor", label: "releases.node.floor" },
-];
 
 /** How each release state is drawn. `partial` is danger; `applied` is the only unqualified good. */
 const STATUS_TONE: Record<ReleaseStatus, "active" | "archived" | "neutral" | "danger"> = {
@@ -147,7 +127,12 @@ export function Releases() {
   const arrivedWith = () => {
     const asked = searchParams[RELEASE_NODE_PARAM];
     const node = Array.isArray(asked) ? asked[0] : asked;
-    return node && RELEASE_NODES.some((known) => known.key === node) ? node : "";
+    return node && NODE_KINDS.some((known) => known.key === node) ? node : "";
+  };
+
+  const arrivedGroup = () => {
+    const asked = searchParams[RELEASE_GROUP_PARAM];
+    return (Array.isArray(asked) ? asked[0] : asked) ?? "";
   };
 
   // The releases, the cohorts they may be aimed at, and the store registry as one state: a grid
@@ -169,22 +154,17 @@ export function Releases() {
 
   // Three independent lifecycles (ADR-0121 §3): naming a release must not grey out the schedule,
   // and one slow schedule must not disable the list.
-  const drafting = useEntityCrud<never>();
+  const [creating, setCreating] = createSignal(Boolean(arrivedGroup()));
   const scheduling = useEntityCrud<Release>();
   const [error, setError] = createSignal("");
-
-  // The draft form.
-  const [name, setName] = createSignal("");
-  const [targetGroup, setTargetGroup] = createSignal("");
-  const [wallDate, setWallDate] = createSignal("");
-  const [wallTime, setWallTime] = createSignal("04:00");
-  const [instantAt, setInstantAt] = createSignal("");
 
   // The schedule form.
   const [nodes, setNodes] = createSignal<string[]>([]);
   const [menuId, setMenuId] = createSignal("");
   const [explicitStores, setExplicitStores] = createSignal<string[]>([]);
+  const [sourceStore, setSourceStore] = createSignal("");
   const [menus, setMenus] = createSignal<{ value: string; label: string }[]>([]);
+  const [capabilityKeys, setCapabilityKeys] = createSignal<string[]>([]);
 
   // The report the screen is showing. The deliverable, not the button.
   const [report, setReport] = createSignal<ReleaseReport | null>(null);
@@ -196,7 +176,7 @@ export function Releases() {
   const storeName = (id: string) => storeMap().get(id)?.name ?? id;
   const groupName = (id: string) => groupMap().get(id)?.name ?? id;
   const nodeLabel = (key: string) => {
-    const known = RELEASE_NODES.find((node) => node.key === key);
+    const known = NODE_KINDS.find((node) => node.key === key);
     return known ? t(known.label) : key;
   };
 
@@ -227,10 +207,6 @@ export function Releases() {
       .map((row) => ({ value: row.group_id, label: row.name, keywords: [row.group_id] })),
   );
 
-  const nodeOptions = createMemo(() =>
-    RELEASE_NODES.map((node) => ({ value: node.key, label: t(node.label) })),
-  );
-
   // Single-pass O(P) stats calculation for report pairs instead of 3 separate O(P) filter passes.
   const pairStats = createMemo(() => {
     const rep = report();
@@ -246,62 +222,30 @@ export function Releases() {
     return { applied, pending, cancelled };
   });
 
-  const openDraft = () => {
-    setName("");
-    setTargetGroup("");
-    setWallDate("");
-    setWallTime("04:00");
-    setInstantAt("");
-    setError("");
-    drafting.create();
+  // The pickers' options, best effort: a failure costs the operator a picker, not the screen.
+  const loadOptions = () => {
+    void api
+      .listMenus(tenantId())
+      .then((list) => setMenus(list.map((menu) => ({ value: menu.menu_id, label: menu.name }))))
+      .catch(() => setMenus([]));
+    void api
+      .capabilityCatalogue()
+      .then((catalogue) => setCapabilityKeys(catalogue.flags.map((flag) => flag.key)))
+      .catch(() => setCapabilityKeys([]));
   };
+  onScopedContext("tenant", loadOptions);
 
-  const saveDraft = () => {
-    const label = name().trim();
-    if (!label) {
-      drafting.refuse(t("releases.nameRequired"));
-      return;
-    }
-    const instant = instantAt().trim();
-    const instantMs = instant ? new Date(instant).getTime() : undefined;
-    if (instant && Number.isNaN(instantMs)) {
-      drafting.refuse(t("releases.instantInvalid"));
-      return;
-    }
-    // Both forms at once is the server's refusal too, but saying it here spares a round trip and
-    // lets the operator see which of the two fields to clear.
-    if (instant && wallDate()) {
-      drafting.refuse(t("releases.momentConflict"));
-      return;
-    }
-    void drafting
-      .run(async () => {
-        const created = await api.createRelease(tenantId(), label, {
-          targetGroupId: targetGroup() || undefined,
-          wallClockDate: wallDate() || undefined,
-          wallClockTime: wallDate() ? wallTime() : undefined,
-          instantAtMs: instantMs,
-        });
-        toast.ok(t("releases.drafted", { name: created.name }));
-      })
-      .then((saved) => {
-        if (saved) {
-          void centre.refetch();
-        }
-      });
+  const openDraft = () => {
+    setError("");
+    setCreating(true);
   };
 
   const openSchedule = (release: Release) => {
     setNodes(arrivedWith() ? [arrivedWith()] : []);
     setMenuId("");
+    setSourceStore("");
     setExplicitStores([]);
     setError("");
-    // The menu list is only needed once this panel is open, and a failure to load it costs the
-    // operator a picker rather than the screen.
-    void api
-      .listMenus(tenantId())
-      .then((list) => setMenus(list.map((menu) => ({ value: menu.menu_id, label: menu.name }))))
-      .catch(() => setMenus([]));
     scheduling.edit(release);
   };
 
@@ -310,31 +254,26 @@ export function Releases() {
     if (!release) {
       return;
     }
-    const chosen = nodes();
-    if (chosen.length === 0) {
-      scheduling.refuse(t("releases.nodesRequired"));
-      return;
-    }
-    if (chosen.includes("menu") && !menuId()) {
-      scheduling.refuse(t("releases.menuRequired"));
-      return;
-    }
     // Aimed at neither a cohort nor a store list is the one shape the server cannot resolve, and
     // the operator is the only one who knows which they meant.
     if (!release.target_group_id && explicitStores().length === 0) {
       scheduling.refuse(t("releases.targetRequired"));
       return;
     }
-    const payload: ReleaseNode[] = chosen.map((key) => ({
-      node: key,
-      arguments: key === "menu" ? { menu_id: menuId() } : ({} as Json),
-    }));
     void scheduling
       .run(async () => {
+        const carried = await releaseNodes(
+          { nodes: nodes(), menuId: menuId(), sourceStore: sourceStore() },
+          tenantId(),
+          capabilityKeys(),
+        );
+        if ("refusal" in carried) {
+          throw new Error(t(carried.refusal));
+        }
         const scheduled = await api.scheduleRelease(
           tenantId(),
           release.release_id,
-          payload,
+          carried.nodes as ReleaseNode[],
           explicitStores().length > 0 ? explicitStores() : undefined,
         );
         setReport(scheduled);
@@ -454,7 +393,11 @@ export function Releases() {
       <RequireContext need="tenant">
         <Card
           title={t("releases.list")}
-          actions={<Button onClick={openDraft}>{t("releases.new")}</Button>}
+          actions={
+            <Button data-step="openDraft" onClick={openDraft}>
+              {t("releases.new")}
+            </Button>
+          }
         >
           <Show when={arrivedWith()}>
             {(node) => (
@@ -506,7 +449,8 @@ export function Releases() {
         <Show when={report()}>
           {(shown) => (
             <Card title={t("releases.reportTitle", { name: shown().release.name })}>
-              <p class="text-sm text-ink">
+              {/* The flow's outcome: a release answers per shop, so the report is the point. */}
+              <p data-outcome="release-report" class="text-sm text-ink">
                 {t("releases.reportSummary", {
                   pairs: String(shown().pairs.length),
                   applied: String(pairStats().applied),
@@ -531,54 +475,23 @@ export function Releases() {
           )}
         </Show>
 
-        <FormPanel
-          crud={drafting}
-          createTitle={t("releases.draftTitle")}
-          editTitle={t("releases.draftTitle")}
-          submitLabel={t("releases.saveDraft")}
-          onSubmit={saveDraft}
-          dirty={() => name().trim() !== ""}
-        >
-          <TextField
-            label={t("releases.name")}
-            value={name()}
-            onInput={setName}
-            hint={t("releases.nameHint")}
+        <Show when={creating()}>
+          <NewRelease
+            tenant={tenantId()}
+            groups={groupOptions()}
+            stores={storeOptions()}
+            menus={menus()}
+            capabilityKeys={capabilityKeys()}
+            initialGroup={arrivedGroup()}
+            initialNode={arrivedWith()}
+            onDone={(scheduled) => {
+              setCreating(false);
+              setReport(scheduled);
+              void centre.refetch();
+            }}
+            onCancel={() => setCreating(false)}
           />
-          <ComboboxField
-            label={t("releases.targetGroup")}
-            value={targetGroup()}
-            options={groupOptions()}
-            onChange={setTargetGroup}
-            placeholder={t("releases.pickAGroup")}
-            searchLabel={t("releases.searchGroups")}
-            emptyLabel={t("picker.noMatch")}
-            hint={t("releases.targetGroupHint")}
-          />
-          <TextField
-            label={t("releases.wallDate")}
-            value={wallDate()}
-            onInput={setWallDate}
-            type="date"
-            hint={t("releases.wallDateHint")}
-          />
-          <Show when={wallDate()}>
-            <TextField
-              label={t("releases.wallTime")}
-              value={wallTime()}
-              onInput={setWallTime}
-              type="time"
-              hint={t("releases.wallTimeHint")}
-            />
-          </Show>
-          <TextField
-            label={t("releases.instant")}
-            value={instantAt()}
-            onInput={setInstantAt}
-            type="datetime-local"
-            hint={t("releases.instantHint")}
-          />
-        </FormPanel>
+        </Show>
 
         <FormPanel
           crud={scheduling}
@@ -588,28 +501,16 @@ export function Releases() {
           onSubmit={submitSchedule}
           dirty={() => nodes().length > 0}
         >
-          <MultiComboboxField
-            label={t("releases.nodes")}
-            values={nodes()}
-            options={nodeOptions()}
-            onChange={setNodes}
-            searchLabel={t("releases.searchNodes")}
-            emptyLabel={t("picker.noMatch")}
-            removeLabel={t("picker.remove")}
-            hint={t("releases.nodesHint")}
+          <ContentFields
+            nodes={nodes()}
+            setNodes={setNodes}
+            menuId={menuId()}
+            setMenuId={setMenuId}
+            sourceStore={sourceStore()}
+            setSourceStore={setSourceStore}
+            menus={menus()}
+            stores={storeOptions()}
           />
-          <Show when={nodes().includes("menu")}>
-            <ComboboxField
-              label={t("releases.menu")}
-              value={menuId()}
-              options={menus()}
-              onChange={setMenuId}
-              placeholder={t("releases.pickAMenu")}
-              searchLabel={t("releases.searchMenus")}
-              emptyLabel={t("picker.noMatch")}
-              hint={t("releases.menuHint")}
-            />
-          </Show>
           <Show
             when={scheduling.subject()?.target_group_id}
             fallback={

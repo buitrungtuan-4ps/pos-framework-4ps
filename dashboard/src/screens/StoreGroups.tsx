@@ -1,22 +1,16 @@
-// Store groups and the batch publish
-// ([ADR-0122](../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md)), on the authoring kit
-// ([ADR-0121](../../../docs/adr/0121-one-way-to-author-an-entity.md)).
+// Store groups ([ADR-0122](../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md)), on the
+// authoring kit ([ADR-0121](../../../docs/adr/0121-one-way-to-author-an-entity.md)).
 //
 // # What this screen is for
 //
-// The data a tenant authors is already shared — one price row prices an item for the whole estate.
-// What was per-store is *delivery*: every publish took a `store_id`, so pushing one menu to fifty
-// shops was fifty publishes done by hand. A group is the cohort you publish to instead. It is not
-// the brand: a store belongs to exactly one brand and to any number of groups, because the sets an
-// operator publishes to cut across identity — the airport branches on a reduced menu, the shops on
-// one tax registration, the pilots that take a change first.
+// Which stores are in a group, and nothing else (UX Phase 5, ux-hq #9). A group is a cohort you
+// push configuration to: the airport branches on a reduced menu, the shops on one tax registration,
+// the pilots that take a change first. It is not the brand: a store belongs to exactly one brand and
+// to any number of groups.
 //
-// # Why the report is the point, not the button
-//
-// A batch is deliberately not atomic (§5): each store's config tree is its own row, and an
-// all-or-nothing publish fails as "nothing happened, at 200 shops, because of one". So the screen
-// leads with the per-store report — three outcomes, never two, because a shop that was
-// *deliberately protected* (`skipped`) must not be filed beside one that broke (`failed`).
+// Pushing to a group is done in one place, **Đợt phát hành** (`Releases.tsx`), whose target is a
+// group or a picked list of stores; each group's row links there with the group chosen. The batch
+// publishes this screen used to run are still readable here, as the history they are.
 //
 // Everything here is operational metadata: cohort names, store ids, and what a publish did. No
 // customer or employee identifier passes through this screen.
@@ -24,17 +18,18 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { BatchOutcome, Json, QrGuardrails } from "../api/types";
+import type { BatchOutcome } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
-import { onScopedContext, RequireContext } from "../lib/scoped";
+import { RequireContext } from "../lib/scoped";
+import { RELEASE_GROUP_PARAM } from "../lib/publish-copy";
+import { screenHref } from "../state/screens";
 import { tenantId } from "../state/session";
 import {
   Banner,
   Button,
   Card,
-  ComboboxField,
   MultiComboboxField,
   PageHeader,
   StatusBadge,
@@ -50,75 +45,8 @@ import {
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
-import type { ConfigBatchReport, Menu, StoreGroup } from "../api/schemas";
+import type { ConfigBatchReport, StoreGroup } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
-
-/**
- * How a node kind gets its arguments — the shape of the second question the operator is asked.
- *
- * `authored` nodes are recompiled from what the tenant already holds, so there is nothing to ask.
- * `menu` needs to know *which* menu. The six `copy` nodes are settings an operator types per store,
- * and the console does not re-implement their editors here: it asks which store to take the
- * setting from and publishes that store's current value to the cohort. That is also the honest
- * mental model — "make the rest of the group look like this one".
- */
-type ArgumentSource = "authored" | "menu" | "copy";
-
-/** One batchable node kind (ADR-0122 §4) as the picker offers it. */
-interface NodeKind {
-  readonly key: string;
-  readonly label: MessageKey;
-  readonly source: ArgumentSource;
-  /**
-   * A sentence shown once this node is chosen, for the two nodes that are batchable *and* carry a
-   * value that can be silently wrong at cohort scale.
-   *
-   * Neither is a reason to exclude the node — the instruction replays verbatim, which is §4's
-   * test — but both are the risk the record names in its Consequences: a group makes it one
-   * action to be wrong at two hundred shops, where doing it by hand was slow and slowness was
-   * doing some of the work of a safeguard.
-   */
-  readonly caution?: MessageKey;
-}
-
-/**
- * The thirteen, in the order an operator reaches for them.
- *
- * `locale` and `store_profile` are absent and stay absent: they are per-store by definition
- * (ADR-0114, ADR-0106), and so is the generic level write, whose `If-Match` only means something
- * for one store. The server refuses them by the same list, so this is not the only guard.
- */
-const MENU_NODE: NodeKind = { key: "menu", label: "storeGroups.node.menu", source: "menu" };
-
-// The two flags of the one rule a switch the console does not offer takes part in.
-const PAY_FIRST = "pay_first_enabled";
-const TABLES = "tables_enabled";
-
-const NODE_KINDS: readonly NodeKind[] = [
-  MENU_NODE,
-  { key: "tax", label: "storeGroups.node.tax", source: "authored" },
-  { key: "campaigns", label: "storeGroups.node.campaigns", source: "authored" },
-  { key: "inventory", label: "storeGroups.node.inventory", source: "authored" },
-  { key: "reason_codes", label: "storeGroups.node.reasonCodes", source: "authored" },
-  { key: "permissions", label: "storeGroups.node.permissions", source: "authored" },
-  { key: "floor", label: "storeGroups.node.floor", source: "authored" },
-  { key: "capabilities", label: "storeGroups.node.capabilities", source: "copy" },
-  { key: "channels", label: "storeGroups.node.channels", source: "copy" },
-  {
-    key: "tender",
-    label: "storeGroups.node.tender",
-    source: "copy",
-    caution: "storeGroups.caution.tender",
-  },
-  { key: "origins", label: "storeGroups.node.origins", source: "copy" },
-  {
-    key: "qr",
-    label: "storeGroups.node.qr",
-    source: "copy",
-    caution: "storeGroups.caution.qr",
-  },
-  { key: "vendor_policies", label: "storeGroups.node.vendorPolicies", source: "copy" },
-];
 
 /** How each outcome is drawn. `skipped` is neutral on purpose: it is not a failure. */
 const OUTCOME_TONE: Record<BatchOutcome, "active" | "archived" | "danger"> = {
@@ -132,89 +60,6 @@ const OUTCOME_LABEL: Record<BatchOutcome, MessageKey> = {
   skipped: "storeGroups.outcome.skipped",
   failed: "storeGroups.outcome.failed",
 };
-
-/**
- * Reads one store's current value for a `copy` node and shapes it as that node's batch arguments,
- * or `null` when that store has never published it.
- *
- * `null` rather than a thrown error, because "nothing to copy" is an *answer* the form renders in
- * the operator's own words — and because publishing it anyway would fan an empty document out to
- * the whole cohort, which is never what was meant.
- */
-async function copyArguments(
-  node: string,
-  tenant: string,
-  store: string,
-  capabilityKeys: readonly string[],
-): Promise<Json | null> {
-  if (node === "channels") {
-    const read = await api.readChannels(tenant, store);
-    if (!read) {
-      return null;
-    }
-    return { enabled: read.enabled };
-  }
-  if (node === "tender") {
-    const read = await api.readTender(tenant, store);
-    if (!read) {
-      return null;
-    }
-    return { accepted: read.accepted };
-  }
-  if (node === "origins") {
-    const read = await api.readOrigins(tenant, store);
-    if (!read) {
-      return null;
-    }
-    return { allowed: read.allowed };
-  }
-  if (node === "vendor_policies") {
-    const read = await api.readVendorPolicies(tenant, store);
-    if (!read) {
-      return null;
-    }
-    return { policies: read.policies } as unknown as Json;
-  }
-  if (node === "qr") {
-    const read: QrGuardrails | null = await api.readQrGuardrails(tenant, store);
-    if (!read) {
-      return null;
-    }
-    // The guardrails only. Whether QR ordering is on is the switch (ADR-0160 decision 5), copied
-    // with the capability switches; sent here as `enabled`, it would switch every member too.
-    return {
-      staff_confirmation_required: read.staff_confirmation_required,
-      per_table_limit: read.per_table_limit,
-      rate_window_secs: read.rate_window_secs,
-      ...(read.business_hours ? { business_hours: read.business_hours } : {}),
-    } as unknown as Json;
-  }
-  // `capabilities`: the flags live as top-level booleans on the store's effective document, so the
-  // catalogue is what says which of its keys are flags rather than nodes.
-  const document = await api.effectiveConfig(tenant, store);
-  if (!document || typeof document !== "object" || Array.isArray(document)) {
-    return null;
-  }
-  const flags: Record<string, boolean> = {};
-  for (const key of capabilityKeys) {
-    const value = (document as Record<string, Json>)[key];
-    if (typeof value === "boolean") {
-      flags[key] = value;
-    }
-  }
-  if (Object.keys(flags).length === 0) {
-    return null;
-  }
-  // Table service excludes pay-first (§10), and the console no longer offers pay-first (ADR-0160
-  // decision 5). A copy that turns tables on therefore carries pay-first off with it, which is the
-  // source's own value, since no store holds both: a member with pay-first on would otherwise be
-  // refused, and nothing here could clear it. Nothing reads pay-first, so no member behaves
-  // differently.
-  if (flags[TABLES] === true && flags[PAY_FIRST] === undefined) {
-    flags[PAY_FIRST] = false;
-  }
-  return { flags };
-}
 
 export function StoreGroups() {
   // The cohorts and the store registry as one state: a group is a list of store ids, and a table
@@ -231,49 +76,21 @@ export function StoreGroups() {
   );
   const rows = () => cohorts.value()?.groups ?? null;
   const stores = () => cohorts.value()?.stores ?? [];
-  // The publish pickers' options. A separate, best-effort lifecycle: a failure here costs the
-  // operator a picker, not the screen, so it degrades to an empty list rather than a banner.
-  const [menus, setMenus] = createSignal<Menu[]>([]);
-  const [capabilityKeys, setCapabilityKeys] = createSignal<string[]>([]);
   const [error, setError] = createSignal("");
 
-  // Four independent lifecycles (ADR-0121 §3), so editing a cohort's name does not grey out the
-  // publish, and one slow publish does not disable the membership editor.
+  // Three independent lifecycles (ADR-0121 §3), so editing a cohort's name does not grey out the
+  // membership editor.
   const editor = useEntityCrud<StoreGroup>();
   const membership = useEntityCrud<StoreGroup>();
-  const publishing = useEntityCrud<never>();
   const history = useEntityCrud<StoreGroup>();
 
   const [name, setName] = createSignal("");
   const [members, setMembers] = createSignal<string[]>([]);
-  // Which cohort the publish panel is aimed at, and what it will send.
-  const [target, setTarget] = createSignal("");
-  const [node, setNode] = createSignal("menu");
-  const [menuId, setMenuId] = createSignal("");
-  const [sourceStore, setSourceStore] = createSignal("");
-  // The last batch this screen ran or read back. The deliverable, not the button.
-  const [report, setReport] = createSignal<ConfigBatchReport | null>(null);
   const [batches, setBatches] = createSignal<ConfigBatchReport[]>([]);
 
 
-  // The menu list and the capability catalogue are only needed once the publish panel is open, and
-  // a failure to load either is not a reason to hide the cohorts — so they load quietly beside the
-  // main read rather than inside it.
-  const loadPublishOptions = () => {
-    void api
-      .listMenus(tenantId())
-      .then(setMenus)
-      .catch(() => setMenus([]));
-    void api
-      .capabilityCatalogue()
-      .then((catalogue) => setCapabilityKeys(catalogue.flags.map((flag) => flag.key)))
-      .catch(() => setCapabilityKeys([]));
-  };
-
   const conditional = <T,>(write: () => Promise<T>) =>
     withStaleReload(write, () => cohorts.refetch(), t("storeGroups.stale"));
-
-  onScopedContext("tenant", loadPublishOptions);
 
   const storeName = (id: string) => stores().find((row) => row.store_id === id)?.name ?? id;
 
@@ -376,71 +193,6 @@ export function StoreGroups() {
         }
       });
   };
-
-  const chosenNode = (): NodeKind =>
-    NODE_KINDS.find((kind) => kind.key === node()) ?? MENU_NODE;
-
-  const publish = () => {
-    const groupId = target();
-    const kind = chosenNode();
-    if (!groupId) {
-      publishing.refuse(t("storeGroups.pickAGroup"));
-      return;
-    }
-    if (kind.source === "menu" && !menuId()) {
-      publishing.refuse(t("storeGroups.pickAMenu"));
-      return;
-    }
-    if (kind.source === "copy" && !sourceStore()) {
-      publishing.refuse(t("storeGroups.pickASource"));
-      return;
-    }
-    setReport(null);
-    void (async () => {
-      // The copy read happens *before* the batch starts, so a source with nothing to copy is a
-      // sentence in the form rather than a fan-out that wrote an empty document to every member.
-      let args: Json = {} as unknown as Json;
-      if (kind.source === "menu") {
-        args = { menu_id: menuId() } as unknown as Json;
-      } else if (kind.source === "copy") {
-        let copied: Json | null;
-        try {
-          copied = await copyArguments(kind.key, tenantId(), sourceStore(), capabilityKeys());
-        } catch (caught) {
-          publishing.refuse(apiMessage(caught));
-          return;
-        }
-        if (copied === null) {
-          publishing.refuse(t("storeGroups.sourceHasNoNode"));
-          return;
-        }
-        args = copied;
-      }
-      await runPublish(groupId, kind.key, args);
-    })();
-  };
-
-  /** The batch itself, once the arguments are settled. */
-  const runPublish = (groupId: string, key: string, args: Json) =>
-    publishing
-      .run(async () => {
-        setReport(await api.publishToStoreGroup(tenantId(), groupId, key, args));
-      })
-      .then((ok) => {
-        const ran = report();
-        if (ok && ran) {
-          // A `200` is not "every store succeeded" — say what actually happened.
-          toast.ok(
-            t("storeGroups.batchRan", {
-              applied: String(ran.applied),
-              skipped: String(ran.skipped),
-              failed: String(ran.failed),
-            }),
-          );
-        } else {
-          toast.error(publishing.error());
-        }
-      });
 
   const openHistory = (row: StoreGroup) => {
     setBatches([]);
@@ -578,6 +330,12 @@ export function StoreGroups() {
                     >
                       {t("storeGroups.editMembers")}
                     </Button>
+                    <a
+                      class="min-h-touch inline-flex items-center rounded-token px-3 text-sm text-ink transition-colors hover:bg-surface-sunken"
+                      href={`${screenHref("releases", tenantId(), "")}?${RELEASE_GROUP_PARAM}=${encodeURIComponent(row.group_id)}`}
+                    >
+                      {t("storeGroups.pushInRelease")}
+                    </a>
                     <Button
                       size="sm"
                       class="justify-start"
@@ -600,97 +358,6 @@ export function StoreGroups() {
               />
             )}
           </Show>
-        </Card>
-
-        <Card title={t("storeGroups.publishTitle")}>
-          <p class="mb-3 text-sm text-ink-muted">{t("storeGroups.publishHint")}</p>
-          <div class="flex flex-col gap-4">
-            <ComboboxField
-              data-step="setTarget"
-              label={t("storeGroups.publishTo")}
-              value={target()}
-              options={(rows() ?? [])
-                .filter((row) => row.status === "active")
-                .map((row) => ({ value: row.group_id, label: row.name }))}
-              onChange={setTarget}
-              placeholder={t("storeGroups.pickAGroup")}
-              searchLabel={t("storeGroups.searchGroups")}
-              emptyLabel={t("picker.noMatch")}
-            />
-            <ComboboxField
-              data-step="setNode"
-              label={t("storeGroups.node")}
-              value={node()}
-              options={NODE_KINDS.map((kind) => ({ value: kind.key, label: t(kind.label) }))}
-              onChange={(next) => {
-                setNode(next);
-                setReport(null);
-              }}
-              placeholder={t("storeGroups.pickANode")}
-              searchLabel={t("storeGroups.searchNodes")}
-              emptyLabel={t("picker.noMatch")}
-              hint={t("storeGroups.nodeHint")}
-            />
-            <Show when={chosenNode().source === "menu"}>
-              <ComboboxField
-                data-step="setMenuId"
-                label={t("storeGroups.menu")}
-                value={menuId()}
-                options={menus().map((menu) => ({ value: menu.menu_id, label: menu.name }))}
-                onChange={setMenuId}
-                placeholder={t("storeGroups.pickAMenu")}
-                searchLabel={t("storeGroups.searchMenus")}
-                emptyLabel={t("picker.noMatch")}
-                hint={t("storeGroups.menuPrerequisite")}
-              />
-            </Show>
-            <Show when={chosenNode().source === "copy"}>
-              <ComboboxField
-                label={t("storeGroups.copyFrom")}
-                value={sourceStore()}
-                options={storeOptions()}
-                onChange={setSourceStore}
-                placeholder={t("storeGroups.pickASource")}
-                searchLabel={t("storeGroups.searchStores")}
-                emptyLabel={t("picker.noMatch")}
-                hint={t("storeGroups.copyFromHint")}
-              />
-            </Show>
-            <Show when={chosenNode().source === "authored"}>
-              <p class="text-sm text-ink-muted">{t("storeGroups.authoredHint")}</p>
-            </Show>
-            <Show when={chosenNode().caution}>
-              {(caution) => (
-                // A notice, not a failure: the operator may well mean it. The design system has
-                // `ok` and `danger` and nothing between, and `danger` would call a deliberate
-                // choice an error — so this is the neutral card shape, read as a status.
-                <div
-                  role="status"
-                  class="rounded-token border border-line bg-surface-raised px-3 py-2 text-sm text-ink"
-                >
-                  {t(caution())}
-                </div>
-              )}
-            </Show>
-            <Show when={publishing.error()}>
-              {(message) => <Banner tone="danger" message={message()} />}
-            </Show>
-            <div>
-              <Button data-step="publish" disabled={publishing.saving()} onClick={publish}>
-                {t("storeGroups.publish")}
-              </Button>
-            </div>
-            <Show when={report()}>
-              {(shown) => (
-                /* The flow's outcome, and the reason ADR-0122 §6 exists: a batch answers per shop,
-                   so what a browser waits for is the report, not the button having been pressed. */
-                <div data-outcome="batch-report" class="border-t border-line pt-4">
-                  <h3 class="mb-2 text-sm font-medium text-ink">{t("storeGroups.report")}</h3>
-                  {reportRows(shown())}
-                </div>
-              )}
-            </Show>
-          </div>
         </Card>
 
         <FormPanel
