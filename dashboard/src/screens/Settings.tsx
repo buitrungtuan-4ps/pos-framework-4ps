@@ -65,7 +65,7 @@ import { formatCount } from "../lib/format";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { writtenNote } from "../lib/setting-source";
+import { ownRouteNote, writtenNote } from "../lib/setting-source";
 import { honouredByEveryRelease, releaseStanding } from "../lib/semver";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
@@ -264,7 +264,7 @@ function editable(setting: SettingDefinition): boolean {
       return boundsOf(setting) !== null;
     case BOOL:
     case RECEIPT:
-      return true;
+      return !ownRouteNote(setting.setting_key);
     default:
       return LIST_KINDS.includes(setting.kind);
   }
@@ -919,7 +919,7 @@ export function Settings() {
                       : t("settings.notSet")}
                   </p>
                   <Show when={!editable(setting())}>
-                    <p class="text-sm text-ink-muted">{t("settings.kindUnsupported")}</p>
+                    <p class="text-sm text-ink-muted">{t(ownRouteNote(setting().setting_key) ?? "settings.kindUnsupported")}</p>
                   </Show>
                 </div>
               }
