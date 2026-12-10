@@ -10,7 +10,7 @@ import type {
 } from "../api/schemas";
 import { QrCode } from "../components/QrCode";
 import { ReadFailed } from "../components/StoreData";
-import { type MessageKey, locale, t } from "../i18n";
+import { type MessageKey, localeTag, t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { printOutcomeKey } from "../lib/print";
 import { can } from "../state/permissions";
@@ -37,7 +37,7 @@ import { NO_ACTS, PackageScreen } from "../package/screen";
 // The paired instant, in the reader's own language. A date and a time, because two tills paired on
 // the same afternoon are told apart by the clock, not the day.
 function pairedAt(ms: number): string {
-  return new Date(ms).toLocaleString(locale() === "vi" ? "vi-VN" : "en-GB", {
+  return new Date(ms).toLocaleString(localeTag(), {
     dateStyle: "medium",
     timeStyle: "short",
   });

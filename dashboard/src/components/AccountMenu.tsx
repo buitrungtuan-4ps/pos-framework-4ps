@@ -24,7 +24,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 
-import { LOCALES, type Locale, locale, localeName, setLocale, t } from "../i18n";
+import { LOCALES, type Locale, isAiDrafted, locale, localeName, setLocale, t } from "../i18n";
 import { useClickOutside } from "../lib/dismiss";
 import { useFocusEscape } from "../lib/escape";
 import { initials } from "../lib/format";
@@ -192,9 +192,18 @@ export function AccountMenu(props: { onSignOut: () => void }) {
                 onChange={(event) => setLocale(event.currentTarget.value as Locale)}
               >
                 <For each={LOCALES}>
-                  {(code) => <option value={code}>{localeName(code)}</option>}
+                  {(code) => (
+                    <option value={code}>
+                      {isAiDrafted(code) ? `${localeName(code)} · ${t("language.ai_draft_short")}` : localeName(code)}
+                    </option>
+                  )}
                 </For>
               </select>
+              <Show when={isAiDrafted(locale())}>
+                <span class="text-xs text-ink-muted" data-testid="ai-draft-label">
+                  {t("language.ai_draft")}
+                </span>
+              </Show>
             </label>
           </div>
 

@@ -3676,6 +3676,8 @@
   "hub.integrationsCount": "{ok}/{of} hoạt động tốt",
   "hub.integrationsNone": "Chưa có kết nối nào",
   "hub.integrationsLink": "Mở màn Tích hợp",
+  "language.ai_draft": "Bản dịch AI — có thể sửa trong console",
+  "language.ai_draft_short": "Bản dịch AI",
   "readiness.checking": "✓ Cửa hàng này đang kiểm tra quyền của từng người: ai cũng chỉ làm được việc mà vai trò của mình cho phép.",
   "readiness.notChecking": "Cửa hàng này chưa kiểm tra quyền của từng người: mọi nhân viên làm được mọi việc như trước.",
   "readiness.blockedBy": "Chưa thể bật vì:",

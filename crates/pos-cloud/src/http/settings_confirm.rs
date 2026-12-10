@@ -134,6 +134,7 @@ mod tests {
         let packs = [
             ("en", include_str!("../../../../dashboard/src/i18n/en.json")),
             ("vi", include_str!("../../../../dashboard/src/i18n/vi.json")),
+            ("ja", include_str!("../../../../dashboard/src/i18n/ja.json")),
         ];
         for (language, pack) in packs {
             let pack: std::collections::BTreeMap<String, String> =

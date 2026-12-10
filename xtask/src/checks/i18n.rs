@@ -9,7 +9,10 @@
 //!
 //! - a supported language has no catalogue, or a catalogue ships for a language the register does
 //!   not list;
-//! - `LOCALES` in the front end's `src/i18n/index.ts` is not the register;
+//! - `LOCALES` in the front end's `src/i18n/index.ts` is not the register, or `AI_DRAFTED` there is
+//!   not the register's `ai_drafted`, the languages whose catalogue an AI drafted and the pickers
+//!   label as such ([ADR-0273](../../../docs/adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md));
+//! - the register lists a language as AI-drafted that it does not support;
 //! - a catalogue lacks a key `en.json` has, or carries one it does not;
 //! - in the console, a supported catalogue lacks a setting's words: the title and help of every key
 //!   in `docs/snapshots/settings.txt`, the label of every token value, and the notice of every value
@@ -17,7 +20,7 @@
 //!
 //! A language a country module declares as its default (`default_language` in `countries/*`) that
 //! the register does not list is reported, not failed: *declared by a country, not yet
-//! supported*. It enters the register only with a complete, reviewed catalogue. Until then its
+//! supported*. It enters the register only with complete catalogues. Until then its
 //! stores see `en`, which every catalogue falls back to (docs/languages.md).
 
 use std::collections::BTreeSet;
@@ -57,10 +60,40 @@ pub fn supported(text: &str) -> Result<Vec<String>, Error> {
         .collect())
 }
 
+/// The languages the register lists as AI-drafted: shipped, and labelled as an AI translation in the
+/// language pickers until HQ marks them reviewed (ADR-0273 decision 1). Empty when it lists none.
+///
+/// # Errors
+///
+/// When the register cannot be read.
+pub fn ai_drafted(text: &str) -> Result<Vec<String>, Error> {
+    let json: serde_json::Value = serde_json::from_str(text)?;
+    Ok(json["ai_drafted"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 /// The languages in `LOCALES` in a front end's `index.ts`, in order.
 #[must_use]
 pub fn locales(index: &str) -> Option<Vec<String>> {
-    let after = index.split_once("export const LOCALES")?.1;
+    list_after(index, "export const LOCALES")
+}
+
+/// The languages in `AI_DRAFTED` in a front end's `index.ts`, in order (ADR-0273).
+#[must_use]
+pub fn drafted_in_index(index: &str) -> Option<Vec<String>> {
+    list_after(index, "export const AI_DRAFTED")
+}
+
+/// The quoted items of the array literal assigned after `marker`.
+fn list_after(index: &str, marker: &str) -> Option<Vec<String>> {
+    let after = index.split_once(marker)?.1;
     // After the `=`, so the `[]` of `readonly Locale[]` is not taken for the list.
     let list = after
         .split_once('=')?
@@ -162,7 +195,7 @@ pub fn front_end_findings(
         if !supported.iter().any(|language| language == name) {
             findings.push(
                 Finding::new(format!("{directory}/{name}.json"), RULE, format!("ships `{name}`, which the register does not support"))
-                    .with_hint(format!("a language ships only once it is complete and reviewed: add it to {REGISTER} then, or remove the file")),
+                    .with_hint(format!("a language ships only once it is complete: add it to {REGISTER} then (and to its `ai_drafted` if an AI drafted it), or remove the file")),
             );
         }
     }
@@ -242,7 +275,18 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
     let root = repo_root();
     let supported = supported(&std::fs::read_to_string(root.join(REGISTER))?)?;
     let settings = settings_keys(&std::fs::read_to_string(root.join(SETTINGS))?);
+    let drafted = ai_drafted(&std::fs::read_to_string(root.join(REGISTER))?)?;
     let mut findings = Vec::new();
+    for language in drafted
+        .iter()
+        .filter(|language| !supported.contains(language))
+    {
+        findings.push(Finding::new(
+            REGISTER,
+            RULE,
+            format!("lists `{language}` as AI-drafted, but does not support it"),
+        ));
+    }
     for front_end in FRONT_ENDS {
         let directory = root.join(front_end).join("src/i18n");
         let mut shipped = Vec::new();
@@ -262,6 +306,17 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         shipped.sort();
         let index = std::fs::read_to_string(directory.join("index.ts"))?;
         let declared = locales(&index);
+        let drafted_here = drafted_in_index(&index).unwrap_or_default();
+        if drafted_here != drafted {
+            findings.push(
+                Finding::new(
+                    format!("{front_end}/src/i18n/index.ts"),
+                    RULE,
+                    format!("`AI_DRAFTED` is {drafted_here:?}, but the register lists {drafted:?}"),
+                )
+                .with_hint("make `AI_DRAFTED` list the register's `ai_drafted`, in its order"),
+            );
+        }
         let words = (front_end == "dashboard").then_some(&settings);
         findings.extend(front_end_findings(
             front_end,
@@ -287,7 +342,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         if !supported.contains(&language) {
             eprintln!(
                 "xtask i18n: `{language}` (countries/{country}) is declared by a country, not yet \
-                 supported; its stores see `en` until a reviewed catalogue enters {REGISTER}"
+                 supported; its stores see `en` until a complete catalogue enters {REGISTER}"
             );
         }
     }
@@ -304,6 +359,20 @@ mod tests {
 
     fn languages(list: &[&str]) -> Vec<String> {
         list.iter().map(|language| (*language).to_owned()).collect()
+    }
+
+    #[test]
+    fn reads_the_ai_drafted_languages_from_the_register_and_an_index() {
+        assert_eq!(
+            super::ai_drafted(r#"{"supported":["en","ja"],"ai_drafted":["ja"]}"#).ok(),
+            Some(vec!["ja".to_owned()])
+        );
+        assert_eq!(
+            super::ai_drafted(r#"{"supported":["en"]}"#).ok(),
+            Some(Vec::new())
+        );
+        let index = "export const AI_DRAFTED: readonly Locale[] = [\"ja\"];";
+        assert_eq!(super::drafted_in_index(index), Some(vec!["ja".to_owned()]));
     }
 
     #[test]

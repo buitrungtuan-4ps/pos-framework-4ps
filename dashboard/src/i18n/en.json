@@ -3676,6 +3676,8 @@
   "hub.integrationsCount": "{ok}/{of} working",
   "hub.integrationsNone": "No connections yet",
   "hub.integrationsLink": "Open Integrations",
+  "language.ai_draft": "AI translation — correctable in the console",
+  "language.ai_draft_short": "AI translation",
   "readiness.checking": "✓ This store checks each person's permissions: everyone does only what their role allows.",
   "readiness.notChecking": "This store does not check each person's permissions yet: every member of staff can do everything, as before.",
   "readiness.blockedBy": "It cannot be turned on yet because:",

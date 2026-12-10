@@ -3,7 +3,7 @@ import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
-import { type MessageKey, locale, setLocale, t } from "../i18n";
+import { type MessageKey, isAiDrafted, locale, localeName, nextLocale, setLocale, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
@@ -318,10 +318,19 @@ export function StatusBar() {
           type="button"
           class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           aria-label={t("status.language")}
-          onClick={() => setLocale(locale() === "vi" ? "en" : "vi")}
+          onClick={() => setLocale(nextLocale(locale()))}
         >
-          {t(locale() === "vi" ? "status.english" : "status.vietnamese")}
+          {localeName(nextLocale(locale()))}
         </button>
+        <Show when={isAiDrafted(locale())}>
+          <span
+            class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
+            title={t("language.ai_draft")}
+            data-testid="ai-draft-label"
+          >
+            {t("language.ai_draft_short")}
+          </span>
+        </Show>
         <button
           type="button"
           class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
