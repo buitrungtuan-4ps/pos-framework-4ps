@@ -271,9 +271,9 @@ export function NewRelease(props: {
   onCancel: () => void;
 }) {
   const [name, setName] = createSignal("");
-  const [target, setTarget] = createSignal<Target>(
-    props.initialGroup || props.groups.length > 0 ? "group" : "stores",
-  );
+  // A group first, whether or not the groups have arrived yet: a picker that appears once they do
+  // must not be swapped for another under the operator's hand.
+  const [target, setTarget] = createSignal<Target>("group");
   const [targetGroup, setTargetGroup] = createSignal(props.initialGroup);
   const [pickedStores, setPickedStores] = createSignal<string[]>([]);
   const [nodes, setNodes] = createSignal<string[]>(props.initialNode ? [props.initialNode] : []);

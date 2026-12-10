@@ -249,7 +249,7 @@ const AFTER_STEP = {
   "Publish one menu to a whole cohort of shops": async (page, index) => {
     if (index === 1) {
       // The new release's first field is its name.
-      await page.getByLabel(/^(Tên|Name)$/).first().fill("Thực đơn mới (replay)");
+      await page.getByRole("textbox", { name: /^(Tên|Name)\b/ }).first().fill("Thực đơn mới (replay)");
     }
   },
   "Provision a new store and get its installer": async (page, index) => {
