@@ -104,9 +104,12 @@ function HistoryRow(props: {
       </p>
       <p class="text-xs text-ink-muted">{formatInstant(props.change.atMs)}</p>
       <div class="mt-2 flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => props.onUndo()} disabled={props.busy}>
-          {t("settingsHistory.undo")}
-        </Button>
+        {/* `permissions.enforced` is moved and paused in its own panel, never undone here (ADR-0272). */}
+        <Show when={props.change.key !== "permissions.enforced"}>
+          <Button variant="secondary" onClick={() => props.onUndo()} disabled={props.busy}>
+            {t("settingsHistory.undo")}
+          </Button>
+        </Show>
         <Button variant="secondary" onClick={() => props.onRollBack()} disabled={props.busy}>
           {t("settingsHistory.rollBack")}
         </Button>

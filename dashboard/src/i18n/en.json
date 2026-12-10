@@ -3703,5 +3703,19 @@
   "hub.integrations": "Integrations",
   "hub.integrationsCount": "{ok}/{of} working",
   "hub.integrationsNone": "No connections yet",
-  "hub.integrationsLink": "Open Integrations"
+  "hub.integrationsLink": "Open Integrations",
+  "readiness.checking": "✓ This store checks each person's permissions: everyone does only what their role allows.",
+  "readiness.notChecking": "This store does not check each person's permissions yet: every member of staff can do everything, as before.",
+  "readiness.blockedBy": "It cannot be turned on yet because:",
+  "readiness.uncovered": "No role at this store can do: {names}.",
+  "readiness.withoutApprover": "Nobody at this store can approve: {names}.",
+  "readiness.fixInPeople": "Fix it in People",
+  "readiness.readyToCheck": "The store is ready: everyone holds a role, every everyday act has someone who can do it, and every act needing approval has someone who can approve it.",
+  "readiness.enforce": "Check each person's permissions",
+  "readiness.enforceConfirm": "From now on this store's tills refuse what the signed-in person's role does not allow. Turn it on at a quiet time. If something goes wrong you can pause it.",
+  "readiness.enforced": "This store now checks each person's permissions.",
+  "readiness.pause": "Pause permission checks",
+  "readiness.pauseConfirm": "The store goes back to letting every member of staff do everything, until you turn it on again. The pause is recorded in the change history.",
+  "readiness.paused": "Permission checks are paused at this store.",
+  "readiness.writtenThere": "Not set here any more: each store is moved or paused in \"Before you turn this on\" below, once it is ready."
 }
