@@ -84,7 +84,10 @@ pub(super) struct PutSettingRequest {
                                       is not in the register, the setting cannot be set at that \
                                       scope, the value is not one it takes, the value needs its \
                                       notice confirmed and notice_confirmed is not true, a \
-                                      tenant-scope value names another tenant, or the setting is \
+                                      tenant-scope value names another tenant, a wording text \
+                                      names a key its catalogue lacks, drops or adds an argument \
+                                      or overrides a fixed key (UNKNOWN_MESSAGE_KEY, \
+                                      ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), or the setting is \
                                       written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
@@ -200,8 +203,9 @@ where
 }
 
 /// The value held where a write lands, before it lands, once the law of every store it reaches
-/// (ADR-0223 decision 3), the `package` settings' own rules (ADR-0189 decision 2) and the order
-/// channels' never-dropped tokens (ADR-0260 decision 3) let it through.
+/// (ADR-0223 decision 3), the `package` settings' own rules (ADR-0189 decision 2), the order
+/// channels' never-dropped tokens (ADR-0260 decision 3) and the wording catalogues (ADR-0273) let
+/// it through.
 async fn before_write<St, Rg, Grp, Cfg, A, C>(
     state: &SettingsState<St, Rg, Grp, Cfg, A, C>,
     tenant_id: TenantId,
@@ -215,6 +219,11 @@ where
 {
     // `permissions.enforced` is written only through its own routes (ADR-0272 decision 2).
     super::permissions_switch::own_route_refusal(setting_key).map_or(Ok(()), Err)?;
+    // A wording text names a key its front end has, keeps its arguments, and is not a fixed key
+    // (ADR-0273 decisions 4 and 5).
+    if let Some(refusal) = pos_cloud_config::wording_check::refusal(setting_key, value) {
+        return Err(setting_refusal_response(&refusal.into()));
+    }
     super::country_law::law_refusal(
         &state.country_forbidden,
         &state.config_trees,

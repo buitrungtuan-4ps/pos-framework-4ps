@@ -3704,5 +3704,11 @@
   "releases.whenInstant": "One exact moment",
   "releases.dateRequired": "Choose the date at the shop.",
   "releases.copyFromHint": "This shop's value is read when the release is scheduled and applied at every shop in it — \"make the others look like this one\".",
+  "settings.item.wording.console.help": "HQ's corrections to the console's words, by language and message key, for the whole chain. Edited under Settings → Languages & wording.",
+  "settings.item.wording.console.title": "Console wording",
+  "settings.item.wording.reviewed_languages.help": "The AI-drafted languages HQ has checked: the language pickers stop labelling them as an AI translation.",
+  "settings.item.wording.reviewed_languages.title": "Languages marked reviewed",
+  "settings.item.wording.till.help": "HQ's corrections to the till's words, by language and message key. A text replaces the shipped wording; deleting it restores it. Edited under Settings → Languages & wording.",
+  "settings.item.wording.till.title": "Till wording",
   "storeGroups.pushInRelease": "Apply to this group (Release)"
 }

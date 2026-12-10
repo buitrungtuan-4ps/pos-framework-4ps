@@ -3704,5 +3704,11 @@
   "releases.whenInstant": "Một thời điểm chính xác",
   "releases.dateRequired": "Hãy chọn ngày tại cửa hàng.",
   "releases.copyFromHint": "Giá trị của cửa hàng này được lấy ngay khi hẹn giờ và áp dụng cho mọi cửa hàng của đợt — \"làm cho các cửa hàng khác giống cửa hàng này\".",
+  "settings.item.wording.console.help": "Chỉnh sửa của HQ cho câu chữ trên console, theo ngôn ngữ và khóa thông điệp, cho toàn bộ doanh nghiệp. Sửa ở Cài đặt → Ngôn ngữ & câu chữ.",
+  "settings.item.wording.console.title": "Câu chữ trên console",
+  "settings.item.wording.reviewed_languages.help": "Các ngôn ngữ dịch bằng AI mà HQ đã kiểm tra: ô chọn ngôn ngữ không còn ghi là bản dịch AI.",
+  "settings.item.wording.reviewed_languages.title": "Ngôn ngữ đã duyệt",
+  "settings.item.wording.till.help": "Chỉnh sửa của HQ cho câu chữ trên quầy, theo ngôn ngữ và khóa thông điệp. Câu chữ sửa thay cho câu chữ có sẵn; xóa đi thì trở lại như cũ. Sửa ở Cài đặt → Ngôn ngữ & câu chữ.",
+  "settings.item.wording.till.title": "Câu chữ trên quầy",
   "storeGroups.pushInRelease": "Áp dụng cho nhóm này (Đợt phát hành)"
 }

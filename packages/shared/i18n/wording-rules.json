@@ -1,0 +1,5 @@
+{
+  "$comment": "Which message keys HQ may not override, and which overrides the console warns about (ADR-0273 decision 5). `fixed`: key patterns (`*` matches any run of characters) the cloud refuses to override in either front end: the notice a person confirms for a setting value, which the cloud records word for word (ADR-0169), and the AI-draft label, which org policy requires. `warned_words`: an override of a message whose English text holds one of these words is warned about in the console's editor: it changes the screen's word only, never a printed receipt or tax invoice, which the country pack words.",
+  "fixed": ["settings.item.*.confirm", "language.ai_draft*"],
+  "warned_words": ["tax", "invoice", "receipt"]
+}
