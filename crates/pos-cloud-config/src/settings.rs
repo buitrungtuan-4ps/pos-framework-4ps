@@ -240,6 +240,43 @@ pub enum SettingRefusal {
         /// The value that needs confirming.
         value: &'static str,
     },
+    /// A wording text overrides a key its front end's catalogue does not have
+    /// ([ADR-0273](../../../docs/adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md)
+    /// decision 4).
+    #[error(
+        "`{setting_key}` overrides {key} in {language}, which the catalogue has no message for"
+    )]
+    UnknownMessageKey {
+        /// The setting.
+        setting_key: String,
+        /// The language.
+        language: String,
+        /// The key.
+        key: String,
+    },
+    /// A wording text does not use exactly its English message's arguments (ADR-0273 decision 4).
+    #[error(
+        "`{setting_key}` overrides {key} in {language} without exactly the arguments its English \
+         message uses ({arguments})"
+    )]
+    ArgumentsChanged {
+        /// The setting.
+        setting_key: String,
+        /// The language.
+        language: String,
+        /// The key.
+        key: String,
+        /// The English message's arguments, comma-separated.
+        arguments: String,
+    },
+    /// A wording text overrides a key that is never overridden (ADR-0273 decision 5).
+    #[error("`{setting_key}` overrides {key}, which cannot be overridden")]
+    MessageKeyFixed {
+        /// The setting.
+        setting_key: String,
+        /// The key.
+        key: String,
+    },
     /// An order-types or sale-sources list drops a token the same scope's list held: a type or a
     /// source is deactivated, never removed
     /// ([ADR-0260](../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
@@ -380,7 +417,8 @@ pub struct ResolvedSetting {
 /// A value for a setting the register does not have, at a scope the setting does not allow, or that
 /// the setting does not take, reaches nobody: [`validate`] refuses it at write time, and this does
 /// not trust that a row was written through it. A setting nothing sets is absent from the result,
-/// and the store runs its default.
+/// and the store runs its default. A wording setting is merged per language and key across every
+/// scope that reaches the store (ADR-0273 decision 2), reported at its most specific scope.
 #[must_use]
 pub fn resolve_for_store(
     values: &[SettingValue],
@@ -392,6 +430,9 @@ pub fn resolve_for_store(
     let lock = crate::package_pin::broadest_lock(values, placement);
 
     let mut chosen: BTreeMap<String, (u8, &SettingValue, Setting)> = BTreeMap::new();
+    // A wording setting is merged per language and key rather than taken whole (ADR-0273
+    // decision 2): every value that reaches the store, kept here and folded below.
+    let mut wording: BTreeMap<String, Vec<(u8, &SettingValue)>> = BTreeMap::new();
     for value in values {
         let scope = value.scope.known();
         let Some(rank) = rank(scope, &value.scope_id) else {
@@ -405,6 +446,12 @@ pub fn resolve_for_store(
         let Ok(setting) = validate(&value.setting_key, scope, &value.value) else {
             continue;
         };
+        if setting.shape == pos_proto::settings::SettingShape::Wording {
+            wording
+                .entry(value.setting_key.clone())
+                .or_default()
+                .push((rank, value));
+        }
         // A more specific scope wins. At one rank, which only two store groups can share, the value
         // written later wins, and the lower id breaks an exact tie so the answer never depends on
         // the order the rows were read in.
@@ -427,11 +474,28 @@ pub fn resolve_for_store(
         .map(|(_, value, setting)| ResolvedSetting {
             node: setting.node,
             field: setting.field,
-            value: value.value.clone(),
+            value: wording
+                .remove(&value.setting_key)
+                .map_or_else(|| value.value.clone(), merged_wording),
             scope: value.scope.known(),
             scope_id: value.scope_id.clone(),
         })
         .collect()
+}
+
+/// The texts a store runs from the wording values that reach it: broadest first, so for each
+/// language and key the most specific scope's text is the one kept. At one rank the value written
+/// later wins, and the lower id breaks an exact tie, as for any other setting.
+fn merged_wording(mut reaching: Vec<(u8, &SettingValue)>) -> serde_json::Value {
+    reaching.sort_by(|(rank, value), (other_rank, other)| {
+        other_rank
+            .cmp(rank)
+            .then(value.update_time.cmp(&other.update_time))
+            .then(other.scope_id.cmp(&value.scope_id))
+    });
+    let merged = pos_proto::wording::merge(reaching.iter().map(|(_, value)| &value.value));
+    serde_json::to_value(merged)
+        .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()))
 }
 
 /// How specific a value written at `scope` for `scope_id` is to the store at `placement`: 0 for the
@@ -607,6 +671,38 @@ mod tests {
             keeps_tokens(&other, Some(&json!(ALLOW)), &json!(REFUSE)),
             Ok(())
         );
+    }
+
+    /// ADR-0273 decision 2: wording is merged per language and key, the narrowest scope winning.
+    #[test]
+    fn wording_is_merged_per_language_and_key() {
+        let write = |scope: SettingScope, scope_id: &str, texts: serde_json::Value| SettingValue {
+            setting_key: "wording.till".to_owned(),
+            scope: Open::from_known(scope),
+            scope_id: scope_id.to_owned(),
+            value: texts,
+            update_time: at(1),
+            pack_country_code: None,
+        };
+        let values = [
+            write(
+                SettingScope::Tenant,
+                "tenant",
+                json!({ "ja": { "pay.total": "合計", "pay.change": "お釣り" } }),
+            ),
+            write(
+                SettingScope::Store,
+                "store",
+                json!({ "ja": { "pay.total": "お会計" } }),
+            ),
+        ];
+        let resolved = resolve_for_store(&values, &placement());
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(
+            resolved[0].value,
+            json!({ "ja": { "pay.change": "お釣り", "pay.total": "お会計" } })
+        );
+        assert_eq!(resolved[0].scope, SettingScope::Store);
     }
 
     const KEY: &str = "shift.no_shift_selling";

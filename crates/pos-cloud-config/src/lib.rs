@@ -48,3 +48,4 @@ pub mod setting_refusal;
 pub mod settings;
 pub mod store_groups;
 pub mod vendors_node;
+pub mod wording_check;

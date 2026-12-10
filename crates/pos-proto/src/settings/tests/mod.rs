@@ -346,8 +346,11 @@ fn assert_well_formed(setting: &Setting) {
         | SettingShape::Ulid
         | SettingShape::ReceiptTemplates
         | SettingShape::OrderTypes
-        | SettingShape::SaleSources => {}
-        SettingShape::UlidList { max } => assert!(*max > 0, "{key} holds nothing"),
+        | SettingShape::SaleSources
+        | SettingShape::Wording => {}
+        SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
+            assert!(*max > 0, "{key} holds nothing");
+        }
     }
     assert!(!setting.scopes.is_empty(), "{key} can be set nowhere");
     assert!(
@@ -500,6 +503,15 @@ fn samples(setting: &Setting) -> Vec<Value> {
                   "active": false }
             ]),
         ],
+        // Fake wording only (ADR-0273).
+        SettingShape::Wording => vec![
+            json!({}),
+            json!({
+                "ja": { "pay.total": "合計", "floor.seats": "{count, plural, other {# 名様}}" },
+                "vi": { "pay.total": "Tổng cộng" }
+            }),
+        ],
+        SettingShape::LanguageList { .. } => vec![json!([]), json!(["ja"])],
         SettingShape::SaleSources => vec![
             json!([]),
             json!([
@@ -539,6 +551,17 @@ fn read_back_counter(field: &str, document: Value) -> Option<Value> {
         "delivery_recipient_retention_days" => {
             Some(json!(counter.delivery_recipient_retention_days()))
         }
+        _ => None,
+    }
+}
+
+/// The `wording` node's fields, read the way the edge reads them (ADR-0273).
+fn read_back_wording(field: &str, document: Value) -> Option<Value> {
+    let node: crate::wording::PublishedWording = serde_json::from_value(document).ok()?;
+    match field {
+        "till" => serde_json::to_value(node.till).ok(),
+        "console" => serde_json::to_value(node.console).ok(),
+        "reviewed_languages" => Some(json!(node.reviewed_languages)),
         _ => None,
     }
 }
@@ -629,6 +652,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             }
         }
         PublishedCounter::NODE => read_back_counter(field, document),
+        crate::wording::PublishedWording::NODE => read_back_wording(field, document),
         crate::tabs::PublishedTabs::NODE
         | crate::scan::PublishedScan::NODE
         | crate::weighing::PublishedWeighing::NODE

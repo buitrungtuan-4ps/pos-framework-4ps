@@ -659,3 +659,24 @@ weighing.min_grams	scope=SETTING_SCOPE_STORE_GROUP
 weighing.min_grams	scope=SETTING_SCOPE_TENANT
 weighing.min_grams	since=0.14.1
 weighing.min_grams	unit=SETTING_UNIT_GRAMS
+wording.console
+wording.console	default={}
+wording.console	kind=SETTING_KIND_WORDING
+wording.console	max=400
+wording.console	scope=SETTING_SCOPE_TENANT
+wording.console	since=0.14.1
+wording.reviewed_languages
+wording.reviewed_languages	default=[]
+wording.reviewed_languages	kind=SETTING_KIND_LANGUAGE_LIST
+wording.reviewed_languages	max=8
+wording.reviewed_languages	scope=SETTING_SCOPE_TENANT
+wording.reviewed_languages	since=0.14.1
+wording.till
+wording.till	default={}
+wording.till	kind=SETTING_KIND_WORDING
+wording.till	max=400
+wording.till	scope=SETTING_SCOPE_BRAND
+wording.till	scope=SETTING_SCOPE_STORE
+wording.till	scope=SETTING_SCOPE_STORE_GROUP
+wording.till	scope=SETTING_SCOPE_TENANT
+wording.till	since=0.14.1
