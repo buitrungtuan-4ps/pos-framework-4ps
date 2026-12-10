@@ -31,7 +31,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_core::permission::{Permission, PermissionGroup};
+use pos_core::permission::{Permission, PermissionGroup, RiskLevel};
 use serde::Serialize;
 
 use crate::people::{Assignment, Employee, EmployeeId, RoleTemplate, RoleTemplateId};
@@ -69,6 +69,68 @@ pub struct StoreReadiness {
     pub roles: Vec<RoleReadiness>,
     /// How many people on the store's roster hold no active role there.
     pub people_without_role: usize,
+    /// Each everyday (low-risk) permission no role held at the store grants, directly or with
+    /// approval: an act nobody there could do once the store enforces
+    /// ([ADR-0272](../../../docs/adr/0272-a-store-moves-to-per-person-permissions-once-it-is-ready-and-the-switch-is-retired.md)
+    /// decision 3).
+    pub uncovered: Vec<MissingPermission>,
+    /// Each permission some role held at the store grants only with approval and none grants
+    /// directly: an act nobody there could approve (ADR-0272 decision 3).
+    pub without_approver: Vec<MissingPermission>,
+}
+
+impl StoreReadiness {
+    /// Whether nobody on the store's roster would be stuck once it enforces (ADR-0272 decision 3):
+    /// a role is held there, everybody holds one, every everyday act is held by some role and every
+    /// act held with approval has a role that holds it directly. A role's own `missing` is
+    /// information, not a block: a cashier is meant to lack the paid-bill void.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        !self.roles.is_empty()
+            && self.people_without_role == 0
+            && self.uncovered.is_empty()
+            && self.without_approver.is_empty()
+    }
+}
+
+/// A permission as the readiness read names it.
+fn named(meta: pos_core::permission::PermissionMeta) -> MissingPermission {
+    MissingPermission {
+        id: meta.id,
+        group: meta.group.as_token(),
+        risk: meta.risk.as_token(),
+    }
+}
+
+/// What the roles held at the store cover together: the everyday acts none of them grants, and the
+/// acts some grant only with approval that none grants directly (ADR-0272 decision 3).
+fn store_gaps(
+    permissions: &[Permission],
+    held: &[&RoleTemplate],
+) -> (Vec<MissingPermission>, Vec<MissingPermission>) {
+    let directly = |id: &str| {
+        held.iter()
+            .any(|role| role.permissions.iter().any(|granted| granted == id))
+    };
+    let with_approval = |id: &str| {
+        held.iter().any(|role| {
+            role.permissions_with_approval
+                .iter()
+                .any(|granted| granted == id)
+        })
+    };
+    let metas = permissions.iter().map(|permission| permission.meta());
+    let uncovered = metas
+        .clone()
+        .filter(|meta| meta.risk == RiskLevel::Low)
+        .filter(|meta| !directly(meta.id) && !with_approval(meta.id))
+        .map(named)
+        .collect();
+    let without_approver = metas
+        .filter(|meta| with_approval(meta.id) && !directly(meta.id))
+        .map(named)
+        .collect();
+    (uncovered, without_approver)
 }
 
 /// The catalogue permissions a store decides, everyday ones first: by risk, and within a level in
@@ -135,11 +197,7 @@ pub fn store_readiness(
                 .iter()
                 .map(|permission| permission.meta())
                 .filter(|meta| !granted(meta.id))
-                .map(|meta| MissingPermission {
-                    id: meta.id,
-                    group: meta.group.as_token(),
-                    risk: meta.risk.as_token(),
-                })
+                .map(named)
                 .collect();
             Some(RoleReadiness {
                 role_template_id: *role_template_id,
@@ -155,9 +213,16 @@ pub fn store_readiness(
             .then_with(|| a.role_template_id.cmp(&b.role_template_id))
     });
 
+    let held: Vec<&RoleTemplate> = holders
+        .keys()
+        .filter_map(|role_template_id| active.get(role_template_id).copied())
+        .collect();
+    let (uncovered, without_approver) = store_gaps(&permissions, &held);
     StoreReadiness {
         roles: listed,
         people_without_role: at_store.difference(&with_role).count(),
+        uncovered,
+        without_approver,
     }
 }
 
@@ -368,5 +433,63 @@ mod tests {
             &[assignment(20, 1, at_store(), 10)],
         );
         assert!(complete.roles[0].missing.is_empty());
+    }
+
+    /// A store is ready when every everyday act is held by some role, every act held with approval
+    /// has a role holding it directly, and everybody holds a role (ADR-0272 decision 3). A role's
+    /// own gaps do not block it.
+    #[test]
+    fn a_store_is_ready_when_nobody_on_its_roster_would_be_stuck() {
+        let everyday: Vec<&str> = store_permissions()
+            .iter()
+            .map(|permission| permission.meta())
+            .filter(|meta| meta.risk == RiskLevel::Low)
+            .map(|meta| meta.id)
+            .collect();
+        let employees = vec![
+            employee(1, EntityStatus::Active),
+            employee(2, EntityStatus::Active),
+        ];
+        let manager = role(10, "Manager", &every_store_permission(), &[]);
+        let cashier = role(
+            11,
+            "Cashier",
+            &["billing.payment.take"],
+            &["billing.bill.void"],
+        );
+        let staffed = vec![
+            assignment(20, 1, at_store(), 10),
+            assignment(21, 2, at_store(), 11),
+        ];
+
+        let ready = store_readiness(&employees, &[manager.clone(), cashier.clone()], &staffed);
+        assert!(ready.ready(), "the manager covers and approves everything");
+        assert!(
+            !ready.roles[0].missing.is_empty(),
+            "the cashier still lacks things"
+        );
+
+        // Without the manager: everyday acts nobody holds, and a void nobody can approve.
+        let alone = store_readiness(&employees, std::slice::from_ref(&cashier), &staffed[1..]);
+        assert!(!alone.ready());
+        assert!(ids(&alone.uncovered).contains(&"sales.line.add"));
+        assert!(!ids(&alone.uncovered).contains(&"billing.payment.take"));
+        assert!(ids(&alone.uncovered).iter().all(|id| everyday.contains(id)));
+        assert_eq!(ids(&alone.without_approver), vec!["billing.bill.void"]);
+
+        // Somebody without a role keeps the store from being ready.
+        let unassigned = store_readiness(
+            &employees,
+            &[manager, cashier],
+            &[
+                assignment(20, 1, at_store(), 10),
+                assignment(21, 2, at_store(), 999),
+            ],
+        );
+        assert_eq!(unassigned.people_without_role, 1);
+        assert!(!unassigned.ready());
+
+        // Nobody at all is not ready either: there is nobody to check.
+        assert!(!store_readiness(&employees, &[], &[]).ready());
     }
 }

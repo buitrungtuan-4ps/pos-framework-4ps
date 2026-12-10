@@ -339,6 +339,8 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_apply_setting_presets,
         crate::http::admin_publish_settings,
         pos_cloud_people::routes::admin_permissions_readiness,
+        crate::http::admin_enforce_permissions,
+        crate::http::admin_pause_permissions,
         pos_cloud_people::routes::admin_list_permissions,
         pos_cloud_people::routes::admin_list_employees,
         pos_cloud_people::routes::admin_create_employee,

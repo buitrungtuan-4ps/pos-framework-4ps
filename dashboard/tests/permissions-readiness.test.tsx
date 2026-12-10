@@ -41,6 +41,10 @@ const READINESS: PermissionsReadiness = {
     { role_template_id: "01ROLEBBBBBBBBBBBBBBBBBBBB", name: "Lead", people: 1, missing: [] },
   ],
   people_without_role: 2,
+  // Two people hold no role, so the store is not ready to check each person (ADR-0272).
+  uncovered: [],
+  without_approver: [],
+  ready: false,
 };
 
 const permissionsReadiness = vi.fn();

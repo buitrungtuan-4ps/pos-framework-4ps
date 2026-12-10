@@ -14,8 +14,8 @@ use tower::ServiceExt;
 use serde_json::{Value, json};
 
 use crate::{
-    LOCKOUT_ATTEMPTS, admin_cookie, get_with_cookie, json_body, outcomes, put_number,
-    put_with_cookie, sent_to, settings_app, settings_stores, tenant, tenant_layer_node,
+    LOCKOUT_ATTEMPTS, admin_cookie, get_with_cookie, json_body, outcomes, post_with_cookie,
+    put_number, put_with_cookie, sent_to, settings_app, settings_stores, tenant, tenant_layer_node,
     tenant_layer_session,
 };
 
@@ -187,7 +187,9 @@ async fn the_permissions_switch_reaches_each_store_beside_its_people() {
         serde_json::json!({ "permissions": people.clone() }),
     );
 
-    let written = router
+    // The switch is written only through its own routes now (ADR-0272 decision 2): a plain write
+    // is refused at any scope, and reaches no store.
+    let refused = router
         .clone()
         .oneshot(put_with_cookie(
             "/admin/settings",
@@ -202,12 +204,43 @@ async fn the_permissions_switch_reaches_each_store_beside_its_people() {
         ))
         .await
         .expect("route the write");
-    assert_eq!(written.status(), StatusCode::OK);
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     assert!(
-        outcomes(&json_body(written).await)
-            .iter()
-            .all(|(_, outcome)| outcome == "SETTING_PUBLISH_APPLIED")
+        json_body(refused)
+            .await
+            .to_string()
+            .contains("WRITTEN_THROUGH_ITS_ROUTE")
     );
+    assert!(
+        config_trees
+            .load(tenant(), first)
+            .await
+            .expect("load")
+            .is_none_or(|tree| tree.record.layers[0].get("permissions").is_none()),
+        "the refused write reached no store"
+    );
+
+    // A new store's presets give it the switch on, as the wizard applies them to each store.
+    for store in [first, second] {
+        let written = router
+            .clone()
+            .oneshot(post_with_cookie(
+                "/admin/settings/presets",
+                &serde_json::json!({
+                    "tenant_id": tenant().as_ulid().to_string(),
+                    "store_id": store.as_ulid().to_string(),
+                }),
+                &cookie,
+            ))
+            .await
+            .expect("route the presets");
+        assert_eq!(written.status(), StatusCode::OK);
+        assert!(
+            outcomes(&json_body(written).await)
+                .iter()
+                .all(|(_, outcome)| outcome == "SETTING_PUBLISH_APPLIED")
+        );
+    }
 
     // The staffed store: the switch on the Tenant layer, the people untouched on the Store layer,
     // and the two together in what the store is sent.

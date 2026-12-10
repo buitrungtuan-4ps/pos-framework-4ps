@@ -52,7 +52,7 @@ mod roles;
 
 pub use capabilities::{capabilities_router, config_capabilities_router};
 pub use publish::people_publish_router;
-pub use readiness::permissions_readiness_router;
+pub use readiness::{permissions_readiness_router, read_store_readiness};
 
 // What the batch fan-out, the store groups and the people republisher use, and the handler the
 // console's OpenAPI document names.
