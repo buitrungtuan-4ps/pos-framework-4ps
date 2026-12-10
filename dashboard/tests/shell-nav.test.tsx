@@ -294,11 +294,11 @@ describe("the breadcrumb", () => {
   });
 
   it("names the screen a page is opened from before the page", async () => {
-    // The till layout has no nav entry: it is opened from the menu (`OPENED_FROM`), so the trail
+    // The till layout (the Màn hình bán tab, UX Phase 5) has no nav entry: it is opened from the menu (`OPENED_FROM`), so the trail
     // says where it is reached from.
     mountShell("/t/" + TENANT + "/layout");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Layout"]);
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Sale screen"]);
   });
 });
 
@@ -326,14 +326,14 @@ describe("the screens a page opens", () => {
       [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")].map(
         (link) => link.textContent,
       );
-    await waitFor(() => expect(names()).toEqual(["Layout", "Media", "Inventory"]));
+    await waitFor(() => expect(names()).toEqual(["Sale screen", "Media", "Inventory"]));
   });
 
   it("leaves out the one already open, which the breadcrumb names", async () => {
     mountShell("/t/" + TENANT + "/media");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     const names = [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")];
-    expect(names.map((link) => link.textContent)).toEqual(["Layout", "Inventory"]);
+    expect(names.map((link) => link.textContent)).toEqual(["Sale screen", "Inventory"]);
   });
 });
 

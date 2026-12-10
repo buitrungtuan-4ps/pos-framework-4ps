@@ -32,6 +32,7 @@ buttons do different things. A catalogue change keeps the key and changes the va
 | Take an order away | **Take-away** | **Mang về** (never "Mang đi") | — |
 | Cancel, void | **Cancel**, **Void** | spelled **Hủy** (never "Huỷ") | — |
 | X/Z section summing each base kind | **Totals by dine-in / take-away / delivery**, rows named by the kind alone | **Tổng theo Ăn tại chỗ / Mang về / Giao hàng**, rows "Ăn tại chỗ", "Mang về", "Giao hàng" | not "base kind", "(all)", "loại gốc" or "(gộp)" |
+| A group of buttons on the till's sale screen | **Screen tab**, **Sub-tab** | **Thẻ màn hình bán**, **Thẻ con** (never "Nhóm hiển thị") | an item group of the catalogue, *Item group* / "Nhóm món" |
 
 `dashboard/tests/publish-verb.test.ts` and `ui/unit/publish-verb.test.ts` hold these rows for each catalogue.
 

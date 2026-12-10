@@ -82,8 +82,9 @@ const Channels = lazy(() =>
 const Config = lazy(() =>
   import("./screens/Config").then((module) => ({ default: module.Config })),
 );
+// The old Bố cục address opens the Màn hình bán tab inside Thực đơn (UX Phase 5).
 const Layout = lazy(() =>
-  import("./screens/Layout").then((module) => ({ default: module.Layout })),
+  import("./screens/catalog/LayoutRedirect").then((module) => ({ default: module.LayoutRedirect })),
 );
 const Devices = lazy(() =>
   import("./screens/Devices").then((module) => ({ default: module.Devices })),
