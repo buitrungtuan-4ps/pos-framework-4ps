@@ -291,7 +291,9 @@ mod tests {
         assert_eq!(starting_role_name(Role::Cashier, Some("vi-VN")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some(" VI ")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some("en")), english);
-        assert_eq!(starting_role_name(Role::Cashier, Some("ja")), english);
+        let japanese = starting_role_name(Role::Cashier, Some("ja"));
+        assert_ne!(japanese, english, "the Japanese pack names it differently");
+        assert_eq!(starting_role_name(Role::Cashier, Some("ko")), english);
         assert_eq!(starting_role_name(Role::Cashier, Some("")), english);
     }
 
