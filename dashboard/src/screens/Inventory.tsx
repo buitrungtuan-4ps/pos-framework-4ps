@@ -23,7 +23,7 @@ import {
 } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, isStale } from "../lib/errors";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
@@ -578,7 +578,6 @@ export function Inventory() {
             <PublishBar
               label={t("inventory.publishTo", { store: storeName() })}
               publishedAtMs={published.publishedAtMs("inventory")}
-              addToRelease={addToRelease("inventory", tenantId())}
               preview={previewNode("inventory", tenantId(), storeId())}
               describe={describePublish}
               publishLabel={t("inventory.publish")}
