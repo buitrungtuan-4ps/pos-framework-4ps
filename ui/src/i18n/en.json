@@ -850,5 +850,6 @@
   "card.approver_pin": "Manager's PIN",
   "card.confirm_approved": "Confirm with the manager",
   "confirm.price_differs": "The app's price differs from the menu. Check the order before accepting.",
-  "counter.price_differs": "App price differs from the menu"
+  "counter.price_differs": "App price differs from the menu",
+  "data.name.wording": "Wording corrections"
 }
