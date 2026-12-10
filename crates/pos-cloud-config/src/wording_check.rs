@@ -9,11 +9,105 @@
 //! The catalogues and the rules are the front ends' own files, embedded at build time, as the
 //! console's catalogue already is for confirmation notices; so a key renamed in a front end is one
 //! the cloud stops taking in the same release.
+//!
+//! [`merged`] is how a wording setting resolves for a store: per language and key across every
+//! scope that reaches it, rather than taken whole (decision 2).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use crate::settings::SettingRefusal;
+use pos_proto::settings::{SettingShape, register};
+
+use crate::settings::{ResolvedSetting, SettingValue, StorePlacement, rank_at};
+
+/// Why a wording text is not one its front end's catalogue takes.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CatalogueRefusal {
+    /// The text overrides a key the catalogue does not have (decision 4).
+    #[error(
+        "`{setting_key}` overrides {key} in {language}, which the catalogue has no message for"
+    )]
+    UnknownMessageKey {
+        /// The setting.
+        setting_key: String,
+        /// The language.
+        language: String,
+        /// The key.
+        key: String,
+    },
+    /// The text does not use exactly its English message's arguments (decision 4).
+    #[error(
+        "`{setting_key}` overrides {key} in {language} without exactly the arguments its English \
+         message uses ({arguments})"
+    )]
+    ArgumentsChanged {
+        /// The setting.
+        setting_key: String,
+        /// The language.
+        language: String,
+        /// The key.
+        key: String,
+        /// The English message's arguments, comma-separated.
+        arguments: String,
+    },
+    /// The text overrides a key that is never overridden (decision 5).
+    #[error("`{setting_key}` overrides {key}, which cannot be overridden")]
+    MessageKeyFixed {
+        /// The setting.
+        setting_key: String,
+        /// The key.
+        key: String,
+    },
+}
+
+impl CatalogueRefusal {
+    /// The reason token a `400` names.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        match self {
+            Self::UnknownMessageKey { .. } => "UNKNOWN_MESSAGE_KEY",
+            Self::ArgumentsChanged { .. } => "ARGUMENTS_CHANGED",
+            Self::MessageKeyFixed { .. } => "MESSAGE_KEY_FIXED",
+        }
+    }
+}
+
+/// `resolved` as a store runs it: a wording setting's texts merged from every value of it that
+/// reaches the store at `placement`, broadest first, so for each language and key the most
+/// specific scope's text is kept; at one rank the value written later wins and the lower id breaks
+/// an exact tie, as for any other setting. Any other setting is returned as it is.
+#[must_use]
+pub fn merged(
+    mut resolved: ResolvedSetting,
+    values: &[SettingValue],
+    placement: &StorePlacement,
+) -> ResolvedSetting {
+    let key = format!("{}.{}", resolved.node, resolved.field);
+    let is_wording = register()
+        .iter()
+        .any(|setting| setting.key() == key && setting.shape == SettingShape::Wording);
+    if !is_wording {
+        return resolved;
+    }
+    let mut reaching: Vec<(u8, &SettingValue)> = values
+        .iter()
+        .filter(|value| value.setting_key == key)
+        .filter_map(|value| {
+            rank_at(placement, value.scope.known(), &value.scope_id).map(|rank| (rank, value))
+        })
+        .collect();
+    reaching.sort_by(|(rank, value), (other_rank, other)| {
+        other_rank
+            .cmp(rank)
+            .then(value.update_time.cmp(&other.update_time))
+            .then(other.scope_id.cmp(&value.scope_id))
+    });
+    let texts = pos_proto::wording::merge(reaching.iter().map(|(_, value)| &value.value));
+    if let Ok(value) = serde_json::to_value(texts) {
+        resolved.value = value;
+    }
+    resolved
+}
 
 /// The till's English catalogue.
 const TILL_EN: &str = include_str!("../../../ui/src/i18n/en.json");
@@ -89,7 +183,7 @@ pub fn is_fixed(key: &str) -> bool {
 /// The refusal a write of `value` to `setting_key` answers, or `None` to write it. Only the two
 /// wording settings are checked here, after the register has taken the value's shape.
 #[must_use]
-pub fn refusal(setting_key: &str, value: &serde_json::Value) -> Option<SettingRefusal> {
+pub fn refusal(setting_key: &str, value: &serde_json::Value) -> Option<CatalogueRefusal> {
     let catalogue = match setting_key {
         TILL_KEY => till(),
         CONSOLE_KEY => console(),
@@ -103,26 +197,26 @@ fn refusal_against(
     setting_key: &str,
     value: &serde_json::Value,
     catalogue: &Catalogue,
-) -> Option<SettingRefusal> {
+) -> Option<CatalogueRefusal> {
     let texts = pos_proto::wording::check_texts(value).ok()?;
     for (language, keyed) in &texts {
         for (key, text) in keyed {
             let Some(english) = catalogue.get(key) else {
-                return Some(SettingRefusal::UnknownMessageKey {
+                return Some(CatalogueRefusal::UnknownMessageKey {
                     setting_key: setting_key.to_owned(),
                     language: language.clone(),
                     key: key.clone(),
                 });
             };
             if is_fixed(key) {
-                return Some(SettingRefusal::MessageKeyFixed {
+                return Some(CatalogueRefusal::MessageKeyFixed {
                     setting_key: setting_key.to_owned(),
                     key: key.clone(),
                 });
             }
             let wanted = pos_proto::wording::icu_arguments(english).unwrap_or_default();
             if pos_proto::wording::icu_arguments(text).as_ref() != Some(&wanted) {
-                return Some(SettingRefusal::ArgumentsChanged {
+                return Some(CatalogueRefusal::ArgumentsChanged {
                     setting_key: setting_key.to_owned(),
                     language: language.clone(),
                     key: key.clone(),
@@ -162,23 +256,75 @@ mod tests {
         let unknown = json!({ "ja": { "pay.nothing": "x" } });
         assert!(matches!(
             refusal_against(TILL_KEY, &unknown, &catalogue()),
-            Some(SettingRefusal::UnknownMessageKey { .. })
+            Some(CatalogueRefusal::UnknownMessageKey { .. })
         ));
         let fixed = json!({ "ja": { "settings.item.shift.drawer.confirm": "確認" } });
         assert!(matches!(
             refusal_against(TILL_KEY, &fixed, &catalogue()),
-            Some(SettingRefusal::MessageKeyFixed { .. })
+            Some(CatalogueRefusal::MessageKeyFixed { .. })
         ));
         for text in ["合計", "合計 {total}", "合計 {amount} {extra}"] {
             let reworded = json!({ "ja": { "pay.total": text } });
             assert!(
                 matches!(
                     refusal_against(TILL_KEY, &reworded, &catalogue()),
-                    Some(SettingRefusal::ArgumentsChanged { .. })
+                    Some(CatalogueRefusal::ArgumentsChanged { .. })
                 ),
                 "{text}"
             );
         }
+    }
+
+    /// Decision 2: wording is merged per language and key, the narrowest scope winning.
+    #[test]
+    fn wording_is_merged_per_language_and_key() {
+        use pos_proto::settings::SettingScope;
+        use pos_proto::wire_enum::Open;
+
+        use crate::settings::resolve_for_store;
+
+        let write = |scope: SettingScope, scope_id: &str, texts: serde_json::Value| SettingValue {
+            setting_key: TILL_KEY.to_owned(),
+            scope: Open::from_known(scope),
+            scope_id: scope_id.to_owned(),
+            value: texts,
+            update_time: pos_proto::time::Timestamp::from_milliseconds_since_epoch(1)
+                .expect("a valid instant"),
+            pack_country_code: None,
+        };
+        let values = [
+            write(
+                SettingScope::Tenant,
+                "tenant",
+                json!({ "ja": { "pay.total": "合計", "pay.change": "お釣り" } }),
+            ),
+            write(
+                SettingScope::Store,
+                "store",
+                json!({ "ja": { "pay.total": "お会計" } }),
+            ),
+            write(
+                SettingScope::Store,
+                "another",
+                json!({ "ja": { "pay.change": "x" } }),
+            ),
+        ];
+        let placement = StorePlacement {
+            tenant_id: "tenant".to_owned(),
+            brand_id: None,
+            store_group_ids: Vec::new(),
+            store_id: "store".to_owned(),
+        };
+        let resolved = resolve_for_store(&values, &placement);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(
+            resolved.first().map(|setting| &setting.value),
+            Some(&json!({ "ja": { "pay.change": "お釣り", "pay.total": "お会計" } }))
+        );
+        assert_eq!(
+            resolved.first().map(|setting| setting.scope),
+            Some(SettingScope::Store)
+        );
     }
 
     #[test]

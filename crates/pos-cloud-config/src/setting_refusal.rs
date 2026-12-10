@@ -53,9 +53,7 @@ pub fn setting_refusal_response(refusal: &SettingRefusal) -> Response {
         SettingRefusal::ForbiddenByCountry { .. } => ("value", "SETTING_FORBIDDEN_BY_COUNTRY"),
         SettingRefusal::BeyondCountryLimit { .. } => ("value", "SETTING_BEYOND_COUNTRY_LIMIT"),
         SettingRefusal::TokenDropped { .. } => ("value", "TOKEN_DROPPED"),
-        SettingRefusal::UnknownMessageKey { .. } => ("value", "UNKNOWN_MESSAGE_KEY"),
-        SettingRefusal::ArgumentsChanged { .. } => ("value", "ARGUMENTS_CHANGED"),
-        SettingRefusal::MessageKeyFixed { .. } => ("value", "MESSAGE_KEY_FIXED"),
+        SettingRefusal::Wording(refusal) => ("value", refusal.reason()),
         SettingRefusal::LockedAbove { .. } => {
             return api_error_with_details(
                 ErrorStatus::FailedPrecondition,

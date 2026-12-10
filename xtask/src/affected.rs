@@ -77,7 +77,7 @@ const DOCS: [&str; 10] = [
 /// to one is a change to the crate: it sets `rust` beside its own class, and puts the crate in the
 /// affected set. A test in this module scans the crates for such reads and fails on one missing
 /// here.
-pub const READ_BY: [(&str, &str); 22] = [
+pub const READ_BY: [(&str, &str); 25] = [
     ("docs/snapshots/events.txt", "pos-proto"),
     ("docs/snapshots/actions.txt", "pos-proto"),
     ("packages/package-renderer/src/actions.ts", "pos-proto"),
@@ -98,6 +98,13 @@ pub const READ_BY: [(&str, &str); 22] = [
     ("docs/openapi-admin.json", "pos-cloud"),
     ("docs/openapi-device.json", "pos-cloud"),
     ("dashboard/src/i18n/", "pos-cloud"),
+    // The wording check (ADR-0273) embeds both English catalogues and the shared rules.
+    ("dashboard/src/i18n/en.json", "pos-cloud-config"),
+    ("ui/src/i18n/en.json", "pos-cloud-config"),
+    (
+        "packages/shared/i18n/wording-rules.json",
+        "pos-cloud-config",
+    ),
     ("dashboard/tests/rule-conditions.txt", "pos-rules"),
     // The business-type templates (ADR-0200), compiled in whole; the matrix that sells them is
     // `pos-simulator`, a dependent, so a template's change runs it.

@@ -222,7 +222,7 @@ where
     // A wording text names a key its front end has, keeps its arguments, and is not a fixed key
     // (ADR-0273 decisions 4 and 5).
     if let Some(refusal) = pos_cloud_config::wording_check::refusal(setting_key, value) {
-        return Err(setting_refusal_response(&refusal));
+        return Err(setting_refusal_response(&refusal.into()));
     }
     super::country_law::law_refusal(
         &state.country_forbidden,
