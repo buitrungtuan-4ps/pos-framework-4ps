@@ -5730,6 +5730,52 @@
         "x-permission": "sales.line.add"
       }
     },
+    "/api/wording": {
+      "get": {
+        "tags": [
+          "published configuration"
+        ],
+        "summary": "`GET /api/wording` — the store's published wording overrides for the till.",
+        "operationId": "till_wording",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The ETag of the copy the till holds",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HQ's corrections to the till's words, by language and message key, and the languages HQ marked reviewed. Empty until HQ writes a text. The ETag tags this body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordingResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match names the current ETag: nothing changed, and no body is sent"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -11573,6 +11619,39 @@
           "source": {
             "$ref": "#/components/schemas/OpenWeightSource_WeightSource",
             "description": "`WEIGHT_SOURCE_SCALE` or `WEIGHT_SOURCE_MANUAL`; a label is scanned instead."
+          }
+        }
+      },
+      "WordingResponse": {
+        "type": "object",
+        "description": "The till's wording overrides, as the till reads them.",
+        "required": [
+          "till",
+          "reviewed_languages"
+        ],
+        "properties": {
+          "reviewed_languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The AI-drafted languages HQ marked reviewed: the language button stops labelling them as an\nAI translation."
+          },
+          "till": {
+            "type": "object",
+            "description": "HQ's texts for the till, by language (`ja`) and then by message key (`pay.total`). A text\nreplaces the till's shipped message for that key; a key the till does not ship, or whose\narguments differ from its English message, the till ignores.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

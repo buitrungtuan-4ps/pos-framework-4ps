@@ -3,7 +3,7 @@ import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
-import { type MessageKey, isAiDrafted, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+import { type MessageKey, isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
@@ -181,7 +181,7 @@ function LanguageButton() {
       >
         {localeName(nextLocale(locale()))}
       </button>
-      <Show when={isAiDrafted(locale())}>
+      <Show when={isAiDrafted(locale()) && !isReviewed(locale())}>
         <span
           class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
           title={t("language.ai_draft")}

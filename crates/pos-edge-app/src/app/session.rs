@@ -299,6 +299,10 @@ pub struct EdgeSession {
     /// ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)):
     /// the three built-in types and no source beyond the built-ins until the store lists its own.
     pub order_channels: pos_proto::order_channels::PublishedOrderChannels,
+    /// HQ's corrections to the till's words and the languages it marked reviewed, from the
+    /// `wording` node ([ADR-0273](../../../../docs/adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md)):
+    /// none in the bootstrap and wherever the node sets none. The console's texts are never kept.
+    pub wording: pos_proto::wording::PublishedWording,
     /// How quickly a barcode scanner's keystrokes arrive, from the `scan` node
     /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
     /// decision 2): 50 ms in the bootstrap and wherever the node sets none.
