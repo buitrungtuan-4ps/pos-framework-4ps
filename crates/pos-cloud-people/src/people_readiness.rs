@@ -470,7 +470,7 @@ mod tests {
         );
 
         // Without the manager: everyday acts nobody holds, and a void nobody can approve.
-        let alone = store_readiness(&employees, &[cashier.clone()], &staffed[1..]);
+        let alone = store_readiness(&employees, std::slice::from_ref(&cashier), &staffed[1..]);
         assert!(!alone.ready());
         assert!(ids(&alone.uncovered).contains(&"sales.line.add"));
         assert!(!ids(&alone.uncovered).contains(&"billing.payment.take"));

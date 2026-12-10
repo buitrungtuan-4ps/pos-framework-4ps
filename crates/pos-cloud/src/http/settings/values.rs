@@ -122,9 +122,6 @@ where
         Ok(context) => context,
         Err(denied) => return denied,
     };
-    if let Some(refusal) = super::permissions_switch::own_route_refusal(&request.setting_key) {
-        return refusal;
-    }
     let tenant_id = match parse_ulid_fields([("tenant_id", &request.tenant_id)]) {
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
@@ -216,6 +213,8 @@ where
     St: SettingsStore + SettingsPackages,
     Cfg: ConfigTreeStore,
 {
+    // `permissions.enforced` is written only through its own routes (ADR-0272 decision 2).
+    super::permissions_switch::own_route_refusal(setting_key).map_or(Ok(()), Err)?;
     super::country_law::law_refusal(
         &state.country_forbidden,
         &state.config_trees,
