@@ -269,12 +269,13 @@ use sync::{edge_config_sync, edge_events_hello, edge_heartbeat, edge_publish_eve
 use pos_cloud_config::route::registry_error_response;
 pub(crate) use settings::{
     __path_admin_apply_setting_presets, __path_admin_choose_package, __path_admin_clear_setting,
-    __path_admin_effective_settings, __path_admin_list_settings, __path_admin_publish_settings,
-    __path_admin_put_setting, __path_admin_settings_catalogue, __path_admin_store_package,
+    __path_admin_effective_settings, __path_admin_enforce_permissions, __path_admin_list_settings,
+    __path_admin_pause_permissions, __path_admin_publish_settings, __path_admin_put_setting,
+    __path_admin_settings_catalogue, __path_admin_store_package,
 };
 pub use settings::{
     CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,
-    package_catch_up, rollback_settings, settings_router,
+    SwitchStores, package_catch_up, permissions_switch_router, rollback_settings, settings_router,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{

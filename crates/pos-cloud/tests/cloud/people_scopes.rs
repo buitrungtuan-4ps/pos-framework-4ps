@@ -978,3 +978,140 @@ async fn the_readiness_read_lists_each_roles_gaps_and_names_nobody() {
         "a store the tenant does not have"
     );
 }
+
+/// The readiness read and the two switch routes over the same people and settings (ADR-0272).
+fn switch_app(admin: FakeAdmin, people: &FakePeople, settings: FakeSettings) -> axum::Router {
+    let registry = FakeRegistry::default();
+    seed_store(&registry, tenant(), store_id(), true);
+    let switch = http::permissions_switch_router(
+        people.clone(),
+        http::SwitchStores {
+            settings: pos_cloud_config::package_pin::WithPackages::new(
+                settings.clone(),
+                pos_cloud_config::packages::InMemoryPackages::new(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
+            registry: registry.clone(),
+            groups: people.groups(),
+            config_trees: FakeConfigTrees::default(),
+        },
+        admin.clone(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
+    readiness_app(admin, people, settings).merge(switch)
+}
+
+/// A switch route's address for the store.
+fn switch_url(action: &str) -> String {
+    format!(
+        "/admin/stores/{}/permissions/{action}",
+        store_id().as_ulid()
+    )
+}
+
+/// A store moves to enforcing only once nobody on its roster would be stuck, and only by somebody
+/// who manages people; a pause is the recorded way back (ADR-0272 decisions 3, 4 and 6).
+#[tokio::test]
+async fn a_store_enforces_only_once_ready_and_a_pause_takes_it_back() {
+    let admin = provisioned_admin();
+    let people = FakePeople::default();
+    seed_readiness(&people).await;
+    let settings = FakeSettings::default();
+    let router = switch_app(admin.clone(), &people, settings.clone());
+    let body = serde_json::json!({ "tenant_id": tenant().as_ulid().to_string() });
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-switch").await;
+    let ops = role_session_cookie(&admin, AdminRole::Ops, "ops-switch").await;
+
+    let read = |router: axum::Router| async {
+        json_body(
+            router
+                .oneshot(get_with_cookie(&readiness_url(store_id()), &owner))
+                .await
+                .expect("route the read"),
+        )
+        .await
+    };
+
+    // Cam holds only an archived role, so he could do nothing once the store enforces.
+    let before = read(router.clone()).await;
+    assert_eq!(before["ready"], false);
+    assert_eq!(
+        before["uncovered"],
+        serde_json::json!([]),
+        "Bao's role covers every act"
+    );
+    let refused = router
+        .clone()
+        .oneshot(crate::post_with_cookie(
+            &switch_url("enforce"),
+            &body,
+            &owner,
+        ))
+        .await
+        .expect("route the enforce");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert!(
+        json_body(refused)
+            .await
+            .to_string()
+            .contains("PERMISSIONS_NOT_READY")
+    );
+    assert_eq!(
+        read(router.clone()).await["enforced"],
+        false,
+        "nothing was written"
+    );
+
+    // Cam is archived: everybody left holds a role, and Bao approves what Alice holds with it.
+    people
+        .employees
+        .rows
+        .lock()
+        .expect("lock")
+        .iter_mut()
+        .for_each(|row| {
+            if row.code == "C03" {
+                row.status = EntityStatus::Archived;
+            }
+        });
+    assert_eq!(read(router.clone()).await["ready"], true);
+
+    let forbidden = router
+        .clone()
+        .oneshot(crate::post_with_cookie(&switch_url("enforce"), &body, &ops))
+        .await
+        .expect("route the enforce");
+    assert_eq!(
+        forbidden.status(),
+        StatusCode::FORBIDDEN,
+        "Ops lacks console.people.manage"
+    );
+
+    let moved = router
+        .clone()
+        .oneshot(crate::post_with_cookie(
+            &switch_url("enforce"),
+            &body,
+            &owner,
+        ))
+        .await
+        .expect("route the enforce");
+    assert_eq!(moved.status(), StatusCode::OK);
+    let after = read(router.clone()).await;
+    assert_eq!(after["enforced"], true);
+    assert_eq!(after["enforced_scope"], "SETTING_SCOPE_STORE");
+
+    let paused = router
+        .clone()
+        .oneshot(crate::post_with_cookie(&switch_url("pause"), &body, &owner))
+        .await
+        .expect("route the pause");
+    assert_eq!(paused.status(), StatusCode::OK);
+    let back = read(router).await;
+    assert_eq!(back["enforced"], false);
+    assert_eq!(
+        back["enforced_scope"], "SETTING_SCOPE_STORE",
+        "a recorded pause, not a default"
+    );
+}

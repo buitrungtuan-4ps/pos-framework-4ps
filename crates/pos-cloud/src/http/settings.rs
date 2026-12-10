@@ -41,6 +41,7 @@ mod country_law;
 mod effective;
 mod package_pin;
 mod package_status;
+mod permissions_switch;
 mod presets;
 mod publish;
 mod receipt;
@@ -53,6 +54,10 @@ pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
 pub(crate) use package_status::__path_admin_store_package;
+pub(crate) use permissions_switch::{
+    __path_admin_enforce_permissions, __path_admin_pause_permissions,
+};
+pub use permissions_switch::{SwitchStores, permissions_switch_router};
 pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
