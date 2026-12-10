@@ -3704,5 +3704,11 @@
   "releases.whenInstant": "正確な時刻を1つ",
   "releases.dateRequired": "店舗での日付を選んでください。",
   "releases.copyFromHint": "この店舗の値はリリースの予約時に読み取られ、対象のすべての店舗に適用されます —「他の店舗をこの店舗に合わせる」。",
+  "settings.item.wording.console.help": "本部によるコンソールの文言の修正（言語とメッセージキーごと、チェーン全体）。「設定 → 言語と文言」で編集します。",
+  "settings.item.wording.console.title": "コンソールの文言",
+  "settings.item.wording.reviewed_languages.help": "本部が確認したAI翻訳の言語: 言語の選択欄でAI翻訳と表示されなくなります。",
+  "settings.item.wording.reviewed_languages.title": "確認済みの言語",
+  "settings.item.wording.till.help": "本部によるレジの文言の修正（言語とメッセージキーごと）。修正した文言は標準の文言に代わり、削除すると元に戻ります。「設定 → 言語と文言」で編集します。",
+  "settings.item.wording.till.title": "レジの文言",
   "storeGroups.pushInRelease": "このグループに適用（リリース）"
 }
