@@ -195,7 +195,7 @@ function TargetFields(props: {
         }
       >
         <ComboboxField
-          data-step="setTargetGroup"
+          data-step="setGroup"
           label={t("releases.targetGroup")}
           value={props.group}
           options={props.groupOptions}

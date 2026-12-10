@@ -79,7 +79,7 @@ export const TASKS = [
     steps: [
       { nav: "releases" },
       { screen: "releases", action: "openDraft" },
-      { file: "screens/releases/NewRelease.tsx", action: "setTargetGroup" },
+      { file: "screens/releases/NewRelease.tsx", action: "setGroup" },
       { file: "screens/releases/ContentFields.tsx", action: "toggleNode", value: "menu" },
       { file: "screens/releases/ContentFields.tsx", action: "setMenuId" },
       { file: "screens/releases/NewRelease.tsx", action: "scheduleNew" },
