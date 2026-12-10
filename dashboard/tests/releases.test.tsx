@@ -98,16 +98,31 @@ const REPORT = {
   ],
 };
 
+const MENU = {
+  menu_id: "01MENUAAAAAAAAAAAAAAAAAAAA",
+  tenant_id: TENANT.tenant_id,
+  name: "Standard",
+  parent_menu_id: null,
+  status: "active",
+  etag: "m1",
+};
+
 const createRelease = vi.fn();
 const scheduleRelease = vi.fn();
 const readRelease = vi.fn();
+const readChannels = vi.fn();
+const capabilityCatalogue = vi.fn();
+const effectiveConfig = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
     listReleases: () => Promise.resolve([RELEASE, DRAFT]),
     listStoreGroups: () => Promise.resolve([GROUP]),
     listStores: () => Promise.resolve(STORES),
-    listMenus: () => Promise.resolve([]),
+    listMenus: () => Promise.resolve([MENU]),
+    capabilityCatalogue: () => capabilityCatalogue(),
+    effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
+    readChannels: (...args: unknown[]) => readChannels(...args),
     readRelease: (...args: unknown[]) => readRelease(...args),
     createRelease: (...args: unknown[]) => createRelease(...args),
     scheduleRelease: (...args: unknown[]) => scheduleRelease(...args),
@@ -138,6 +153,9 @@ describe("the publish centre", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     readRelease.mockResolvedValue(REPORT);
+    capabilityCatalogue.mockResolvedValue({ flags: [], presets: [], rules: [] });
+    createRelease.mockResolvedValue({ ...DRAFT, name: "Menu tháng 3", target_group_id: GROUP.group_id });
+    scheduleRelease.mockResolvedValue(REPORT);
     selectTenant(TENANT.tenant_id, TENANT.name);
   });
   afterEach(cleanup);
@@ -188,8 +206,12 @@ describe("the publish centre", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: messages["releases.scheduleNow"]! })).toBeTruthy(),
     );
-    // Shown as a chosen value in the picker, not merely remembered in a signal.
-    expect(screen.getAllByText(messages["releases.node.tax"]!).length).toBeGreaterThan(0);
+    // Shown as a chosen toggle, not merely remembered in a signal.
+    expect(
+      screen.getByRole("checkbox", { name: messages["storeGroups.node.tax"]! }).getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
   });
 
   it("ignores a node it does not recognise rather than offering it", async () => {
@@ -200,7 +222,7 @@ describe("the publish centre", () => {
     expect(screen.queryByText(/is ready to go into a release/)).toBeNull();
   });
 
-  it("refuses to send both a local time and an exact instant", async () => {
+  it("sends one moment only: the one the operator chose", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: messages["releases.new"]! }));
 
@@ -211,15 +233,126 @@ describe("the publish centre", () => {
       fireEvent.input(field, { target: { value } });
     };
     type(messages["releases.name"]!, "Tết 2028");
+    // "Monday 04:00, local" and "one instant" are two questions; the panel asks one at a time, so
+    // a date typed and then left behind for an instant is never sent beside it.
+    fireEvent.click(screen.getByRole("radio", { name: messages["releases.whenLocal"]! }));
     type(messages["releases.wallDate"]!, "2028-02-08");
+    fireEvent.click(screen.getByRole("radio", { name: messages["releases.whenInstant"]! }));
     type(messages["releases.instant"]!, "2028-02-08T04:00");
     fireEvent.click(screen.getByRole("button", { name: messages["releases.saveDraft"]! }));
 
-    // Said here rather than sent: the server refuses this too, but a round trip to learn that the
-    // two fields disagree teaches an operator the console is guessing.
-    await waitFor(() =>
-      expect(screen.getByText(messages["releases.momentConflict"]!)).toBeTruthy(),
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    const moment = createRelease.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(moment.instantAtMs).toBe(new Date("2028-02-08T04:00").getTime());
+    expect(moment.wallClockDate).toBeUndefined();
+    expect(scheduleRelease).not.toHaveBeenCalled();
+  });
+});
+
+/** Chooses `label` in the single picker whose accessible name is `field`. */
+function choose(field: string, label: string) {
+  fireEvent.click(screen.getByRole("button", { name: field }));
+  fireEvent.click(screen.getByRole("option", { name: label }));
+}
+
+/** Opens a new release with a name, aimed at the one group. */
+async function newReleaseForTheGroup() {
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: messages["releases.new"]! }));
+  const name = screen.getByLabelText(new RegExp(`^${messages["releases.name"]!}`));
+  fireEvent.input(name, { target: { value: "Menu tháng 3" } });
+  choose(messages["releases.targetGroup"]!, GROUP.name);
+}
+
+// UX Phase 5 (ux-hq #9): Đợt phát hành is the one way to push to many stores, so what the Store
+// groups screen's batch publish promised is pinned here now.
+describe("a release to a group or a list of stores", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readRelease.mockResolvedValue(REPORT);
+    capabilityCatalogue.mockResolvedValue({ flags: [], presets: [], rules: [] });
+    createRelease.mockResolvedValue({ ...DRAFT, name: "Menu tháng 3", target_group_id: GROUP.group_id });
+    scheduleRelease.mockResolvedValue(REPORT);
+    selectTenant(TENANT.tenant_id, TENANT.name);
+  });
+  afterEach(cleanup);
+
+  it("schedules a menu for a group now, in one panel, and shows the per-shop report", async () => {
+    await newReleaseForTheGroup();
+    fireEvent.click(screen.getByRole("checkbox", { name: messages["storeGroups.node.menu"]! }));
+    choose(messages["releases.menu"]!, MENU.name);
+    fireEvent.click(screen.getByRole("button", { name: messages["releases.scheduleNow"]! }));
+
+    await waitFor(() => expect(scheduleRelease).toHaveBeenCalledTimes(1));
+    const moment = createRelease.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(moment.targetGroupId).toBe(GROUP.group_id);
+    expect(typeof moment.instantAtMs).toBe("number");
+    expect(scheduleRelease).toHaveBeenCalledWith(
+      TENANT.tenant_id,
+      DRAFT.release_id,
+      [{ node: "menu", arguments: { menu_id: MENU.menu_id } }],
+      undefined,
     );
+    // Every shop is named, including the one still waiting with its reason.
+    await waitFor(() => expect(screen.getByText("the menu names an archived item")).toBeTruthy());
+  });
+
+  it("offers the thirteen nodes a release can carry, and none that is per store", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: messages["releases.new"]! }));
+    const offered = screen.getAllByRole("checkbox").map((node) => node.textContent);
+    expect(offered).toHaveLength(13);
+    expect(offered).not.toContain(messages["storeSettings.title"]);
+    expect(offered).not.toContain(messages["nav.config"]);
+  });
+
+  it("refuses a copied setting before writing anything when the source has nothing to copy", async () => {
+    readChannels.mockResolvedValue(null);
+    await newReleaseForTheGroup();
+    fireEvent.click(screen.getByRole("checkbox", { name: messages["storeGroups.node.channels"]! }));
+    choose(messages["storeGroups.copyFrom"]!, STORES[0]!.name);
+    fireEvent.click(screen.getByRole("button", { name: messages["releases.scheduleNow"]! }));
+
+    await waitFor(() =>
+      expect(screen.getByText(messages["storeGroups.sourceHasNoNode"]!)).toBeTruthy(),
+    );
+    // Read first, so no draft was written and no shop was sent an empty document.
     expect(createRelease).not.toHaveBeenCalled();
+    expect(scheduleRelease).not.toHaveBeenCalled();
+  });
+
+  it("carries pay-first off with a capability copy that turns table service on", async () => {
+    capabilityCatalogue.mockResolvedValue({
+      flags: [
+        { key: "tables_enabled", default_on: true, description: "Tables", offered: true },
+        { key: "pay_first_enabled", default_on: false, description: "Pay first", offered: false },
+        { key: "tips_enabled", default_on: true, description: "Tips", offered: true },
+      ],
+      presets: [],
+      rules: [],
+    });
+    effectiveConfig.mockResolvedValue({ tables_enabled: true, tips_enabled: true });
+    await newReleaseForTheGroup();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: messages["storeGroups.node.capabilities"]! }),
+    );
+    choose(messages["storeGroups.copyFrom"]!, STORES[0]!.name);
+    fireEvent.click(screen.getByRole("button", { name: messages["releases.scheduleNow"]! }));
+
+    await waitFor(() => expect(scheduleRelease).toHaveBeenCalledTimes(1));
+    expect(scheduleRelease.mock.calls[0]?.[2]).toEqual([
+      {
+        node: "capabilities",
+        arguments: { flags: { tables_enabled: true, tips_enabled: true, pay_first_enabled: false } },
+      },
+    ]);
+  });
+
+  it("opens a new release aimed at the group Store groups linked from", async () => {
+    await mount(`/t/tenant/releases?group=${GROUP.group_id}`);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: messages["releases.scheduleNow"]! })).toBeTruthy(),
+    );
+    expect(screen.getAllByText(GROUP.name).length).toBeGreaterThan(0);
   });
 });

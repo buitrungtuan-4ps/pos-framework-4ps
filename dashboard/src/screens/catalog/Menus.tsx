@@ -12,7 +12,7 @@ import { api } from "../../api/client";
 import type { ETag } from "../../api/types";
 import { t } from "../../i18n";
 import { formatAmount } from "../../state/money";
-import { addToRelease, describePublish, previewNode } from "../../lib/publish-copy";
+import { describePublish, previewNode } from "../../lib/publish-copy";
 import { usePublishedNodes } from "../../lib/published";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { storeId, storeName, tenantId } from "../../state/session";
@@ -864,7 +864,6 @@ export function CatalogMenus() {
           <PublishBar
             label={t("catalog.publishTo", { store: storeName() })}
             publishedAtMs={published.publishedAtMs("menu")}
-            addToRelease={addToRelease("menu", tenantId())}
             preview={previewNode("menu", tenantId(), storeId(), { menu_id: publishMenu() })}
             describe={describePublish}
             publishLabel={t("action.publish")}

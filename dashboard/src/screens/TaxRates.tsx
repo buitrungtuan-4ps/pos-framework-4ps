@@ -24,7 +24,7 @@ import { Banner, Button, Card, CellField, PageHeader } from "../components/ui";
 import { EmptyState, PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { TaxSections } from "./tax/PriceBasis";
 import { isTaxComponentName } from "../lib/tax-components";
@@ -420,7 +420,6 @@ export function TaxRates() {
               <PublishBar
                 label={t("taxRates.publishTo", { store: storeName() })}
                 publishedAtMs={published.publishedAtMs("tax")}
-                addToRelease={addToRelease("tax", tenantId())}
                 preview={previewNode("tax", tenantId(), storeId())}
                 editedAtMs={savedAtMs()}
                 describe={describePublish}
