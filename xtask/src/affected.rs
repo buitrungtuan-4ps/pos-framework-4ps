@@ -583,7 +583,7 @@ mod tests {
         );
         assert_eq!(
             names(affected_packages(&["dashboard/src/i18n/en.json"], &ws)),
-            ["pos-cloud"],
+            ["pos-cloud", "pos-cloud-config"],
             "a file a crate reads affects that crate"
         );
         assert_eq!(
