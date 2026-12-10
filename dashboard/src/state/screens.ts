@@ -416,7 +416,9 @@ export const SCREENS = {
   activity: { path: "/activity", key: "nav.activity", scope: "store", tenantScoped: true, icon: "chart-column" },
   openStore: { path: "/open-store", key: "nav.openStore", scope: "store", tenantScoped: true, icon: "clipboard-list" },
   storeTechnician: { path: "/stores/technician", key: "nav.storeTechnician", scope: "store", tenantScoped: true, icon: "key" },
-  wording: { path: "/wording", key: "nav.wording", scope: "tenant", tenantScoped: true, icon: "languages" },
+  // Languages & wording (ADR-0273): opened from Shared settings (`OPENED_FROM`) and the account
+  // menu's language picker.
+  wording: { path: "/wording", key: "nav.wording", scope: "tenant", tenantScoped: true, inPalette: true, icon: "languages" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */
@@ -438,8 +440,8 @@ export function specOf(screen: ScreenId): Screen {
  *
  * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
- * activation from Devices, the settings history from the audit trail, and the till layout, the
- * pictures and the stock from the menu. Its route, its deep links and its palette entry are
+ * activation from Devices, the settings history from the audit trail, the till layout, the
+ * pictures and the stock from the menu, and the wording (ADR-0273) from Shared settings. Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -456,6 +458,7 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   layout: "catalog",
   media: "catalog",
   inventory: "catalog",
+  wording: "settings",
 };
 
 /** The screen whose nav entry stands for `screen`: its parent when it has one, else itself. */
@@ -508,7 +511,7 @@ export const NAV_GROUPS: readonly {
   { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
   // Running one store: how it sells and is paid, its shared settings, its floor and kitchen, and
   // its e-invoices.
-  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations", "wording"] },
+  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.

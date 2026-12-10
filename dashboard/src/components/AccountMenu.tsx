@@ -30,7 +30,7 @@ import { useClickOutside } from "../lib/dismiss";
 import { useFocusEscape } from "../lib/escape";
 import { initials } from "../lib/format";
 import { setTheme, type Theme, theme, THEMES } from "../lib/theme";
-import { actingAdmin } from "../state/session";
+import { actingAdmin, tenantId } from "../state/session";
 import { screenHref, SCREENS } from "../state/screens";
 import { StatusBadge } from "./ui";
 
@@ -98,6 +98,11 @@ function LanguagePicker() {
         <span class="text-xs text-ink-muted" data-testid="ai-draft-label">
           {t("language.ai_draft")}
         </span>
+      </Show>
+      <Show when={tenantId() !== ""}>
+        <a class="text-xs text-accent underline" href={screenHref("wording", tenantId(), "")}>
+          {t("nav.wording")}
+        </a>
       </Show>
     </label>
   );

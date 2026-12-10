@@ -44,11 +44,12 @@ describe("the grouping itself", () => {
     expect([...new Set(filed)].sort()).toEqual([...filed].sort());
     // A screen is out of the nav only when it is opened from another (`OPENED_FROM`): the wizard
     // through Stores (scripts/step-budget.mjs pins that flow), activation through Devices, the
-    // settings history through the audit trail, and the layout, pictures and stock through the menu.
+    // settings history through the audit trail, the layout, pictures and stock through the menu, and
+    // the wording through Shared settings.
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "einvoices", "inventory", "layout", "media", "newStore", "settingsHistory", "storeTechnician"].sort(),
+      ["activation", "einvoices", "inventory", "layout", "media", "newStore", "settingsHistory", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
   });
