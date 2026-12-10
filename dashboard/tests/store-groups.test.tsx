@@ -1,22 +1,11 @@
-// Publishing to a cohort, and the report that is the actual deliverable.
+// Store groups manage which stores are in a group (UX Phase 5, ux-hq #9). Pushing configuration to
+// a group is done in one place, Đợt phát hành, so this screen offers no publish of its own: each
+// group links there with the group chosen. What it still shows is the history of the batches it ran
+// before, with the three outcomes kept apart — a shop that was deliberately protected (`skipped`) is
+// never filed beside one that broke (`failed`), and each carries the refusal's own sentence.
 //
-// A batch is deliberately not atomic (ADR-0122 §5), so the thing that must not go wrong on this
-// screen is not the button — it is what the operator is told afterwards. Four properties are
-// pinned here because each of them is a way the screen could look finished and lie:
-//
-//   * a `200` is shown as three counts and a row per shop, never as "done". A batch where two of
-//     three shops were untouched and the screen said "published" is the failure this screen
-//     exists to prevent;
-//   * `skipped` and `failed` are drawn differently and carry the refusal's own sentence. Filing a
-//     shop that was deliberately protected beside one that broke is the report going wrong rather
-//     than the batch;
-//   * a node whose value is typed per store copies it from a named shop, and refuses **before**
-//     publishing when that shop has never published it — "copy nothing to fifty shops" reaching
-//     the server would be a batch that succeeded at doing nothing;
-//   * the three nodes ADR-0122 §4 excludes are not offerable. `locale` in that picker would be an
-//     operator asking a question the server can only answer with a `400`;
-//   * a capability copy that turns table service on carries pay-first off with it, as the source
-//     has it, so a member that has pay-first on is not refused (ADR-0160 decision 5).
+// The publish's own properties (the node list, the copy read first, pay-first off with tables on)
+// are pinned in `releases.test.tsx`, where the publish now is.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -87,23 +76,14 @@ const REPORT = {
   ],
 };
 
-const publishToStoreGroup = vi.fn();
 const setStoreGroupMembers = vi.fn();
-const readChannels = vi.fn();
-const capabilityCatalogue = vi.fn();
-const effectiveConfig = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
     listStoreGroups: () => Promise.resolve([GROUP]),
     listStores: () => Promise.resolve(STORES),
-    listMenus: () => Promise.resolve([MENU]),
-    capabilityCatalogue: () => capabilityCatalogue(),
-    effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
     listStoreGroupBatches: () => Promise.resolve([REPORT]),
-    publishToStoreGroup: (...args: unknown[]) => publishToStoreGroup(...args),
     setStoreGroupMembers: (...args: unknown[]) => setStoreGroupMembers(...args),
-    readChannels: (...args: unknown[]) => readChannels(...args),
     createStoreGroup: vi.fn(),
     updateStoreGroup: vi.fn(),
   },
@@ -116,112 +96,34 @@ async function mount() {
   await waitFor(() => expect(screen.getByText(GROUP.name)).toBeTruthy());
 }
 
-/** Chooses `label` in the picker whose accessible name is `field`. */
-function choose(field: string, label: string) {
-  fireEvent.click(screen.getByRole("button", { name: field }));
-  fireEvent.click(screen.getByRole("option", { name: label }));
-}
-
-describe("publishing to a store group", () => {
+describe("store groups", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    publishToStoreGroup.mockResolvedValue(REPORT);
-    capabilityCatalogue.mockResolvedValue({ flags: [], presets: [], rules: [] });
     selectTenant(TENANT.tenant_id, TENANT.name);
   });
   afterEach(cleanup);
 
-  it("sends the node key and its arguments, and reports every shop", async () => {
+  it("offers no publish of its own, and links each group to a release aimed at it", async () => {
     await mount();
-    choose(messages["storeGroups.publishTo"]!, GROUP.name);
-    choose(messages["storeGroups.menu"]!, MENU.name);
-    fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.publish"]! }));
-
-    await waitFor(() => expect(publishToStoreGroup).toHaveBeenCalledTimes(1));
-    expect(publishToStoreGroup).toHaveBeenCalledWith(TENANT.tenant_id, GROUP.group_id, "menu", {
-      menu_id: MENU.menu_id,
-    });
-
-    // Every member is named, including the two that were not published to. The counts alone would
-    // let a screen say "1 published" and leave the other two invisible.
-    await waitFor(() => expect(screen.getByText(messages["storeGroups.report"]!)).toBeTruthy());
-    for (const store of STORES) {
-      expect(screen.getAllByText(store.name).length).toBeGreaterThan(0);
-    }
+    expect(screen.queryByRole("button", { name: /^(Publish|Áp dụng)$/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: messages["common.actions"]! }));
+    const link = screen.getByRole("link", { name: messages["storeGroups.pushInRelease"]! });
+    expect(link.getAttribute("href")).toContain(`/releases?group=${GROUP.group_id}`);
   });
 
-  it("draws a protected shop differently from a broken one, and quotes both refusals", async () => {
+  it("draws a protected shop differently from a broken one in the history, and quotes both", async () => {
     await mount();
-    choose(messages["storeGroups.publishTo"]!, GROUP.name);
-    choose(messages["storeGroups.menu"]!, MENU.name);
-    fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.publish"]! }));
-    await waitFor(() => expect(screen.getByText(messages["storeGroups.report"]!)).toBeTruthy());
-
-    expect(screen.getAllByText(messages["storeGroups.outcome.skipped"]!).length).toBe(1);
-    expect(screen.getAllByText(messages["storeGroups.outcome.failed"]!).length).toBe(1);
-    expect(screen.getAllByText(messages["storeGroups.outcome.applied"]!).length).toBe(1);
-    // The refusal's own sentence, not a code — it is the same one the single-store publish would
-    // have returned, and it is what tells the operator to publish tax rates to that shop first.
-    expect(screen.getByText(REPORT.results[1]!.detail!)).toBeTruthy();
-    expect(screen.getByText(REPORT.results[2]!.detail!)).toBeTruthy();
-  });
-
-  it("offers only the nodes a batch can publish", async () => {
-    await mount();
-    fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.node"]! }));
-    const offered = screen.getAllByRole("option").map((node) => node.textContent);
-    expect(offered).toHaveLength(13);
-    // The three ADR-0122 §4 excludes, by the labels they would wear if anyone added them.
-    expect(offered).not.toContain(messages["storeSettings.title"]);
-    expect(offered).not.toContain(messages["nav.config"]);
-  });
-
-  it("refuses a copy-from node before publishing when the source has nothing to copy", async () => {
-    readChannels.mockResolvedValue(null);
-    await mount();
-    choose(messages["storeGroups.publishTo"]!, GROUP.name);
-    choose(messages["storeGroups.node"]!, messages["storeGroups.node.channels"]!);
-    choose(messages["storeGroups.copyFrom"]!, STORES[0]!.name);
-    fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.publish"]! }));
+    fireEvent.click(screen.getByRole("button", { name: messages["common.actions"]! }));
+    fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.history"]! }));
 
     await waitFor(() =>
-      expect(screen.getByText(messages["storeGroups.sourceHasNoNode"]!)).toBeTruthy(),
+      expect(screen.getAllByText(messages["storeGroups.outcome.skipped"]!).length).toBe(1),
     );
-    // The point of doing the read first: nothing reached the fan-out, so no shop was written to
-    // with an empty document.
-    expect(publishToStoreGroup).not.toHaveBeenCalled();
-  });
-
-  it("carries pay-first off with a capability copy that turns table service on", async () => {
-    capabilityCatalogue.mockResolvedValue({
-      flags: [
-        { key: "tables_enabled", default_on: true, description: "Tables", offered: true },
-        { key: "pay_first_enabled", default_on: false, description: "Pay first", offered: false },
-        { key: "tips_enabled", default_on: true, description: "Tips", offered: true },
-      ],
-      presets: [],
-      rules: [],
-    });
-    const copy = async (source: Record<string, boolean>) => {
-      effectiveConfig.mockResolvedValue(source);
-      publishToStoreGroup.mockClear();
-      fireEvent.click(screen.getByRole("button", { name: messages["storeGroups.publish"]! }));
-      await waitFor(() => expect(publishToStoreGroup).toHaveBeenCalledTimes(1));
-      return publishToStoreGroup.mock.calls[0]?.[3];
-    };
-    await mount();
-    choose(messages["storeGroups.publishTo"]!, GROUP.name);
-    choose(messages["storeGroups.node"]!, messages["storeGroups.node.capabilities"]!);
-    choose(messages["storeGroups.copyFrom"]!, STORES[0]!.name);
-
-    expect(await copy({ tables_enabled: true, tips_enabled: true })).toEqual({
-      flags: { tables_enabled: true, tips_enabled: true, pay_first_enabled: false },
-    });
-    // A copy that does not turn table service on writes nothing it did not read.
-    expect(await copy({ tables_enabled: false, tips_enabled: true })).toEqual({
-      flags: { tables_enabled: false, tips_enabled: true },
-    });
+    expect(screen.getAllByText(messages["storeGroups.outcome.failed"]!).length).toBe(1);
+    expect(screen.getAllByText(messages["storeGroups.outcome.applied"]!).length).toBe(1);
+    expect(screen.getByText(REPORT.results[1]!.detail!)).toBeTruthy();
+    expect(screen.getByText(REPORT.results[2]!.detail!)).toBeTruthy();
   });
 
   it("saves the whole membership under the version it was read at", async () => {

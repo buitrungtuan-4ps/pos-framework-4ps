@@ -246,6 +246,12 @@ const AFTER_STEP = {
       await page.locator('[data-step="setVersionLabel"]').fill("First");
     }
   },
+  "Publish one menu to a whole cohort of shops": async (page, index) => {
+    if (index === 1) {
+      // The new release's first field is its name.
+      await page.getByLabel(/^(Tên|Name)$/).first().fill("Thực đơn mới (replay)");
+    }
+  },
   "Provision a new store and get its installer": async (page, index) => {
     if (index === 1) {
       // Step 2 followed the link into the wizard; its first field is the shop's name.

@@ -10,31 +10,18 @@ import { type PublishState } from "../components/kit";
 import { toast } from "../components/Toast";
 import { t } from "../i18n";
 import { apiMessage } from "./errors";
-import { screenHref } from "../state/screens";
 import { formatInstant } from "./format";
 import type { NodePreview } from "../api/schemas";
 
-/** The query parameter a publish bar hands the publish centre, naming the node it came from. */
+/**
+ * The query parameter that pre-ticks a node in the publish centre's new release
+ * (`/releases?node=tax`). Publish bars no longer link there (UX Phase 5: Đợt phát hành is the one way
+ * to push to many stores, opened from its own menu entry); an old link still pre-ticks its node.
+ */
 export const RELEASE_NODE_PARAM = "node";
 
-/**
- * The `addToRelease` prop for a bar publishing `node`, or `undefined` when there is no tenant yet.
- *
- * `undefined` rather than a dead link: without a tenant the publish centre has nothing to list, and
- * a button that lands on the context picker is a button that lied about where it was going.
- */
-export function addToRelease(
-  node: string,
-  tenant: string,
-): { href: string; label: string } | undefined {
-  if (!tenant) {
-    return undefined;
-  }
-  return {
-    href: `${screenHref("releases", tenant, "")}?${RELEASE_NODE_PARAM}=${encodeURIComponent(node)}`,
-    label: t("publish.addToRelease"),
-  };
-}
+/** The query parameter that aims a new release at a store group (`/releases?group=…`), from Store groups. */
+export const RELEASE_GROUP_PARAM = "group";
 
 /**
  * The `preview` prop for a bar publishing `node` — the dry run behind **Preview changes** (F11).
