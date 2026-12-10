@@ -9,6 +9,7 @@ import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
 import ja from "./ja.json";
+import { type Texts, soundTexts } from "./overrides";
 import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
@@ -162,6 +163,37 @@ export function messageIn(catalogue: Record<string, string>, key: MessageKey): s
 // Compiled formatters are cached by locale+key: intl-messageformat parses the ICU pattern once.
 const cache = new Map<string, IntlMessageFormat>();
 
+// HQ's corrections, by language and key (ADR-0273), from the store's `wording` node. Empty until
+// the store publishes one, and then only the texts `./overrides` finds sound.
+const [overrides, setOverrides] = createSignal<Texts>({});
+const [reviewed, setReviewed] = createSignal<readonly string[]>([]);
+
+/**
+ * Takes the store's `GET /api/wording` answer: the till's texts, each checked against this till's
+ * English catalogue, and the languages HQ marked reviewed. Clears the compiled messages, so the
+ * next draw shows the new words.
+ */
+export function applyWording(body: unknown): void {
+  const read = (body ?? {}) as { till?: unknown; reviewed_languages?: unknown };
+  setOverrides(soundTexts(read.till, en));
+  setReviewed(
+    Array.isArray(read.reviewed_languages)
+      ? read.reviewed_languages.filter((tag): tag is string => typeof tag === "string")
+      : [],
+  );
+  cache.clear();
+}
+
+/** Whether HQ marked `tag` reviewed for this store's chain (ADR-0273 decision 3). */
+export function isReviewed(tag: string): boolean {
+  return reviewed().includes(tag);
+}
+
+/** The text a key shows in `active`: HQ's correction, else the catalogue's, else English. */
+function textOf(active: Locale, key: MessageKey): string {
+  return overrides()[active]?.[key] ?? messageIn(CATALOGUES[active], key);
+}
+
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
   const cacheKey = `${active}:${key}`;
   const cached = cache.get(cacheKey);
@@ -169,7 +201,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
     return cached;
   }
   // en is the floor: a key missing from the active catalogue resolves to English.
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   const compiled = new IntlMessageFormat(message, active);
   cache.set(cacheKey, compiled);
   return compiled;
@@ -177,7 +209,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
 
 export function t(key: MessageKey, args?: Record<string, string | number>): string {
   const active = locale();
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   // Fast path: a static string with no interpolation is returned as-is, skipping the
   // IntlMessageFormat parse and format. Two characters disqualify it, and both were measured
   // against the real library rather than assumed: `{` opens an argument, and `''` is ICU's escape
