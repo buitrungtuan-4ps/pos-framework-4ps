@@ -55,7 +55,6 @@ pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
 pub(crate) use package_status::__path_admin_store_package;
-pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 pub(crate) use permissions_switch::{
     __path_admin_enforce_permissions, __path_admin_pause_permissions,
 };
@@ -64,6 +63,7 @@ pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
 pub use rollback_hold::{HeldSettings, HoldFuture, RollbackSettings, rollback_settings};
+pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
 // their callers keep reaching them through `super` and `crate::http`.
 use pos_cloud_config::route::setting_scope_refusal;

@@ -22035,6 +22035,53 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/settings/wording/till-catalogue": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "`GET /admin/settings/wording/till-catalogue` — the till's catalogues, for the wording editor.",
+        "operationId": "admin_till_catalogue",
+        "responses": {
+          "200": {
+            "description": "The till's shipped messages by language and key, which the console's wording editor shows beside HQ's texts and checks a text's arguments against",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TillCatalogue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
     "/admin/setup": {
       "post": {
         "tags": [
@@ -39432,6 +39479,31 @@
           "tenant_id": {
             "$ref": "#/components/schemas/TenantId",
             "description": "The tenant id."
+          }
+        }
+      },
+      "TillCatalogue": {
+        "type": "object",
+        "description": "The till's shipped messages.",
+        "required": [
+          "languages"
+        ],
+        "properties": {
+          "languages": {
+            "type": "object",
+            "description": "Each language the till ships, then each message by its key. `en` holds every key.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
