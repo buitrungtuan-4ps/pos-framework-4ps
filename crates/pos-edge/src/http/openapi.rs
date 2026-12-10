@@ -55,6 +55,7 @@ use utoipa::{Modify, OpenApi};
         super::layout::layout_plan,
         super::package::package_standing,
         super::locale::locale_settings,
+        super::wording::till_wording,
         super::reason_codes::list_reason_codes,
         super::integrations::list_integrations,
         super::printers::list_printers,

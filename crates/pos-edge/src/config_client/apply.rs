@@ -26,6 +26,7 @@ use pos_proto::scan::PublishedScan;
 use pos_proto::tabs::PublishedTabs;
 use pos_proto::vendors::PublishedVendors;
 use pos_proto::weighing::PublishedWeighing;
+use pos_proto::wording::PublishedWording;
 
 /// The store's display language from the `locale` node, and the `menu` node in it (ADR-0066,
 /// ADR-0074).
@@ -462,6 +463,7 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
         }
     }
     apply_order_channels(document, session);
+    apply_wording(document, session);
     // The `scan` node (ADR-0222 decision 2): how quickly a scanner's keystrokes arrive. A node of
     // settings like `counter`: absent puts the default back, a node that is not an object keeps the
     // last ([`PublishedScan`]).
@@ -788,4 +790,18 @@ fn apply_order_channels(document: &serde_json::Value, session: &mut EdgeSession)
             }
         }
     }
+}
+
+/// The `wording` node (ADR-0273): HQ's corrections to the till's words. Absent clears them; each
+/// text the node carries that a value may not hold is dropped ([`PublishedWording`]). The console's
+/// texts are not kept: the till never shows them.
+fn apply_wording(document: &serde_json::Value, session: &mut EdgeSession) {
+    session.wording = document
+        .get(PublishedWording::NODE)
+        .and_then(|value| serde_json::from_value::<PublishedWording>(value.clone()).ok())
+        .map(|wording| PublishedWording {
+            console: pos_proto::wording::Texts::new(),
+            ..wording
+        })
+        .unwrap_or_default();
 }

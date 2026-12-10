@@ -62,6 +62,7 @@ pub mod tables;
 mod tabs;
 mod void_settled;
 mod weigh;
+mod wording;
 pub mod ws;
 
 use std::str::FromStr;
@@ -436,6 +437,10 @@ where
     // inventing a sixth kind of gate. The binding is what says which terminal the caller answers
     // for; nothing in the request gets to claim it.
     let jobs = print_jobs::router(Arc::clone(&edge), agents, jobs, wake);
+    // HQ's wording, behind the paired gate only: the sign-in screens are worded too (ADR-0273).
+    let wording = Router::new()
+        .route("/api/wording", revalidated(get(wording::till_wording::<S>)))
+        .with_state(Arc::clone(&edge));
     let session = session_routes(edge, sessions);
 
     // Every domain route requires a paired device (ADR-0084). The check runs once here, over the
@@ -443,6 +448,7 @@ where
     // middleware carries its own `Arc<Pairing>` state, independent of the routes' own state.
     guarded
         .merge(session)
+        .merge(wording)
         .merge(counter)
         .merge(binding)
         .merge(codes)

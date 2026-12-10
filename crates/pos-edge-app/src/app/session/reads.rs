@@ -141,6 +141,7 @@ impl EdgeSession {
             tender_keys: PublishedTenderKeys::default(),
             counter: PublishedCounter::default(),
             order_channels: pos_proto::order_channels::PublishedOrderChannels::default(),
+            wording: pos_proto::wording::PublishedWording::default(),
             scan: pos_proto::scan::PublishedScan::default(),
             weighing: pos_proto::weighing::PublishedWeighing::default(),
             einvoice: pos_proto::einvoice::PublishedEInvoice::default(),

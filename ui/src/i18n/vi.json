@@ -849,6 +849,7 @@
   "card.confirm_approved": "Xác nhận cùng quản lý",
   "confirm.price_differs": "Giá trên app khác giá thực đơn. Kiểm tra đơn trước khi nhận.",
   "counter.price_differs": "Giá app khác thực đơn",
+  "data.name.wording": "Câu chữ đã chỉnh sửa",
   "language.ai_draft": "Bản dịch AI — có thể sửa trong console",
   "language.ai_draft_short": "Bản dịch AI"
 }

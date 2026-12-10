@@ -849,6 +849,7 @@
   "card.confirm_approved": "責任者と確認する",
   "confirm.price_differs": "アプリの価格がメニューと異なります。受け付ける前に注文を確認してください。",
   "counter.price_differs": "アプリの価格がメニューと異なります",
+  "data.name.wording": "文言の修正",
   "language.ai_draft": "AI翻訳 — コンソールで修正できます",
   "language.ai_draft_short": "AI翻訳"
 }

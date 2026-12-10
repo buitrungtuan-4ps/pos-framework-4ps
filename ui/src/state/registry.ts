@@ -34,6 +34,7 @@ import { applyPackage } from "./flows";
 import { applyScreens } from "./package-screens";
 import { applyReactions } from "./reactions";
 import { applyLabels } from "./labels";
+import { applyWording } from "../i18n";
 import { applyCustomData } from "./custom-data";
 import { bootTillRules } from "../rules/boot";
 import { applyCountDenominations } from "./cash-count";
@@ -155,6 +156,17 @@ const ENTRIES: readonly Entry[] = [
     },
     required: true,
     nodes: ["locale"],
+  },
+  {
+    // HQ's corrections to the till's words (ADR-0273): text and no money, so drawn from the
+    // snapshot at once, and kept, so the sign-in screens after a reload are worded too.
+    key: "wording",
+    kind: "configuration",
+    path: () => "/api/wording",
+    apply: (body) => applyWording(body),
+    required: false,
+    nodes: ["wording"],
+    drawStale: true,
   },
   {
     key: "reason_codes",
