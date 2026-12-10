@@ -40,7 +40,8 @@ pub fn setting_refusal_response(refusal: &SettingRefusal) -> Response {
                 | ValueRefusal::NotTrueOrFalse
                 | ValueRefusal::NotAnIdentifier
                 | ValueRefusal::NotATemplate
-                | ValueRefusal::NotAList => "INVALID_VALUE",
+                | ValueRefusal::NotAList
+                | ValueRefusal::NotWording => "INVALID_VALUE",
             },
         ),
         SettingRefusal::WrittenThroughItsRoute { .. } => {
@@ -52,6 +53,7 @@ pub fn setting_refusal_response(refusal: &SettingRefusal) -> Response {
         SettingRefusal::ForbiddenByCountry { .. } => ("value", "SETTING_FORBIDDEN_BY_COUNTRY"),
         SettingRefusal::BeyondCountryLimit { .. } => ("value", "SETTING_BEYOND_COUNTRY_LIMIT"),
         SettingRefusal::TokenDropped { .. } => ("value", "TOKEN_DROPPED"),
+        SettingRefusal::Wording(refusal) => ("value", refusal.reason()),
         SettingRefusal::LockedAbove { .. } => {
             return api_error_with_details(
                 ErrorStatus::FailedPrecondition,

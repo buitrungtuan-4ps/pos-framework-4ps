@@ -73,11 +73,16 @@ impl SettingCatalogueEntry {
             | SettingShape::UlidList { .. }
             | SettingShape::ReceiptTemplates
             | SettingShape::OrderTypes
-            | SettingShape::SaleSources => (None, None),
+            | SettingShape::SaleSources
+            | SettingShape::Wording
+            | SettingShape::LanguageList { .. } => (None, None),
         };
         // An identifier list's most is its `max`; it has no `min` and no unit.
         let list_max = match &setting.shape {
-            SettingShape::UlidList { max } => i64::try_from(*max).ok(),
+            SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
+                i64::try_from(*max).ok()
+            }
+            SettingShape::Wording => i64::try_from(pos_proto::wording::MAX_TEXTS).ok(),
             SettingShape::OrderTypes => {
                 i64::try_from(pos_proto::order_channels::MAX_ORDER_TYPES).ok()
             }

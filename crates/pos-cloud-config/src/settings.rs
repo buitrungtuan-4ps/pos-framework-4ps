@@ -240,6 +240,9 @@ pub enum SettingRefusal {
         /// The value that needs confirming.
         value: &'static str,
     },
+    /// A wording text the front end's catalogue does not take (ADR-0273 decisions 4 and 5).
+    #[error(transparent)]
+    Wording(#[from] crate::wording_check::CatalogueRefusal),
     /// An order-types or sale-sources list drops a token the same scope's list held: a type or a
     /// source is deactivated, never removed
     /// ([ADR-0260](../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
@@ -431,6 +434,7 @@ pub fn resolve_for_store(
             scope: value.scope.known(),
             scope_id: value.scope_id.clone(),
         })
+        .map(|resolved| crate::wording_check::merged(resolved, values, placement))
         .collect()
 }
 

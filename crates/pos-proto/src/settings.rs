@@ -30,6 +30,7 @@ mod einvoice_nodes;
 mod kitchen_nodes;
 mod nodes;
 mod recipient_nodes;
+mod wording_nodes;
 
 /// The settings on the `order_channels` node (ADR-0260), in the register's order.
 fn order_channel_settings() -> Vec<Setting> {
@@ -105,6 +106,12 @@ wire_enum! {
     /// The `order_channels` node's sale sources, as [`crate::order_channels::check_sources`] takes
     /// them (ADR-0260).
     SaleSources = "SALE_SOURCES",
+    /// The `wording` node's texts by language and message key, as
+    /// [`crate::wording::check_texts`] takes them (ADR-0273). Merged per language and key across
+    /// scopes rather than taken whole.
+    Wording = "WORDING",
+    /// A list of distinct language tags, up to a maximum (ADR-0273).
+    LanguageList = "LANGUAGE_LIST",
 }
 
 wire_enum! {
@@ -188,6 +195,15 @@ pub enum SettingShape {
     /// A list of sale sources, each a token, its names and whether it is active (ADR-0260). Its
     /// default is the empty list, the built-ins only, and a new store is given that.
     SaleSources,
+    /// Texts by language and message key, as [`crate::wording::check_texts`] takes them
+    /// (ADR-0273). Its default is none, the shipped catalogues, and a new store is given that. A
+    /// store runs, for each language and key, the most specific scope's text.
+    Wording,
+    /// Distinct language tags, at most `max` of them. Its default is the empty list.
+    LanguageList {
+        /// The most the list holds.
+        max: usize,
+    },
 }
 
 /// Why a value is not one a setting takes.
@@ -219,6 +235,11 @@ pub enum ValueRefusal {
     /// [`Self::OutOfRange`].
     #[error("it is not a list of order types or sale sources")]
     NotAList,
+    /// A wording value is not texts by language and key, or a language list is not distinct
+    /// language tags ([`crate::wording::WordingRefusal::NotWording`]). One over its limits is
+    /// [`Self::OutOfRange`].
+    #[error("it is not wording a store can show")]
+    NotWording,
 }
 
 /// One setting: a field on a published node.
@@ -281,6 +302,8 @@ impl Setting {
             SettingShape::ReceiptTemplates => SettingKind::ReceiptTemplates,
             SettingShape::OrderTypes => SettingKind::OrderTypes,
             SettingShape::SaleSources => SettingKind::SaleSources,
+            SettingShape::Wording => SettingKind::Wording,
+            SettingShape::LanguageList { .. } => SettingKind::LanguageList,
         }
     }
 
@@ -292,10 +315,12 @@ impl Setting {
             SettingShape::Int { default, .. } => serde_json::Value::from(*default),
             SettingShape::Bool { default, .. } => serde_json::Value::from(*default),
             SettingShape::Ulid => serde_json::Value::Null,
-            SettingShape::UlidList { .. } | SettingShape::SaleSources => {
-                serde_json::Value::Array(Vec::new())
+            SettingShape::UlidList { .. }
+            | SettingShape::SaleSources
+            | SettingShape::LanguageList { .. } => serde_json::Value::Array(Vec::new()),
+            SettingShape::ReceiptTemplates | SettingShape::Wording => {
+                serde_json::Value::Object(serde_json::Map::new())
             }
-            SettingShape::ReceiptTemplates => serde_json::Value::Object(serde_json::Map::new()),
             SettingShape::OrderTypes => {
                 serde_json::to_value(crate::order_channels::built_in_types())
                     .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
@@ -315,7 +340,9 @@ impl Setting {
             | SettingShape::UlidList { .. }
             | SettingShape::ReceiptTemplates
             | SettingShape::OrderTypes
-            | SettingShape::SaleSources => None,
+            | SettingShape::SaleSources
+            | SettingShape::Wording
+            | SettingShape::LanguageList { .. } => None,
         }
     }
 
@@ -374,6 +401,12 @@ impl Setting {
             SettingShape::SaleSources => {
                 crate::order_channels::check_sources(value).map_err(list_refusal)
             }
+            SettingShape::Wording => crate::wording::check_texts(value)
+                .map(|_| ())
+                .map_err(wording_refusal),
+            SettingShape::LanguageList { max } => {
+                crate::wording::check_languages(value, *max).map_err(wording_refusal)
+            }
         }
     }
 
@@ -398,9 +431,27 @@ impl Setting {
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
             SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),
             SettingShape::SaleSources => SALE_SOURCES_TAKE.to_owned(),
+            SettingShape::Wording => WORDING_TAKE.to_owned(),
+            SettingShape::LanguageList { max } => {
+                format!("at most {max} distinct language tags, each 2 or 3 lowercase letters")
+            }
         }
     }
 }
+
+/// A wording refusal as a setting's.
+const fn wording_refusal(refusal: crate::wording::WordingRefusal) -> ValueRefusal {
+    match refusal {
+        crate::wording::WordingRefusal::NotWording => ValueRefusal::NotWording,
+        crate::wording::WordingRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+/// What a wording setting takes, for a refusal and for the register.
+const WORDING_TAKE: &str = "texts by language (at most 8, each 2 or 3 lowercase letters) and \
+     message key, at most 400 in all, each 1 to 300 characters with no `<`, `>` or control \
+     character, a sound ICU message using exactly its English message's arguments, for a key the \
+     front end's catalogue has";
 
 /// A list's refusal as a setting's.
 const fn list_refusal(refusal: crate::order_channels::ListRefusal) -> ValueRefusal {
@@ -485,6 +536,7 @@ pub fn register() -> Vec<Setting> {
         einvoice_nodes::card_confirm_settings(),
         correction_nodes::correction_settings(),
         nodes::package_settings(),
+        wording_nodes::wording_settings(),
     ]
     .into_iter()
     .flatten()
@@ -544,13 +596,18 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
                 lines.push(format!("{key}\tvalue=true"));
             }
             SettingShape::Ulid | SettingShape::ReceiptTemplates => {}
-            SettingShape::UlidList { max } => lines.push(format!("{key}\tmax={max}")),
+            SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
+                lines.push(format!("{key}\tmax={max}"));
+            }
             SettingShape::OrderTypes => lines.push(format!(
                 "{key}\tmax={}",
                 crate::order_channels::MAX_ORDER_TYPES
             )),
             SettingShape::SaleSources => {
                 lines.push(format!("{key}\tmax={}", crate::order_channels::MAX_SOURCES));
+            }
+            SettingShape::Wording => {
+                lines.push(format!("{key}\tmax={}", crate::wording::MAX_TEXTS));
             }
         }
         lines.push(format!(
@@ -649,6 +706,8 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
             SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),
             SettingShape::SaleSources => SALE_SOURCES_TAKE.to_owned(),
+            SettingShape::Wording => WORDING_TAKE.to_owned(),
+            SettingShape::LanguageList { max } => format!("up to {max} distinct language tags"),
         };
         let values = match setting.confirm {
             Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
