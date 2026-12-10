@@ -834,6 +834,9 @@ describe("shared settings", () => {
       enforced: false,
       roles: [{ role_template_id: "01ROLEAAAAAAAAAAAAAAAAAAAA", name: "Cashier", people: 2, missing: [] }],
       people_without_role: 0,
+      uncovered: [],
+      without_approver: [],
+      ready: true,
     });
     selectStore(CURRENT.store_id, CURRENT.name);
     await mount();
