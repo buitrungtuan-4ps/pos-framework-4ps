@@ -152,10 +152,16 @@ pub enum SettingRefusal {
         /// What is wrong with the value, which decides the reason the refusal names.
         refusal: ValueRefusal,
     },
-    /// `package.chosen_version_id` is the store's own choice, written through its route, never as
-    /// a plain setting (ADR-0189 decision 2).
-    #[error("`{0}` is written with PUT /admin/stores/{{store_id}}/package/choice")]
-    WrittenThroughItsRoute(String),
+    /// A setting written only through its own route, never as a plain setting:
+    /// `package.chosen_version_id`, the store's own choice (ADR-0189 decision 2), and
+    /// `permissions.enforced`, moved and paused per store (ADR-0272 decision 2).
+    #[error("`{setting_key}` is written with {route}")]
+    WrittenThroughItsRoute {
+        /// The setting.
+        setting_key: String,
+        /// The route that writes it.
+        route: &'static str,
+    },
     /// A broader scope that reaches a store this value would reach locks the store's package, so
     /// no narrower `package` value may loosen it (ADR-0189 decision 2).
     #[error(

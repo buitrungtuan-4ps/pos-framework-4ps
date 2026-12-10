@@ -83,8 +83,11 @@ pub(super) struct PutSettingRequest {
         (status = 400, description = "An id is not a ULID, the scope is not a scope, the setting \
                                       is not in the register, the setting cannot be set at that \
                                       scope, the value is not one it takes, the value needs its \
-                                      notice confirmed and notice_confirmed is not true, or a \
-                                      tenant-scope value names another tenant", body = crate::openapi_admin::ErrorResponse),
+                                      notice confirmed and notice_confirmed is not true, a \
+                                      tenant-scope value names another tenant, or the setting is \
+                                      written only through its own route \
+                                      (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
+                                      permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such brand, store group or store", body = crate::openapi_admin::ErrorResponse),
@@ -210,6 +213,8 @@ where
     St: SettingsStore + SettingsPackages,
     Cfg: ConfigTreeStore,
 {
+    // `permissions.enforced` is written only through its own routes (ADR-0272 decision 2).
+    super::permissions_switch::own_route_refusal(setting_key).map_or(Ok(()), Err)?;
     super::country_law::law_refusal(
         &state.country_forbidden,
         &state.config_trees,
@@ -273,7 +278,9 @@ pub(super) struct ClearSettingQuery {
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Cleared, and every store it reached republished, with the \
                                       same per-store outcomes as a write"),
-        (status = 400, description = "An id is not a ULID or the scope is not a scope", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "An id is not a ULID, the scope is not a scope, or the \
+                                      setting is written only through its own route \
+                                      (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "No value is written there", body = crate::openapi_admin::ErrorResponse),
@@ -308,6 +315,9 @@ where
         Ok(context) => context,
         Err(denied) => return denied,
     };
+    if let Some(refusal) = super::permissions_switch::own_route_refusal(&query.setting_key) {
+        return refusal;
+    }
     let tenant_id = match parse_ulid_fields([("tenant_id", &query.tenant_id)]) {
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,

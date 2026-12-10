@@ -104,6 +104,12 @@ struct PermissionsReadiness {
     enforced_scope_id: Option<String>,
     roles: Vec<crate::people_readiness::RoleReadiness>,
     people_without_role: usize,
+    /// Each everyday permission no role at the store grants (ADR-0272 decision 3).
+    uncovered: Vec<crate::people_readiness::MissingPermission>,
+    /// Each permission held there only with approval that no role there grants directly.
+    without_approver: Vec<crate::people_readiness::MissingPermission>,
+    /// Whether the store may move to enforcing: nobody on its roster would be stuck.
+    ready: bool,
 }
 
 /// What a store runs for `permissions.enforced`, and the scope and id of the value it runs, or
@@ -132,6 +138,45 @@ fn enforced_at(
         )
 }
 
+/// What each role held at `store_id` does not grant, and what the roles there cover together
+/// ([`crate::people_readiness::store_readiness`]), read from the people store: every assignment
+/// that reaches the store and the tenant's people and roles. The readiness read answers it, and the
+/// enforce route refuses a store it does not find ready
+/// ([ADR-0272](../../../docs/adr/0272-a-store-moves-to-per-person-permissions-once-it-is-ready-and-the-switch-is-retired.md)).
+///
+/// # Errors
+///
+/// The `503` the people store's failure becomes.
+pub async fn read_store_readiness<P>(
+    people: &P,
+    tenant_id: TenantId,
+    store_id: StoreId,
+) -> Result<crate::people_readiness::StoreReadiness, Response>
+where
+    P: EmployeeStore + RoleTemplateStore + AssignmentStore,
+{
+    let assignments = AssignmentStore::list_for_store(people, tenant_id, store_id)
+        .await
+        .map_err(|error| people_error_response(&error))?;
+    let employees: Vec<Employee> = EmployeeStore::list(people, tenant_id)
+        .await
+        .map_err(|error| people_error_response(&error))?
+        .into_iter()
+        .map(|row| row.record)
+        .collect();
+    let roles: Vec<RoleTemplate> = RoleTemplateStore::list(people, tenant_id)
+        .await
+        .map_err(|error| people_error_response(&error))?
+        .into_iter()
+        .map(|row| row.record)
+        .collect();
+    Ok(crate::people_readiness::store_readiness(
+        &employees,
+        &roles,
+        &assignments,
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/admin/stores/{store_id}/permissions/readiness",
@@ -153,7 +198,12 @@ fn enforced_at(
                                       directly nor with approval, as `id`, `group` and `risk`, low \
                                       risk first and catalogue order within a level; and \
                                       `people_without_role`, how many people at the store hold no \
-                                      active role there. No person is named"),
+                                      active role there; `uncovered`, each everyday permission no \
+                                      role at the store grants; `without_approver`, each \
+                                      permission held there only with approval that no role there \
+                                      grants directly; and `ready`, whether the store may move to \
+                                      enforcing (a role is held, nobody lacks one, both lists are \
+                                      empty; ADR-0272). No person is named"),
         (status = 400, description = "store_id or tenant_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.read", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -211,20 +261,10 @@ where
         Err(error) => return settings_store_error_response(&error),
     };
     let (enforced, source) = enforced_at(&values, &placement);
-    let assignments =
-        match AssignmentStore::list_for_store(&state.people, tenant_id, store_id).await {
-            Ok(assignments) => assignments,
-            Err(error) => return people_error_response(&error),
-        };
-    let employees: Vec<Employee> = match EmployeeStore::list(&state.people, tenant_id).await {
-        Ok(employees) => employees.into_iter().map(|row| row.record).collect(),
-        Err(error) => return people_error_response(&error),
+    let readiness = match read_store_readiness(&state.people, tenant_id, store_id).await {
+        Ok(readiness) => readiness,
+        Err(refusal) => return refusal,
     };
-    let roles: Vec<RoleTemplate> = match RoleTemplateStore::list(&state.people, tenant_id).await {
-        Ok(roles) => roles.into_iter().map(|row| row.record).collect(),
-        Err(error) => return people_error_response(&error),
-    };
-    let readiness = crate::people_readiness::store_readiness(&employees, &roles, &assignments);
     let (enforced_scope, enforced_scope_id) = match source {
         Some((scope, scope_id)) => (Some(scope.as_wire()), Some(scope_id)),
         None => (None, None),
@@ -236,8 +276,11 @@ where
             enforced,
             enforced_scope,
             enforced_scope_id,
+            ready: readiness.ready(),
             roles: readiness.roles,
             people_without_role: readiness.people_without_role,
+            uncovered: readiness.uncovered,
+            without_approver: readiness.without_approver,
         }),
     )
         .into_response()

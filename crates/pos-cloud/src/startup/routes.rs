@@ -420,6 +420,21 @@ fn people_routes(deps: &RouteDeps<'_>) -> Router {
             store.admin(),
             SystemClock,
         ))
+        // Moving a store to enforcing, and pausing it (ADR-0272): the only writes of
+        // `permissions.enforced`, the first refused until the readiness above finds the store ready.
+        // Each writes the store's own scope and republishes its settings, as a settings write does.
+        .merge(http::permissions_switch_router(
+            store.people(),
+            http::SwitchStores {
+                settings: super::packages::settings_store(store),
+                registry: store.registry(),
+                groups: store.store_groups(),
+                config_trees: store.config_trees(),
+            },
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+        ))
 }
 
 /// The floor, what is published to it and to devices, and the audit trail.
