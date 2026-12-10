@@ -330,6 +330,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_inventory::routes::admin_delete_supplier,
         pos_cloud_inventory::routes::admin_publish_inventory,
         crate::http::admin_settings_catalogue,
+        crate::http::admin_till_catalogue,
         crate::http::admin_list_settings,
         crate::http::admin_put_setting,
         crate::http::admin_clear_setting,

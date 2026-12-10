@@ -194,6 +194,9 @@ const OpenStore = lazy(() =>
 const StoreTechnician = lazy(() =>
   import("./screens/StoreTechnician").then((module) => ({ default: module.StoreTechnician })),
 );
+const Wording = lazy(() =>
+  import("./screens/Wording").then((module) => ({ default: module.Wording })),
+);
 
 
 // The authenticated area: render the nav Shell around the matched child route, or bounce to login.
@@ -254,6 +257,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   activity: Activity,
   openStore: OpenStore,
   storeTechnician: StoreTechnician,
+  wording: Wording,
 };
 
 const TENANT_SCOPED = (Object.keys(SCREENS) as ScreenId[]).filter(

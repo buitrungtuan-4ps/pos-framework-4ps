@@ -47,6 +47,7 @@ mod publish;
 mod receipt;
 mod rollback_hold;
 mod values;
+mod wording_catalogue;
 
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
@@ -62,6 +63,7 @@ pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
 pub use rollback_hold::{HeldSettings, HoldFuture, RollbackSettings, rollback_settings};
+pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
 // their callers keep reaching them through `super` and `crate::http`.
 use pos_cloud_config::route::setting_scope_refusal;
@@ -138,6 +140,11 @@ where
         .route(
             "/admin/settings/catalogue",
             get(admin_settings_catalogue::<St, Rg, Grp, Cfg, A, C>),
+        )
+        // The till's shipped messages, for the console's wording editor (ADR-0273).
+        .route(
+            "/admin/settings/wording/till-catalogue",
+            get(wording_catalogue::admin_till_catalogue::<St, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/settings",
