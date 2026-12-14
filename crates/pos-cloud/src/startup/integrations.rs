@@ -131,7 +131,7 @@ fn delivery_routes(store: &PostgresStore, keys: Option<&Keys>, relay_wake: &Shar
             store.api_keys(),
             SystemClock,
             vec![Arc::new(pos_cloud::connectors::demo::DemoConnector)],
-            keys.cloned(),
+            (keys.cloned(), runs(store)),
         ))
         .merge(recipient_routes(store))
 }

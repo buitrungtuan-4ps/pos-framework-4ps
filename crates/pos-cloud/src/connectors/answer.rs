@@ -13,6 +13,11 @@
 //! over the outbound client behind the webhook guard, within [`ANSWER_DEADLINE`], with an
 //! `Idempotency-Key` that is the same for the same answer. No vendor is special: a vendor whose
 //! protocol these answers cannot express needs a new ADR. Nothing personal is sent or logged.
+//!
+//! Each answer the cloud tries to send is kept as a run of the connection
+//! ([ADR-0270](../../../../docs/adr/0270-each-integration-shows-its-health-and-can-be-tested.md),
+//! `INTEGRATION_RUN_ANSWER_OUT`): its time, `OK` or `ERROR`, and one reason token — never the
+//! answer's body, the vendor's reply or the secret.
 
 use core::future::Future;
 use core::time::Duration;
@@ -39,6 +44,7 @@ use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::connections::{ConnectionStore, ScopeLevel, SealedFor};
 use crate::gateway::call::{GatewayTransport, OutboundRequest};
 use crate::gateway::endpoints::GatewayMethod;
+use crate::integration_runs::{IntegrationRun, IntegrationRuns, RunKind, RunReason};
 use crate::keys::Keys;
 
 /// How long the cloud waits for the vendor.
@@ -145,6 +151,8 @@ pub(crate) struct AnswerState<S, K, C, T, O> {
     transport: Arc<T>,
     connectors: Arc<[Arc<dyn OrderConnector>]>,
     sealing: Option<Keys>,
+    /// Where each answer's outcome is kept, for the connection's health (ADR-0270).
+    runs: Arc<dyn IntegrationRuns>,
 }
 
 impl<S: Clone, K: Clone, C: Clone, T, O: Clone> Clone for AnswerState<S, K, C, T, O> {
@@ -157,18 +165,20 @@ impl<S: Clone, K: Clone, C: Clone, T, O: Clone> Clone for AnswerState<S, K, C, T
             transport: Arc::clone(&self.transport),
             connectors: Arc::clone(&self.connectors),
             sealing: self.sealing.clone(),
+            runs: Arc::clone(&self.runs),
         }
     }
 }
 
-/// The store-facing answers route, finding an order a store names by its own id in `orders`.
+/// The store-facing answers route, finding an order a store names by its own id in `orders`, and
+/// keeping each answer's outcome in `runs`.
 pub fn delivery_answer_router<S, K, C, T, O>(
     (connections, orders): (S, O),
     keys: K,
     clock: C,
     transport: Arc<T>,
     connectors: Vec<Arc<dyn OrderConnector>>,
-    sealing: Option<Keys>,
+    (sealing, runs): (Option<Keys>, Arc<dyn IntegrationRuns>),
 ) -> Router
 where
     S: ConnectionStore + Clone + Send + Sync + 'static,
@@ -190,6 +200,7 @@ where
             transport,
             connectors: connectors.into(),
             sealing,
+            runs,
         })
 }
 
@@ -200,7 +211,7 @@ pub fn https_delivery_answer_router<S, K, C, O>(
     keys: K,
     clock: C,
     connectors: Vec<Arc<dyn OrderConnector>>,
-    sealing: Option<Keys>,
+    sealing_and_runs: (Option<Keys>, Arc<dyn IntegrationRuns>),
 ) -> Router
 where
     S: ConnectionStore + Clone + Send + Sync + 'static,
@@ -214,7 +225,7 @@ where
         clock,
         Arc::new(crate::outbound::HttpsGet::new()),
         connectors,
-        sealing,
+        sealing_and_runs,
     )
 }
 
@@ -384,6 +395,7 @@ async fn send<S, K, C, T, O>(
 ) -> Response
 where
     S: ConnectionStore + Clone + Send + Sync + 'static,
+    C: pos_proto::ClockSource,
     T: GatewayTransport + Send + Sync + 'static,
 {
     let unknown = || refused(ErrorStatus::NotFound, "this store has no such vendor");
@@ -425,6 +437,13 @@ where
     .await;
     let Some(secret) = secret else {
         tracing::error!(%connection_id, "a vendor connection's secret cannot be opened");
+        note_answer(
+            state,
+            tenant_id,
+            connection_id,
+            Some(RunReason::SecretUnreadable),
+        )
+        .await;
         return refused(ErrorStatus::Unavailable, "the vendor cannot be reached now");
     };
     let Some(call) = connector.answer(reference, answer, secret.as_str()) else {
@@ -453,6 +472,26 @@ where
         Err(_) => "timeout",
     };
     tracing::info!(%connection_id, answer = ?answer.kind, outcome, "answered a delivery vendor");
+    answered(state, tenant_id, connection_id, outcome).await
+}
+
+/// What the store is told once the vendor answered, or did not: `outcome` is `delivered`,
+/// `refused`, `unreachable` or `timeout`. The outcome is kept as a run of the connection first.
+async fn answered<S, K, C, T, O>(
+    state: &AnswerState<S, K, C, T, O>,
+    tenant_id: TenantId,
+    connection_id: &str,
+    outcome: &str,
+) -> Response
+where
+    C: pos_proto::ClockSource,
+{
+    let reason = match outcome {
+        "delivered" => None,
+        "refused" => Some(RunReason::VendorRefused),
+        _ => Some(RunReason::Unreachable),
+    };
+    note_answer(state, tenant_id, connection_id, reason).await;
     match outcome {
         "delivered" => StatusCode::NO_CONTENT.into_response(),
         "timeout" => refused(
@@ -464,4 +503,22 @@ where
             "the vendor did not take the answer",
         ),
     }
+}
+
+/// Keeps an answer's outcome as a run of its connection (ADR-0270): `None` reached the vendor and
+/// was taken. A token and a time only.
+async fn note_answer<S, K, C, T, O>(
+    state: &AnswerState<S, K, C, T, O>,
+    tenant_id: TenantId,
+    connection_id: &str,
+    reason: Option<RunReason>,
+) where
+    C: pos_proto::ClockSource,
+{
+    let at = state.clock.now().as_milliseconds_since_epoch();
+    let run = match reason {
+        None => IntegrationRun::ok(connection_id, at, RunKind::AnswerOut),
+        Some(reason) => IntegrationRun::failed(connection_id, at, RunKind::AnswerOut, reason),
+    };
+    state.runs.record(tenant_id, run).await;
 }

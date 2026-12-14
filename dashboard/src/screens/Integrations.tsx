@@ -364,52 +364,65 @@ export function Integrations() {
         <Show when={failureOf(catalogue) ?? failureOf(connections)}>
           {(message) => <Banner tone="danger" message={message()} />}
         </Show>
-        <For each={FAMILIES.filter((entry) => inFamily(entry.family).length > 0)}>
+        {/* Every family is shown (ADR-0270): one whose providers this cloud has none of yet says so,
+            rather than leaving HQ to wonder where card terminals went. */}
+        <For each={FAMILIES}>
           {(entry) => (
             <Card
               title={t(entry.title)}
               actions={
-                <Button onClick={() => openCreate(entry.family)}>{t("integrations.connect")}</Button>
+                <Show when={inFamily(entry.family).length > 0}>
+                  <Button onClick={() => openCreate(entry.family)}>{t("integrations.connect")}</Button>
+                </Show>
               }
             >
               <p class="mb-3 text-sm text-ink-muted">{t(entry.hint)}</p>
-              <DataTable
-                columns={columns()}
-                rows={rowsIn(entry.family)}
-                searchText={(row) => `${row.display_name} ${row.provider_id}`}
-                pageSize={8}
-                empty={
-                  <EmptyState
-                    title={t("integrations.empty")}
-                    description={t("integrations.emptyHint", {
-                      providers: inFamily(entry.family)
-                        .map((provider) => providerName(provider, provider.provider_id))
-                        .join(", "),
-                    })}
-                  />
+              <Show
+                when={inFamily(entry.family).length > 0 || rowsIn(entry.family).length > 0}
+                fallback={
+                  <p class="text-sm text-ink" data-testid="integrations-no-provider" data-family={entry.family}>
+                    {t("integrations.noProvider")}
+                  </p>
                 }
-                actionsHeader={t("common.actions")}
-                actions={(row) => (
-                  <RowActions label={t("common.actions")}>
-                    <Button
-                      size="sm"
-                      class="justify-start"
-                      variant="ghost"
-                      onClick={() => openEdit(row)}
-                    >
-                      {t("action.edit")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      class="justify-start"
-                      variant="danger-ghost"
-                      onClick={() => deletion.confirm(row)}
-                    >
-                      {t("action.delete")}
-                    </Button>
-                  </RowActions>
-                )}
-              />
+              >
+                <DataTable
+                  columns={columns()}
+                  rows={rowsIn(entry.family)}
+                  searchText={(row) => `${row.display_name} ${row.provider_id}`}
+                  pageSize={8}
+                  empty={
+                    <EmptyState
+                      title={t("integrations.empty")}
+                      description={t("integrations.emptyHint", {
+                        providers: inFamily(entry.family)
+                          .map((provider) => providerName(provider, provider.provider_id))
+                          .join(", "),
+                      })}
+                    />
+                  }
+                  actionsHeader={t("common.actions")}
+                  actions={(row) => (
+                    <RowActions label={t("common.actions")}>
+                      <Button
+                        size="sm"
+                        class="justify-start"
+                        variant="ghost"
+                        onClick={() => openEdit(row)}
+                      >
+                        {t("action.edit")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        class="justify-start"
+                        variant="danger-ghost"
+                        onClick={() => deletion.confirm(row)}
+                      >
+                        {t("action.delete")}
+                      </Button>
+                    </RowActions>
+                  )}
+                />
+              </Show>
             </Card>
           )}
         </For>
