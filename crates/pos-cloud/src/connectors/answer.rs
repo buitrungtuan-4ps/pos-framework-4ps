@@ -472,6 +472,20 @@ where
         Err(_) => "timeout",
     };
     tracing::info!(%connection_id, answer = ?answer.kind, outcome, "answered a delivery vendor");
+    answered(state, tenant_id, connection_id, outcome).await
+}
+
+/// What the store is told once the vendor answered, or did not: `outcome` is `delivered`,
+/// `refused`, `unreachable` or `timeout`. The outcome is kept as a run of the connection first.
+async fn answered<S, K, C, T, O>(
+    state: &AnswerState<S, K, C, T, O>,
+    tenant_id: TenantId,
+    connection_id: &str,
+    outcome: &str,
+) -> Response
+where
+    C: pos_proto::ClockSource,
+{
     let reason = match outcome {
         "delivered" => None,
         "refused" => Some(RunReason::VendorRefused),

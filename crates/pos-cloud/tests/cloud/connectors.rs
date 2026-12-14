@@ -576,7 +576,7 @@ impl pos_cloud::gateway::call::GatewayTransport for Vendor {
 #[tokio::test]
 async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
     use pos_cloud::connectors::answer::delivery_answer_router;
-    use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome};
+    use pos_cloud::integration_runs::IntegrationRuns;
 
     let connections = FakeConnections::default();
     connection(
@@ -608,7 +608,7 @@ async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
         vec![Arc::new(DemoConnector)],
         (
             Some(crate::sealing_keys::file_keys("connectors", &key())),
-            Arc::clone(&runs) as Arc<dyn pos_cloud::integration_runs::IntegrationRuns>,
+            Arc::clone(&runs) as Arc<dyn IntegrationRuns>,
         ),
     );
     let uri = format!("/sync/stores/{}/delivery/answers", order_store());
@@ -672,16 +672,21 @@ async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
         vendor.sent.lock().expect("lock").is_empty(),
         "nothing refused was sent"
     );
-    // Each answer sent is a run of its connection (ADR-0270), tokens and a time only; nothing
-    // refused before sending is one.
+    answers_are_runs(&runs).await;
+
+    answers_by_order_id(app, &uri, &relay, &vendor).await;
+}
+
+/// Each answer sent is a run of its connection (ADR-0270), tokens and a time only; nothing
+/// refused before sending is one.
+async fn answers_are_runs(runs: &pos_cloud::integration_runs::MemoryIntegrationRuns) {
+    use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome};
     let kept = runs.list(tenant()).await.expect("lists");
     assert_eq!(kept.len(), 2, "got {kept:?}");
     assert!(kept.iter().all(|run| run.connection_id == CONNECTION
         && run.kind == RunKind::AnswerOut
         && run.outcome == RunOutcome::Ok
         && run.reason.is_none()));
-
-    answers_by_order_id(app, &uri, &relay, &vendor).await;
 }
 
 /// A store that names the order by the id it gave it: the cloud finds the vendor's reference from
