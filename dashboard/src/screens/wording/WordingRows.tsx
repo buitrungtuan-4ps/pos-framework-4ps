@@ -9,7 +9,7 @@ import { t } from "../../i18n";
 import { Button, TextField } from "../../components/ui";
 import { type Row, type TextFault, argumentsOf, isWarned, shownText, textFault } from "../../lib/wording";
 
-function faultText(fault: TextFault, english: string): string {
+export function faultText(fault: TextFault, english: string): string {
   switch (fault) {
     case "empty":
       return t("wording.fault.empty");
@@ -20,26 +20,49 @@ function faultText(fault: TextFault, english: string): string {
     case "not_icu":
       return t("wording.fault.notIcu");
     case "arguments":
+      if ((argumentsOf(english) ?? []).length === 0) return t("wording.fault.noArguments");
       return t("wording.fault.arguments", {
         list: (argumentsOf(english) ?? []).map((name) => `{${name}}`).join(", ") || "—",
       });
   }
 }
 
-/** Where the text a key shows comes from, in words. */
-function sourceOf(row: Row, placeName: string, inheritedFrom: string): string {
+/** Where the text a key shows comes from, in words: here, the broader place that gives it, or shipped. */
+function sourceOf(row: Row, placeName: string, nameOf: (token: string) => string): string {
   if (row.staged !== undefined) return t("wording.source.staged");
   if (row.here !== undefined) return t("wording.source.here", { place: placeName });
-  if (row.inherited !== undefined) return t("wording.source.inherited", { place: inheritedFrom });
+  if (row.inherited !== undefined) return t("wording.source.inherited", { place: nameOf(row.inheritedFrom ?? "") });
   return t("wording.source.shipped");
+}
+
+/** "Also used in N other places", and the same correction for all of them while one is typed. */
+function SameText(props: { row: Row; disabled: boolean; onStageAll: (keys: readonly string[], text: string) => void }) {
+  const text = () => (typeof props.row.staged === "string" && textFault(props.row.staged, props.row.english) === null ? props.row.staged : null);
+  return (
+    <Show when={props.row.sameText.length > 0}>
+      <div class="flex flex-wrap items-center gap-2" data-testid="wording-same-text">
+        <p class="text-xs text-ink-muted" title={props.row.sameText.join(", ")}>
+          {t("wording.sameText", { count: props.row.sameText.length })}
+        </p>
+        <Show when={text()}>
+          {(typed) => (
+            <Button variant="ghost" disabled={props.disabled} onClick={() => props.onStageAll(props.row.sameText, typed())}>
+              {t("wording.sameTextApply", { count: props.row.sameText.length })}
+            </Button>
+          )}
+        </Show>
+      </div>
+    </Show>
+  );
 }
 
 function WordingRow(props: {
   row: Row;
   placeName: string;
-  inheritedFrom: string;
+  nameOf: (token: string) => string;
   disabled: boolean;
   onStage: (key: string, text: string | null | undefined) => void;
+  onStageAll: (keys: readonly string[], text: string) => void;
 }) {
   const typed = () => (props.row.staged === undefined ? (props.row.here ?? "") : (props.row.staged ?? ""));
   const fault = () => {
@@ -54,7 +77,7 @@ function WordingRow(props: {
       </p>
       <p class="text-sm text-ink">
         {t("wording.shows")}: {shownText(props.row)}{" "}
-        <span class="text-xs text-ink-muted">({sourceOf(props.row, props.placeName, props.inheritedFrom)})</span>
+        <span class="text-xs text-ink-muted">({sourceOf(props.row, props.placeName, props.nameOf)})</span>
       </p>
       <TextField
         label={t("wording.textHere", { place: props.placeName })}
@@ -63,6 +86,7 @@ function WordingRow(props: {
         onInput={(value) => props.onStage(props.row.key, value === (props.row.here ?? "") ? undefined : value === "" ? null : value)}
       />
       <Show when={fault()}>{(found) => <p class="text-sm text-danger">{faultText(found(), props.row.english)}</p>}</Show>
+      <SameText row={props.row} disabled={props.disabled} onStageAll={props.onStageAll} />
       <Show when={isWarned(props.row.english)}>
         <p class="text-xs text-ink-muted">{t("wording.warnPrinted")}</p>
       </Show>
@@ -81,9 +105,10 @@ export function WordingRows(props: {
   rows: readonly Row[];
   limit: number;
   placeName: string;
-  inheritedFrom: string;
+  nameOf: (token: string) => string;
   disabled: boolean;
   onStage: (key: string, text: string | null | undefined) => void;
+  onStageAll: (keys: readonly string[], text: string) => void;
 }) {
   return (
     <>
@@ -93,9 +118,10 @@ export function WordingRows(props: {
             <WordingRow
               row={row}
               placeName={props.placeName}
-              inheritedFrom={props.inheritedFrom}
+              nameOf={props.nameOf}
               disabled={props.disabled}
               onStage={props.onStage}
+              onStageAll={props.onStageAll}
             />
           )}
         </For>

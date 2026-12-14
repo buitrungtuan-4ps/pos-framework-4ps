@@ -8,6 +8,7 @@
 import { createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
+import type { Store, StoreGroup } from "../api/schemas";
 import type { Json, SettingScope } from "../api/types";
 import { tillCatalogue } from "../api/wording";
 import en from "../i18n/en.json";
@@ -24,10 +25,14 @@ import {
   REVIEWED,
   SETTING,
   type Staged,
+  type Inherited,
+  type Reach,
   type Surface,
   countTexts,
+  inheritedFrom,
   markReviewed,
   rowsOf,
+  sharedEnglish,
   stagedKey,
   textFault,
   withStaged,
@@ -59,6 +64,8 @@ async function loadWording(tenant: string) {
   return {
     values,
     places,
+    stores,
+    groups,
     till,
     reviewed: Array.isArray(reviewed) ? reviewed.filter((tag): tag is string => typeof tag === "string") : [],
   };
@@ -88,6 +95,29 @@ async function whileBusy(setBusy: (busy: boolean) => void, work: () => Promise<v
 function placeOf(token: string): { scope: SettingScope; scopeId: string } {
   const [scope, scopeId] = token.split(":");
   return { scope: scope as SettingScope, scopeId: scopeId ?? "" };
+}
+
+/** The broader places `token` inherits from: none for the chain, the chain for a brand or a group,
+ * and for a store the chain, its brand and its active store groups. */
+function reachOf(token: string, tenant: string, stores: readonly Store[], groups: readonly StoreGroup[]): Reach | null {
+  const { scope, scopeId } = placeOf(token);
+  if (scope === "SETTING_SCOPE_TENANT") return null;
+  if (scope !== "SETTING_SCOPE_STORE") return { tenantId: tenant };
+  const same = (id: string) => id.toUpperCase() === scopeId.toUpperCase();
+  const store = stores.find((row) => same(row.store_id));
+  const groupIds = groups.filter((group) => group.status === "active" && group.store_ids.some(same)).map((group) => group.group_id);
+  return { tenantId: tenant, brandId: store?.brand_id ?? null, groupIds };
+}
+
+/** What `token` inherits of `settingKey` and does not override, merged as the cloud merges it. */
+function inheritedAt(
+  token: string,
+  tenant: string,
+  read: Awaited<ReturnType<typeof loadWording>> | null | undefined,
+  settingKey: string,
+): Inherited {
+  const from = reachOf(token, tenant, read?.stores ?? [], read?.groups ?? []);
+  return from === null ? {} : inheritedFrom(read?.values ?? [], settingKey, from);
 }
 
 /** What the editor lists: whose words, the language, the place, and a search. */
@@ -171,9 +201,9 @@ export function Wording() {
   const placeName = () => read.value()?.places.get(at()) ?? "";
   const values = () => read.value()?.values ?? [];
   const written = () => writtenAt(values(), SETTING[surface()], placeOf(at()));
-  // What a narrower place inherits and does not override: the chain's texts.
-  const inherited = () => (at() === chain() ? {} : writtenAt(values(), SETTING[surface()], placeOf(chain())));
+  const inherited = () => inheritedAt(at(), tenantId(), read.value(), SETTING[surface()]);
   const english = (): Record<string, string> => (surface() === "till" ? (read.value()?.till.en ?? {}) : en);
+  const shared = createMemo(() => sharedEnglish(english()));
   const catalogue = () => (surface() === "till" ? (read.value()?.till[language()] ?? {}) : (CONSOLE[language()] ?? {}));
   const rows = createMemo(() =>
     rowsOf({
@@ -182,6 +212,7 @@ export function Wording() {
       catalogue: catalogue(),
       here: written(),
       inherited: inherited(),
+      shared: shared(),
       staged: staged(),
       query: query(),
       onlyChanged: onlyChanged(),
@@ -193,6 +224,9 @@ export function Wording() {
     [...staged()].some(([both, text]) => typeof text === "string" && textFault(text, english()[both.slice(both.indexOf(":") + 1)] ?? "") !== null);
 
   const stage = (key: string, text: string | null | undefined) => setStaged(restaged(staged(), stagedKey(language(), key), text));
+  // The same correction for every key sharing the English text: one override per key, staged together.
+  const stageAll = (keys: readonly string[], text: string) =>
+    setStaged(keys.reduce((into, key) => restaged(into, stagedKey(language(), key), text), staged()));
 
   const run = (work: () => Promise<void>) => whileBusy(setBusy, work);
 
@@ -240,9 +274,10 @@ export function Wording() {
             rows={rows()}
             limit={LIMIT}
             placeName={placeName()}
-            inheritedFrom={t("settingsHistory.everyStore")}
+            nameOf={(token) => read.value()?.places.get(token) ?? token}
             disabled={busy()}
             onStage={stage}
+            onStageAll={stageAll}
           />
           <ApplyBar
             count={staged().size}
