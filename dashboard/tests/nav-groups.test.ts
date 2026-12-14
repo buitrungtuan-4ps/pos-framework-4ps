@@ -63,7 +63,8 @@ describe("the grouping itself", () => {
     }
     expect(navScreenOf("layout")).toBe("catalog");
     expect(navScreenOf("catalog")).toBe("catalog");
-    expect(screensOpenedFrom("catalog")).toEqual(["layout", "media", "inventory"]);
+    // Màn hình bán is a tab of Thực đơn now, so "Cũng ở đây" there names only the pictures and the stock.
+    expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);
   });
 
   it("keeps HQ's menu at twenty entries or fewer outside Kỹ thuật", () => {
