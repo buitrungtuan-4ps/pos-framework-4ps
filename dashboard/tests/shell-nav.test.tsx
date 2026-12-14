@@ -326,14 +326,15 @@ describe("the screens a page opens", () => {
       [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")].map(
         (link) => link.textContent,
       );
-    await waitFor(() => expect(names()).toEqual(["Sale screen", "Media", "Inventory"]));
+    // The sale screen is a tab of the menu now (UX Phase 5), so it is not listed here again.
+    await waitFor(() => expect(names()).toEqual(["Media", "Inventory"]));
   });
 
   it("leaves out the one already open, which the breadcrumb names", async () => {
     mountShell("/t/" + TENANT + "/media");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     const names = [...screen.getByRole("navigation", { name: "Also here:" }).querySelectorAll("a")];
-    expect(names.map((link) => link.textContent)).toEqual(["Sale screen", "Inventory"]);
+    expect(names.map((link) => link.textContent)).toEqual(["Inventory"]);
   });
 });
 
