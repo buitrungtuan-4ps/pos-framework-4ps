@@ -155,6 +155,80 @@ export function countTexts(texts: Texts): number {
   return Object.values(texts).reduce((sum, keyed) => sum + Object.keys(keyed).length, 0);
 }
 
+/** A text a broader place gives, and the place (`scope:id`) that gives it. */
+export interface Sourced {
+  readonly text: string;
+  readonly from: string;
+}
+
+/** Texts by language, then key, each with the place it comes from. */
+export type Inherited = Record<string, Record<string, Sourced>>;
+
+/** The token of a place, `scope:id`, as the place picker names it. */
+export function placeToken(scope: SettingScope, scopeId: string): string {
+  return `${scope}:${scopeId}`;
+}
+
+/** The broader places a place inherits from, by how specific each is (lower wins). */
+export interface Reach {
+  readonly tenantId: string;
+  /** The store's brand, for a store. */
+  readonly brandId?: string | null;
+  /** The active store groups the store is a member of, for a store. */
+  readonly groupIds?: readonly string[];
+}
+
+function rankIn(reach: Reach, scope: string, scopeId: string): number | null {
+  const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+  if (scope === "SETTING_SCOPE_STORE_GROUP") return (reach.groupIds ?? []).some((id) => same(id, scopeId)) ? 1 : null;
+  if (scope === "SETTING_SCOPE_BRAND") return reach.brandId && same(reach.brandId, scopeId) ? 2 : null;
+  if (scope === "SETTING_SCOPE_TENANT") return same(reach.tenantId, scopeId) ? 3 : null;
+  return null;
+}
+
+/**
+ * What the broader places in `reach` give for `settingKey`, merged per language and key as the cloud
+ * merges them for a store (`pos-cloud-config` `wording_check::merged`): the chain, then the brand,
+ * then the store groups, a more specific place's text replacing a broader one's; between two groups
+ * the one written later wins, and the lower id breaks a tie.
+ */
+export function inheritedFrom(values: readonly WrittenSetting[], settingKey: string, reach: Reach): Inherited {
+  const reaching = values
+    .filter((value) => value.setting_key === settingKey)
+    .map((value) => ({ value, rank: rankIn(reach, value.scope, value.scope_id) }))
+    .filter((entry): entry is { value: WrittenSetting; rank: number } => entry.rank !== null)
+    .sort(
+      (a, b) =>
+        b.rank - a.rank ||
+        Date.parse(a.value.update_time) - Date.parse(b.value.update_time) ||
+        (a.value.scope_id < b.value.scope_id ? 1 : a.value.scope_id > b.value.scope_id ? -1 : 0),
+    );
+  const out: Inherited = {};
+  for (const { value } of reaching) {
+    const from = placeToken(value.scope as SettingScope, value.scope_id);
+    for (const [language, keyed] of Object.entries(textsOf(value.value as Json | undefined))) {
+      const into = (out[language] ??= {});
+      for (const [key, text] of Object.entries(keyed)) into[key] = { text, from };
+    }
+  }
+  return out;
+}
+
+/** For each key, the other keys whose English message is the same text, fixed keys left out. */
+export function sharedEnglish(english: Readonly<Record<string, string>>): ReadonlyMap<string, readonly string[]> {
+  const byText = new Map<string, string[]>();
+  for (const [key, text] of Object.entries(english)) {
+    if (isFixed(key)) continue;
+    byText.set(text, [...(byText.get(text) ?? []), key]);
+  }
+  const out = new Map<string, readonly string[]>();
+  for (const keys of byText.values()) {
+    if (keys.length < 2) continue;
+    for (const key of keys) out.set(key, keys.filter((other) => other !== key));
+  }
+  return out;
+}
+
 /** One key as the editor lists it. */
 export interface Row {
   readonly key: string;
@@ -166,6 +240,10 @@ export interface Row {
   readonly here: string | undefined;
   /** The text a broader place gives and this one does not override, if any. */
   readonly inherited: string | undefined;
+  /** The place (`scope:id`) that gives `inherited`. */
+  readonly inheritedFrom: string | undefined;
+  /** The other keys whose English message is the same text. */
+  readonly sameText: readonly string[];
   /** The text staged here, `null` for a staged removal, `undefined` when nothing is staged. */
   readonly staged: string | null | undefined;
 }
@@ -185,7 +263,8 @@ export function rowsOf(input: {
   readonly english: Readonly<Record<string, string>>;
   readonly catalogue: Readonly<Record<string, string>>;
   readonly here: Texts;
-  readonly inherited: Texts;
+  readonly inherited: Inherited;
+  readonly shared?: ReadonlyMap<string, readonly string[]>;
   readonly staged: Staged;
   readonly query: string;
   readonly onlyChanged: boolean;
@@ -200,7 +279,9 @@ export function rowsOf(input: {
       english,
       shipped: input.catalogue[key] ?? english,
       here: input.here[input.language]?.[key],
-      inherited: input.inherited[input.language]?.[key],
+      inherited: input.inherited[input.language]?.[key]?.text,
+      inheritedFrom: input.inherited[input.language]?.[key]?.from,
+      sameText: input.shared?.get(key) ?? [],
       staged: input.staged.has(stagedKey(input.language, key))
         ? (input.staged.get(stagedKey(input.language, key)) ?? null)
         : undefined,
