@@ -20103,6 +20103,85 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/people/readiness": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "`GET /admin/people/readiness` — how many of a tenant's active stores do not check each person's\npermissions yet, and how many of those are ready to move\n([ADR-0272](../../../docs/adr/0272-a-store-moves-to-per-person-permissions-once-it-is-ready-and-the-switch-is-retired.md)).",
+        "description": "Each store is resolved and judged exactly as the store read does it; the tenant's people and\nroles are read once. What anybody did at the till is not read (ADR-0070).",
+        "operationId": "admin_tenant_permissions_readiness",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`stores`, the tenant's active stores; `not_checking`, how many of them run `permissions.enforced = false`; `ready`, how many of those the store read finds ready to move; and `not_checking_stores`, each such store as `store_id` and `ready`. It compares roles with the catalogue and nothing else, and names no person (ADR-0272)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantPermissionsReadiness"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the settings store, the registry or the store groups is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      }
+    },
     "/admin/reason-codes": {
       "get": {
         "tags": [
@@ -38808,6 +38887,23 @@
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
       },
+      "StoreNotChecking": {
+        "type": "object",
+        "description": "One store that does not check each person's permissions yet, in the tenant-wide count.",
+        "required": [
+          "store_id",
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "Whether the store may move to enforcing now (the store read's `ready`)."
+          },
+          "store_id": {
+            "type": "string"
+          }
+        }
+      },
       "StorePackage": {
         "type": "object",
         "description": "A store's package, as the console shows it.",
@@ -39460,6 +39556,40 @@
         "type": "string",
         "description": "A `TenantId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "TenantPermissionsReadiness": {
+        "type": "object",
+        "description": "What `GET /admin/people/readiness` answers.",
+        "required": [
+          "stores",
+          "not_checking",
+          "ready",
+          "not_checking_stores"
+        ],
+        "properties": {
+          "not_checking": {
+            "type": "integer",
+            "description": "How many of them do not check each person's permissions yet.",
+            "minimum": 0
+          },
+          "not_checking_stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreNotChecking"
+            },
+            "description": "Each active store not checking yet, in the registry's order, with whether it is ready."
+          },
+          "ready": {
+            "type": "integer",
+            "description": "How many of those are ready to move.",
+            "minimum": 0
+          },
+          "stores": {
+            "type": "integer",
+            "description": "The tenant's active stores.",
+            "minimum": 0
+          }
+        }
       },
       "TenantRecord": {
         "type": "object",

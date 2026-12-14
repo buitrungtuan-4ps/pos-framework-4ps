@@ -27,6 +27,7 @@ import {
   toggleGrant,
 } from "../lib/role-grants";
 import { onScopedContext, RequireContext } from "../lib/scoped";
+import { PermissionsRollout } from "../components/PermissionsRollout";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
   Banner,
@@ -714,10 +715,7 @@ export function People() {
           <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={unpublished().length > 0}>
             <div class="flex flex-col gap-2">
-              <Banner
-                tone="danger"
-                message={t("people.unpublishedStores", { count: unpublished().length })}
-              />
+              <Banner tone="danger" message={t("people.unpublishedStores", { count: unpublished().length })} />
               <div>
                 <Button variant="secondary" disabled={busy()} onClick={() => void publishAgain()}>
                   {t("people.publishAgain")}
@@ -725,7 +723,7 @@ export function People() {
               </div>
             </div>
           </Show>
-
+          <PermissionsRollout tenant={tenantId()} />
           <Card
             title={t("people.employees")}
             actions={

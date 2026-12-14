@@ -4,6 +4,7 @@
 // `client.ts` stays inside its size baseline.
 
 import { requestJson } from "./client";
+import type { TenantPermissionsReadiness } from "./schemas";
 
 /** "Bật kiểm tra quyền từng người": the store checks each person's permissions from now on. */
 export const enforcePermissions = (tenantId: string, storeId: string): Promise<unknown> =>
@@ -20,3 +21,8 @@ export const pausePermissions = (tenantId: string, storeId: string): Promise<unk
     `/admin/stores/${encodeURIComponent(storeId)}/permissions/pause`,
     { tenant_id: tenantId },
   );
+
+/** How many of the tenant's active stores do not check each person's permissions yet, and how many
+ * of those are ready to move (`GET /admin/people/readiness`, console.people.read). No person named. */
+export const tenantPermissionsReadiness = (tenantId: string): Promise<TenantPermissionsReadiness> =>
+  requestJson<TenantPermissionsReadiness>("GET", `/admin/people/readiness?tenant_id=${encodeURIComponent(tenantId)}`);

@@ -1115,3 +1115,101 @@ async fn a_store_enforces_only_once_ready_and_a_pause_takes_it_back() {
         "a recorded pause, not a default"
     );
 }
+
+/// The tenant-wide count (ADR-0272): how many active stores do not check each person's permissions
+/// yet and how many of those are ready, judged per store as the store read judges it. An archived
+/// store is not counted, a store that enforces leaves the count, and nobody is named.
+#[tokio::test]
+async fn the_tenant_wide_count_says_which_stores_do_not_check_yet_and_which_are_ready() {
+    let admin = provisioned_admin();
+    let people = FakePeople::default();
+    seed_readiness(&people).await;
+    let settings = FakeSettings::default();
+    let registry = FakeRegistry::default();
+    let ready_store = StoreId::new(Ulid::from_u128(0x0ADB));
+    let archived_store = StoreId::new(Ulid::from_u128(0x0ADC));
+    seed_store(&registry, tenant(), store_id(), true);
+    seed_store(&registry, tenant(), ready_store, true);
+    seed_store(&registry, tenant(), archived_store, false);
+    let app = app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        FakeConfigTrees::default(),
+        FakeWebhooks::default(),
+    );
+    let router = http::router(app).merge(http::permissions_readiness_router(
+        people.clone(),
+        settings.clone(),
+        registry,
+        people.groups(),
+        admin.clone(),
+        clock(),
+    ));
+    let url = format!("/admin/people/readiness?tenant_id={}", tenant().as_ulid());
+
+    let viewer = role_session_cookie(&admin, AdminRole::Viewer, "viewer-count").await;
+    let refused = router
+        .clone()
+        .oneshot(get_with_cookie(&url, &viewer))
+        .await
+        .expect("route the read");
+    assert_eq!(
+        refused.status(),
+        StatusCode::FORBIDDEN,
+        "it needs console.people.read"
+    );
+
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-count").await;
+    let read = router
+        .clone()
+        .oneshot(get_with_cookie(&url, &owner))
+        .await
+        .expect("route the read");
+    assert_eq!(read.status(), StatusCode::OK);
+    let body = json_body(read).await;
+    assert_eq!(body["stores"], 2, "the archived store is not counted");
+    assert_eq!(body["not_checking"], 2);
+    assert_eq!(
+        body["ready"], 1,
+        "Cam holds no role at the first store; only Bao's tenant-wide role reaches the second"
+    );
+    assert_eq!(
+        body["not_checking_stores"],
+        serde_json::json!([
+            { "store_id": store_id().as_ulid().to_string(), "ready": false },
+            { "store_id": ready_store.as_ulid().to_string(), "ready": true },
+        ])
+    );
+    let text = body.to_string();
+    for person in ["Alice", "Bao", "Cam", "C01", "C02", "C03"] {
+        assert!(!text.contains(person), "no person is named: {text}");
+    }
+
+    pos_cloud::settings::SettingsStore::put(&settings, tenant(), &enforced_at_the_store())
+        .await
+        .expect("write the value");
+    let body = json_body(
+        router
+            .clone()
+            .oneshot(get_with_cookie(&url, &owner))
+            .await
+            .expect("route the read"),
+    )
+    .await;
+    assert_eq!(
+        body["not_checking"], 1,
+        "the enforcing store leaves the count"
+    );
+    assert_eq!(body["ready"], 1);
+
+    let malformed = router
+        .oneshot(get_with_cookie(
+            "/admin/people/readiness?tenant_id=nope",
+            &owner,
+        ))
+        .await
+        .expect("route the read");
+    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+}

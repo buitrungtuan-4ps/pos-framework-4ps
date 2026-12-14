@@ -466,9 +466,16 @@ export function navScreenOf(screen: ScreenId | undefined): ScreenId | undefined 
   return screen === undefined ? undefined : (OPENED_FROM[screen] ?? screen);
 }
 
-/** The screens opened from `screen`, in declaration order. */
+/**
+ * The screens opened from another that are a tab of it now, so its "Cũng ở đây" list does not name
+ * them again: Màn hình bán, the `layout` tab of Thực đơn (UX Phase 5). Each stays in `OPENED_FROM`,
+ * which still marks its parent in the nav and the breadcrumb for the old address.
+ */
+export const TAB_OF_PARENT: ReadonlySet<ScreenId> = new Set<ScreenId>(["layout"]);
+
+/** The screens "Cũng ở đây" lists under `screen`, in declaration order: those opened from it, less its tabs. */
 export function screensOpenedFrom(screen: ScreenId | undefined): ScreenId[] {
-  return (Object.keys(OPENED_FROM) as ScreenId[]).filter((id) => OPENED_FROM[id] === screen);
+  return (Object.keys(OPENED_FROM) as ScreenId[]).filter((id) => OPENED_FROM[id] === screen && !TAB_OF_PARENT.has(id));
 }
 
 /**
