@@ -37691,7 +37691,8 @@
         "description": "What a run was.",
         "enum": [
           "INTEGRATION_RUN_TEST",
-          "INTEGRATION_RUN_WEBHOOK_IN"
+          "INTEGRATION_RUN_WEBHOOK_IN",
+          "INTEGRATION_RUN_ANSWER_OUT"
         ]
       },
       "RunOutcome": {
@@ -37715,7 +37716,8 @@
           "INTEGRATION_REASON_UNREACHABLE",
           "INTEGRATION_REASON_BAD_SIGNATURE",
           "INTEGRATION_REASON_UNMAPPED_ITEM",
-          "INTEGRATION_REASON_INVALID_ORDER"
+          "INTEGRATION_REASON_INVALID_ORDER",
+          "INTEGRATION_REASON_VENDOR_REFUSED"
         ]
       },
       "SalesChannel": {
