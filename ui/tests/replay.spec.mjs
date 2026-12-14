@@ -7893,7 +7893,9 @@ test("the order's total recovers after one read of it fails", async ({ page }) =
     });
     await seatTable(page);
     await addItem(page);
-    expect(failures).toBe(0);
+    // The till reads the check after the line lands, not before addItem returns: wait until the
+    // one failing read has been served, so the recovery below follows a read that really failed.
+    await expect.poll(() => failures).toBe(0);
     const total = page.locator('[data-outcome="check-total"] .text-2xl');
     await expect(total).toHaveText(/\d/);
   } finally {

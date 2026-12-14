@@ -576,6 +576,7 @@ impl pos_cloud::gateway::call::GatewayTransport for Vendor {
 #[tokio::test]
 async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
     use pos_cloud::connectors::answer::delivery_answer_router;
+    use pos_cloud::integration_runs::IntegrationRuns;
 
     let connections = FakeConnections::default();
     connection(
@@ -598,13 +599,17 @@ async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
         sent: Mutex::new(Vec::new()),
         status: 200,
     });
+    let runs = Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default());
     let app = delivery_answer_router(
         (connections, FakeOrders),
         keys,
         clock(),
         Arc::clone(&vendor),
         vec![Arc::new(DemoConnector)],
-        Some(crate::sealing_keys::file_keys("connectors", &key())),
+        (
+            Some(crate::sealing_keys::file_keys("connectors", &key())),
+            Arc::clone(&runs) as Arc<dyn IntegrationRuns>,
+        ),
     );
     let uri = format!("/sync/stores/{}/delivery/answers", order_store());
     let accept = serde_json::json!({ "vendor_id": CONNECTION,
@@ -667,8 +672,21 @@ async fn a_store_answers_its_delivery_vendor_through_the_cloud() {
         vendor.sent.lock().expect("lock").is_empty(),
         "nothing refused was sent"
     );
+    answers_are_runs(&runs).await;
 
     answers_by_order_id(app, &uri, &relay, &vendor).await;
+}
+
+/// Each answer sent is a run of its connection (ADR-0270), tokens and a time only; nothing
+/// refused before sending is one.
+async fn answers_are_runs(runs: &pos_cloud::integration_runs::MemoryIntegrationRuns) {
+    use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome};
+    let kept = runs.list(tenant()).await.expect("lists");
+    assert_eq!(kept.len(), 2, "got {kept:?}");
+    assert!(kept.iter().all(|run| run.connection_id == CONNECTION
+        && run.kind == RunKind::AnswerOut
+        && run.outcome == RunOutcome::Ok
+        && run.reason.is_none()));
 }
 
 /// A store that names the order by the id it gave it: the cloud finds the vendor's reference from
@@ -781,5 +799,65 @@ async fn each_webhook_is_kept_as_a_run_of_its_connection() {
         kept.iter()
             .any(|run| run.reason == Some(RunReason::BadSignature)),
         "got {kept:?}"
+    );
+}
+
+/// ADR-0270: a vendor that refuses an answer leaves an `ERROR` run on its connection, with the
+/// `INTEGRATION_REASON_VENDOR_REFUSED` token and nothing of what was sent or answered.
+#[tokio::test]
+async fn an_answer_the_vendor_refuses_is_an_error_run_of_its_connection() {
+    use pos_cloud::connectors::answer::delivery_answer_router;
+    use pos_cloud::integration_runs::{IntegrationRuns, RunKind, RunOutcome, RunReason};
+
+    let connections = FakeConnections::default();
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
+    let keys = FakeKeys::default();
+    let relay = issue_store_key(
+        &keys,
+        tenant(),
+        order_store(),
+        &[pos_cloud::auth::apikey::Scope::RelayOrders],
+    );
+    let vendor = Arc::new(Vendor {
+        sent: Mutex::new(Vec::new()),
+        status: 500,
+    });
+    let runs = Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default());
+    let app = delivery_answer_router(
+        (connections, FakeOrders),
+        keys,
+        clock(),
+        Arc::clone(&vendor),
+        vec![Arc::new(DemoConnector)],
+        (
+            Some(crate::sealing_keys::file_keys("connectors", &key())),
+            Arc::clone(&runs) as Arc<dyn IntegrationRuns>,
+        ),
+    );
+    let uri = format!("/sync/stores/{}/delivery/answers", order_store());
+    let ready = serde_json::json!({ "vendor_id": CONNECTION,
+        "external_reference": format!("{CONNECTION}:D-1001"), "answer": "DELIVERY_ANSWER_READY" });
+    let answered = app
+        .oneshot(crate::post_json_bearer(&uri, &ready, &relay))
+        .await
+        .expect("answers");
+    assert_eq!(answered.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let kept = runs.list(tenant()).await.expect("lists");
+    assert_eq!(kept.len(), 1, "got {kept:?}");
+    let run = kept.first().expect("a run");
+    assert_eq!(run.kind, RunKind::AnswerOut);
+    assert_eq!(run.outcome, RunOutcome::Error);
+    assert_eq!(run.reason, Some(RunReason::VendorRefused));
+    let text = serde_json::to_string(run).expect("serialises");
+    assert!(
+        !text.contains("D-1001"),
+        "no reference or body is kept: {text}"
     );
 }

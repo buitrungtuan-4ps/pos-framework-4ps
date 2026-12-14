@@ -34,9 +34,16 @@ export function reasonWords(reason: string | undefined): string {
   return tFromServer(key, t("integrations.reason.failed"));
 }
 
+/** Each run kind's words; a kind this console does not know reads as a vendor's order. */
+const RUN_KIND: Readonly<Record<string, MessageKey>> = {
+  INTEGRATION_RUN_TEST: "integrations.run.test",
+  INTEGRATION_RUN_WEBHOOK_IN: "integrations.run.webhookIn",
+  INTEGRATION_RUN_ANSWER_OUT: "integrations.run.answerOut",
+};
+
 /** What a run was, in words. */
-function runWords(run: IntegrationRun): string {
-  const kind = t(run.kind === "INTEGRATION_RUN_TEST" ? "integrations.run.test" : "integrations.run.webhookIn");
+export function runWords(run: IntegrationRun): string {
+  const kind = t(RUN_KIND[run.kind] ?? "integrations.run.webhookIn");
   const outcome = run.outcome === "INTEGRATION_RUN_OK" ? t("integrations.health.ok") : reasonWords(run.reason);
   return `${formatInstant(run.run_time_ms)} · ${kind} · ${outcome}`;
 }

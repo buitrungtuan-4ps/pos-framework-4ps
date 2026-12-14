@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Connection, ConnectionHealth } from "../src/api/schemas";
 import { serves } from "../src/screens/hub/IntegrationsCard";
-import { healthCount, reasonWords } from "../src/screens/integrations/health";
+import { healthCount, reasonWords, runWords } from "../src/screens/integrations/health";
 
 const row = (status: ConnectionHealth["status"], reason?: ConnectionHealth["reason"]): ConnectionHealth => ({
   connection_id: `01${status}`,
@@ -29,6 +29,19 @@ describe("integration health", () => {
     expect(reasonWords("INTEGRATION_REASON_UNREACHABLE")).toBe("The provider's address could not be reached");
     expect(reasonWords("INTEGRATION_REASON_SOMETHING_NEW")).toBe("It did not work");
     expect(reasonWords(undefined)).toBe("");
+  });
+
+  it("words the cloud's answer to a delivery vendor, and the vendor refusing it", () => {
+    const answer = (outcome: "INTEGRATION_RUN_OK" | "INTEGRATION_RUN_ERROR") =>
+      runWords({
+        connection_id: "01C",
+        run_time_ms: 0,
+        kind: "INTEGRATION_RUN_ANSWER_OUT",
+        outcome,
+        reason: outcome === "INTEGRATION_RUN_OK" ? undefined : "INTEGRATION_REASON_VENDOR_REFUSED",
+      } as never);
+    expect(answer("INTEGRATION_RUN_OK")).toContain("Answer to the provider");
+    expect(answer("INTEGRATION_RUN_ERROR")).toContain("The provider refused what the central server sent it");
   });
 
   it("serves a store by the tenant's, its brand's and its own connections only", () => {

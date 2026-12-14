@@ -98,3 +98,19 @@ describe("a connection's processing country", () => {
     expect(createConnection.mock.calls[0]?.[1]).toMatchObject({ processing_country: "SG" });
   });
 });
+
+describe("the integration families", () => {
+  it("are all shown, and one with no provider yet says so instead of offering to connect", async () => {
+    listConnections.mockResolvedValue([]);
+    mount();
+    await waitFor(() => expect(screen.getAllByTestId("integrations-no-provider")).toHaveLength(5));
+    expect(screen.getAllByTestId("integrations-no-provider").map((line) => line.dataset["family"])).toEqual([
+      "INTEGRATION_FAMILY_QR_PAYMENT",
+      "INTEGRATION_FAMILY_CARD_TERMINAL",
+      "INTEGRATION_FAMILY_DELIVERY",
+      "INTEGRATION_FAMILY_COURIER",
+      "INTEGRATION_FAMILY_ERP",
+    ]);
+    expect(screen.getAllByRole("button", { name: "Connect a provider" })).toHaveLength(1);
+  });
+});
