@@ -68,7 +68,9 @@ pub use employees::{
 pub use publish::__path_admin_publish_permissions;
 pub use publish::republish_people;
 pub use publish::{PermissionsPublishResult, PermissionsPublisher, permissions_nodes};
-pub use readiness::__path_admin_permissions_readiness;
+pub use readiness::{
+    __path_admin_permissions_readiness, __path_admin_tenant_permissions_readiness,
+};
 pub use requests::people_error_response;
 pub use roles::{
     __path_admin_create_role, __path_admin_get_role, __path_admin_list_permissions,
