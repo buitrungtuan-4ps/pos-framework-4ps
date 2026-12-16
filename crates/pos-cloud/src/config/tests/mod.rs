@@ -495,3 +495,20 @@ fn a_federation_section_is_checked_at_boot() {
         .expect_err("a store that is not a ULID");
     assert!(error.contains("[federation]"), "{error}");
 }
+
+/// `guest_host` is a bare host name or the boot is refused (ADR-0283 decision 1), and unset it
+/// leaves the guest page where it was.
+#[test]
+fn a_guest_host_is_checked_at_boot() {
+    let mut config = valid();
+    assert_eq!(config.guest_host(), Ok(None));
+    config.guest_host = Some("order.example.com".to_owned());
+    assert!(config.validate().is_ok());
+    assert_eq!(
+        config.guest_host().expect("valid").expect("set").origin(),
+        "https://order.example.com"
+    );
+    config.guest_host = Some("https://order.example.com/qr".to_owned());
+    let error = config.validate().expect_err("a URL is not a host");
+    assert!(error.contains("guest_host"), "{error}");
+}
