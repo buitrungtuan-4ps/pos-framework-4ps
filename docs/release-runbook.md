@@ -1,6 +1,6 @@
 # Release runbook — building and signing an edge release
 
-**Status** Accepted · **Owner** @maintainers-edge · **Last reviewed** 2026-09-04
+**Status** Accepted · **Owner** @maintainers-edge · **Last reviewed** 2026-12-16
 **Relates to** [ADR-0047](adr/0047-minisign-verification.md) (how the edge verifies a signature) ·
 [ADR-0052](adr/0052-ota-rollout-config.md) (how the cloud advertises a release) ·
 [deploy-runbook.md](deploy-runbook.md) (the cloud cell it is distributed from) ·
@@ -14,6 +14,12 @@ unsigned or tampered artifact is inert even if an attacker owns the distribution
 
 This is a **human/security gate**: the workflow references a signing key it cannot create, and a
 person decides which key the fleet trusts. Do the one-time setup below before the first release.
+
+> **Moving to offline signing ([ADR-0275](adr/0275-releases-are-signed-offline-by-two-named-key-holders.md)).**
+> The owner decided that releases are signed outside CI by two named key holders. Until the owner
+> applies the `release.yml` change ADR-0275 decision 6 proposes, the workflow still signs on the
+> runner as the sections below describe. The offline procedure that replaces them is
+> [Offline signing by the two key holders](#offline-signing-by-the-two-key-holders).
 
 ## One-time: generate the signing key and tell the fleet to trust it
 
@@ -171,6 +177,43 @@ person decides which key the fleet trusts. Do the one-time setup below before th
    Only a store laid out with `bin/current` updates over the air. One provisioned before that
    layout keeps trading and logs that it found none; [`deploy/edge/README.md`](../deploy/edge/README.md)
    has the migration.
+
+## Offline signing by the two key holders
+
+[ADR-0275](adr/0275-releases-are-signed-offline-by-two-named-key-holders.md). Effective once
+`release.yml` publishes a draft without signing. Key holders: `[KEY HOLDER A]` (key A) and
+`[KEY HOLDER B]` (key B), recorded in `MAINTAINERS.md` and the key register. **A fork** that
+publishes its own builds runs this same procedure with its own two holders and its own keys, and sets
+its own `POS_EDGE_TRUSTED_KEYS` (ADR-0280 rule 4).
+
+**Once per key (and at each yearly rotation).** On the holder's offline machine or hardware key:
+
+```
+minisign -G -p key-a.pub -s key-a.key      # with a password; the secret half never leaves this machine
+```
+
+Copy only `key-a.pub` out. A maintainer sets `POS_EDGE_TRUSTED_KEYS` to both public keys' second
+lines, comma-separated, and the next release bakes them in. A new key signs only from the release
+after the one that first trusted it.
+
+**Each release.**
+
+1. Tag `vX.Y.Z`. CI builds every artifact and publishes a **draft** release with `SHA256SUMS` and
+   the SBOM. Note the sums printed in the run log.
+2. A key holder downloads the artifacts and `SHA256SUMS` to removable media and carries them to the
+   offline machine.
+3. On the offline machine: `sha256sum -c SHA256SUMS`, and compare with the run log. Stop on any
+   mismatch: it is an incident.
+4. Sign each artifact: `minisign -S -s key-a.key -m pos-edge-X.Y.Z-<target>.bin` (and `.exe`).
+5. Carry back only the `.minisig` files and attach them to the draft.
+6. The verification job checks every signature against `POS_EDGE_TRUSTED_KEYS`. A maintainer other
+   than the signer, where one is available, publishes the release; the cloud can fetch it from then.
+
+**Rotation (yearly per key) and loss.** Generate the new pair as above, add its public half to
+`POS_EDGE_TRUSTED_KEYS`, release once, sign with the new key from the next release, then remove the
+old public half once no release it signed is in a rollout ring. A lost or exposed key is rotated at
+once and reported as an incident (`docs/isms/06-incident-response.md`); the other holder signs
+meanwhile.
 
 ## Authenticode: signing the Windows binary for Windows itself
 

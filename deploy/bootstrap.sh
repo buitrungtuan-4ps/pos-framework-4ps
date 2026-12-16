@@ -18,7 +18,7 @@
 #                   reads artifacts with are minted from the running server (step 7b) and
 #                   appended to cloud.toml as [artifacts]; Garage generates them, so they are
 #                   the one secret here that is captured rather than pre-generated.
-#   caddy.env       TLS_MODE / DOMAIN / ACME_EMAIL / CF_DNS_API_TOKEN — the only values that
+#   caddy.env       TLS_MODE / DOMAIN / ACME_EMAIL / CF_DNS_API_TOKEN / GUEST_DOMAIN — the only values that
 #                   come from OUTSIDE the box (GitHub secrets in the deploy workflow), plus
 #                   TLS_RELOAD_SERVICES. Unlike the generated secrets above, these are SUPPLIED
 #                   configuration: when the environment provides DOMAIN the file is rewritten,
@@ -250,6 +250,8 @@ TLS_MODE=$TLS_MODE
 DOMAIN=$DOMAIN
 ACME_EMAIL=$ACME_EMAIL
 CF_DNS_API_TOKEN=$CF_DNS_API_TOKEN
+# The guest page's own host (ADR-0283 decision 1), or empty to keep it on DOMAIN. Optional.
+GUEST_DOMAIN=${GUEST_DOMAIN:-}
 # Compose services that tls-export.sh should SIGHUP after a certificate change (space-separated).
 # The event bus reads the exported certificate (ADR-0089) and re-reads it on SIGHUP, which is what
 # keeps it from serving a stale certificate until expiry and then going dark silently.
@@ -262,10 +264,21 @@ elif [ ! -e "$SECRETS/caddy.env" ]; then
   exit 1
 else
   echo "keep   caddy.env (no DOMAIN in the environment)"
+  # GUEST_DOMAIN may be added to a box that already has its posture (ADR-0283 decision 1): it is
+  # supplied configuration like DOMAIN, so a value given now replaces the recorded one.
+  if [ -n "${GUEST_DOMAIN:-}" ]; then
+    if grep -q '^GUEST_DOMAIN=' "$SECRETS/caddy.env"; then
+      sed -i "s/^GUEST_DOMAIN=.*/GUEST_DOMAIN=$GUEST_DOMAIN/" "$SECRETS/caddy.env"
+    else
+      printf 'GUEST_DOMAIN=%s\n' "$GUEST_DOMAIN" >> "$SECRETS/caddy.env"
+    fi
+    echo "set    caddy.env GUEST_DOMAIN=$GUEST_DOMAIN"
+  fi
 fi
 
 CADDY_TLS_MODE="$(sed -n 's/^TLS_MODE=//p' "$SECRETS/caddy.env")"
 CADDY_DOMAIN="$(sed -n 's/^DOMAIN=//p' "$SECRETS/caddy.env")"
+CADDY_GUEST_DOMAIN="$(sed -n 's/^GUEST_DOMAIN=//p' "$SECRETS/caddy.env")"
 # A caddy.env written before ADR-0090 has no TLS_MODE line. Do NOT default it to acme-http01 —
 # a box that was on the Cloudflare path would silently change posture and stop renewing. Infer the
 # posture once from the rule that file was written under, record it, and say so.
@@ -443,6 +456,34 @@ else
   else
     echo "warn   could not set trusted_proxy_hops = $TRUSTED_PROXY_HOPS in $SECRETS/cloud.toml (need root or passwordless sudo)"
     echo "warn   TLS_MODE=$CADDY_TLS_MODE requires it: set it by hand and restart pos_cloud, or the /admin/login rate limit throttles by the proxy's address instead of the client's"
+  fi
+  # guest_host is DERIVED from caddy.env's GUEST_DOMAIN (ADR-0283 decision 1, security finding G1)
+  # and reconciled the same way as trusted_proxy_hops: Caddy answers for the name, and pos_cloud
+  # must know it to serve only the guest page there. Inserted above the first table header for the
+  # same reason. An empty GUEST_DOMAIN leaves cloud.toml alone. The value is checked first because
+  # it is spliced into a sed expression.
+  if [ -n "$CADDY_GUEST_DOMAIN" ]; then
+    case "$CADDY_GUEST_DOMAIN" in
+      *[!a-z0-9.:-]*)
+        echo "warn   GUEST_DOMAIN='$CADDY_GUEST_DOMAIN' is not a lower-case host name; guest_host not set"
+        ;;
+      *)
+        guest_note='# The guest page has a host of its own, from GUEST_DOMAIN (ADR-0283).'
+        guest_line="guest_host = \"$CADDY_GUEST_DOMAIN\""
+        guest_cmd="if grep -q '^guest_host' '$SECRETS/cloud.toml'; then"
+        guest_cmd="$guest_cmd sed -i 's/^guest_host = .*/$guest_line/' '$SECRETS/cloud.toml';"
+        guest_cmd="$guest_cmd elif grep -q '^\\[' '$SECRETS/cloud.toml'; then"
+        guest_cmd="$guest_cmd sed -i '0,/^\\[/s//$guest_note\\n$guest_line\\n\\n&/' '$SECRETS/cloud.toml';"
+        guest_cmd="$guest_cmd else printf '\\n%s\\n%s\\n' '$guest_note' '$guest_line' >> '$SECRETS/cloud.toml'; fi"
+        if sh -c "$guest_cmd" 2>/dev/null; then
+          echo "set    cloud.toml guest_host = $CADDY_GUEST_DOMAIN"
+        elif command -v sudo >/dev/null 2>&1 && sudo -n sh -c "$guest_cmd" 2>/dev/null; then
+          echo "set    cloud.toml guest_host = $CADDY_GUEST_DOMAIN (via sudo)"
+        else
+          echo "warn   could not set guest_host in $SECRETS/cloud.toml (need root or passwordless sudo); the guest page stays on $CADDY_DOMAIN"
+        fi
+        ;;
+    esac
   fi
   # table_token_secret is minted IF ABSENT and never rewritten. Boxes bootstrapped before this line
   # existed have no QR ordering and no error to show for it — absence means "feature off" plus one
