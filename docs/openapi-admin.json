@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Pizza 4P's POS Console API",
+    "title": "POS Console API",
     "description": "The `/admin` surface the back-office console is built on. Generated from the handlers; see ADR-0019. Requests, parameters and outcomes are documented; success bodies are described in prose rather than as schemas (the module docstring explains why). Every failure carries the AIP-193 `ErrorResponse` envelope.",
     "license": {
       "name": "LicenseRef-Proprietary",

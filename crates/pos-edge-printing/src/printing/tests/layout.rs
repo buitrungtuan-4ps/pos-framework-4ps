@@ -107,7 +107,7 @@ fn a_store_that_has_filled_nothing_in_prints_what_it_always_printed() {
 #[test]
 fn a_receipt_names_the_store_and_ends_in_a_cut() {
     let profile = StoreProfile {
-        legal_name: "Pizza 4P's Vietnam Co., Ltd".to_owned(),
+        legal_name: "Demo Pizza Vietnam Co., Ltd".to_owned(),
         trading_name: Some("Bến Thành".to_owned()),
         address_lines: vec!["8 Thủ Khoa Huân, Quận 1".to_owned()],
         tax_registration_number: Some("0101243150".to_owned()),
@@ -153,7 +153,7 @@ fn a_b2b_invoice_names_its_buyer_between_the_seller_and_the_figures() {
     // (ADR-0107). The block sits after the seller's and before the money, which is the order
     // both Japan's qualified invoice and India's Rule 46 read in.
     let profile = StoreProfile {
-        legal_name: "Pizza 4P's Japan".to_owned(),
+        legal_name: "Demo Pizza Japan".to_owned(),
         tax_registration_number: Some("T9876543210987".to_owned()),
         tax_registration_label: Some("登録番号".to_owned()),
         ..StoreProfile::default()
@@ -250,7 +250,7 @@ fn an_indian_receipt_prints_cgst_and_sgst_under_the_rate_they_explain() {
         total_due: money(104_900),
     };
     let profile = StoreProfile {
-        legal_name: "Pizza 4P's India".to_owned(),
+        legal_name: "Demo Pizza India".to_owned(),
         tax_registration_number: Some("29ABCDE1234F1Z5".to_owned()),
         tax_registration_label: Some("GSTIN".to_owned()),
         ..StoreProfile::default()
@@ -267,7 +267,7 @@ fn an_indian_receipt_prints_cgst_and_sgst_under_the_rate_they_explain() {
     assert_eq!(
         lines_of(&document),
         vec![
-            "Pizza 4P's India",
+            "Demo Pizza India",
             "GSTIN: 29ABCDE1234F1Z5",
             "#9",
             "Subtotal  INR 1,000.00",
@@ -287,7 +287,7 @@ fn a_vietnamese_receipt_is_grouped_the_way_vietnam_writes_a_number() {
     // not how anyone in the country writes a number. The store's own pack says `.` groups and
     // `,` points, and now the paper says it too.
     let profile = StoreProfile {
-        legal_name: "Pizza 4P's Bến Thành".to_owned(),
+        legal_name: "Demo Pizza Bến Thành".to_owned(),
         ..StoreProfile::default()
     };
     let vietnam = MoneyStyle {
@@ -354,7 +354,7 @@ fn a_registration_label_with_no_number_prints_no_line() {
     // A label alone reads as a number somebody forgot to type, which on a tax invoice is worse
     // than a shorter receipt.
     let profile = StoreProfile {
-        legal_name: "Pizza 4P's Ginza".to_owned(),
+        legal_name: "Demo Pizza Ginza".to_owned(),
         tax_registration_label: Some("登録番号".to_owned()),
         ..StoreProfile::default()
     };
