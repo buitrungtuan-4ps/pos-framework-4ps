@@ -151,7 +151,7 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await
@@ -239,7 +239,7 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await

@@ -106,7 +106,7 @@ async fn the_root_serves_the_embedded_ui() {
         .expect("body collects")
         .to_bytes();
     let html = String::from_utf8(bytes.to_vec()).expect("utf-8 html");
-    assert!(html.contains("Pizza 4P"), "the placeholder UI is served");
+    assert!(html.contains("POS"), "the placeholder UI is served");
 }
 
 #[tokio::test]
