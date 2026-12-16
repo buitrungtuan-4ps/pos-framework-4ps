@@ -35,8 +35,8 @@ The facts already exist:
    that already reads the roster). **No permission is added.** The JSON answer has:
    - one entry per admin: `admin_id`, `name`, `email`, `role`, `status`, `permissions` (the role's
      grants, as permission ids), `last_sign_in_time` (from the TOTP step; absent if never),
-     `last_change_time` (newest audit entry by that admin; absent if none), `created_time`;
-   - one entry per pending invitation: `email`, `role`, `invited_time`, `expires_time`;
+     `last_change_time` (newest audit entry by that admin; absent if none);
+   - one entry per pending invitation: `email` and `role`;
    - `generated_time`, and the catalogue of permission ids with their descriptions.
 2. **`?format=csv`** answers the same as `text/csv` with a dated file name: one row per admin and
    per invitation, a column per permission marked `x`, and a header row. A cell that begins with
@@ -44,8 +44,8 @@ The facts already exist:
 3. **Each export is audited** as `access_review.export`. The report holds console admins' names and
    emails, which are personal data (ADR-0070's employee rules apply): they are never logged, and
    the file is the reviewer's to keep under the ISMS's records rule, which the console says.
-4. **The Admins screen** shows each admin's last sign-in and has an "Export access review" button.
-   Its strings come in en, vi and ja.
+4. **The Admins screen** has an "Export access review" button that downloads the CSV, which
+   carries each admin's last sign-in. Its strings come in en, vi and ja.
 5. **Limits stated in the report.** A sign-in through SSO (ADR-0279, when built) or a recovery code
    does not move the TOTP step; SSO records its own last sign-in as a later additive field. Store
    staff permissions are reviewed per store on the People screen; their export is a follow-up.
