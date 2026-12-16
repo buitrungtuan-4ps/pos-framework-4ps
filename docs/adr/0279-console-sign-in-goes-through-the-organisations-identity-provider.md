@@ -3,7 +3,7 @@
 **Status** Accepted 2026-12-16 under the owner's approval of Phase 7 (2026-12-16) · **Owner** @maintainers-security ·
 **Date** 2026-12-16 · Phase 7 (ISO plan B4, decision Q4) · Relates to [ADR-0034](0034-super-admin-auth.md),
 [ADR-0045](0045-first-boot-admin-enrolment.md), [ADR-0067](0067-multi-admin-console-rbac.md),
-[ADR-0217](0217-secrets-are-sealed-under-versioned-tenant-keys.md)
+[ADR-0217](0217-secrets-are-sealed-under-versioned-tenant-keys.md) · ADR-0280
 
 ## Context
 
@@ -37,10 +37,19 @@ TOTP kept for break-glass accounts (Q4).
    `sso_subject` stored on the admin record at first sign-in and required to match afterwards. The
    permission and API snapshots only grow.
 
+6. **The client and its secret are the deployer's (ADR-0280).** The deploying organisation
+   registers the OAuth client in its own identity provider and pastes the client id and secret into
+   its own POS Cloud; the repository ships none, and no upstream or vendor client is ever used. The
+   Owner rotates the secret self-service: create a second secret at the identity provider, paste it
+   on the POS Console Keys screen (the cloud tries the new one and keeps the old until a sign-in
+   succeeds with the new), then delete the old one at the provider. Losing it only stops SSO;
+   break-glass accounts still sign in and paste a new one.
+
 ## Consequences
 
 - Joining and leaving follow the directory; the quarterly access review reads who signed in how
   and when.
 - An identity-provider outage leaves only the break-glass accounts able to sign in, which is why
   they exist.
-- One more secret (the OIDC client secret) in the key register.
+- One more secret (the OIDC client secret) in the key register, generated at the deployer's
+  identity provider and rotated by the deployer's Owner (decision 6).
