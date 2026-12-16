@@ -312,6 +312,14 @@ pub struct CloudConfig {
     /// same way it mints the admin setup token; it never leaves the server.
     #[serde(default)]
     pub table_token_secret: Option<String>,
+    /// The guest page's own host, such as `order.example.com`
+    /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+    /// decision 1, security finding G1). When set, that host serves only `/qr/*`, `/v1/qr/*` and
+    /// `/health`, the console's host redirects `/qr/` there, and the console prints table codes
+    /// with it. **No default**: it needs a DNS name the deployer owns; `bootstrap.sh` writes it from
+    /// `GUEST_DOMAIN`. Unset, the guest page stays on the console's host as before.
+    #[serde(default)]
+    pub guest_host: Option<String>,
     /// The shared secret the three `/internal/*` routes require in `X-Pos-Internal-Key`
     /// ([ADR-0097](../../../docs/adr/0097-internal-route-authentication.md)).
     ///
@@ -623,6 +631,7 @@ impl CloudConfig {
         self.validate_integration_secret()?;
         self.validate_archive_retention()?;
         self.validate_alert_webhook()?;
+        self.guest_host()?;
         self.validate_release_source()?;
         self.cell()?;
         crate::cell::directory_source(self.cell.as_ref())?;
@@ -640,6 +649,29 @@ impl CloudConfig {
     /// A message naming the `[cell]` key that cannot be honoured.
     pub fn cell(&self) -> Result<crate::cell::Cell, String> {
         crate::cell::resolve(self.cell.as_ref())
+    }
+
+    /// The guest page's own host, read and checked, or `None` when `guest_host` is not set
+    /// (ADR-0283 decision 1).
+    ///
+    /// # Errors
+    ///
+    /// A message naming what is wrong with `guest_host`.
+    pub fn guest_host(&self) -> Result<Option<crate::guest_host::GuestHost>, String> {
+        self.guest_host
+            .as_deref()
+            .map(crate::guest_host::GuestHost::parse)
+            .transpose()
+    }
+
+    /// The guest page's origin the console prints table codes with, when `guest_host` is set
+    /// (ADR-0283 decision 1). [`Self::validate`] has already refused a malformed one.
+    #[must_use]
+    pub fn guest_origin(&self) -> Option<String> {
+        self.guest_host()
+            .ok()
+            .flatten()
+            .map(|guest| guest.origin().to_owned())
     }
 
     /// `trusted_proxy_hops` is at least one.
