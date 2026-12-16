@@ -127,6 +127,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 
 | Method | Path | Handler | Who | Permission | File |
 |---|---|---|---|---|---|
+| GET | `/admin/access-review` | `admin_access_review` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/access_review.rs`](../../crates/pos-cloud/src/http/admin/access_review.rs) |
 | POST | `/admin/activation-codes` | `admin_issue_activation_code` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/activation.rs`](../../crates/pos-cloud-devices/src/routes/activation.rs) |
 | POST | `/admin/activation-codes/revoke` | `admin_revoke_activation_codes` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/activation.rs`](../../crates/pos-cloud-devices/src/routes/activation.rs) |
 | GET | `/admin/admins` | `admin_list_admins` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/admins.rs`](../../crates/pos-cloud/src/http/admin/admins.rs) |

@@ -431,3 +431,84 @@ async fn the_paged_audit_read_takes_an_order_and_the_windowed_one_refuses_it() {
         "the refusal names what this route accepts, so a caller need not guess again"
     );
 }
+
+/// ADR-0285: the access review lists each admin's role, its grants and last sign-in, as JSON or a
+/// CSV file; it needs a session, refuses an unknown format, and each export is on the trail.
+#[tokio::test]
+async fn the_access_review_lists_each_admins_grants_and_is_audited() {
+    let router = audit_trail_app().await;
+    let denied = router
+        .clone()
+        .oneshot(get("/admin/access-review", None))
+        .await
+        .expect("route the unauthenticated read");
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    let cookie = admin_cookie(&router).await;
+
+    let review = router
+        .clone()
+        .oneshot(get_with_cookie("/admin/access-review", &cookie))
+        .await
+        .expect("route the review");
+    assert_eq!(review.status(), StatusCode::OK);
+    let review = json_body(review).await;
+    let owner = &review["admins"][0];
+    assert_eq!(owner["role"], "owner");
+    assert!(
+        owner["permissions"]
+            .as_array()
+            .expect("grants")
+            .iter()
+            .any(|grant| grant == "console.admins.manage"),
+        "an owner holds every console permission: {owner}"
+    );
+    assert!(review["permissions"].as_array().expect("catalogue").len() > 10);
+
+    let file = router
+        .clone()
+        .oneshot(get_with_cookie("/admin/access-review?format=csv", &cookie))
+        .await
+        .expect("route the file");
+    assert_eq!(file.status(), StatusCode::OK);
+    assert_eq!(
+        file.headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok()),
+        Some("text/csv; charset=utf-8")
+    );
+    assert!(
+        file.headers()
+            .get("content-disposition")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("access-review-")),
+        "a dated file name"
+    );
+    let bytes = http_body_util::BodyExt::collect(file.into_body())
+        .await
+        .expect("body")
+        .to_bytes();
+    let text = String::from_utf8(bytes.to_vec()).expect("utf-8");
+    assert!(text.starts_with("\"kind\",\"admin_id\""), "{text}");
+    assert!(text.contains("\"console.admins.invite\""));
+
+    let refused = router
+        .clone()
+        .oneshot(get_with_cookie("/admin/access-review?format=xml", &cookie))
+        .await
+        .expect("route the refusal");
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+
+    let trail = router
+        .oneshot(get_with_cookie(
+            "/admin/audit?action=access_review.export",
+            &cookie,
+        ))
+        .await
+        .expect("route the trail");
+    let trail = json_body(trail).await;
+    assert_eq!(
+        trail.as_array().expect("array").len(),
+        2,
+        "both exports are recorded"
+    );
+}

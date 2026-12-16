@@ -100,6 +100,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::health::admin_task_health,
         crate::http::reconcile::admin_reconcile_runs,
         crate::http::admin::admin_list_audit,
+        crate::http::admin::admin_access_review,
         crate::http::subjects::admin_lookup_subject,
         crate::http::subjects::admin_export_subject,
         crate::http::subjects::admin_erase_subject,
