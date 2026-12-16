@@ -10,6 +10,7 @@
 pub mod actions_pinned;
 pub mod api_types;
 pub mod changelog;
+pub mod codeowners;
 pub mod countries;
 pub mod crates;
 pub mod deps_rule;
