@@ -18,7 +18,12 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0216](../adr/0216-integrations-come-in-three-tiers-and-functions-wait.md) Integrations come in three tiers, and WebAssembly functions wait for a real case
 - [ADR-0231](../adr/0231-a-phone-keeps-its-till-token-in-a-store-the-owner-chooses.md) A phone keeps its till token in a store the owner chooses
 - [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
+- [ADR-0275](../adr/0275-releases-are-signed-offline-by-two-named-key-holders.md) Releases are signed offline by two named key holders
+- [ADR-0276](../adr/0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md) POS Cloud encrypts at rest, its backups before they leave, and its bus always
+- [ADR-0277](../adr/0277-a-store-server-reports-its-disk-encryption-and-tpm-and-a-new-store-needs-both.md) A store server reports its disk encryption and TPM, and a new store needs both
+- [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
+- [ADR-0280](../adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md) Every key belongs to the deployment that generated it
 
 ## Citations of ADRs that do not exist
 

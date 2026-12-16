@@ -165,11 +165,11 @@ pub(crate) fn start(app: &AppHandle) {
     match try_start(app) {
         Ok(true) => {}
         Ok(false) => {
-            log::warn!("another POS Station is already running for this user; this one exits");
+            log::warn!("another POS Desktop is already running for this user; this one exits");
             app.exit(0);
         }
         Err(error) => {
-            log::error!("POS Station could not start: {error}");
+            log::error!("POS Desktop could not start: {error}");
             app.exit(1);
         }
     }
