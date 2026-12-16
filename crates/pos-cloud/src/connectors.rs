@@ -97,15 +97,27 @@ pub struct VendorLine {
     pub unit_price: Option<pos_proto::money::Money>,
 }
 
-/// What one vendor decides: how its webhook is signed, and how its order reads. Pure: no I/O, no
-/// clock, so each is proved by its body and its signature alone.
+/// What one vendor decides: how its webhook is signed, and how its order reads. Pure: no I/O and no
+/// clock of its own (the route passes the instant in), so each is proved by its body, its signature
+/// and a stated time alone.
 pub trait OrderConnector: Send + Sync {
     /// The catalogue provider this connector serves (`delivery.<vendor>`).
     fn provider_id(&self) -> &'static str;
 
-    /// Whether `headers` carry the vendor's valid signature over `body` under `secret`. Must
-    /// compare in constant time.
-    fn verify(&self, headers: &axum::http::HeaderMap, body: &[u8], secret: &str) -> bool;
+    /// Whether `headers` carry the vendor's valid signature over `body` under `secret`, and the
+    /// webhook is fresh at `now`. Must compare in constant time.
+    ///
+    /// A connector checks the vendor's timestamp or nonce wherever the vendor sends one, and refuses
+    /// a webhook outside a stated window, so a captured webhook cannot be replayed later
+    /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+    /// decision 4).
+    fn verify(
+        &self,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+        secret: &str,
+        now: Timestamp,
+    ) -> bool;
 
     /// Reads the vendor's order.
     ///
