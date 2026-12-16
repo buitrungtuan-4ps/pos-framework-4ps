@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Extension, State};
-use axum::http::StatusCode;
+use axum::http::{Extensions, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use pos_core::permission::Permission;
@@ -84,7 +84,7 @@ pub(crate) async fn kiosk_terminal(
     responses(
         (status = 200, body = SignedIn, description = "Signed in as the kiosk's own staff record: the body carries its `employee_id`"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
-        (status = 403, description = "This device is not bound to a kiosk terminal, or the store publishes no staff record for it"),
+        (status = 403, description = "This device is not bound to a kiosk terminal, or the store publishes no staff record for it; or the kiosk is locked to another network address (`KIOSK_DEVICE_MOVED`, ADR-0283)"),
         (status = 503, description = "The sign-in could not be recorded"),
     ),
     tag = "session",
@@ -95,6 +95,7 @@ pub(crate) async fn kiosk_sign_in<S>(
     State(deps): State<SignInDeps<S>>,
     Extension(device_id): Extension<DeviceId>,
     printers: Option<Extension<Arc<Printers>>>,
+    extensions: Extensions,
 ) -> Response
 where
     S: EventStore + Send + Sync + 'static,
@@ -112,6 +113,10 @@ where
         )
             .into_response();
     };
+    // The kiosk signs in only from the address its device is locked to (ADR-0283 decision 2).
+    if !super::kiosk_lock::admits(&extensions, device_id) {
+        return super::kiosk_lock::moved();
+    }
     if let Err(error) = deps
         .sessions
         .sign_in(device_id, employee_id, SystemClock.now())

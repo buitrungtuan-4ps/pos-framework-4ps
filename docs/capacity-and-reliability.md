@@ -83,7 +83,7 @@ At peak, latency does not change — every tier stays far below the point where 
 |---|---|---|---|---|---|
 | Store server hardware dies | That store stops selling | Staff immediately; heartbeat in 30–60 s | — | Replace machine + activation code: **5–10 min** | ≤ WAL RPO (seconds); synced events already safe |
 | Power loss mid-transaction | One store | On restart | UPS if fitted | Seconds (SQLite WAL recovery) | Only the uncommitted transaction |
-| Store disk full | One store | Threshold alert — **not built**: nothing on the edge reads free space yet (roadmap-v3 PF4) | — | Minutes | None |
+| Store disk full | One store | `store_disk_low` alert ([ADR-0284](adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)): the heartbeat carries the database volume's free and total bytes, a warning below `alert_store_disk_free_percent` (10) or `alert_store_disk_free_mib` (2048), critical below half of either; the Fleet screen's **Disk** column shows it | — | Minutes | None |
 | Store network down | Store **keeps selling**; marketplaces see "busy"; **QR ordering stops** | Heartbeat | Staff take orders directly | Automatic on reconnect | None |
 | **Cloud VPS down** | Dashboards, QR, webhooks, ingest stop — **every store keeps selling** | External ping / user report | Stores are autonomous | Restore in 30–60 min | ≤ backup RPO (minutes with WAL archiving) |
 | PostgreSQL corruption | All cloud data | Integrity checks | Stores autonomous | Restore, **or replay from the edges** (the replay command is not built yet) | Recoverable within each store's retention, 90 days by default (ADR-0145) |

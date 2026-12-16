@@ -322,7 +322,7 @@ fn write_config(launch: &Launch) -> io::Result<()> {
 /// The agent's `print-agent.toml`. No token: that travels in the environment.
 pub(crate) fn config_text(edge_url: &str, state_path: &Path) -> String {
     format!(
-        "# Written by POS Station at every start; edits are overwritten (ADR-0147).\n\
+        "# Written by POS Desktop at every start; edits are overwritten (ADR-0147).\n\
          # The device token is not here: the app passes it in POS_PRINT_AGENT_TOKEN.\n\
          edge_url = {}\n\
          state_path = {}\n",

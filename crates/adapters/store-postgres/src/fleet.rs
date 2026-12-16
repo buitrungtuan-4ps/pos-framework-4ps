@@ -146,6 +146,13 @@ pub struct FleetStoreRow {
     pub device_reads_json: Option<String>,
     /// Unix ms of the heartbeat that reported them.
     pub device_reads_reported_at_ms: Option<i64>,
+    /// Bytes free on the store's database volume (migration 0111, ADR-0284); all three `None`
+    /// until a heartbeat reports.
+    pub disk_free_bytes: Option<i64>,
+    /// The volume's size, in bytes.
+    pub disk_total_bytes: Option<i64>,
+    /// Unix ms of the heartbeat that reported them.
+    pub disk_reported_at_ms: Option<i64>,
 }
 
 /// The columns and joins shared by the list and the single-store read. `$1` is always the tenant.
@@ -190,7 +197,10 @@ const FLEET_SELECT: &str = "SELECT \
      l.config_wake_max_ms, \
      l.config_wake_reported_at, \
      l.device_reads::text, \
-     l.device_reads_reported_at \
+     l.device_reads_reported_at, \
+     l.disk_free_bytes, \
+     l.disk_total_bytes, \
+     l.disk_reported_at \
      FROM stores s \
      LEFT JOIN store_liveness l ON l.tenant_id = s.tenant_id AND l.store_id = s.store_id \
      LEFT JOIN store_lease lease \
@@ -293,5 +303,8 @@ fn fleet_row(row: &tokio_postgres::Row) -> FleetStoreRow {
         config_wake_reported_at_ms: row.get(34),
         device_reads_json: row.get(35),
         device_reads_reported_at_ms: row.get(36),
+        disk_free_bytes: row.get(37),
+        disk_total_bytes: row.get(38),
+        disk_reported_at_ms: row.get(39),
     }
 }
