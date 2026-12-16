@@ -84,7 +84,7 @@ function KioskBody(props: { onExit: () => void }) {
 }
 
 export function KioskApp() {
-  const [ready, setReady] = createSignal<"waiting" | "ready" | "not_a_kiosk">("waiting");
+  const [ready, setReady] = createSignal<"waiting" | "ready" | "not_a_kiosk" | "moved">("waiting");
   const [exiting, setExiting] = createSignal(false);
   let abandonSeconds = 120;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +111,12 @@ export function KioskApp() {
     setReady("ready");
   };
   onMount(() => {
-    start().catch((caught) => setReady(caught instanceof ApiError && caught.status === 403 ? "not_a_kiosk" : "waiting"));
+    // A kiosk locked to another network address is told so, apart from one that is not a kiosk at
+    // all (ADR-0283 decision 2): a manager binds it again where it now is.
+    start().catch((caught) => {
+      if (!(caught instanceof ApiError) || caught.status !== 403) return setReady("waiting");
+      setReady(caught.reason === "KIOSK_DEVICE_MOVED" ? "moved" : "not_a_kiosk");
+    });
     onCleanup(() => clearTimeout(timer));
   });
   return (
@@ -119,6 +124,9 @@ export function KioskApp() {
       <Switch>
         <Match when={ready() === "not_a_kiosk"}>
           <p class="p-6 text-center">{t("kiosk.not_a_kiosk")}</p>
+        </Match>
+        <Match when={ready() === "moved"}>
+          <p class="p-6 text-center">{t("kiosk.device_moved")}</p>
         </Match>
         <Match when={exiting()}>
           <KioskExit onCancel={() => setExiting(false)} />
