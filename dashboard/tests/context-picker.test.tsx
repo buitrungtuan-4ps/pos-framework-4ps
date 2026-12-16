@@ -21,8 +21,8 @@ import { ContextPicker } from "../src/components/ContextPicker";
 import { locale } from "../src/i18n";
 import { setStoreId, setTenantId, tenantId, tenantName } from "../src/state/session";
 
-const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
-const OTHER = { tenant_id: "01M2219YDKJ4Q2X5N0R8BW3T61", name: "Pizza 4P's Japan" };
+const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
+const OTHER = { tenant_id: "01M2219YDKJ4Q2X5N0R8BW3T61", name: "Demo Pizza Japan" };
 
 const listTenants = vi.fn();
 const listStores = vi.fn();

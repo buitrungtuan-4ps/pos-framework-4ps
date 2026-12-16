@@ -256,10 +256,10 @@ mod tests {
 
     #[test]
     fn a_display_name_serialises_as_a_bare_string() {
-        let name = DisplayName::new("Pizza 4 Cheeses");
+        let name = DisplayName::new("Four Cheese Pizza");
         assert_eq!(
             serde_json::to_string(&name).expect("serialise"),
-            r#""Pizza 4 Cheeses""#
+            r#""Four Cheese Pizza""#
         );
     }
 

@@ -20,7 +20,7 @@ import { ApiError } from "../src/api/client";
 import { NewStore } from "../src/screens/NewStore";
 import { selectStore, selectTenant } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const CREATED = {
   store_id: "01M2219QK4T3W6Z0Y8FBQ2X5MV",
   tenant_id: TENANT.id,

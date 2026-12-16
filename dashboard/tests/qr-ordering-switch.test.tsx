@@ -19,7 +19,7 @@ import { Channels } from "../src/screens/Channels";
 import { Config } from "../src/screens/Config";
 import { selectStore, selectTenant } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Ginza" };
 
 const CATALOGUE = {

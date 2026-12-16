@@ -140,7 +140,7 @@ async fn first_boot_setup_enrols_the_admin_then_refuses_a_second() {
     let enrolment = json_body(response).await;
     let uri = enrolment["otpauth_uri"].as_str().expect("an otpauth uri");
     assert!(
-        uri.starts_with("otpauth://totp/Pizza4Ps:super-admin?secret="),
+        uri.starts_with("otpauth://totp/POS:super-admin?secret="),
         "the enrolment carries a provisioning uri: {uri}"
     );
     assert!(

@@ -34,7 +34,7 @@ pub const TOTP_SECRET_BYTES: usize = 32;
 
 /// The issuer label the `otpauth://` URI carries — deliberately free of characters that would need
 /// percent-encoding.
-const ISSUER: &str = "Pizza4Ps";
+const ISSUER: &str = "POS";
 /// The account label the `otpauth://` URI carries — there is one super-admin.
 const ACCOUNT: &str = "super-admin";
 
@@ -187,7 +187,7 @@ mod tests {
         let uri = otpauth_uri(b"fooba"); // -> MZXW6YTB
         assert_eq!(
             uri,
-            "otpauth://totp/Pizza4Ps:super-admin?secret=MZXW6YTB&issuer=Pizza4Ps&algorithm=SHA1&digits=6&period=30"
+            "otpauth://totp/POS:super-admin?secret=MZXW6YTB&issuer=POS&algorithm=SHA1&digits=6&period=30"
         );
     }
 

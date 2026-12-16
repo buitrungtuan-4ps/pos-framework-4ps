@@ -27,7 +27,7 @@ async fn audit_appends_and_lists_newest_first_scoped_by_tenant() {
         tenant_id: tenant,
         actor: AuditActor {
             admin_id: "01ADMIN0000000000000000OPS".to_owned(),
-            email: "ops@pizza4ps.test".to_owned(),
+            email: "ops@example.test".to_owned(),
             role: AdminRole::Ops,
         },
         action: action.to_owned(),
@@ -61,7 +61,7 @@ async fn audit_appends_and_lists_newest_first_scoped_by_tenant() {
         "the newest entry sorts first"
     );
     assert_eq!(
-        newest.actor.email, "ops@pizza4ps.test",
+        newest.actor.email, "ops@example.test",
         "the acting admin is snapshotted onto the entry"
     );
     assert!(
@@ -112,7 +112,7 @@ async fn the_paged_trail_reads_from_either_end_and_both_orders_window_the_same_s
         tenant_id: Some(tenant()),
         actor: AuditActor {
             admin_id: "01ADMIN0000000000000000OPS".to_owned(),
-            email: "ops@pizza4ps.test".to_owned(),
+            email: "ops@example.test".to_owned(),
             role: AdminRole::Owner,
         },
         action: format!("store.step{step}"),
@@ -174,7 +174,7 @@ async fn audit_trail_app() -> axum::Router {
         tenant_id: Some(tenant()),
         actor: AuditActor {
             admin_id: "01ADMIN0000000000000000OPS".to_owned(),
-            email: "ops@pizza4ps.test".to_owned(),
+            email: "ops@example.test".to_owned(),
             role: AdminRole::Owner,
         },
         action: action.to_owned(),
@@ -235,7 +235,7 @@ async fn the_audit_read_filters_and_needs_a_session() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0]["action"], "tenant.update", "newest first");
     assert_eq!(
-        rows[0]["actor_email"], "ops@pizza4ps.test",
+        rows[0]["actor_email"], "ops@example.test",
         "the actor snapshot is flattened onto the view"
     );
 

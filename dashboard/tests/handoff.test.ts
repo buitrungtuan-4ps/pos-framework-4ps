@@ -31,9 +31,9 @@ import en from "../src/i18n/en.json";
  * cannot be installed.
  */
 const VALUES: InstallerValues = {
-  storeName: "4P's Bến Thành",
+  storeName: "Demo Pizza Bến Thành",
   storeId: "01M221BB8BB5SESQDB895SJHJS",
-  tenantLabel: "Pizza 4P's Vietnam",
+  tenantLabel: "Demo Pizza Vietnam",
   tenantId: "01M22190WCY5PS7KCA7ET7H679",
   cloudUrl: "https://cloud.example.com",
   cloudHost: "cloud.example.com",

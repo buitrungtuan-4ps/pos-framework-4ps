@@ -1,4 +1,4 @@
-// A new store's setup from a template (ADR-0262 decision 6): the "Pizza 4P's VN" preset, or what
+// A new store's setup from a template (ADR-0262 decision 6): the "Vietnam starter" preset, or what
 // another store of the chain runs. Both fill **authoring** — tax classes and rates, reason codes,
 // kitchen stations, the floor's areas and tables — and apply nothing: what they wrote shows in the
 // pending-changes bar for HQ to review and apply.
@@ -79,7 +79,7 @@ export const VN_PRESET = {
   stations: ["Bếp pizza", "Quầy bar"],
 } as const;
 
-/** Applies the "Pizza 4P's VN" preset to `store`, adding only what is not there by name or code. */
+/** Applies the "Vietnam starter" preset to `store`, adding only what is not there by name or code. */
 export async function applyVnPreset(api: TemplateApi, tenant: string, store: string): Promise<TemplateReport> {
   const report = { ...EMPTY };
   const classes = await api.listTaxClasses(tenant);
