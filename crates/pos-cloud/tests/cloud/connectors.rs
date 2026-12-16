@@ -18,7 +18,7 @@ use pos_cloud::connectors::demo::{
     DemoConnector, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, sign_at,
 };
 use pos_cloud::connectors::recipient::{KeptRecipient, RecipientStore, recipient_sync_router};
-use pos_cloud::connectors::route::connector_router;
+use pos_cloud::connectors::route::{self, connector_router};
 use pos_cloud::relay::{OrderRelay, orders_sync_router_with_cap};
 use pos_cloud::wake::SharedWake;
 use pos_ports::PortError;
@@ -451,6 +451,63 @@ async fn a_signed_vendor_order_reaches_the_store_through_the_cloud() {
     assert_eq!(order["external_reference"], format!("{CONNECTION}:D-1001"));
     assert_eq!(order["lines"][0]["menu_item_id"], pizza().to_string());
     assert_eq!(order["lines"][0]["quantity_milli"], 2_000);
+}
+
+/// Forged webhooks never spend the connection's budget (ADR-0283 decision 3, finding V1): the
+/// connection is charged only once a signature verifies, so a prober who knows the URL cannot delay
+/// the real vendor's orders. The unverified flood is the pre-authentication throttle's to bound, per
+/// client address.
+#[tokio::test(start_paused = true)]
+async fn forged_webhooks_do_not_spend_the_connections_budget() {
+    let connections = FakeConnections::default();
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
+    let app = app(connections, FakeOrderQueue::new(), FakeKeys::default());
+    let forged = route::PER_CONNECTION_PER_SECOND * 2;
+    for _ in 0..forged {
+        let answer = app
+            .clone()
+            .oneshot(webhook(
+                tenant(),
+                CONNECTION,
+                body("D-9", "PIZZA-M"),
+                "sha256=00",
+            ))
+            .await
+            .expect("route the forgery");
+        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+    }
+    let real = app
+        .clone()
+        .oneshot(signed(tenant(), CONNECTION, body("D-9", "PIZZA-M")))
+        .await
+        .expect("route the vendor's webhook");
+    assert_ne!(
+        real.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "{forged} forgeries spent the real vendor's budget"
+    );
+
+    // Verified webhooks are still held to the connection's budget.
+    let mut throttled = false;
+    for _ in 0..route::PER_CONNECTION_PER_SECOND {
+        let answer = app
+            .clone()
+            .oneshot(signed(tenant(), CONNECTION, body("D-9", "PIZZA-M")))
+            .await
+            .expect("route the vendor's webhook");
+        throttled |= answer.status() == StatusCode::TOO_MANY_REQUESTS;
+    }
+    assert!(
+        throttled,
+        "a verified flood is still limited per connection"
+    );
 }
 
 /// A webhook signed with a timestamp is accepted near its time and refused as a replay later

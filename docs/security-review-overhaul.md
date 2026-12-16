@@ -36,7 +36,7 @@ phase 8:
 | K2 | Kiosk | A kiosk's device token lives in a browser that members of the public touch | Medium | Tracked: hardware gate **P13**, phase 8's lockdown (§3) |
 
 The Low findings are G2 to G6, K1, K3, K4, V1 to V3, N1 and T1, listed under each surface below. G4, G5, K1,
-K3 and K4 are fixed in phase 9. The others are tracked here.
+K3 and K4 are fixed in phase 9, and V1 and V2 in phase 8 (ADR-0283). The others are tracked here.
 
 One dependency finding, **D1**, came from CI's `cargo deny` gate during the review and is fixed (§11).
 
@@ -170,7 +170,7 @@ and another tenant's store get the same `404`), and each tenant has a budget.
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| V1 | **The per-connection limit is charged before the signature is checked.** That is the right order for a limiter. But anyone who knows a connection's URL can spend its 20 a second and delay the real vendor's orders | Low | Tracked: a second limit charged only after the signature verifies |
+| V1 | **The per-connection limit is charged before the signature is checked.** That is the right order for a limiter. But anyone who knows a connection's URL can spend its 20 a second and delay the real vendor's orders | Low | **Fixed in phase 8** ([ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md) decision 3): `/connectors/*` is throttled per client address (100 a second) before the signature, in the pre-authentication layer, and the connection's 20 a second is charged only after the signature verifies |
 | V2 | **The demo connector signs the body alone, with no timestamp.** A captured webhook can be replayed. Intake is idempotent on the vendor's reference, so a replay creates nothing | Low | **Fixed in phase 8** ([ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md) decision 4): the demo connector signs `<x-demo-timestamp>.<body>` and refuses a timestamp more than 300 seconds off; a body-only signature is accepted only while the order's signed `placed_at_ms` is within 24 hours. `OrderConnector::verify` is handed the clock, and the adapter guide's checklist asks every connector to check its vendor's timestamp or nonce |
 | V3 | **The recipient rests in the cell.** Name, phone and address are kept in the cell's `subjects` table, so they cross a border whenever the cell runs outside the store's country. For Vietnam the owner decided on 2026-10-14 that the cell is hosted in Vietnam (gate **L6**), so this holds only if the pilot's cell is actually deployed there. For Japan and India it is the open B10.4 decision | Low | Tracked: deploy the pilot's cell in Vietnam; B10.4 ([`data-residency.md`](data-residency.md#b104-the-decision-the-owner-owes)) and gate **L3** for the other countries |
 
