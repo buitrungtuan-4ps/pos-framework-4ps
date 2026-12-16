@@ -93,7 +93,7 @@ The full "to do X, edit these files" map, with the gate that checks each file, i
 - Template fields are mandatory: **what / why / how tested / docs updated**.
 - Squash merge only. History stays linear.
 - PRs produced with AI assistance carry the `ai-assisted` label. This does not lower the review bar; it exists for traceability.
-- A human merges. Always. Exception for Repo Owner can allow AI auto merged
+- **Who merges** (SECURITY.md boundary 4, owner decision of 2026-12-16): a human, or an AI agent the repository owner has authorised in writing, and then only on green CI. A PR that changes keys, signing, cryptography or permissions needs a **human reviewer's approval** before anyone merges it; the agent says in its hand-over whether its PR is in that class.
 - `pos-core`, `pos-ports`, `pos-proto`, and `.github/` require an owner review.
 
 ## 7. Changes that need an ADR before code
