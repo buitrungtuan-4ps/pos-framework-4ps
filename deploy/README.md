@@ -111,6 +111,23 @@ a tenant's secrets unreadable for good and needs the owner's approval reference
 ([`docs/architecture.md`](../docs/architecture.md), tenant keys). Never delete a sealed key file by
 hand: what it wrapped would be lost.
 
+## Your keys: status and the key bundle
+
+Every key this deployment uses was generated on this host and belongs to whoever deployed it
+([ADR-0280](../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)); the
+repository ships none. Two commands need no database:
+
+- `docker compose exec pos_cloud pos-cloud keys status` lists the keys `cloud.toml` holds, by
+  register number and fingerprint (never a value), with how each is kept and rotated.
+- From `secrets/` on the host, `pos-cloud keys bundle --out ../key-bundle-<date>.pkb cloud.toml
+  pos.env nats.conf caddy.env` (add `nats-ca/ca.key` and your rclone configuration where they exist)
+  seals those files into one encrypted file and writes a recovery sheet beside it. The **recovery
+  passphrase is shown once** on the terminal and stored nowhere: write it on the sheet or keep it in
+  your password manager, and keep the bundle off the host too. Make a new bundle after every
+  rotation.
+- On a new host, `pos-cloud keys bundle-open key-bundle-<date>.pkb --to secrets/` asks for the
+  passphrase and restores the files (mode 0600). It never overwrites a file.
+
 ## TLS — four postures, chosen by `TLS_MODE`
 
 `TLS_MODE` is explicit and nothing is inferred from the hostname
