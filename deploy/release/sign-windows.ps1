@@ -110,7 +110,7 @@ if ($Mode -eq 'pfx') {
     try {
         [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($pfxBase64))
         $timestamp = Get-Setting 'POS_SIGN_TIMESTAMP_URL' 'http://timestamp.digicert.com'
-        $description = Get-Setting 'POS_SIGN_DESCRIPTION' "Pizza 4P's POS"
+        $description = Get-Setting 'POS_SIGN_DESCRIPTION' "POS Desktop"
         $arguments = @('sign', '/fd', 'sha256', '/tr', $timestamp, '/td', 'sha256', '/d', $description, '/f', $pfx)
         $password = Get-Setting 'POS_SIGN_PFX_PASSWORD'
         if ($password) { $arguments += @('/p', $password) }

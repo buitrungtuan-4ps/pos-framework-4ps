@@ -17,11 +17,15 @@
 # TLS_MODE, DOMAIN, ACME_EMAIL and CF_DNS_API_TOKEN come from ./secrets/caddy.env, written on the
 # box by bootstrap.sh and never committed.
 
+# GUEST_DOMAIN (optional, from the same file) is the guest page's own host (ADR-0283 decision 1). When
+# it is empty the site has one address, as before; when set, this block also answers for it, and
+# pos_cloud serves only the guest page there (`guest_host` in cloud.toml, which bootstrap.sh writes).
+
 {
 	email {$ACME_EMAIL}
 }
 
-{$DOMAIN} {
+{$DOMAIN} {$GUEST_DOMAIN} {
 	tls {
 		dns cloudflare {env.CF_DNS_API_TOKEN}
 		resolvers 1.1.1.1
