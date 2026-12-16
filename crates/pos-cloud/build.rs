@@ -19,11 +19,11 @@ const PLACEHOLDER: &str = "<!doctype html>\n\
   <head>\n\
     <meta charset=\"utf-8\" />\n\
     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
-    <title>Pizza 4P's — Back office</title>\n\
+    <title>POS Console</title>\n\
   </head>\n\
   <body>\n\
     <main>\n\
-      <h1>Pizza 4P's — Back office</h1>\n\
+      <h1>POS Console</h1>\n\
       <p>The cloud is running. Build the dashboard (dashboard/: pnpm build) to embed the real UI.</p>\n\
       <p>Health: <a href=\"/health\">/health</a></p>\n\
     </main>\n\

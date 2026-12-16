@@ -146,8 +146,8 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Japan K.K.",
-                "trading_name": "Pizza 4P's Ginza",
+                "legal_name": "Demo Pizza Japan K.K.",
+                "trading_name": "Demo Pizza Ginza",
                 "address_lines": ["中央区銀座 1-2-3", "   "],
                 "tax_registration_number": "T1234567890123",
                 "tax_registration_label": "登録番号",
@@ -165,7 +165,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
         .expect("load")
         .expect("a published tree");
     let profile = &state.record.layers[2]["store_profile"];
-    assert_eq!(profile["trading_name"], "Pizza 4P's Ginza");
+    assert_eq!(profile["trading_name"], "Demo Pizza Ginza");
     assert_eq!(
         profile["address_lines"],
         serde_json::json!(["中央区銀座 1-2-3"]),
@@ -182,7 +182,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Japan K.K.",
+                "legal_name": "Demo Pizza Japan K.K.",
                 "tax_registration_number": "T123456789012",
                 "country_code": "JP",
             }),
@@ -200,7 +200,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Bangkok",
+                "legal_name": "Demo Pizza Bangkok",
                 "tax_registration_number": "anything at all",
                 "country_code": "TH",
             }),
@@ -634,7 +634,7 @@ async fn a_store_profile_is_trimmed_written_answered_and_recorded_as_published()
             &serde_json::json!({
                 "tenant_id": tenant().as_ulid().to_string(),
                 "store_id": store_id().as_ulid().to_string(),
-                "legal_name": "  Pizza 4P's K.K.  ",
+                "legal_name": "  Demo Pizza K.K.  ",
                 "trading_name": "   ",
                 "address_lines": [" 1-2-3 Ginza ", ""],
                 "tax_registration_number": " anything ",
@@ -658,7 +658,7 @@ async fn a_store_profile_is_trimmed_written_answered_and_recorded_as_published()
         .expect("load")
         .expect("a published tree");
     let profile = state.record.layers[2]["store_profile"].clone();
-    assert_eq!(profile["legal_name"], "Pizza 4P's K.K.");
+    assert_eq!(profile["legal_name"], "Demo Pizza K.K.");
     assert!(
         profile
             .get("trading_name")
@@ -714,7 +714,7 @@ async fn a_store_profile_is_refused_before_it_is_written_and_records_nothing() {
         serde_json::json!({
             "tenant_id": tenant().as_ulid().to_string(),
             "store_id": store,
-            "legal_name": "Pizza 4P's Japan K.K.",
+            "legal_name": "Demo Pizza Japan K.K.",
             "tax_registration_number": number,
             "country_code": " JP ",
         })

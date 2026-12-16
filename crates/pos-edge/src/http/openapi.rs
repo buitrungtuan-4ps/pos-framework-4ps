@@ -32,7 +32,7 @@ use utoipa::{Modify, OpenApi};
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Pizza 4P's POS Till API",
+        title = "POS Store Server till API",
         version = "1.0.0",
         description = "The `/api` surface the till, the kitchen display and POS Station call on a \
                        store's edge, generated from the handlers (ADR-0177). A device presents its \
