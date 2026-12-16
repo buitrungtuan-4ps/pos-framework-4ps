@@ -274,6 +274,7 @@
   "keypad.backspace": "Delete the last digit",
   "keypad.clear": "Clear the amount",
   "keypad.clear_short": "C",
+  "kiosk.device_moved": "This kiosk is locked to another network address. Ask a manager to sign in here and bind it again on This device.",
   "kiosk.empty": "Tap a dish to start your order.",
   "kiosk.exit_cancel": "Back to ordering",
   "kiosk.exit_code": "Staff code",
