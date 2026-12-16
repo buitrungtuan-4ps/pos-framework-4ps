@@ -2155,6 +2155,7 @@ dependencies = [
  "pos-render",
  "printer-escpos",
  "rust-embed",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.1",

@@ -192,6 +192,18 @@ const fn default_alert_print_agent_stalled_secs() -> u64 {
     5 * 60
 }
 
+/// The share of a store's database volume, in percent, below which its free space alerts, when the
+/// config does not say ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+const fn default_alert_store_disk_free_percent() -> u32 {
+    10
+}
+
+/// The free space, in MiB, below which a store's volume alerts whatever its size, when the config
+/// does not say (ADR-0284).
+const fn default_alert_store_disk_free_mib() -> u64 {
+    2048
+}
+
 /// Percent-of-capacity at or above which the store→cloud stream alerts, when the config does not say —
 /// eighty (`docs/capacity-and-reliability.md`).
 const fn default_alert_jetstream_capacity_percent() -> u32 {
@@ -426,6 +438,12 @@ pub struct CloudConfig {
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
     #[serde(default = "default_alert_print_agent_stalled_secs")]
     pub alert_print_agent_stalled_secs: u64,
+    /// A store's free disk alerts below this percent of its database volume (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_percent")]
+    pub alert_store_disk_free_percent: u32,
+    /// A store's free disk alerts below this many MiB, whatever the volume's size (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_mib")]
+    pub alert_store_disk_free_mib: u64,
     /// Percent-of-capacity at or above which the store→cloud stream alerts (ADR-0073). The evaluator
     /// applies it the day a cloud-side JetStream capacity probe is wired (a flagged follow-up).
     #[serde(default = "default_alert_jetstream_capacity_percent")]

@@ -268,6 +268,14 @@ where
         }
         (outcome, _) => outcome,
     };
+    let recorded = match (recorded, &report.disk) {
+        (Ok(()), Some(beat)) => {
+            app.config_trees
+                .record_disk_beat(grant.tenant(), store_id, now, beat)
+                .await
+        }
+        (outcome, _) => outcome,
+    };
     match recorded {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => config_store_error_response(&error),
@@ -277,6 +285,13 @@ where
 /// The refusal for a report no edge sends: a package report with text longer than an id or a
 /// reason, or a config delivery or tills report past its bounds; `None` for one that fits.
 fn unbounded_report(report: &HeartbeatBody) -> Option<Response> {
+    if report.disk.as_ref().is_some_and(|beat| !beat.is_bounded()) {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's disk report is not one an edge sends",
+            &[("disk", "INVALID_VALUE")],
+        ));
+    }
     if report
         .devices
         .as_deref()
@@ -566,6 +581,11 @@ struct HeartbeatBody {
     /// which leaves what was recorded alone.
     #[serde(default)]
     devices: Option<Vec<DeviceReadBeat>>,
+    /// The room left on the store's database volume
+    /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
+    /// or `None` when the store said nothing about it, which leaves what was recorded alone.
+    #[serde(default)]
+    disk: Option<pos_cloud_config::config_tree::DiskBeat>,
 }
 
 /// Reads a heartbeat's optional body. An empty body is the older edge and yields the default —
