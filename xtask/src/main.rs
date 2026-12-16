@@ -36,6 +36,9 @@ cargo xtask <check>
   actions-pinned  every GitHub action is pinned to a commit SHA
   api-types       each front end's generated API types name the committed OpenAPI document's blob
                   (run `pnpm gen:api` in ui/ and dashboard/ to regenerate them; ADR-0177)
+  codeowners      CODEOWNERS names an owner for every path AGENTS.md §6 says needs one, and every line
+                  names one; --github <owner/repo> [--branch <name>] also reports that branch's
+                  protection read-only through `gh api` (a report, never edited; ADR-0284)
   countries       every country module is named, wired into the workspace, and selectable
   crates          every workspace crate has a README and a contract card, and both agree with cargo metadata
   guides          every block a guide in docs/guides/ marks is still true to the tree; --run also
@@ -152,6 +155,7 @@ fn main() -> ExitCode {
         "api-types" => checks::api_types::run(&rest),
         "changelog" => checks::changelog::run(&rest),
         "code-stats" => code_stats::ratchet::run(&rest),
+        "codeowners" => checks::codeowners::run(&rest),
         "countries" => checks::countries::run(&rest),
         "crates" => checks::crates::run(&rest),
         "gen-docs" => gen_docs::run(&rest),
