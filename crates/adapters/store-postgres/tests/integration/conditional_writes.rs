@@ -37,7 +37,7 @@ fn a_stale_or_garbled_version_is_refused_and_a_current_one_moves_it() {
 
         // The current version applies, and hands back a different one.
         let second = match registry
-            .set_tenant(tenant, "Pizza 4P's", "active", &first)
+            .set_tenant(tenant, "Demo Pizza", "active", &first)
             .await
             .expect("the update")
         {
@@ -67,7 +67,7 @@ fn a_stale_or_garbled_version_is_refused_and_a_current_one_moves_it() {
             .iter()
             .find(|row| row.tenant_id == tenant)
             .expect("the tenant is there");
-        assert_eq!(row.name, "Pizza 4P's");
+        assert_eq!(row.name, "Demo Pizza");
         assert_eq!(row.status, "active");
         assert_eq!(row.version, second);
     });
