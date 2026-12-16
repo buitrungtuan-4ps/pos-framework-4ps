@@ -274,6 +274,7 @@
   "keypad.backspace": "Xoá chữ số cuối",
   "keypad.clear": "Xoá số tiền",
   "keypad.clear_short": "C",
+  "kiosk.device_moved": "Kiosk này đang bị khóa với một địa chỉ mạng khác. Hãy nhờ quản lý đăng nhập tại đây và gán lại trong mục Máy này.",
   "kiosk.empty": "Chạm vào một món để bắt đầu gọi.",
   "kiosk.exit_cancel": "Quay lại gọi món",
   "kiosk.exit_code": "Mã nhân viên",
