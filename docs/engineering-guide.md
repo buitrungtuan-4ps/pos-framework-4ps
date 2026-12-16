@@ -249,9 +249,9 @@ AI agents follow the same rules as humans, with three additional guardrails matc
 |---|---|
 | Licence contamination (a model reproducing code of unknown origin) | Review rule: no unexplained large blocks without provenance. `cargo-deny` cannot catch this — humans must. |
 | Subtle bugs that are syntactically correct and semantically wrong | The net is contract tests, the fleet simulator, and nightly reconciliation — not reading diffs |
-| Prompt injection through issues or third-party content | Agents run without secrets, hold least privilege, and cannot merge. The release path is immune because signing keys are offline. |
+| Prompt injection through issues or third-party content | Agents run without secrets and hold least privilege; one merges only under the owner's written authorisation, on green CI, and never a keys, cryptography or permissions change without a human reviewer. The release path is immune because signing keys are offline. |
 
-Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human always merges.
+Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human merges, or an agent under the owner's written authorisation on green CI (AGENTS.md §6).
 
 ## 11. Fork-and-deploy
 

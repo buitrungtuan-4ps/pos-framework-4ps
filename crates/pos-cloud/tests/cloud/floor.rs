@@ -925,7 +925,13 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
         FakeConfigTrees::default(),
         FakeWebhooks::default(),
     ))
-    .merge(http::table_qr_router(floor, admin, clock(), secret.clone()));
+    .merge(http::table_qr_router(
+        floor,
+        admin,
+        clock(),
+        secret.clone(),
+        None,
+    ));
     let cookie = admin_cookie(&router).await;
 
     let response = router
