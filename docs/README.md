@@ -29,7 +29,7 @@ To find the files a change touches, start from the **[repository map](repository
 | [guides/run-the-simulator.md](guides/run-the-simulator.md) | Drive a virtual fleet through the real decisions |
 | [guides/integrate-with-the-api.md](guides/integrate-with-the-api.md) | For a third party: get a credential, call `/v1`, receive webhooks |
 | [guides/appliance.md](guides/appliance.md) | Turn a stock Debian or Ubuntu PC into a store appliance |
-| [guides/pos-station.md](guides/pos-station.md) | Install and run POS Station, the store's desktop shell |
+| [guides/pos-station.md](guides/pos-station.md) | Install and run POS Desktop, the store's desktop app |
 | [guides/replace-a-store-box.md](guides/replace-a-store-box.md) | Replace a dead store PC, or take over with a spare |
 | [guides/data-subject-requests.md](guides/data-subject-requests.md) | Fulfil an access or erasure request, including in the backups |
 | [deploy-runbook.md](deploy-runbook.md) | Fork, set secrets, and reach a live console with no command typed on the server |
