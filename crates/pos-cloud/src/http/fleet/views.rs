@@ -82,6 +82,14 @@ pub(super) struct FleetStoreView {
     /// Unix ms of the heartbeat that reported config delivery, or `null`.
     #[schema(required = true)]
     config_wake_reported_at_ms: Option<i64>,
+    /// The room left on the store's database volume, `free_bytes` and `total_bytes`
+    /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+    /// `null` until a heartbeat reports it, which an older edge never does.
+    #[schema(required = true)]
+    disk: Option<pos_cloud_config::config_tree::DiskBeat>,
+    /// Unix ms of the heartbeat that reported the disk, or `null`.
+    #[schema(required = true)]
+    disk_reported_at_ms: Option<i64>,
     /// Which package version each paired till last read, and whether it is behind the version the
     /// store runs (roadmap-v3 B7.3): a till that missed a `config_applied` still draws the version
     /// it read before. `null` until a heartbeat reports it, which an older edge never does.
@@ -266,9 +274,7 @@ impl FleetStoreView {
                     })
                     .collect()
             }),
-            print_agents_reported_at_ms: row
-                .print_agents_reported_at
-                .map(pos_proto::Timestamp::as_milliseconds_since_epoch),
+            print_agents_reported_at_ms: ms(row.print_agents_reported_at),
             package: row.package.as_ref().map(|package| package.beat.clone()),
             package_reported_at_ms: row
                 .package
@@ -276,10 +282,10 @@ impl FleetStoreView {
                 .map(|package| package.reported_at.as_milliseconds_since_epoch()),
             config_wake,
             config_wake_reported_at_ms,
+            disk: row.disk.map(|disk| disk.beat),
+            disk_reported_at_ms: ms(row.disk.map(|disk| disk.reported_at)),
             lease_generation_held: row.lease_generation_held,
-            lease_reported_at_ms: row
-                .lease_reported_at
-                .map(pos_proto::Timestamp::as_milliseconds_since_epoch),
+            lease_reported_at_ms: ms(row.lease_reported_at),
             lease_generation_authoritative: row.lease_generation_authoritative,
             lease_superseded,
             edge_placement: row.edge_placement.as_wire(),
@@ -372,4 +378,9 @@ fn devices_view(row: &FleetRow) -> Option<FleetDevicesView> {
         tills,
         reported_at_ms: reported.reported_at.as_milliseconds_since_epoch(),
     })
+}
+
+/// An instant as Unix milliseconds, or `None`.
+fn ms(instant: Option<pos_proto::Timestamp>) -> Option<i64> {
+    instant.map(pos_proto::Timestamp::as_milliseconds_since_epoch)
 }

@@ -715,6 +715,54 @@ async fn a_heartbeat_reports_how_config_reaches_the_store() {
     assert_eq!(beat(unbounded).await, StatusCode::BAD_REQUEST);
 }
 
+/// A heartbeat carries the room left on the store's database volume (ADR-0284); a beat that says
+/// nothing leaves it, and a reading no edge could send (no size, more free than the size) is refused.
+#[tokio::test]
+async fn a_heartbeat_reports_the_stores_free_disk() {
+    let keys = FakeKeys::default();
+    let config_trees = FakeConfigTrees::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        config_trees.clone(),
+        FakeWebhooks::default(),
+    ));
+    let uri = format!("/sync/stores/{}/heartbeat", store_id().as_ulid());
+    let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ReadConfig]);
+    let beat = |body: serde_json::Value| {
+        let router = router.clone();
+        let (uri, token) = (uri.clone(), token.clone());
+        async move {
+            let request = post_json_bearer(&uri, &body, &token);
+            router
+                .oneshot(request)
+                .await
+                .expect("route the heartbeat")
+                .status()
+        }
+    };
+    let recorded = || {
+        let disks = config_trees.disks.lock().expect("lock");
+        disks.get(&(tenant(), store_id())).copied()
+    };
+    let disk = |free: u64, total: u64| serde_json::json!({ "disk": { "free_bytes": free, "total_bytes": total } });
+    assert_eq!(beat(disk(5_000, 64_000)).await, StatusCode::NO_CONTENT);
+    assert_eq!(recorded().map(|disk| disk.free_bytes), Some(5_000));
+    assert_eq!(
+        beat(serde_json::json!({ "outbox_depth": 0 })).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        recorded().map(|disk| disk.total_bytes),
+        Some(64_000),
+        "a beat that says nothing leaves it"
+    );
+    assert_eq!(beat(disk(1, 0)).await, StatusCode::BAD_REQUEST);
+    assert_eq!(beat(disk(70_000, 64_000)).await, StatusCode::BAD_REQUEST);
+}
+
 /// A heartbeat carries which package version each paired till last read (B7.3); each report
 /// replaces the last, a beat that says nothing about the tills leaves them, and a report no edge
 /// could send (a till named twice, more than 64) is refused.

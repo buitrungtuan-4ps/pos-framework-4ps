@@ -18,11 +18,21 @@
 //! `deliver_to` is optional; when it is there, all three are. `unit_price` is optional, the price
 //! the app sold the item at in the currency's minor units, and needs the order's `currency`.
 //!
-//! and the header `x-demo-signature` is `sha256=` and the lowercase hex HMAC-SHA256 of the raw body
-//! under the connection's `webhook_secret`.
+//! and the header `x-demo-signature` is `sha256=` and the lowercase hex HMAC-SHA256 under the
+//! connection's `webhook_secret` of:
+//!
+//! - `<timestamp>.<raw body>`, when the vendor sends `x-demo-timestamp` (Unix seconds). A timestamp
+//!   more than [`TIMESTAMP_SKEW_SECS`] from the cloud's clock is refused, so a captured webhook
+//!   cannot be replayed later;
+//! - the raw body alone, when it does not. This older form is still accepted so no sender breaks,
+//!   but only while the order's own signed `placed_at_ms` is within [`BODY_ONLY_WINDOW_MS`] of the
+//!   cloud's clock
+//!   ([ADR-0283](../../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+//!   decision 4, security finding V2).
 
 use hmac::digest::KeyInit as _;
 use hmac::{Hmac, Mac};
+use pos_proto::Timestamp;
 use pos_proto::money::{CurrencyCode, Money};
 use pos_providers::{Family, FieldKind, ProviderDescriptor, SettingField};
 use serde::Deserialize;
@@ -38,6 +48,12 @@ pub const ITEM_MAP: &str = "item_map";
 pub const WEBHOOK_SECRET: &str = "webhook_secret";
 /// The header the demo vendor signs in.
 pub const SIGNATURE_HEADER: &str = "x-demo-signature";
+/// The header the demo vendor sends its signing time in, as Unix seconds.
+pub const TIMESTAMP_HEADER: &str = "x-demo-timestamp";
+/// How far a signed timestamp may be from the cloud's clock, either way, in seconds.
+pub const TIMESTAMP_SKEW_SECS: u64 = 300;
+/// How far a body-only signed order's `placed_at_ms` may be from the cloud's clock, either way.
+pub const BODY_ONLY_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
 
 /// The demo vendor in the cloud's provider catalogue: a sandbox, serving every country.
 pub static PROVIDER: ProviderDescriptor = ProviderDescriptor {
@@ -167,7 +183,13 @@ impl OrderConnector for DemoConnector {
         PROVIDER.provider_id
     }
 
-    fn verify(&self, headers: &axum::http::HeaderMap, body: &[u8], secret: &str) -> bool {
+    fn verify(
+        &self,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+        secret: &str,
+        now: Timestamp,
+    ) -> bool {
         let Some(signature) = headers
             .get(SIGNATURE_HEADER)
             .and_then(|value| value.to_str().ok())
@@ -179,8 +201,24 @@ impl OrderConnector for DemoConnector {
         let Ok(mut mac) = <Hmac<Sha256>>::new_from_slice(secret.as_bytes()) else {
             return false;
         };
-        mac.update(body);
-        mac.verify_slice(&signature).is_ok()
+        let now_ms = now.as_milliseconds_since_epoch();
+        if let Some(stamp) = headers.get(TIMESTAMP_HEADER) {
+            let Some(sent_secs) = stamp
+                .to_str()
+                .ok()
+                .and_then(|text| text.parse::<i64>().ok())
+            else {
+                return false;
+            };
+            mac.update(stamp.as_bytes());
+            mac.update(b".");
+            mac.update(body);
+            mac.verify_slice(&signature).is_ok()
+                && sent_secs.abs_diff(now_ms / 1_000) <= TIMESTAMP_SKEW_SECS
+        } else {
+            mac.update(body);
+            mac.verify_slice(&signature).is_ok() && placed_recently(body, now_ms)
+        }
     }
 
     fn read(&self, body: &[u8]) -> Result<VendorOrder, &'static str> {
@@ -246,6 +284,36 @@ fn demo_answer(reference: &str, answer: &DeliveryAnswer, secret: &str) -> Option
     })
 }
 
+/// The one field a body-only signature's freshness is read from.
+#[derive(Deserialize)]
+struct Placed {
+    placed_at_ms: i64,
+}
+
+/// Whether a body-only signed order was placed within [`BODY_ONLY_WINDOW_MS`] of `now_ms`. A body
+/// that does not say when is not fresh.
+fn placed_recently(body: &[u8], now_ms: i64) -> bool {
+    serde_json::from_slice::<Placed>(body)
+        .is_ok_and(|placed| placed.placed_at_ms.abs_diff(now_ms) <= BODY_ONLY_WINDOW_MS)
+}
+
+/// Signs `body` at `timestamp_secs` as the demo vendor does once it sends a timestamp: the value for
+/// [`TIMESTAMP_HEADER`] and the value for [`SIGNATURE_HEADER`]. `None` only if HMAC refused the key,
+/// which it never does for any length.
+#[must_use]
+pub fn sign_at(body: &[u8], secret: &str, timestamp_secs: i64) -> Option<(String, String)> {
+    let stamp = timestamp_secs.to_string();
+    let mut mac = <Hmac<Sha256>>::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(stamp.as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    let signature = format!(
+        "sha256={}",
+        crate::archive::to_hex(&mac.finalize().into_bytes())
+    );
+    Some((stamp, signature))
+}
+
 /// Signs `body` as the demo vendor does, for tests and a sample request. `None` only if HMAC refused
 /// the key, which it never does for any length.
 #[must_use]
@@ -264,7 +332,12 @@ mod tests {
 
     use pos_proto::money::{CurrencyCode, Money};
 
-    use super::{DemoConnector, PROVIDER, SIGNATURE_HEADER, sign};
+    use pos_proto::Timestamp;
+
+    use super::{
+        BODY_ONLY_WINDOW_MS, DemoConnector, PROVIDER, SIGNATURE_HEADER, TIMESTAMP_HEADER,
+        TIMESTAMP_SKEW_SECS, sign, sign_at,
+    };
     use crate::connectors::OrderConnector as _;
 
     const BODY: &[u8] = br#"{"order_ref":"D-1001","placed_at_ms":1800000000000,"items":[{"sku":"PIZZA-M","quantity":2,"note":"no basil"}]}"#;
@@ -278,26 +351,106 @@ mod tests {
         headers
     }
 
+    /// The instant [`BODY`] was placed, which the tests take as the cloud's clock.
+    fn placed() -> Timestamp {
+        Timestamp::from_milliseconds_since_epoch(1_800_000_000_000).expect("an instant")
+    }
+
+    fn later(millis: u64) -> Timestamp {
+        Timestamp::from_milliseconds_since_epoch(
+            1_800_000_000_000 + i64::try_from(millis).expect("small"),
+        )
+        .expect("an instant")
+    }
+
     #[test]
     fn only_the_vendor_s_own_signature_over_the_exact_body_is_accepted() {
         let connector = DemoConnector;
+        let now = placed();
         assert!(connector.verify(
             &signed(&sign(BODY, "demo-secret").expect("signs")),
             BODY,
-            "demo-secret"
+            "demo-secret",
+            now
         ));
         assert!(!connector.verify(
             &signed(&sign(BODY, "other").expect("signs")),
             BODY,
-            "demo-secret"
+            "demo-secret",
+            now
         ));
         assert!(!connector.verify(
             &signed(&sign(b"{}", "demo-secret").expect("signs")),
             BODY,
-            "demo-secret"
+            "demo-secret",
+            now
         ));
-        assert!(!connector.verify(&signed("sha256=zz"), BODY, "demo-secret"));
-        assert!(!connector.verify(&HeaderMap::new(), BODY, "demo-secret"));
+        assert!(!connector.verify(&signed("sha256=zz"), BODY, "demo-secret", now));
+        assert!(!connector.verify(&HeaderMap::new(), BODY, "demo-secret", now));
+    }
+
+    fn stamped(timestamp: &str, signature: &str) -> HeaderMap {
+        let mut headers = signed(signature);
+        headers.insert(
+            TIMESTAMP_HEADER,
+            HeaderValue::from_str(timestamp).expect("a header value"),
+        );
+        headers
+    }
+
+    /// ADR-0283 decision 4 (finding V2): a signed timestamp is checked, and a captured webhook is
+    /// refused once it is more than [`TIMESTAMP_SKEW_SECS`] old.
+    #[test]
+    fn a_timestamped_signature_is_accepted_only_near_its_time() {
+        let connector = DemoConnector;
+        let sent_secs = 1_800_000_000;
+        let (stamp, signature) = sign_at(BODY, "demo-secret", sent_secs).expect("signs");
+        let headers = stamped(&stamp, &signature);
+        assert!(connector.verify(&headers, BODY, "demo-secret", placed()));
+        assert!(connector.verify(
+            &headers,
+            BODY,
+            "demo-secret",
+            later(TIMESTAMP_SKEW_SECS * 1_000)
+        ));
+        assert!(
+            !connector.verify(
+                &headers,
+                BODY,
+                "demo-secret",
+                later((TIMESTAMP_SKEW_SECS + 1) * 1_000)
+            ),
+            "a replay after the window is refused"
+        );
+        // The timestamp is under the signature: changing it breaks the signature.
+        let moved = stamped(&(sent_secs + 600).to_string(), &signature);
+        assert!(!connector.verify(&moved, BODY, "demo-secret", later(600_000)));
+        // A body-only signature sent with a timestamp header does not verify.
+        let body_only = stamped(&stamp, &sign(BODY, "demo-secret").expect("signs"));
+        assert!(!connector.verify(&body_only, BODY, "demo-secret", placed()));
+        assert!(!connector.verify(&stamped("soon", &signature), BODY, "demo-secret", placed()));
+    }
+
+    /// A body-only signature still verifies, so no sender breaks, but only for an order placed
+    /// within [`BODY_ONLY_WINDOW_MS`] of the cloud's clock.
+    #[test]
+    fn a_body_only_signature_needs_a_recent_order() {
+        let connector = DemoConnector;
+        let headers = signed(&sign(BODY, "demo-secret").expect("signs"));
+        assert!(connector.verify(&headers, BODY, "demo-secret", later(BODY_ONLY_WINDOW_MS)));
+        assert!(!connector.verify(
+            &headers,
+            BODY,
+            "demo-secret",
+            later(BODY_ONLY_WINDOW_MS + 1)
+        ));
+        let undated = br#"{"order_ref":"D-1","items":[]}"#;
+        assert!(!connector.verify(
+            &signed(&sign(undated, "demo-secret").expect("signs")),
+            undated,
+            "demo-secret",
+            placed()
+        ));
     }
 
     #[test]

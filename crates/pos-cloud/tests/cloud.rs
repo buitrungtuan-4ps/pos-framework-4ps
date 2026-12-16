@@ -1069,6 +1069,8 @@ struct FakeConfigTrees {
     config_wakes: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::ConfigWakeBeat>>>,
     /// The tills' last reads a heartbeat reported (migration 0094, B7.3).
     device_reads: Arc<Mutex<HashMap<(TenantId, StoreId), DeviceReads>>>,
+    /// The disk reading a heartbeat last reported (migration 0111, ADR-0284).
+    disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
     /// A store's recorded answer to its region difference, mirroring
     /// `store_region_acknowledgement` ([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).
     /// One row per store and overwritten, exactly as the table is.
@@ -1493,6 +1495,16 @@ impl ConfigTreeStore for FakeConfigTrees {
         reads: &[pos_cloud::config_tree::DeviceReadBeat],
     ) -> Result<(), ConfigStoreError> {
         sync::record_beat(&self.device_reads, (tenant, store), &reads.to_vec())
+    }
+
+    async fn record_disk_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        beat: &pos_cloud::config_tree::DiskBeat,
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.disks, (tenant, store), beat)
     }
 
     async fn record_store_heartbeat(
