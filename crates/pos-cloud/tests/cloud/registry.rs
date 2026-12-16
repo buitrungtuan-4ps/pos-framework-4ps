@@ -37,7 +37,7 @@ async fn registry_writes_record_to_the_audit_trail() {
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -122,7 +122,7 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
         Arc::new(AuditSink::new(audit.clone())),
     );
     let cookie = admin_cookie(&router).await;
-    let body = serde_json::json!({ "name": "Pizza 4P's", "language": "vi" });
+    let body = serde_json::json!({ "name": "Demo Pizza", "language": "vi" });
     let tenant_id = create_tenant(&router, &cookie, &body).await;
 
     let roles = roles_of(&people, tenant_id).await;
@@ -182,7 +182,7 @@ async fn seeding_a_tenant_again_writes_nothing_and_keeps_a_rename() {
         Arc::new(NoopAuditRecorder),
     );
     let cookie = admin_cookie(&router).await;
-    let body = serde_json::json!({ "name": "Pizza 4P's", "language": "vi" });
+    let body = serde_json::json!({ "name": "Demo Pizza", "language": "vi" });
     let tenant_id = create_tenant(&router, &cookie, &body).await;
 
     let cashier_name = starting_role_name(Role::Cashier, Some("vi"));
@@ -231,12 +231,12 @@ async fn a_tenant_created_without_a_language_names_its_roles_in_english() {
         Arc::new(NoopAuditRecorder),
     );
     let cookie = admin_cookie(&router).await;
-    let first = serde_json::json!({ "name": "Pizza 4P's", "language": "vi" });
+    let first = serde_json::json!({ "name": "Demo Pizza", "language": "vi" });
     let first = create_tenant(&router, &cookie, &first).await;
 
     for body in [
-        serde_json::json!({ "name": "Pizza 4P's Japan" }),
-        serde_json::json!({ "name": "Pizza 4P's India", "language": "hi" }),
+        serde_json::json!({ "name": "Demo Pizza Japan" }),
+        serde_json::json!({ "name": "Demo Pizza India", "language": "hi" }),
     ] {
         let tenant_id = create_tenant(&router, &cookie, &body).await;
         let names: Vec<String> = roles_of(&people, tenant_id)
@@ -268,14 +268,14 @@ async fn registry_creates_and_lists_named_tenant_and_store_without_typing_a_ulid
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
         .expect("route create tenant");
     assert_eq!(created.status(), StatusCode::CREATED);
     let created = json_body(created).await;
-    assert_eq!(created["name"], "Pizza 4P's");
+    assert_eq!(created["name"], "Demo Pizza");
     assert_eq!(created["status"], "active");
     let tenant_id = created["tenant_id"]
         .as_str()
@@ -351,7 +351,7 @@ async fn registry_renames_a_tenant_and_404s_an_unknown_one() {
         .clone()
         .oneshot(patch_with_etag(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             &etag,
         ))
@@ -359,7 +359,7 @@ async fn registry_renames_a_tenant_and_404s_an_unknown_one() {
         .expect("route rename");
     assert_eq!(renamed.status(), StatusCode::OK);
     let renamed_body = json_body(renamed).await;
-    assert_eq!(renamed_body["name"], "Pizza 4P's");
+    assert_eq!(renamed_body["name"], "Demo Pizza");
     let next_etag = renamed_body["etag"].as_str().expect("a new etag");
     assert_ne!(
         next_etag, etag,
@@ -392,7 +392,7 @@ async fn older_tenant_with_a_cashier(
         registry,
         &TenantRecord {
             tenant_id,
-            name: "Pizza 4P's (giả)".to_owned(),
+            name: "Demo Pizza (giả)".to_owned(),
             status: EntityStatus::Active,
         },
     )

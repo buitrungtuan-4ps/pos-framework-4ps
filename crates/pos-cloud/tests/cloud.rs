@@ -4473,7 +4473,7 @@ async fn registry_with(stores: &[(StoreId, bool)]) -> FakeRegistry {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await
@@ -5932,7 +5932,7 @@ async fn a_second_writer_holding_a_stale_version_is_refused_and_clobbers_nothing
         .clone()
         .oneshot(patch_with_etag(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             &both_read,
         ))
@@ -5967,7 +5967,7 @@ async fn a_second_writer_holding_a_stale_version_is_refused_and_clobbers_nothing
         .expect("route the listing");
     let rows = json_body(listed).await;
     assert_eq!(
-        rows[0]["name"], "Pizza 4P's",
+        rows[0]["name"], "Demo Pizza",
         "the refused write must not have applied: {rows}"
     );
     assert_eq!(
@@ -6010,7 +6010,7 @@ async fn the_etag_a_listing_hands_out_is_the_one_a_write_sends_back() {
     let renamed = router
         .oneshot(patch_with_etag(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             &from_list,
         ))
@@ -6061,7 +6061,7 @@ async fn a_write_without_if_match_is_refused_and_names_the_header_as_the_field()
     let refused = router
         .oneshot(patch_with_cookie(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
         ))
         .await
@@ -6099,7 +6099,7 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
         .clone()
         .oneshot(patch_with_raw_if_match(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             "*",
         ))
@@ -6116,7 +6116,7 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
     let malformed = router
         .oneshot(patch_with_raw_if_match(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             "W/\"1\"",
         ))
@@ -6234,7 +6234,7 @@ async fn an_owner_session_may_create_in_the_registry() {
     let created = router
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9279,7 +9279,7 @@ async fn a_closed_set_refusal_names_the_field_and_a_stable_reason() {
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9292,7 +9292,7 @@ async fn a_closed_set_refusal_names_the_field_and_a_stable_reason() {
     let refused = router
         .oneshot(patch_with_cookie(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "retired" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "retired" }),
             &cookie,
         ))
         .await
@@ -9444,7 +9444,7 @@ async fn an_absence_is_enveloped_and_names_no_field() {
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9503,7 +9503,7 @@ async fn an_authorisation_refusal_names_no_field() {
     let refused = router
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await

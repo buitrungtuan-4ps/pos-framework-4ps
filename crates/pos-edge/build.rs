@@ -34,11 +34,11 @@ const PLACEHOLDER: &str = "<!doctype html>\n\
   <head>\n\
     <meta charset=\"utf-8\" />\n\
     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
-    <title>Pizza 4P's POS — edge</title>\n\
+    <title>POS Store Server</title>\n\
   </head>\n\
   <body>\n\
     <main>\n\
-      <h1>Pizza 4P's POS</h1>\n\
+      <h1>POS Store Server</h1>\n\
       <p>The store is running. The operator interface arrives in P6.</p>\n\
       <p>Health: <a href=\"/healthz\">/healthz</a></p>\n\
     </main>\n\
