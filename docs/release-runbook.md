@@ -182,7 +182,9 @@ person decides which key the fleet trusts. Do the one-time setup below before th
 
 [ADR-0275](adr/0275-releases-are-signed-offline-by-two-named-key-holders.md). Effective once
 `release.yml` publishes a draft without signing. Key holders: `[KEY HOLDER A]` (key A) and
-`[KEY HOLDER B]` (key B), recorded in `MAINTAINERS.md` and the key register.
+`[KEY HOLDER B]` (key B), recorded in `MAINTAINERS.md` and the key register. **A fork** that
+publishes its own builds runs this same procedure with its own two holders and its own keys, and sets
+its own `POS_EDGE_TRUSTED_KEYS` (ADR-0280 rule 4).
 
 **Once per key (and at each yearly rotation).** On the holder's offline machine or hardware key:
 

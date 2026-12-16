@@ -3,7 +3,8 @@
 **Status** Accepted 2026-12-16 under the owner's approval of Phase 7 (2026-12-16) · **Owner** @maintainers-security ·
 **Date** 2026-12-16 · Phase 7 (ISO plan A1, decision Q1) · Relates to [ADR-0047](0047-minisign-verification.md),
 [ADR-0092](0092-artifact-trust-chain.md), [ADR-0142](0142-windows-signing-is-the-forks-choice.md),
-[ADR-0274](0274-pos-is-a-community-framework-product-names-and-no-brand.md)
+[ADR-0274](0274-pos-is-a-community-framework-product-names-and-no-brand.md),
+ADR-0280
 
 ## Context
 
@@ -26,12 +27,17 @@ two named holders and yearly rotation (Q1).
 
 ## Decision
 
-1. **Two keys, two holders.** Key A is held by `[KEY HOLDER A]`, key B by `[KEY HOLDER B]` (names
-   chosen by the owner and recorded in `MAINTAINERS.md` and the key register, A8). Each is a minisign
+1. **Two keys, two holders, named by the deploying organisation.** Every deployment that builds
+   its own releases names its own two holders and generates its own two keys (ADR-0280 rule 4); no
+   key is shared with, or held by, anyone outside that organisation. For upstream's releases key A
+   is held by `[KEY HOLDER A]` and key B by `[KEY HOLDER B]` (names chosen by the owner and recorded
+   in `MAINTAINERS.md` and the key register, A8): upstream's instance of the rule. Each is a minisign
    Ed25519 key generated on the holder's offline machine or hardware key; the secret half never
    exists on a networked machine, a runner, a VPS or a store. Both public keys are baked into every
    `pos-edge` through `POS_EDGE_TRUSTED_KEYS` (comma-separated, ADR-0047/ADR-0092), so either holder
-   can sign a release alone and the loss of one key never stops releases.
+   can sign a release alone and the loss of one key never stops releases. The trust anchor is a
+   build input of the deployment that builds, never a constant in the code and never cloud
+   configuration (ADR-0092).
 2. **CI builds, it does not sign.** The release workflow builds every artifact, writes their SHA-256
    sums and the SBOM (ISO plan B2), and publishes a **draft** release with no `.minisig`. A draft is
    never offered to stores: the cloud's fetch reads a published release by its tag
@@ -61,7 +67,11 @@ two named holders and yearly rotation (Q1).
 
    Until the owner applies it, CI still signs with the secret: that is a known exception, recorded
    as risk R01 in `docs/isms/03-risk-register.md` and in `SECURITY.md`.
-7. **Windows Authenticode** stays the fork's choice (ADR-0142) and follows the same rule where a
+7. **A fork signs its own releases.** A fork that publishes builds sets `POS_EDGE_TRUSTED_KEYS` to
+   its own two public keys in its own repository and follows decisions 2–5 with its own holders;
+   it needs nothing from upstream. A deployment that installs upstream's published builds trusts
+   upstream's two holders by that choice, and can switch to its own keys by building once.
+8. **Windows Authenticode** stays the fork's choice (ADR-0142) and follows the same rule where a
    certificate exists: its private key is on a hardware token held by a key holder, not in CI.
 
 ## Consequences
