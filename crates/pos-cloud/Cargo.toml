@@ -111,7 +111,7 @@ erp-sap              = { path = "../adapters/erp-sap" }
 
 # The async runtime and HTTP stack live at the binary layer only (ADR-0018); the dependency-rule
 # test proves they never reach pos-core.
-tokio      = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio      = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 axum       = "0.8"
 tower-http = { version = "0.7", features = ["trace"] }
 
