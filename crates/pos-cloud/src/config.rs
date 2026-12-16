@@ -83,6 +83,13 @@ const fn default_archive_retention_days() -> u32 {
     30
 }
 
+/// How long resolved alerts and expired console sessions are kept, in days, when the config does not
+/// say ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)
+/// decision 6).
+const fn default_operational_retention_days() -> u32 {
+    90
+}
+
 const fn default_retention_sweep_interval_secs() -> u64 {
     24 * 60 * 60
 }
@@ -309,6 +316,11 @@ pub struct CloudConfig {
     /// `0` is refused: an archive deleted the moment it lands is a backup that never existed.
     #[serde(default = "default_archive_retention_days")]
     pub archive_retention_days: u32,
+    /// How long resolved alerts and expired console sessions are kept, in days, from 7 to 3650
+    /// (ADR-0282 decision 6). A daily sweep deletes what is older; open alerts and live sessions are
+    /// never touched.
+    #[serde(default = "default_operational_retention_days")]
+    pub operational_retention_days: u32,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -666,6 +678,12 @@ impl CloudConfig {
         self.validate_archive_key()?;
         self.validate_integration_secret()?;
         self.validate_archive_retention()?;
+        if !(7..=3650).contains(&self.operational_retention_days) {
+            return Err(format!(
+                "operational_retention_days must be from 7 to 3650, not {}",
+                self.operational_retention_days
+            ));
+        }
         self.validate_alert_webhook()?;
         if let Some(email) = &self.alert_email {
             email.validate()?;

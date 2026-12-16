@@ -147,6 +147,12 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   says `alert email channel armed`; a failed delivery shows in the alert evaluator's health. **To
   rotate the password:** change it at your mail provider, put the new one in `cloud.toml`, restart
   `pos_cloud`. Stores keep selling through the restart.
+- **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+  `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
+  deletes alerts resolved earlier than that and console sessions that expired earlier than that,
+  which carry each sign-in's IP address and user agent. Container logs are capped by `LOG_MAX_SIZE`
+  (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
+  not swept: its retention is the ISMS owner's decision.
 - **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
   decision 1, security finding G1). Point a second DNS name you own at the box, such as
   `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).

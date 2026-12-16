@@ -51,6 +51,7 @@ mod liveness_disk;
 mod liveness_wake;
 mod media;
 mod migrations_late;
+mod operational;
 mod order_queue;
 mod ota;
 mod outbox_count;

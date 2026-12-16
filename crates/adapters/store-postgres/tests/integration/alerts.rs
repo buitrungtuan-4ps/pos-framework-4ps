@@ -188,3 +188,48 @@ fn lists_the_last_resolved_alert_of_a_kind_per_scope() {
         assert_eq!(last.resolved_at_ms, Some(4000));
     });
 }
+
+/// ADR-0282 decision 6: the operational sweep deletes alerts resolved before the cutoff and leaves
+/// an open alert and a recently resolved one alone.
+#[test]
+fn the_operational_sweep_deletes_only_alerts_resolved_before_the_cutoff() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let alerts = store.alerts();
+        for (id, key) in [
+            ("old", "store-old"),
+            ("recent", "store-recent"),
+            ("open", "store-open"),
+        ] {
+            alerts
+                .upsert(
+                    id,
+                    Some("tenant-a"),
+                    "store_offline",
+                    key,
+                    "warning",
+                    "offline",
+                    "{}",
+                    1000,
+                    1000,
+                )
+                .await
+                .expect("open");
+        }
+        alerts.resolve("old", 2_000).await.expect("resolve old");
+        alerts
+            .resolve("recent", 9_000)
+            .await
+            .expect("resolve recent");
+        let (pruned_alerts, _sessions) = store.prune_operational(5_000).await.expect("sweep");
+        assert_eq!(pruned_alerts, 1);
+        let left: Vec<String> = admin
+            .query("SELECT id FROM alerts ORDER BY id", &[])
+            .await
+            .expect("list")
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(left, ["open", "recent"]);
+    });
+}

@@ -172,6 +172,8 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     // The retention cron always runs: records kept with their own expiry are masked whether or not
     // the cloud has a period of its own (ADR-0215).
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
+    // Resolved alerts and expired sessions are kept for a configured time, always (ADR-0282).
+    expected_tasks.push(pos_cloud::health::OPERATIONAL_RETENTION.to_owned());
     expected_tasks
 }
 
