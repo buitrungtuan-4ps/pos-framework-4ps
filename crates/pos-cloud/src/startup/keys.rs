@@ -193,6 +193,21 @@ fn key_status() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// `service` with `GET /admin/keys`, the Keys screen's list, computed once from the configuration
+/// file (fingerprints only). A file that cannot be read gives an empty list, never a refusal to boot.
+pub(crate) fn with_key_status(service: axum::Router, store: &PostgresStore) -> axum::Router {
+    let statuses = std::env::var("POS_CLOUD_CONFIG")
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| pos_cloud::keys::inventory::status(&text).ok())
+        .unwrap_or_default();
+    service.merge(pos_cloud::http::key_status_router(
+        store.admin(),
+        SystemClock,
+        statuses,
+    ))
+}
+
 /// What `pos-cloud keys` answers when it is used wrongly.
 const USAGE: &str = "usage: pos-cloud keys status\n\
        pos-cloud keys rotate table-token [--overlap-days <days>]\n\

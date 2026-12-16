@@ -125,6 +125,7 @@ const Floor = lazy(() =>
 const Media = lazy(() =>
   import("./screens/Media").then((module) => ({ default: module.Media })),
 );
+const Keys = lazy(() => import("./screens/Keys").then((module) => ({ default: module.Keys })));
 const MySecurity = lazy(() =>
   import("./screens/MySecurity").then((module) => ({ default: module.MySecurity })),
 );
@@ -253,6 +254,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   gatewayEndpoints: GatewayEndpoints,
   mySessions: MySessions,
   mySecurity: MySecurity,
+  keys: Keys,
   customData: CustomData,
   activity: Activity,
   openStore: OpenStore,
