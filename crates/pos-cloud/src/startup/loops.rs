@@ -33,6 +33,7 @@ pub(crate) struct Loops {
     cursor: Option<JoinHandle<Result<(), PortError>>>,
     projector: JoinHandle<()>,
     retention: Option<JoinHandle<()>>,
+    operational_retention: JoinHandle<()>,
     webhook: JoinHandle<()>,
     alert: JoinHandle<()>,
     scheduled_publish: JoinHandle<()>,
@@ -59,6 +60,7 @@ impl Loops {
             .map(|(queue, consumer)| config_wake_sender(queue, &consumer, store));
         let projector = rollup_projector(config, store);
         let retention = Some(retention_cron(config, store));
+        let operational_retention = operational_retention(config, store);
         let webhook = webhook_dispatcher(config, store);
         let alert = alert_evaluator(config, store, stream_probe).await;
         let scheduled_publish = scheduled_publish_activator(config, store);
@@ -69,6 +71,7 @@ impl Loops {
             cursor,
             projector,
             retention,
+            operational_retention,
             webhook,
             alert,
             scheduled_publish,
@@ -97,6 +100,8 @@ impl Loops {
             task.abort();
             let _ = task.await;
         }
+        self.operational_retention.abort();
+        let _ = self.operational_retention.await;
         self.webhook.abort();
         let _ = self.webhook.await;
         self.alert.abort();
@@ -283,6 +288,21 @@ pub(crate) fn retention_cron(config: &CloudConfig, store: &PostgresStore) -> Joi
         SystemClock,
         store.task_health(),
         interval,
+        shutdown_signal(),
+    ))
+}
+
+/// The operational-records sweep (ADR-0282 decision 6), which always runs, daily.
+pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore) -> JoinHandle<()> {
+    tracing::info!(
+        days = config.operational_retention_days,
+        "operational retention sweep started"
+    );
+    tokio::spawn(pos_cloud::operational_retention::run(
+        store.clone(),
+        config.operational_retention_days,
+        SystemClock,
+        store.task_health(),
         shutdown_signal(),
     ))
 }
@@ -556,6 +576,7 @@ mod tests {
             cursor: Some(stuck("cursor", &stopped)),
             projector: stuck("projector", &stopped),
             retention: Some(stuck("retention", &stopped)),
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
@@ -577,6 +598,7 @@ mod tests {
                 "projector",
                 "retention",
                 "archive_retention",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",
@@ -595,6 +617,7 @@ mod tests {
             cursor: None,
             projector: stuck("projector", &stopped),
             retention: None,
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
@@ -612,6 +635,7 @@ mod tests {
             *stopped.lock().expect("not poisoned"),
             [
                 "projector",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",

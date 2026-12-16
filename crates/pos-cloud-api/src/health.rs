@@ -32,6 +32,9 @@ pub const ARCHIVE_RETENTION: &str = "archive_retention";
 /// The canonical name of the config wake sender
 /// ([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)).
 pub const CONFIG_WAKE: &str = "config_wake";
+/// The canonical name of the operational-records retention sweep
+/// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+pub const OPERATIONAL_RETENTION: &str = "operational_retention";
 
 /// Builds a tick's self-describing detail. Every loop records at least `ok` (did this tick's work
 /// succeed) and `interval_secs` (its configured cadence, which the reader compares `now − last_tick`

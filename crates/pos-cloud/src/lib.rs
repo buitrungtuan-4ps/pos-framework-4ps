@@ -110,6 +110,7 @@ mod openapi_required;
 mod openapi_routes;
 #[cfg(test)]
 mod openapi_security;
+pub mod operational_retention;
 pub mod orders;
 pub mod ota;
 mod outbound;
