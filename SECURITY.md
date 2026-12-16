@@ -19,7 +19,7 @@ Report privately to the maintainers listed in [`MAINTAINERS.md`](MAINTAINERS.md)
 1. **Signing keys never touch CI or a server.** Releases are signed manually from an offline key ([ADR-0009](docs/adr/0009-licence.md), engineering-guide §6).
 2. **Operational secrets are generated on the host** and never travel back to GitHub (engineering-guide §11).
 3. **PII lives outside the event log**, referenced by `subject_id`, so erasure never requires rewriting history.
-4. **Agents and automation run without secrets** and cannot merge.
+4. **Agents and automation run without secrets.** An AI agent may merge only under the repository owner's written authorisation and only on green CI; a pull request that changes keys, signing, cryptography or permissions needs a human reviewer's approval before it merges (AGENTS.md §6).
 
 ## Handling a suspected breach
 
