@@ -28,6 +28,7 @@ import { AuditTrail } from "../components/AuditTrail";
 import { CellPanel } from "../components/CellPanel";
 import { HqCellsPanel } from "../components/HqCellsPanel";
 import { apiMessage } from "../lib/errors";
+import { diskColumn } from "./fleet/disk-column";
 import { packageColumns } from "./fleet/package-columns";
 import { technicalColumn } from "../components/technical-column";
 
@@ -424,6 +425,7 @@ export function Fleet() {
       ),
     },
     ...packageColumns(),
+    diskColumn(),
     technicalColumn((row) => row.store_id),
   ];
 

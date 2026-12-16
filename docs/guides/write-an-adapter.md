@@ -120,7 +120,13 @@ removed, do steps 1 to 7.
    ```
 6. **Document it**: a `CHANGELOG.md` entry (required for any change under `crates/`); a new ADR only if
    the provider's wire is genuinely a new shape, otherwise a note under the existing one.
-7. `just preflight`.
+7. **For an order connector, refuse a replayed webhook.** An `OrderConnector` (a delivery vendor's
+   own webhook into `POST /connectors/…`) checks the vendor's timestamp or nonce wherever the vendor
+   sends one, under the signature, and refuses a webhook outside a stated window. `verify` is handed
+   the cloud's clock for this. The sandbox `delivery.demo` shows the shape: `x-demo-timestamp` and a
+   five-minute window ([ADR-0283](../adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+   decision 4).
+8. `just preflight`.
 
 ## Learn from three worked examples
 

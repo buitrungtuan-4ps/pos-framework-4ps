@@ -47,6 +47,7 @@ mod gateway_endpoints;
 mod integration_runs;
 mod inventory;
 mod liveness_devices;
+mod liveness_disk;
 mod liveness_wake;
 mod media;
 mod migrations_late;

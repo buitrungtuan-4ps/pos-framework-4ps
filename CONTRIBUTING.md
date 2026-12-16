@@ -52,7 +52,7 @@ If `just preflight` fails, fix that before anything else. Do not invent alternat
 - Keep pull requests small and single-purpose — around 400 changed lines is the guideline, not a hard limit.
 - Fill in the pull-request template completely. Empty checkboxes are treated as unfinished work.
 - Label AI-assisted work `ai-assisted`. It does not lower the bar; it makes provenance traceable.
-- Squash merge. A human presses the button.
+- Squash merge. A human presses the button, or an AI agent the owner has authorised in writing, on green CI; keys, signing, cryptography and permissions changes need a human reviewer first (AGENTS.md §6).
 
 **Size rules** ([ADR-0170](docs/adr/0170-repository-layout-code-naming-and-size-rules.md) decision 3) are checked by `cargo xtask code-stats --check`, in `just preflight` and the `rules` job:
 

@@ -351,6 +351,8 @@ pub(crate) async fn alert_evaluator(
         jetstream_capacity_percent: config.alert_jetstream_capacity_percent,
         projector_stale_slack_secs: config.alert_projector_stale_slack_secs,
         print_agent_stalled_secs: config.alert_print_agent_stalled_secs,
+        store_disk_free_percent: config.alert_store_disk_free_percent,
+        store_disk_free_mib: config.alert_store_disk_free_mib,
     };
     tracing::info!(
         interval_secs = config.alert_eval_interval_secs,
@@ -378,9 +380,24 @@ pub(crate) async fn alert_evaluator(
     ))
 }
 
-/// The off-console alert channel, when `alert_webhook_url` and its secret are configured and the
-/// URL passes the SSRF vetting.
+/// The off-console alert channels: the webhook, when `alert_webhook_url` and its secret are
+/// configured and the URL passes the SSRF vetting, and email, when `[alert_email]` is (ADR-0282).
 async fn alert_channel(
+    config: &CloudConfig,
+    webhook_timeout: Duration,
+) -> Option<
+    alerts::BothChannels<alerts::WebhookAlertChannel<TlsWebhookSender>, alerts::EmailAlertChannel>,
+> {
+    let email = config.alert_email.clone().map(|settings| {
+        // The host only: the recipients are people's addresses and the password is the deployer's.
+        tracing::info!(smtp_host = %settings.smtp_host, "alert email channel armed");
+        alerts::EmailAlertChannel::new(settings)
+    });
+    alerts::BothChannels::of(alert_webhook(config, webhook_timeout).await, email)
+}
+
+/// The webhook channel, when configured and vetted (ADR-0073 slice 4).
+async fn alert_webhook(
     config: &CloudConfig,
     webhook_timeout: Duration,
 ) -> Option<alerts::WebhookAlertChannel<TlsWebhookSender>> {

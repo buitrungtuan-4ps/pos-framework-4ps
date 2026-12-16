@@ -66,6 +66,9 @@ fn full_row() -> FleetStoreRow {
             r#"[{"device_id":"D1","package_version_id":"V1","read_at_ms":9000}]"#.to_owned(),
         ),
         device_reads_reported_at_ms: Some(11_000),
+        disk_free_bytes: Some(5_000_000_000),
+        disk_total_bytes: Some(64_000_000_000),
+        disk_reported_at_ms: Some(12_000),
     }
 }
 
@@ -73,6 +76,9 @@ fn full_row() -> FleetStoreRow {
 fn every_readable_column_reaches_the_fleet_row() {
     let row = fleet_row(full_row()).expect("a readable row");
     assert_eq!(row.store_id, StoreId::new(Ulid::from_u128(STORE)));
+    let disk = row.disk.expect("the disk reading (ADR-0284)");
+    assert_eq!(disk.beat.free_bytes, 5_000_000_000);
+    assert_eq!(disk.beat.total_bytes, 64_000_000_000);
     assert_eq!(row.name, "Ginza");
     assert_eq!(row.status, EntityStatus::Archived);
     assert_eq!(row.last_seen_at, at(1_000));
@@ -159,10 +165,15 @@ fn a_column_that_cannot_be_read_says_nothing_rather_than_failing_the_read() {
         region_label: None,
         print_agents: Some("not json".to_owned()),
         device_reads_json: Some("not json".to_owned()),
+        disk_free_bytes: Some(-1),
         ..full_row()
     })
     .expect("one bad column does not fail the row");
     assert!(row.devices.is_none(), "unreadable reads say nothing");
+    assert!(
+        row.disk.is_none(),
+        "an unreadable disk reading says nothing"
+    );
     for instant in [
         row.last_seen_at,
         row.last_config_pull_at,

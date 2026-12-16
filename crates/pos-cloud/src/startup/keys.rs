@@ -8,7 +8,10 @@
 //! - [`reseal_loop`]: every [`RESEAL_EVERY`], the bounded re-seal pass over every tenant, which
 //!   moves values to their tenant's newest key and retires a version nothing is sealed under. Each
 //!   tenant it changed is recorded on the audit trail with its counts, which is the pass's progress.
-//! - [`command`]: `pos-cloud keys rotate|reseal|erase`, run by an operator on the cloud's host.
+//! - [`command`]: `pos-cloud keys rotate|reseal|erase`, run by an operator on the cloud's host;
+//!   and `pos-cloud keys status|bundle|bundle-open`, which need no database
+//!   ([ADR-0280](../../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)):
+//!   the deployment's keys by fingerprint, and the encrypted key bundle the deployer keeps.
 //!   Erasing a tenant's keys needs the tenant id typed twice and the owner's approval reference,
 //!   and is audited; it cannot be undone.
 
@@ -177,8 +180,40 @@ pub(crate) fn reseal_loop(
     }))
 }
 
+/// `pos-cloud keys status`: every key `cloud.toml` may hold, by fingerprint, with how it is kept
+/// and rotated. Reads the file as text, so it reports even a configuration that would not boot.
+fn key_status() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::var("POS_CLOUD_CONFIG")
+        .map_err(|_| "POS_CLOUD_CONFIG must name a configuration file")?;
+    let statuses = pos_cloud::keys::inventory::status(&std::fs::read_to_string(path)?)?;
+    std::io::Write::write_all(
+        &mut std::io::stdout().lock(),
+        pos_cloud::keys::inventory::render(&statuses).as_bytes(),
+    )?;
+    Ok(())
+}
+
+/// `service` with `GET /admin/keys`, the Keys screen's list, computed once from the configuration
+/// file (fingerprints only). A file that cannot be read gives an empty list, never a refusal to boot.
+pub(crate) fn with_key_status(service: axum::Router, store: &PostgresStore) -> axum::Router {
+    let statuses = std::env::var("POS_CLOUD_CONFIG")
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| pos_cloud::keys::inventory::status(&text).ok())
+        .unwrap_or_default();
+    service.merge(pos_cloud::http::key_status_router(
+        store.admin(),
+        SystemClock,
+        statuses,
+    ))
+}
+
 /// What `pos-cloud keys` answers when it is used wrongly.
-const USAGE: &str = "usage: pos-cloud keys rotate --tenant <tenant_id>\n\
+const USAGE: &str = "usage: pos-cloud keys status\n\
+       pos-cloud keys rotate table-token [--overlap-days <days>]\n\
+       pos-cloud keys bundle --out <file.pkb> <secret file>...\n\
+       pos-cloud keys bundle-open <file.pkb> --to <directory>\n\
+       pos-cloud keys rotate --tenant <tenant_id>\n\
        pos-cloud keys rotate --environment\n\
        pos-cloud keys reseal --tenant <tenant_id>\n\
        pos-cloud keys erase --tenant <tenant_id> --confirm <tenant_id> --approval <reference>";
@@ -199,7 +234,14 @@ pub(crate) async fn command(args: &[String]) -> Option<Result<(), Box<dyn std::e
     ) else {
         return None;
     };
-    Some(run_command(verb, args.get(3..).unwrap_or_default()).await)
+    let rest = args.get(3..).unwrap_or_default();
+    Some(match verb {
+        "status" => key_status(),
+        "bundle" => super::key_bundle::write(rest),
+        "bundle-open" => super::key_bundle::restore(rest),
+        "rotate" if super::key_rotate::handles(rest) => super::key_rotate::run(rest),
+        _ => run_command(verb, rest).await,
+    })
 }
 
 async fn run_command(verb: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {

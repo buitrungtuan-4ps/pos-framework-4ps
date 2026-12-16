@@ -4,7 +4,7 @@
 [package]
 name         = "pos-station"
 version      = "0.1.0"
-description  = "POS Station: a Tauri v2 shell around the edge's own till, with a tray on the store PC and the print agent on a terminal (ADR-0147)."
+description  = "POS Desktop: a Tauri v2 shell around the POS Store Server's own till, with a tray on the server machine and the POS Print Agent on a till (ADR-0147, ADR-0274)."
 edition      = "2024"
 rust-version = "1.94"
 license      = "LicenseRef-Proprietary"

@@ -17734,6 +17734,52 @@
         "x-permission": "console.admins.invite"
       }
     },
+    "/admin/keys": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`GET /admin/keys`: the deployment's keys by fingerprint. Owner only.",
+        "operationId": "admin_list_keys",
+        "responses": {
+          "200": {
+            "description": "The deployment's keys that cloud.toml may hold, in key-register order: each with `register_id`, `name`, `fingerprint` (null when not set; never a value), `kept_in`, `rotation_days` and `rotation_command`. Owner only (ADR-0280)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeysView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in administrator is not an Owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
     "/admin/kitchen/routing": {
       "get": {
         "tags": [
@@ -31936,6 +31982,28 @@
           }
         }
       },
+      "DiskBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the volume holding the store's database\n([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)):\ntwo numbers, and nothing that names a path.",
+        "required": [
+          "free_bytes",
+          "total_bytes"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the store server may still write.",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The volume's size, in bytes.",
+            "minimum": 0
+          }
+        }
+      },
       "DisplayCategoryId": {
         "type": "string",
         "description": "A `DisplayCategoryId`: a ULID, 26 Crockford base-32 characters",
@@ -32770,6 +32838,8 @@
           "package_reported_at_ms",
           "config_wake",
           "config_wake_reported_at_ms",
+          "disk",
+          "disk_reported_at_ms",
           "devices",
           "lease_generation_held",
           "lease_reported_at_ms",
@@ -32828,6 +32898,25 @@
                 "type": "null"
               }
             ]
+          },
+          "disk": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiskBeat",
+                "description": "The room left on the store's database volume, `free_bytes` and `total_bytes`\n([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).\n`null` until a heartbeat reports it, which an older edge never does."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_reported_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms of the heartbeat that reported the disk, or `null`."
           },
           "edge_placement": {
             "$ref": "#/components/schemas/EdgePlacement",
@@ -33828,6 +33917,80 @@
       "ItemSubcategoryId": {
         "type": "string",
         "description": "An item sub-category's identifier — a ULID minted at creation, nested under an [`ItemCategoryId`]."
+      },
+      "KeyKeptIn": {
+        "type": "string",
+        "description": "How a key is kept, as the console names it.",
+        "enum": [
+          "KEY_KEPT_IN_BUNDLE",
+          "KEY_KEPT_IN_BUNDLE_AND_RECEIVER",
+          "KEY_KEPT_IN_SINGLE_USE"
+        ]
+      },
+      "KeyView": {
+        "type": "object",
+        "description": "One key, as the Keys screen lists it. Never a value.",
+        "required": [
+          "register_id",
+          "name",
+          "fingerprint",
+          "kept_in",
+          "rotation_days",
+          "rotation_command"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Four groups of four hexadecimal digits, or `null` when the key is not set."
+          },
+          "kept_in": {
+            "$ref": "#/components/schemas/KeyKeptIn",
+            "description": "How the deployer keeps it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The `cloud.toml` key name."
+          },
+          "register_id": {
+            "type": "string",
+            "description": "The key register's number, e.g. `K8`."
+          },
+          "rotation_command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The command that rotates it on the host, or `null` when its rotation is a procedure."
+          },
+          "rotation_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days between planned rotations, or `null` when it is rotated on need.",
+            "minimum": 0
+          }
+        }
+      },
+      "KeysView": {
+        "type": "object",
+        "description": "The Keys screen's answer.",
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyView"
+            },
+            "description": "Every key `cloud.toml` may hold, in register order."
+          }
+        }
       },
       "LayoutButton": {
         "type": "object",

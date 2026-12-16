@@ -202,6 +202,8 @@ impl TableRateLimiter {
 /// accepted orders to, the config tree the guardrails read, a clock, and the in-memory rate limiter.
 struct QrState<X, T, C> {
     secret: TableTokenSecret,
+    /// The secret before the last rotation and until when it is accepted (ADR-0280 rule 3).
+    previous: Option<PreviousTableSecret>,
     intake: X,
     config_trees: T,
     clock: C,
@@ -214,11 +216,28 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
     fn clone(&self) -> Self {
         Self {
             secret: self.secret.clone(),
+            previous: self.previous.clone(),
             intake: self.intake.clone(),
             config_trees: self.config_trees.clone(),
             clock: self.clock.clone(),
             limiter: self.limiter.clone(),
             menu_limiter: self.menu_limiter.clone(),
+        }
+    }
+}
+
+impl<X, T, C: ClockSource> QrState<X, T, C> {
+    /// Verifies `token` under the current secret, then under the previous one while its overlap
+    /// runs. The error is the current secret's, so a caller learns nothing about the old one.
+    fn verify(&self, token: &str) -> Result<crate::qr::TableRef, crate::qr::QrTokenError> {
+        let current = verify_table_token(&self.secret, token);
+        match (&current, &self.previous) {
+            (Err(_), Some(previous))
+                if self.clock.now().as_milliseconds_since_epoch() < previous.until_time =>
+            {
+                verify_table_token(&previous.secret, token).or(current)
+            }
+            _ => current,
         }
     }
 }
@@ -232,12 +251,56 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    qr_router_rotating(secret, None, intake, config_trees, clock)
+}
+
+/// The table-token secret before a rotation, accepted for verification until `until_time`
+/// (Unix milliseconds), never used to mint
+/// ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)).
+#[derive(Clone, Debug)]
+pub struct PreviousTableSecret {
+    /// The old secret.
+    pub secret: TableTokenSecret,
+    /// When the overlap ends.
+    pub until_time: i64,
+}
+
+impl PreviousTableSecret {
+    /// The previous secret `cloud.toml` names, when it also names when the overlap ends.
+    #[must_use]
+    pub fn from_config(config: &crate::CloudConfig) -> Option<Self> {
+        config
+            .table_token_secret_previous
+            .clone()
+            .zip(config.table_token_secret_previous_until_time)
+            .map(|(previous, until_time)| Self {
+                secret: TableTokenSecret::new(previous),
+                until_time,
+            })
+    }
+}
+
+/// [`qr_router`] while a rotation's overlap runs: a token signed under `previous` verifies until
+/// its `until_time`, so codes already on the tables keep working while new ones are printed.
+pub fn qr_router_rotating<X, T, C>(
+    secret: TableTokenSecret,
+    previous: Option<PreviousTableSecret>,
+    intake: X,
+    config_trees: T,
+    clock: C,
+) -> Router
+where
+    X: OrderIn + Clone + Send + Sync + 'static,
+    T: ConfigTreeStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/v1/qr/orders", post(submit_qr_order::<X, T, C>))
         .route("/v1/qr/menu", get(menu::read_qr_menu::<X, T, C>))
         .merge(page::routes())
         .with_state(QrState {
             secret,
+            previous,
             intake,
             config_trees,
             clock,
@@ -260,7 +323,7 @@ where
     // The token is the credential: an unverifiable one is refused before anything else is read, and
     // the reason is the same generic "untrusted table" the guardrail reports — no oracle for which of
     // malformed/forged/wrong-store it was.
-    let Ok(table) = verify_table_token(&state.secret, &request.table_token) else {
+    let Ok(table) = state.verify(&request.table_token) else {
         return rejection_response(QrRejection::UntrustedTable);
     };
 
