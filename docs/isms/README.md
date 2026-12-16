@@ -21,6 +21,9 @@ POS itself is a community framework (ADR-0274) and names no company.
 | C5 | [Asset register](05-asset-register.md) and [supplier register](05-supplier-register.md) | A.5.9–A.5.11, A.5.19–A.5.23 |
 | C6 | [Incident response plan](06-incident-response.md) | A.5.24–A.5.28, A.6.8 |
 | C7 | [Business continuity plan](07-business-continuity.md) | A.5.29, A.5.30, A.8.13, A.8.14 |
+| C8 | [People and awareness](08-people-and-awareness.md) | A.6.1–A.6.7 |
+| C9 | [Internal audit and management review](09-internal-audit-and-management-review.md) | 9.2, 9.3, 10 |
+| C10 | [Pentest scope](10-pentest-scope.md) | A.5.35, A.8.29, A.8.34 |
 
 ## Document control
 
