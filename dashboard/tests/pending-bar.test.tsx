@@ -38,7 +38,7 @@ vi.mock("../src/api/client", () => ({
         { store_id: "01STOREBBBBBBBBBBBBBBBBBBB", name: "Thảo Điền (demo)", brand_id: "brand-1", status: "active" },
         { store_id: "01STORECCCCCCCCCCCCCCCCCCC", name: "Hà Nội (demo)", brand_id: null, status: "active" },
       ]),
-    listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Pizza 4P's (demo)", status: "active" }]),
+    listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Demo Pizza (demo)", status: "active" }]),
     listStoreGroups: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
@@ -214,7 +214,7 @@ describe("the bar", () => {
     mount();
     expect(await screen.findByText("2 thay đổi chưa áp dụng")).toBeTruthy();
     const picker = screen.getByLabelText("Áp dụng cho:") as HTMLSelectElement;
-    await waitFor(() => expect(picker.textContent).toContain("Thương hiệu Pizza 4P's (demo)"));
+    await waitFor(() => expect(picker.textContent).toContain("Thương hiệu Demo Pizza (demo)"));
     fireEvent.change(picker, { target: { value: "brand:brand-1" } });
     expect(await screen.findByText("4 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));

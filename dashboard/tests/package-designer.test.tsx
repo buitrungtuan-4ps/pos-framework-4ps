@@ -63,7 +63,7 @@ describe("the package designer", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    selectTenant(TENANT, "Pizza 4P's Vietnam");
+    selectTenant(TENANT, "Demo Pizza Vietnam");
   });
   afterEach(cleanup);
 

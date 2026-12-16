@@ -341,7 +341,7 @@ export function Shell(props: ParentProps) {
     const trail: string[] = [];
     const screen = screenAtPath(screenPathOf(location.pathname));
     // The working context leads the trail only on a screen that is scoped to it. Admins, Audit and
-    // Alerts span every tenant; "Pizza 4P's › Bến Thành › Admins" claimed the roster belonged to
+    // Alerts span every tenant; "Demo Pizza › Bến Thành › Admins" claimed the roster belonged to
     // one shop, which is the kind of wrong that a breadcrumb exists to prevent.
     if (screen?.tenantScoped !== false) {
       if (tenantName()) {

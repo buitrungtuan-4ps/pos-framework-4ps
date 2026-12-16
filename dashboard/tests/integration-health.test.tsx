@@ -41,7 +41,7 @@ describe("integration health", () => {
         reason: outcome === "INTEGRATION_RUN_OK" ? undefined : "INTEGRATION_REASON_VENDOR_REFUSED",
       } as never);
     expect(answer("INTEGRATION_RUN_OK")).toContain("Answer to the provider");
-    expect(answer("INTEGRATION_RUN_ERROR")).toContain("The provider refused what the central server sent it");
+    expect(answer("INTEGRATION_RUN_ERROR")).toContain("The provider refused what POS Cloud sent it");
   });
 
   it("serves a store by the tenant's, its brand's and its own connections only", () => {

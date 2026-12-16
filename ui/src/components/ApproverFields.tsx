@@ -11,7 +11,7 @@ import { CodePad } from "./CodePad";
 // The three panels each drew the two fields as plain inputs, which a till with no keyboard cannot
 // fill: `inputmode` asks the platform for a keyboard, and a fixed terminal with its on-screen
 // keyboard switched off has none to give (`docs/ui-ux.md` §2). Sign-in had the same gap and closed
-// it with `CodePad`; the panels still had it, so on a POS Station or Terminal touch screen a void or
+// it with `CodePad`; the panels still had it, so on a POS Desktop touch screen a void or
 // a discount was impossible. Three copies of the same pair is the third occurrence, so they are one
 // component now (`docs/design-principles.md`, rule of three).
 //
