@@ -15,7 +15,9 @@
 # on an amd64 runner without emulation when the arm64 binary is the one copied in.
 # Debian 13: its glibc is newer than the Ubuntu 24.04 runner's that links the release binary. No CA
 # bundle is added: the edge's client to its cloud carries its own compiled-in Mozilla roots (ADR-0054).
-FROM debian:trixie-slim
+# Pinned by digest (the multi-arch index of `debian:trixie-slim`, 2026-12-16), so a rebuild takes the
+# same base; Dependabot proposes the next digest weekly (.github/dependabot.yml).
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 COPY pos-edge /usr/local/bin/pos-edge
 

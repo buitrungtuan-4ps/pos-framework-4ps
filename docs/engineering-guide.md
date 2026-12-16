@@ -133,6 +133,8 @@ signed artifacts and manifest uploaded to the release store
 ring 0 (lab store) → observe → ring 1 → ring 2   (see architecture.md §4)
 ```
 
+**The SBOM** is `cargo xtask sbom --out sbom.cdx.json`: CycloneDX 1.5, every crate the lockfile resolves with its version, `pkg:cargo` URL and licence, named for `POS_EDGE_RELEASE_VERSION` and byte-identical for one lockfile, so `SHA256SUMS` covers it. The release workflow does not run it yet; adding that step (and attaching the file to the release) is a change to `release.yml`, which is the owner's to make.
+
 Manual signing with an offline key is a design decision, not missing automation: it guarantees there is no path by which a compromised pipeline can ship software to the entire fleet. When builds are fully stable this may become two signatures — a CI build key plus a maintainer promotion key — but the promotion key stays offline.
 
 ### Change history and release notes
@@ -247,9 +249,9 @@ AI agents follow the same rules as humans, with three additional guardrails matc
 |---|---|
 | Licence contamination (a model reproducing code of unknown origin) | Review rule: no unexplained large blocks without provenance. `cargo-deny` cannot catch this — humans must. |
 | Subtle bugs that are syntactically correct and semantically wrong | The net is contract tests, the fleet simulator, and nightly reconciliation — not reading diffs |
-| Prompt injection through issues or third-party content | Agents run without secrets, hold least privilege, and cannot merge. The release path is immune because signing keys are offline. |
+| Prompt injection through issues or third-party content | Agents run without secrets and hold least privilege; one merges only under the owner's written authorisation, on green CI, and never a keys, cryptography or permissions change without a human reviewer. The release path is immune because signing keys are offline. |
 
-Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human always merges.
+Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human merges, or an agent under the owner's written authorisation on green CI (AGENTS.md §6).
 
 ## 11. Fork-and-deploy
 

@@ -20,7 +20,7 @@ POS is a community framework with no brand ([ADR-0274](adr/0274-pos-is-a-communi
 
 **Device roles** in POS App, named for the job: Quầy thu ngân / Till / レジ (`DEVICE_CLASS_TERMINAL`) · Máy cầm tay / Handheld / ハンディ (`DEVICE_CLASS_TABLET`, `DEVICE_CLASS_PHONE`) · Màn hình bếp / Kitchen Display / キッチンディスプレイ (`/kds`) · Màn hình ra món / Pass Display / デシャップ (`/expo`) · Kiosk tự gọi món / Self-order Kiosk / セルフオーダー端末 (`/kiosk`) · Màn hình khách / Customer Display / カスタマーディスプレイ (specified).
 
-**One word, one meaning:** **Terminal** is a card payment terminal (Máy quẹt thẻ / 決済端末, `terminal_reference`), never a till. **Station** is a kitchen station (Trạm bếp / キッチンステーション, `StationId`), never the desktop app. **Edge** is a code word only.
+**One word, one meaning:** **Terminal** is a card payment terminal (Máy quẹt thẻ / 決済端末, `terminal_reference`), never a till. **Station** is a kitchen station (Trạm bếp / キッチンステーション, `StationId`), never the desktop app. **Edge** is a code word only. `cargo xtask i18n` refuses the retired words and any brand in the till's and the console's catalogues.
 
 ## Terms
 

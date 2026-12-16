@@ -10,12 +10,14 @@
 pub mod actions_pinned;
 pub mod api_types;
 pub mod changelog;
+pub mod codeowners;
 pub mod countries;
 pub mod crates;
 pub mod deps_rule;
 pub mod guides;
 pub mod hand_types;
 pub mod i18n;
+pub mod i18n_names;
 pub mod links;
 pub mod lint_config;
 pub mod migrations;

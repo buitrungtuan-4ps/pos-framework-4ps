@@ -155,7 +155,7 @@ each has a silent failure mode**, which is the reason the script exists:
 
 ```
 sc.exe create pos-edge binPath= "C:\ProgramData\pos-edge\bin\current" start= auto
-sc.exe description pos-edge "Pizza 4P's POS edge (store server)"
+sc.exe description pos-edge "POS Store Server (pos-edge)"
 sc.exe failure pos-edge reset= 86400 actions= restart/5000/restart/5000/restart/30000
 sc.exe start pos-edge
 ```
