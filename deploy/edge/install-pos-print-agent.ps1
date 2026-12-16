@@ -99,7 +99,7 @@ if ($running) {
 } else {
     & sc.exe create $service binPath= "`"$installed`"" start= auto | Out-Null
 }
-& sc.exe description $service "Pizza 4P's print agent (writes this terminal's printers)" | Out-Null
+& sc.exe description $service "POS Print Agent (prints to this till's own printers)" | Out-Null
 
 # The log file. Registered with sc.exe, this process has no console either, so without this its
 # standard output is discarded and the *silence reported twice* signal ADR-0112 leans on — the

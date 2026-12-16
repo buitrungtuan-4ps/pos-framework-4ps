@@ -131,7 +131,7 @@ describe("once the setup is finished", () => {
     setStoreId(STORE);
     mount();
     await waitFor(() => expect(fleetStore).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByText("Set up this cloud")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Set up this POS Cloud")).toBeNull());
   });
 
   it("stays up when a read was refused, rather than declaring victory it cannot see", async () => {
@@ -141,7 +141,7 @@ describe("once the setup is finished", () => {
     setStoreId(STORE);
     mount();
     await waitFor(() => expect(admittedDevices).toHaveBeenCalled());
-    expect(screen.getByText("Set up this cloud")).toBeTruthy();
+    expect(screen.getByText("Set up this POS Cloud")).toBeTruthy();
     // Four required steps are done, so the panel has folded (D6); the operator opens it to see
     // which one could not be checked, and the answer is the honest "could not check" rather than
     // a cross.
