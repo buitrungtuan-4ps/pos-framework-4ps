@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Pizza 4P's POS Cloud API",
-    "description": "The public read API for the Pizza 4P's cloud. Generated from the handlers; see ADR-0019.",
+    "title": "POS Cloud API",
+    "description": "The public read API of POS Cloud. Generated from the handlers; see ADR-0019.",
     "license": {
       "name": "LicenseRef-Proprietary",
       "identifier": "LicenseRef-Proprietary"

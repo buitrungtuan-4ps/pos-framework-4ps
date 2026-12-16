@@ -369,8 +369,8 @@ fn a_release_source_is_owner_slash_name_over_https() {
         });
         config.validate()
     };
-    assert!(with_source("pizza4ps/pos", "https://api.github.com").is_ok());
-    for repository in ["pizza4ps", "pizza4ps/", "/pos", "a/b/c", ""] {
+    assert!(with_source("example/pos", "https://api.github.com").is_ok());
+    for repository in ["example", "example/", "/pos", "a/b/c", ""] {
         let error = with_source(repository, "https://api.github.com").expect_err(repository);
         assert!(
             error.starts_with(&format!(
@@ -379,7 +379,7 @@ fn a_release_source_is_owner_slash_name_over_https() {
             "{error}"
         );
     }
-    let error = with_source("pizza4ps/pos", "http://forge.internal").expect_err("plain http");
+    let error = with_source("example/pos", "http://forge.internal").expect_err("plain http");
     assert!(
         error.starts_with(
             "release_source.api_base must be an https:// URL (got `http://forge.internal`)"

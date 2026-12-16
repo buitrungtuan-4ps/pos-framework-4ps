@@ -38,7 +38,7 @@ use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorResponse};
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Pizza 4P's POS Store Box API",
+        title = "POS Store Server device API",
         version = "1.0.0",
         description = "What a store's edge calls on its cloud: the store-facing `/sync` surface, \
                        `/activate` and `/claim`, the two ways a box first comes to hold a \
