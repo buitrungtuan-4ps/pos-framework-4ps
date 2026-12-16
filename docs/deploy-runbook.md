@@ -129,6 +129,15 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   the one secret here captured rather than generated — but the capture is scripted, not a step for a
   person. Watch the bootstrap log for `create garage artifact credentials`; a `warn` there means the
   block was not written and the artifact route stays off, which affects only OTA.
+- **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+  decision 1, security finding G1). Point a second DNS name you own at the box, such as
+  `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).
+  `bootstrap.sh` records it in `secrets/caddy.env`, Caddy answers for it with a certificate of its
+  own (with `byo-cert`, the certificate must cover both names), and `guest_host` in
+  `secrets/cloud.toml` tells `pos_cloud` to serve only `/qr/*`, `/v1/qr/*` and `/health` there.
+  On the console's host `/qr/` then redirects to the guest host, keeping the table token, so codes
+  already printed keep working; new codes print with the guest host. The bootstrap log says
+  `set    cloud.toml guest_host = …`.
 - **Fetching a release from the console**: a `[release_source]` block in `secrets/cloud.toml` gives
   the Ota screen a button that pulls the signed pair straight from the release that published it,
   instead of an operator moving six files by hand
