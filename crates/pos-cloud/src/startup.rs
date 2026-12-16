@@ -5,6 +5,8 @@
 //! then the application over it.
 
 pub(super) mod integrations;
+pub(super) mod key_bundle;
+pub(super) mod key_rotate;
 pub(super) mod keys;
 pub(super) mod loops;
 pub(super) mod packages;

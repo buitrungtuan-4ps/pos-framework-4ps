@@ -48,5 +48,6 @@ pub(crate) fn store_in_handover(
         package: None,
         config_wake: None,
         devices: None,
+        disk: None,
     }
 }

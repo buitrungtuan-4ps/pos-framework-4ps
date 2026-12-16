@@ -93,6 +93,7 @@ pub mod einvoice;
 pub mod erasures;
 pub mod fleet;
 pub mod gateway;
+pub mod guest_host;
 pub mod http;
 pub mod integration_runs;
 pub mod keys;

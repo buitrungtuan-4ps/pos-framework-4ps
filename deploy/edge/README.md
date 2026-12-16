@@ -754,7 +754,7 @@ nothing:
 3. **This machine is paired with the store's edge**, which is what mints the device token below.
 4. **A manager binds this device to the terminal entry**, signed in on the till that runs with this
    machine's pairing, under **Devices → This device**: pick the terminal, then **Bind**. On a PC
-   that is POS Station, whose till window and print agent share one pairing. The binding is
+   that is POS Desktop, whose till window and print agent share one pairing. The binding is
    exclusive: one terminal, one machine, refused rather than promoted, because two machines holding
    one identity split a kitchen's tickets between them and nobody notices until service.
 

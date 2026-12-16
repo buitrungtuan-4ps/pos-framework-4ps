@@ -20,8 +20,11 @@
 //! [`TenantKeyStore`], unwraps them through the keeper, and hands a request a [`TenantSealer`]
 //! that seals under the newest and opens under any (`sealer.rs`).
 
+pub mod bundle;
 mod environment;
+pub mod inventory;
 mod reseal;
+pub mod rotate_config;
 mod sealer;
 mod tenant;
 

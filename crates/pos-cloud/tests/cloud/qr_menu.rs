@@ -206,3 +206,39 @@ async fn a_guest_order_is_refused_unless_it_is_shaped_as_the_page_sends_it() {
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
 }
+
+/// ADR-0280 rule 3: after `pos-cloud keys rotate table-token`, a code printed under the old secret
+/// still reads the menu until the overlap ends, and is refused after it.
+#[tokio::test]
+async fn a_code_signed_before_a_rotation_works_until_the_overlap_ends() {
+    use pos_cloud::qr_http::{PreviousTableSecret, qr_router_rotating};
+
+    let old = TableTokenSecret::new("throwaway-old-table-secret");
+    let new = TableTokenSecret::new("throwaway-new-table-secret");
+    let printed = mint_table_token(&old, tenant(), order_store(), qr_table());
+    let reprinted = mint_table_token(&new, tenant(), order_store(), qr_table());
+    let router = |until_time| {
+        qr_router_rotating(
+            new.clone(),
+            Some(PreviousTableSecret {
+                secret: old.clone(),
+                until_time,
+            }),
+            FakeIntake::new(),
+            store_trees(10),
+            clock(),
+        )
+    };
+    for (token, until_time, expected) in [
+        (&printed, NOW_MS + 1, StatusCode::OK),
+        (&reprinted, NOW_MS + 1, StatusCode::OK),
+        (&printed, NOW_MS, StatusCode::FORBIDDEN),
+        (&reprinted, NOW_MS, StatusCode::OK),
+    ] {
+        let response = router(until_time)
+            .oneshot(get(&menu_uri(token, "en"), None))
+            .await
+            .expect("route the menu read");
+        assert_eq!(response.status(), expected, "overlap until {until_time}");
+    }
+}

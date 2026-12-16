@@ -52,6 +52,7 @@ const TITLE: Record<ScreenId, string> = {
   devices: "devices.title",
   activation: "activation.title",
   admins: "admins.title",
+  keys: "keys.title",
   gatewayEndpoints: "gateway.title",
   webhooks: "webhooks.title",
   mySessions: "sessions.title",

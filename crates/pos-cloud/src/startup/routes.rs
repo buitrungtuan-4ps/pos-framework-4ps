@@ -927,8 +927,9 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     if let Some(secret) = config.table_token_secret.clone() {
         tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
         service
-            .merge(qr_http::qr_router(
+            .merge(qr_http::qr_router_rotating(
                 TableTokenSecret::new(secret.clone()),
+                qr_http::PreviousTableSecret::from_config(config),
                 OrderRelay::new(
                     store.store_directory(),
                     store.config_trees(),
@@ -939,13 +940,13 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                 store.config_trees(),
                 SystemClock,
             ))
-            // Table QR minting (ADR-0072): the console reads each table's signed token here to print a
-            // QR sheet. Wired only with a secret, the same gate as the guest endpoint above.
+            // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
             .merge(http::table_qr_router(
                 store.floor(),
                 store.admin(),
                 SystemClock,
                 TableTokenSecret::new(secret),
+                config.guest_origin(),
             ))
     } else {
         tracing::warn!("no table_token_secret configured; the QR ordering endpoint is off");
@@ -959,6 +960,7 @@ pub(crate) fn served(
     service: Router,
     sync_throttle: SyncThrottle<SystemClock>,
     cell: &Arc<CellDirectory>,
+    guest_host: Option<pos_cloud::guest_host::GuestHost>,
 ) -> Router {
     // The embedded back-office dashboard (ADR-0060) is the fallback: the API routes above match
     // first, and everything else — `/`, client-routed paths, the built static assets — is served
@@ -981,6 +983,7 @@ pub(crate) fn served(
         Arc::clone(cell),
         pos_cloud::cell::front_door::front_door,
     ));
+    let service = pos_cloud::guest_host::layer(service, guest_host); // ADR-0283 decision 1
     // The console security headers over the **fully-composed** service (ADR-0067 slice 5,
     // production-readiness **S3**). `http::router` layers the same middleware over its own routes, and
     // a comment there claimed this line already existed — it did not, so the console's own document,
