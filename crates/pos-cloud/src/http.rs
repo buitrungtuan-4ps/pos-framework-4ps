@@ -643,6 +643,10 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
                 CLAIM_COLLECT_MAX_POLLS,
                 CLAIM_COLLECT_WINDOW_SECS,
             ),
+            connector_limiter: SlidingRateLimiter::new(
+                CONNECTOR_MAX_PER_CLIENT,
+                CONNECTOR_WINDOW_SECS,
+            ),
             trusted_proxy_hops: self.trusted_proxy_hops,
             clock: self.clock.clone(),
         }
@@ -978,6 +982,21 @@ const CLAIM_COLLECT_MAX_POLLS: usize = 120;
 /// The sliding window [`CLAIM_COLLECT_MAX_POLLS`] counts over, in seconds.
 const CLAIM_COLLECT_WINDOW_SECS: u64 = 300;
 
+/// Delivery vendors' own webhooks sit under this prefix
+/// ([`crate::connectors::route`]), and get [`CONNECTOR_MAX_PER_CLIENT`] of their own before any
+/// signature is checked ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+/// decision 3, security finding V1).
+const CONNECTOR_PREFIX: &str = "/connectors/";
+
+/// Vendor webhooks one client address may send within [`CONNECTOR_WINDOW_SECS`], before the
+/// signature is checked. A vendor sends every tenant's webhooks from a few addresses, so this is
+/// five times one connection's verified budget; a prober spends only its own address's share and
+/// never the connection's, which is charged only once the signature verifies.
+const CONNECTOR_MAX_PER_CLIENT: usize = 100;
+
+/// The sliding window [`CONNECTOR_MAX_PER_CLIENT`] counts over, in seconds.
+const CONNECTOR_WINDOW_SECS: u64 = 1;
+
 /// The prefix [`throttle_sync`] guards. Every store-facing route sits under it (ADR-0097 moved the
 /// two that did not), so one prefix check covers config-pull, the heartbeat, the update report, the
 /// artifact fetch, the device proposals and the order relay.
@@ -1023,6 +1042,11 @@ where
             &throttle.collect_limiter,
             "too many claim polls; try again later",
         )
+    } else if path.starts_with(CONNECTOR_PREFIX) {
+        (
+            &throttle.connector_limiter,
+            "too many webhooks from this address; try again later",
+        )
     } else {
         return next.run(request).await;
     };
@@ -1048,6 +1072,8 @@ pub struct SyncThrottle<C> {
     /// The claim-collection polls' budget, apart from the rest so a box waiting to be claimed cannot
     /// spend a technician's activation attempts.
     collect_limiter: SlidingRateLimiter,
+    /// Vendor webhooks' pre-signature budget, per client address (security finding V1).
+    connector_limiter: SlidingRateLimiter,
     trusted_proxy_hops: usize,
     clock: C,
 }
