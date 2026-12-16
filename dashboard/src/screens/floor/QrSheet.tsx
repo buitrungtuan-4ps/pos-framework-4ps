@@ -1,7 +1,9 @@
 // The table QR sheet (ADR-0253, ADR-0224 decision 2): one card per active table, its name, its QR code
-// and the address the code holds, `<this console's origin>/qr/#t=<token>`, so a phone without a camera
+// and the address the code holds, `<origin>/qr/#t=<token>`, so a phone without a camera
 // can type it. Print opens the browser's print dialog with only the sheet on the page. The encoder is
 // `qrcode-generator`, the till's, loaded on demand so the console's main bundle does not carry it.
+// The origin is the guest page's own host when the cloud names one (`guest_origin`, ADR-0283
+// decision 1), and this console's origin otherwise.
 
 import { createResource, For, Show } from "solid-js";
 
@@ -56,8 +58,8 @@ function TableCode(props: { label: string; address: string }) {
   );
 }
 
-export function QrSheet(props: { tokens: readonly TableQrToken[] }) {
-  const origin = () => window.location.origin;
+export function QrSheet(props: { tokens: readonly TableQrToken[]; origin?: string }) {
+  const origin = () => props.origin ?? window.location.origin;
   return (
     <div class="flex flex-col gap-3" data-outcome="qr-sheet">
       <div class="print:hidden">
