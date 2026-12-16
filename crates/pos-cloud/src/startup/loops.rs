@@ -331,6 +331,8 @@ pub(crate) async fn alert_evaluator(
         jetstream_capacity_percent: config.alert_jetstream_capacity_percent,
         projector_stale_slack_secs: config.alert_projector_stale_slack_secs,
         print_agent_stalled_secs: config.alert_print_agent_stalled_secs,
+        store_disk_free_percent: config.alert_store_disk_free_percent,
+        store_disk_free_mib: config.alert_store_disk_free_mib,
     };
     tracing::info!(
         interval_secs = config.alert_eval_interval_secs,

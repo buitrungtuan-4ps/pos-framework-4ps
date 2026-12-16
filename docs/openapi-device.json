@@ -2513,6 +2513,28 @@
           }
         }
       },
+      "DiskBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the volume holding the store's database\n([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)):\ntwo numbers, and nothing that names a path.",
+        "required": [
+          "free_bytes",
+          "total_bytes"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the store server may still write.",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The volume's size, in bytes.",
+            "minimum": 0
+          }
+        }
+      },
       "EmployeeId": {
         "type": "string",
         "description": "A `EmployeeId`: a ULID, 26 Crockford base-32 characters",
@@ -2816,6 +2838,17 @@
               "$ref": "#/components/schemas/DeviceReadBeat"
             },
             "description": "Which package version each paired till last read, and when (roadmap-v3 B7.3), at most\n[`DeviceReadBeat::DEVICES_MAX`], or `None` when the store said nothing about its tills,\nwhich leaves what was recorded alone."
+          },
+          "disk": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiskBeat",
+                "description": "The room left on the store's database volume\n([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),\nor `None` when the store said nothing about it, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lease_generation": {
             "type": [

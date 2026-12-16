@@ -797,6 +797,7 @@ fn fleet_row(row: FleetStoreRow) -> Result<FleetRow, FleetStoreError> {
         package: crate::fleet::ReportedPackage::from_row(&row),
         config_wake: crate::fleet::ReportedConfigWake::from_row(&row),
         devices: crate::fleet::ReportedDevices::from_row(&row),
+        disk: crate::fleet::ReportedDisk::from_row(&row),
         store_id: parse_registry_store(&row.store_id)
             .map_err(|error| FleetStoreError::new(error.to_string()))?,
         name: row.name,

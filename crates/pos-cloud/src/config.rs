@@ -195,6 +195,18 @@ const fn default_alert_print_agent_stalled_secs() -> u64 {
     5 * 60
 }
 
+/// The share of a store's database volume, in percent, below which its free space alerts, when the
+/// config does not say ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+const fn default_alert_store_disk_free_percent() -> u32 {
+    10
+}
+
+/// The free space, in MiB, below which a store's volume alerts whatever its size, when the config
+/// does not say (ADR-0284).
+const fn default_alert_store_disk_free_mib() -> u64 {
+    2048
+}
+
 /// Percent-of-capacity at or above which the store→cloud stream alerts, when the config does not say —
 /// eighty (`docs/capacity-and-reliability.md`).
 const fn default_alert_jetstream_capacity_percent() -> u32 {
@@ -315,6 +327,16 @@ pub struct CloudConfig {
     /// same way it mints the admin setup token; it never leaves the server.
     #[serde(default)]
     pub table_token_secret: Option<String>,
+    /// The table-token secret before the last rotation, still accepted for verification until
+    /// [`Self::table_token_secret_previous_until_time`] so printed QR codes keep working while new
+    /// ones are printed ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
+    /// rule 3). Never used to mint. `pos-cloud keys rotate table-token` writes both keys.
+    #[serde(default)]
+    pub table_token_secret_previous: Option<String>,
+    /// Until when (Unix milliseconds) [`Self::table_token_secret_previous`] is accepted. Without it
+    /// the previous secret is not accepted at all: an overlap always ends.
+    #[serde(default)]
+    pub table_token_secret_previous_until_time: Option<i64>,
     /// The guest page's own host, such as `order.example.com`
     /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
     /// decision 1, security finding G1). When set, that host serves only `/qr/*`, `/v1/qr/*` and
@@ -434,6 +456,12 @@ pub struct CloudConfig {
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
     #[serde(default = "default_alert_print_agent_stalled_secs")]
     pub alert_print_agent_stalled_secs: u64,
+    /// A store's free disk alerts below this percent of its database volume (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_percent")]
+    pub alert_store_disk_free_percent: u32,
+    /// A store's free disk alerts below this many MiB, whatever the volume's size (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_mib")]
+    pub alert_store_disk_free_mib: u64,
     /// Percent-of-capacity at or above which the store→cloud stream alerts (ADR-0073). The evaluator
     /// applies it the day a cloud-side JetStream capacity probe is wired (a flagged follow-up).
     #[serde(default = "default_alert_jetstream_capacity_percent")]

@@ -14,7 +14,9 @@ use pos_cloud::connections::{
     Connection, ConnectionSecret, ConnectionStore as _, ScopeLevel, SealedFor, seal,
 };
 use pos_cloud::connectors::answer::DeliveryOrders;
-use pos_cloud::connectors::demo::{DemoConnector, SIGNATURE_HEADER, sign};
+use pos_cloud::connectors::demo::{
+    DemoConnector, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, sign_at,
+};
 use pos_cloud::connectors::recipient::{KeptRecipient, RecipientStore, recipient_sync_router};
 use pos_cloud::connectors::route::{self, connector_router};
 use pos_cloud::relay::{OrderRelay, orders_sync_router_with_cap};
@@ -93,7 +95,7 @@ fn store_scope() -> (ScopeLevel, Option<String>) {
 fn body(reference: &str, sku: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "order_ref": reference,
-        "placed_at_ms": 1_800_000_000_000_i64,
+        "placed_at_ms": crate::NOW_MS,
         "items": [{ "sku": sku, "quantity": 2, "note": "extra napkins" }],
     }))
     .expect("json")
@@ -233,7 +235,7 @@ fn app_recording(
 fn delivered(reference: &str, address: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "order_ref": reference,
-        "placed_at_ms": 1_800_000_000_000_i64,
+        "placed_at_ms": crate::NOW_MS,
         "items": [{ "sku": "PIZZA-M", "quantity": 1 }],
         "deliver_to": { "name": "Test Guest", "phone": "000-0000", "address": address },
     }))
@@ -508,6 +510,57 @@ async fn forged_webhooks_do_not_spend_the_connections_budget() {
     );
 }
 
+/// A webhook signed with a timestamp is accepted near its time and refused as a replay later
+/// (ADR-0283 decision 4, finding V2); a body-only one needs a recently placed order.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_webhook_is_refused() {
+    let connections = FakeConnections::default();
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
+    let app = app(connections, FakeOrderQueue::new(), FakeKeys::default());
+    let stamped = |sent_secs: i64, body: Vec<u8>| {
+        let (stamp, signature) = sign_at(&body, SECRET, sent_secs).expect("signs");
+        let mut request = webhook(tenant(), CONNECTION, body, &signature);
+        request
+            .headers_mut()
+            .insert(TIMESTAMP_HEADER, stamp.parse().expect("a header value"));
+        request
+    };
+    let status = |request: Request<Body>| {
+        let app = app.clone();
+        async move { app.oneshot(request).await.expect("route").status() }
+    };
+
+    let now_secs = crate::NOW_MS / 1_000;
+    assert_ne!(
+        status(stamped(now_secs, body("D-7", "PIZZA-M"))).await,
+        StatusCode::UNAUTHORIZED,
+        "a fresh timestamped webhook verifies"
+    );
+    assert_eq!(
+        status(stamped(now_secs - 3_600, body("D-7", "PIZZA-M"))).await,
+        StatusCode::UNAUTHORIZED,
+        "an hour-old capture is a replay"
+    );
+    let stale = serde_json::to_vec(&serde_json::json!({
+        "order_ref": "D-8",
+        "placed_at_ms": crate::NOW_MS - 2 * 24 * 60 * 60 * 1_000,
+        "items": [{ "sku": "PIZZA-M", "quantity": 1 }],
+    }))
+    .expect("json");
+    assert_eq!(
+        status(signed(tenant(), CONNECTION, stale)).await,
+        StatusCode::UNAUTHORIZED,
+        "a body-only signature over a two-day-old order is refused"
+    );
+}
+
 /// What is refused before the intake sees anything: a bad or missing signature (`401`); a
 /// connection that is unknown, another tenant's, disabled, not store-scoped, or of a provider with
 /// no connector (one `404`); a body that is not the vendor's order (`400`); an item the map does
@@ -577,10 +630,15 @@ async fn what_the_connector_refuses_before_the_intake() {
             "{id}"
         );
     }
-    assert_eq!(
-        status(signed(tenant(), CONNECTION, b"{\"order_ref\":1}".to_vec())).await,
-        StatusCode::BAD_REQUEST
-    );
+    // A body that is not the vendor's order, signed with a timestamp so the signature alone
+    // verifies (a body-only signature also needs the order's `placed_at_ms`, ADR-0283 decision 4).
+    let not_an_order = b"{\"order_ref\":1}".to_vec();
+    let (stamp, signature) = sign_at(&not_an_order, SECRET, crate::NOW_MS / 1_000).expect("signs");
+    let mut request = webhook(tenant(), CONNECTION, not_an_order, &signature);
+    request
+        .headers_mut()
+        .insert(TIMESTAMP_HEADER, stamp.parse().expect("a header value"));
+    assert_eq!(status(request).await, StatusCode::BAD_REQUEST);
     let unmapped = app
         .clone()
         .oneshot(signed(tenant(), CONNECTION, body("D-3", "SUSHI")))

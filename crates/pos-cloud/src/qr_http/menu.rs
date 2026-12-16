@@ -31,7 +31,7 @@ use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel};
 use super::{QrState, qr_config_from, rejection_response, store_effective};
 use crate::config_tree::ConfigTreeStore;
 use crate::http::api_error;
-use crate::qr::{QrDecision, QrFacts, QrRejection, verify_table_token};
+use crate::qr::{QrDecision, QrFacts, QrRejection};
 
 /// The longest language tag a guest may ask for: BCP 47's own ceiling for a well-formed tag.
 const MAX_LANGUAGE_LEN: usize = 35;
@@ -91,7 +91,7 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let Ok(table) = verify_table_token(&state.secret, &query.table_token) else {
+    let Ok(table) = state.verify(&query.table_token) else {
         return rejection_response(QrRejection::UntrustedTable);
     };
     let effective = store_effective(&state.config_trees, table.tenant_id, table.store_id).await;

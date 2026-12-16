@@ -50,6 +50,7 @@ pub mod delivery_slips;
 pub mod demo;
 pub mod device_revocations;
 pub mod discovery;
+pub mod disk;
 pub mod drain_status;
 pub mod error;
 pub mod event_publish;

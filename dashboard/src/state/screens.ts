@@ -388,6 +388,9 @@ export const SCREENS = {
   },
   // Console-level: the admin roster is the console's own users, not a tenant's.
   admins: { path: "/admins", key: "nav.admins", roles: ADMIN_MANAGERS, tenantScoped: false, icon: "user-cog" },
+  // The deployment's own keys (ADR-0280): fingerprints, how each is kept and rotated. Owner only,
+  // matching the server's gate.
+  keys: { path: "/keys", key: "nav.keys", roles: ["owner"], tenantScoped: false, icon: "key" },
 
   // A tenant's gateway endpoints (ADR-0198): the https targets its stores' lookups go to.
   gatewayEndpoints: {
@@ -540,7 +543,7 @@ export const NAV_GROUPS: readonly {
   // Kỹ thuật: raw configuration, translations, custom data and data-subject requests (Decree 13).
   {
     key: "nav.group.techData",
-    items: ["config", "translations", "customData", "subjects", "activity"],
+    items: ["config", "keys", "translations", "customData", "subjects", "activity"],
     technical: true,
   },
   // The signed-in admin's own account, which belongs to no tenant.
