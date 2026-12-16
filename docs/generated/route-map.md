@@ -317,6 +317,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/invites` | `admin_invite_admin` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
 | POST | `/admin/invites/accept` | `admin_accept_invite` | public: the single-use token from the invitation link | — | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
 | DELETE | `/admin/invites/{id}` | `admin_revoke_invite` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
+| GET | `/admin/keys` | `admin_list_keys` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/key_status.rs`](../../crates/pos-cloud/src/http/admin/key_status.rs) |
 | GET | `/admin/kitchen/routing` | `admin_list_routing` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |
 | POST | `/admin/kitchen/routing` | `admin_create_routing` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |
 | DELETE | `/admin/kitchen/routing/{rule_id}` | `admin_remove_routing` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |

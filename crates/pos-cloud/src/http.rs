@@ -141,6 +141,7 @@ pub mod well_known;
 // beside it, re-exported `pub(crate)` from the area that now holds the handler.
 
 pub use admin::audit_router;
+pub use admin::key_status_router;
 pub(crate) use admin::{
     __path_admin_generate_recovery_codes, __path_admin_login, __path_admin_logout,
     __path_admin_recovery_codes_status, __path_admin_reenrol_totp, __path_admin_session,

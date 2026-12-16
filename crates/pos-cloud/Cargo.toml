@@ -111,7 +111,7 @@ erp-sap              = { path = "../adapters/erp-sap" }
 
 # The async runtime and HTTP stack live at the binary layer only (ADR-0018); the dependency-rule
 # test proves they never reach pos-core.
-tokio      = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio      = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 axum       = "0.8"
 tower-http = { version = "0.7", features = ["trace"] }
 
@@ -153,6 +153,12 @@ http-body-util  = "0.1"
 bytes           = "1"
 tokio-rustls    = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots    = "1"
+# The store-LAN CA (ADR-0281 decision 8): builds the deployment's root and each store server's
+# name-constrained intermediate. The `ring` backend only, which is already in the lock through
+# rustls, so no OpenSSL and no second crypto provider; `pem` for the files the deployer keeps.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+# The validity dates rcgen takes; already in the lock through rcgen and the rustls stack.
+time = { version = "0.3", default-features = false }
 
 # Super-admin auth (P7, ADR-0034). `argon2` (same version/idiom the edge uses for PIN hashes) hashes
 # and verifies the password. RFC 6238 TOTP runs over HMAC-**SHA1** via `hmac` (already in the tree for

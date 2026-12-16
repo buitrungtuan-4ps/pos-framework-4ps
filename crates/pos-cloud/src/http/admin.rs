@@ -19,6 +19,7 @@ mod access_review;
 pub(super) mod audit;
 mod auth;
 mod invites;
+mod key_status;
 mod security;
 mod sessions;
 
@@ -51,6 +52,8 @@ pub(crate) use invites::{
     __path_admin_accept_invite, __path_admin_invite_admin, __path_admin_list_invites,
     __path_admin_revoke_invite,
 };
+pub(crate) use key_status::__path_admin_list_keys;
+pub use key_status::key_status_router;
 pub(crate) use security::{
     __path_admin_generate_recovery_codes, __path_admin_recovery_codes_status,
     __path_admin_reenrol_totp,

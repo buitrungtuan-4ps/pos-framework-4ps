@@ -33,6 +33,7 @@ pub(crate) struct Loops {
     cursor: Option<JoinHandle<Result<(), PortError>>>,
     projector: JoinHandle<()>,
     retention: Option<JoinHandle<()>>,
+    operational_retention: JoinHandle<()>,
     webhook: JoinHandle<()>,
     alert: JoinHandle<()>,
     scheduled_publish: JoinHandle<()>,
@@ -59,6 +60,7 @@ impl Loops {
             .map(|(queue, consumer)| config_wake_sender(queue, &consumer, store));
         let projector = rollup_projector(config, store);
         let retention = Some(retention_cron(config, store));
+        let operational_retention = operational_retention(config, store);
         let webhook = webhook_dispatcher(config, store);
         let alert = alert_evaluator(config, store, stream_probe).await;
         let scheduled_publish = scheduled_publish_activator(config, store);
@@ -69,6 +71,7 @@ impl Loops {
             cursor,
             projector,
             retention,
+            operational_retention,
             webhook,
             alert,
             scheduled_publish,
@@ -97,6 +100,8 @@ impl Loops {
             task.abort();
             let _ = task.await;
         }
+        self.operational_retention.abort();
+        let _ = self.operational_retention.await;
         self.webhook.abort();
         let _ = self.webhook.await;
         self.alert.abort();
@@ -287,6 +292,21 @@ pub(crate) fn retention_cron(config: &CloudConfig, store: &PostgresStore) -> Joi
     ))
 }
 
+/// The operational-records sweep (ADR-0282 decision 6), which always runs, daily.
+pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore) -> JoinHandle<()> {
+    tracing::info!(
+        days = config.operational_retention_days,
+        "operational retention sweep started"
+    );
+    tokio::spawn(pos_cloud::operational_retention::run(
+        store.clone(),
+        config.operational_retention_days,
+        SystemClock,
+        store.task_health(),
+        shutdown_signal(),
+    ))
+}
+
 /// The webhook dispatcher, which always runs.
 pub(crate) fn webhook_dispatcher(config: &CloudConfig, store: &PostgresStore) -> JoinHandle<()> {
     // The webhook dispatcher: loads the enabled endpoints fleet-wide each tick, re-vets each URL,
@@ -331,6 +351,8 @@ pub(crate) async fn alert_evaluator(
         jetstream_capacity_percent: config.alert_jetstream_capacity_percent,
         projector_stale_slack_secs: config.alert_projector_stale_slack_secs,
         print_agent_stalled_secs: config.alert_print_agent_stalled_secs,
+        store_disk_free_percent: config.alert_store_disk_free_percent,
+        store_disk_free_mib: config.alert_store_disk_free_mib,
     };
     tracing::info!(
         interval_secs = config.alert_eval_interval_secs,
@@ -358,9 +380,24 @@ pub(crate) async fn alert_evaluator(
     ))
 }
 
-/// The off-console alert channel, when `alert_webhook_url` and its secret are configured and the
-/// URL passes the SSRF vetting.
+/// The off-console alert channels: the webhook, when `alert_webhook_url` and its secret are
+/// configured and the URL passes the SSRF vetting, and email, when `[alert_email]` is (ADR-0282).
 async fn alert_channel(
+    config: &CloudConfig,
+    webhook_timeout: Duration,
+) -> Option<
+    alerts::BothChannels<alerts::WebhookAlertChannel<TlsWebhookSender>, alerts::EmailAlertChannel>,
+> {
+    let email = config.alert_email.clone().map(|settings| {
+        // The host only: the recipients are people's addresses and the password is the deployer's.
+        tracing::info!(smtp_host = %settings.smtp_host, "alert email channel armed");
+        alerts::EmailAlertChannel::new(settings)
+    });
+    alerts::BothChannels::of(alert_webhook(config, webhook_timeout).await, email)
+}
+
+/// The webhook channel, when configured and vetted (ADR-0073 slice 4).
+async fn alert_webhook(
     config: &CloudConfig,
     webhook_timeout: Duration,
 ) -> Option<alerts::WebhookAlertChannel<TlsWebhookSender>> {
@@ -556,6 +593,7 @@ mod tests {
             cursor: Some(stuck("cursor", &stopped)),
             projector: stuck("projector", &stopped),
             retention: Some(stuck("retention", &stopped)),
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
@@ -577,6 +615,7 @@ mod tests {
                 "projector",
                 "retention",
                 "archive_retention",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",
@@ -595,6 +634,7 @@ mod tests {
             cursor: None,
             projector: stuck("projector", &stopped),
             retention: None,
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
@@ -612,6 +652,7 @@ mod tests {
             *stopped.lock().expect("not poisoned"),
             [
                 "projector",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",

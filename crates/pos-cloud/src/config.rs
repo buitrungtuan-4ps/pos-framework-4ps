@@ -14,6 +14,9 @@ use serde::Deserialize;
 
 use crate::webhook::sign::SigningSecret;
 
+mod alert_email;
+pub use alert_email::{AlertEmail, SmtpTls};
+
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
     256
@@ -78,6 +81,13 @@ const fn default_admin_invite_ttl_secs() -> u64 {
 /// tighter window would give and the years an unbounded one would.
 const fn default_archive_retention_days() -> u32 {
     30
+}
+
+/// How long resolved alerts and expired console sessions are kept, in days, when the config does not
+/// say ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)
+/// decision 6).
+const fn default_operational_retention_days() -> u32 {
+    90
 }
 
 const fn default_retention_sweep_interval_secs() -> u64 {
@@ -192,6 +202,18 @@ const fn default_alert_print_agent_stalled_secs() -> u64 {
     5 * 60
 }
 
+/// The share of a store's database volume, in percent, below which its free space alerts, when the
+/// config does not say ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+const fn default_alert_store_disk_free_percent() -> u32 {
+    10
+}
+
+/// The free space, in MiB, below which a store's volume alerts whatever its size, when the config
+/// does not say (ADR-0284).
+const fn default_alert_store_disk_free_mib() -> u64 {
+    2048
+}
+
 /// Percent-of-capacity at or above which the store→cloud stream alerts, when the config does not say —
 /// eighty (`docs/capacity-and-reliability.md`).
 const fn default_alert_jetstream_capacity_percent() -> u32 {
@@ -294,6 +316,11 @@ pub struct CloudConfig {
     /// `0` is refused: an archive deleted the moment it lands is a backup that never existed.
     #[serde(default = "default_archive_retention_days")]
     pub archive_retention_days: u32,
+    /// How long resolved alerts and expired console sessions are kept, in days, from 7 to 3650
+    /// (ADR-0282 decision 6). A daily sweep deletes what is older; open alerts and live sessions are
+    /// never touched.
+    #[serde(default = "default_operational_retention_days")]
+    pub operational_retention_days: u32,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -312,6 +339,16 @@ pub struct CloudConfig {
     /// same way it mints the admin setup token; it never leaves the server.
     #[serde(default)]
     pub table_token_secret: Option<String>,
+    /// The table-token secret before the last rotation, still accepted for verification until
+    /// [`Self::table_token_secret_previous_until_time`] so printed QR codes keep working while new
+    /// ones are printed ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
+    /// rule 3). Never used to mint. `pos-cloud keys rotate table-token` writes both keys.
+    #[serde(default)]
+    pub table_token_secret_previous: Option<String>,
+    /// Until when (Unix milliseconds) [`Self::table_token_secret_previous`] is accepted. Without it
+    /// the previous secret is not accepted at all: an overlap always ends.
+    #[serde(default)]
+    pub table_token_secret_previous_until_time: Option<i64>,
     /// The guest page's own host, such as `order.example.com`
     /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
     /// decision 1, security finding G1). When set, that host serves only `/qr/*`, `/v1/qr/*` and
@@ -406,6 +443,11 @@ pub struct CloudConfig {
     /// receiver.
     #[serde(default)]
     pub alert_webhook_secret: Option<SigningSecret>,
+    /// The deployer's SMTP server for the email alert channel, or `None` for no email
+    /// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+    /// Armed beside the webhook, not instead of it.
+    #[serde(default)]
+    pub alert_email: Option<AlertEmail>,
     /// How often the scheduled-publish activator applies due publishes, in seconds
     /// ([ADR-0077](../../../docs/adr/0077-campaigns-and-scheduling.md), Track M3).
     #[serde(default = "default_scheduled_publish_interval_secs")]
@@ -426,6 +468,12 @@ pub struct CloudConfig {
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
     #[serde(default = "default_alert_print_agent_stalled_secs")]
     pub alert_print_agent_stalled_secs: u64,
+    /// A store's free disk alerts below this percent of its database volume (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_percent")]
+    pub alert_store_disk_free_percent: u32,
+    /// A store's free disk alerts below this many MiB, whatever the volume's size (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_mib")]
+    pub alert_store_disk_free_mib: u64,
     /// Percent-of-capacity at or above which the store→cloud stream alerts (ADR-0073). The evaluator
     /// applies it the day a cloud-side JetStream capacity probe is wired (a flagged follow-up).
     #[serde(default = "default_alert_jetstream_capacity_percent")]
@@ -630,7 +678,16 @@ impl CloudConfig {
         self.validate_archive_key()?;
         self.validate_integration_secret()?;
         self.validate_archive_retention()?;
+        if !(7..=3650).contains(&self.operational_retention_days) {
+            return Err(format!(
+                "operational_retention_days must be from 7 to 3650, not {}",
+                self.operational_retention_days
+            ));
+        }
         self.validate_alert_webhook()?;
+        if let Some(email) = &self.alert_email {
+            email.validate()?;
+        }
         self.guest_host()?;
         self.validate_release_source()?;
         self.cell()?;

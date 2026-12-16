@@ -927,8 +927,9 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     if let Some(secret) = config.table_token_secret.clone() {
         tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
         service
-            .merge(qr_http::qr_router(
+            .merge(qr_http::qr_router_rotating(
                 TableTokenSecret::new(secret.clone()),
+                qr_http::PreviousTableSecret::from_config(config),
                 OrderRelay::new(
                     store.store_directory(),
                     store.config_trees(),
@@ -939,8 +940,7 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                 store.config_trees(),
                 SystemClock,
             ))
-            // Table QR minting (ADR-0072): the console reads each table's signed token here to print a
-            // QR sheet. Wired only with a secret, the same gate as the guest endpoint above.
+            // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
             .merge(http::table_qr_router(
                 store.floor(),
                 store.admin(),
