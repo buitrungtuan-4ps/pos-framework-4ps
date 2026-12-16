@@ -370,9 +370,15 @@ where
     );
 
     let listener = starting.listen_and_announce(&composed.pairing).await?;
-    let served = axum::serve(listener, composed.app.into_make_service())
-        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
-        .await;
+    // With the peer's address, which the kiosk lock reads (ADR-0283 decision 2).
+    let served = axum::serve(
+        listener,
+        composed
+            .app
+            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
+    .await;
     starting
         .finish(served, composed.publisher, composed.farewell, &restart)
         .await
