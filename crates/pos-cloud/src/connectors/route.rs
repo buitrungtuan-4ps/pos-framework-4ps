@@ -7,7 +7,9 @@
 //! The vendor holds no API key: its signature, under the secret sealed on the tenant's connection,
 //! is its credential. In order: the connection, enabled, store-scoped and of a provider this cloud
 //! has a connector for (one `404` for anything else, so the route maps nothing for a prober); the
-//! connection's budget; the signature over the raw body (`401`); the vendor's order and the item
+//! signature over the raw body (`401`); the connection's budget, charged only for a verified webhook
+//! (ADR-0283 decision 3; an unverified one is throttled per client address before it reaches this
+//! route, by `http::throttle_sync`); the vendor's order and the item
 //! map (`400`, `422`); the recipient, when the order names one, kept apart as a personal record
 //! ([`super::recipient`]; `400` for a bad field); then the same intake `/v1/orders` submits to.
 //!
@@ -40,7 +42,7 @@ use crate::orders::{intake_error, order_response};
 
 /// The largest vendor webhook body accepted, in bytes.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
-/// Webhooks a second one connection may send.
+/// Verified webhooks a second one connection may send.
 pub const PER_CONNECTION_PER_SECOND: usize = 20;
 
 /// The connection setting each connector reads its item map from.
@@ -135,12 +137,6 @@ where
     };
     let tenant_id = TenantId::new(tenant_id);
     let connection_id = connection_id.to_string();
-    if let Err(retry) = state
-        .limiter
-        .check_and_record(core::slice::from_ref(&connection_id), state.clock.now())
-    {
-        return too_many_requests("too many webhooks for this connection", retry);
-    }
     let (connection, store_id, connector) = match serving(&state, tenant_id, &connection_id).await {
         Ok(serving) => serving,
         Err(refusal) => return refusal,
@@ -162,6 +158,15 @@ where
             ErrorStatus::Unauthenticated,
             "the signature does not verify",
         );
+    }
+    // The connection's budget is charged only once its vendor's signature verifies (ADR-0283
+    // decision 3, finding V1): a prober who knows the URL spends its own address's budget in the
+    // pre-authentication throttle (`http::throttle_sync`), never the real vendor's.
+    if let Err(retry) = state
+        .limiter
+        .check_and_record(core::slice::from_ref(&connection_id), state.clock.now())
+    {
+        return too_many_requests("too many webhooks for this connection", retry);
     }
     let order = match connector.read(&body) {
         Ok(order) => order,
