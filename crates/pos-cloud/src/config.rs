@@ -14,6 +14,9 @@ use serde::Deserialize;
 
 use crate::webhook::sign::SigningSecret;
 
+mod alert_email;
+pub use alert_email::{AlertEmail, SmtpTls};
+
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
     256
@@ -428,6 +431,11 @@ pub struct CloudConfig {
     /// receiver.
     #[serde(default)]
     pub alert_webhook_secret: Option<SigningSecret>,
+    /// The deployer's SMTP server for the email alert channel, or `None` for no email
+    /// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+    /// Armed beside the webhook, not instead of it.
+    #[serde(default)]
+    pub alert_email: Option<AlertEmail>,
     /// How often the scheduled-publish activator applies due publishes, in seconds
     /// ([ADR-0077](../../../docs/adr/0077-campaigns-and-scheduling.md), Track M3).
     #[serde(default = "default_scheduled_publish_interval_secs")]
@@ -659,6 +667,9 @@ impl CloudConfig {
         self.validate_integration_secret()?;
         self.validate_archive_retention()?;
         self.validate_alert_webhook()?;
+        if let Some(email) = &self.alert_email {
+            email.validate()?;
+        }
         self.guest_host()?;
         self.validate_release_source()?;
         self.cell()?;

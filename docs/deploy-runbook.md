@@ -129,6 +129,24 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   the one secret here captured rather than generated — but the capture is scripted, not a step for a
   person. Watch the bootstrap log for `create garage artifact credentials`; a `warn` there means the
   block was not written and the artifact route stays off, which affects only OTA.
+- **Alerts by email** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+  Add your own SMTP server to `secrets/cloud.toml` on the box and restart `pos_cloud`:
+
+  ```toml
+  [alert_email]
+  smtp_host = "smtp.example.com"   # as its certificate names it
+  smtp_port = 465                  # 465 for tls = "implicit" (the default), 587 for "starttls"
+  tls = "implicit"                 # there is no plain mode
+  username = "alerts@example.com"  # optional; with password, both or neither
+  password = "…"                   # yours alone; never logged, never shown
+  from = "POS Cloud <alerts@example.com>"
+  to = ["ops@example.com"]         # 1 to 10 addresses
+  ```
+
+  Every newly-opened alert batch is one email, beside the webhook if that is armed too. The boot log
+  says `alert email channel armed`; a failed delivery shows in the alert evaluator's health. **To
+  rotate the password:** change it at your mail provider, put the new one in `cloud.toml`, restart
+  `pos_cloud`. Stores keep selling through the restart.
 - **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
   decision 1, security finding G1). Point a second DNS name you own at the box, such as
   `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).
