@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! POS Station: a Tauri v2 shell around the edge's own till
+//! POS Desktop (was POS Station, ADR-0274): a Tauri v2 shell around the edge's own till
 //! ([ADR-0147](../../../../docs/adr/0147-pos-station-is-a-tauri-shell-over-the-edge.md)).
 //!
 //! The window loads the till from the edge's URL, so it is same-origin and always the version that

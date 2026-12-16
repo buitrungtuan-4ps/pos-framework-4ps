@@ -31,6 +31,7 @@ pub mod health;
 mod integrations;
 pub mod kds;
 mod kiosk;
+mod kiosk_lock;
 mod kiosk_scope;
 pub mod layout;
 pub mod lines;
@@ -457,6 +458,9 @@ where
             pairing,
             auth::require_paired_device,
         ))
+        // Each kiosk device's network address, as first seen, which the kiosk sign-in, the kiosk
+        // gate and a new binding read (ADR-0283 decision 2, finding K2).
+        .layer(axum::Extension(Arc::new(kiosk_lock::KioskLock::default())))
         // Applied last, so it is *outermost* over all twenty-two domain routes and over the paired
         // gate. A preflight carries no `Authorization` by specification, so a CORS layer applied
         // inside the gate would answer every preflight `401` and every cross-origin call would fail
