@@ -48,6 +48,8 @@ pub struct KeySpec {
     pub rotation_days: Option<u32>,
     /// What rotates it.
     pub rotation: &'static str,
+    /// The command that rotates it on the host, when one does.
+    pub command: Option<&'static str>,
 }
 
 /// Every key `cloud.toml` may hold, in register order.
@@ -58,6 +60,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::Bundle,
         rotation_days: None,
         rotation: "planned versioned rotation (ADR-0280); until then keep the old value to read old archives",
+        command: None,
     },
     KeySpec {
         register_id: "K8",
@@ -65,6 +68,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::Bundle,
         rotation_days: Some(365),
         rotation: "pos-cloud keys rotate table-token (30-day overlap), then reprint table codes",
+        command: Some("pos-cloud keys rotate table-token"),
     },
     KeySpec {
         register_id: "K9",
@@ -72,6 +76,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::Bundle,
         rotation_days: Some(365),
         rotation: "new value, restart pos_cloud",
+        command: None,
     },
     KeySpec {
         register_id: "K20",
@@ -79,6 +84,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::BundleAndReceiver,
         rotation_days: Some(365),
         rotation: "new value here and at the receiver",
+        command: None,
     },
     KeySpec {
         register_id: "K23",
@@ -86,6 +92,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::Bundle,
         rotation_days: None,
         rotation: "pos-cloud keys reseal per tenant first (ADR-0217), then retire",
+        command: Some("pos-cloud keys reseal --tenant <tenant_id>"),
     },
     KeySpec {
         register_id: "K26",
@@ -93,6 +100,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         hand_over: HandOver::SingleUse,
         rotation_days: None,
         rotation: "removed after the first enrolment; deploy/reset-admin.sh mints a new one",
+        command: Some("deploy/reset-admin.sh"),
     },
 ];
 

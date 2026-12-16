@@ -81,6 +81,8 @@ mod fleet;
 #[path = "cloud/fleet_rows.rs"]
 mod fleet_rows;
 use fleet_rows::store_in_handover;
+#[path = "cloud/admin_keys.rs"]
+mod admin_keys;
 #[path = "cloud/connectors.rs"]
 mod connectors;
 #[path = "cloud/floor.rs"]
