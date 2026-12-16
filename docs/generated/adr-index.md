@@ -19,6 +19,8 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0231](../adr/0231-a-phone-keeps-its-till-token-in-a-store-the-owner-chooses.md) A phone keeps its till token in a store the owner chooses
 - [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
 - [ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md) The store LAN speaks HTTPS under the deployment's own CA
+- [ADR-0283](../adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md) The guest page gets its own host, a kiosk is locked to its address, and vendor webhooks are limited after the signature
+- [ADR-0284](../adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md) A store reports its free disk, and the cloud alerts before it fills
 
 ## Citations of ADRs that do not exist
 
