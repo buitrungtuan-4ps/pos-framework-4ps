@@ -24,6 +24,7 @@ pub mod bundle;
 mod environment;
 pub mod inventory;
 mod reseal;
+pub mod rotate_config;
 mod sealer;
 mod tenant;
 

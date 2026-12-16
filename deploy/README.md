@@ -111,22 +111,31 @@ a tenant's secrets unreadable for good and needs the owner's approval reference
 ([`docs/architecture.md`](../docs/architecture.md), tenant keys). Never delete a sealed key file by
 hand: what it wrapped would be lost.
 
-## Your keys: status and the key bundle
+## Your keys: status, the key bundle and rotation
 
 Every key this deployment uses was generated on this host and belongs to whoever deployed it
 ([ADR-0280](../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)); the
-repository ships none. Two commands need no database:
+repository ships none. These commands need no database. `secrets/cloud.toml` is mounted read-only
+into `pos_cloud`, so the ones that read or change `secrets/` run in a one-off container with the
+directory mounted (as root, so it can read every file; ownership is kept):
 
-- `docker compose exec pos_cloud pos-cloud keys status` lists the keys `cloud.toml` holds, by
-  register number and fingerprint (never a value), with how each is kept and rotated.
-- From `secrets/` on the host, `pos-cloud keys bundle --out ../key-bundle-<date>.pkb cloud.toml
-  pos.env nats.conf caddy.env` (add `nats-ca/ca.key` and your rclone configuration where they exist)
-  seals those files into one encrypted file and writes a recovery sheet beside it. The **recovery
-  passphrase is shown once** on the terminal and stored nowhere: write it on the sheet or keep it in
-  your password manager, and keep the bundle off the host too. Make a new bundle after every
-  rotation.
-- On a new host, `pos-cloud keys bundle-open key-bundle-<date>.pkb --to secrets/` asks for the
-  passphrase and restores the files (mode 0600). It never overwrites a file.
+```bash
+keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /work \
+  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud pos-cloud keys "$@"; }
+```
+
+- `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
+  value), with how each is kept and rotated.
+- `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env nats.conf caddy.env` (add
+  `nats-ca/ca.key` and your rclone configuration where they exist) seals those files into one
+  encrypted file in `secrets/` and writes a recovery sheet beside it. The **recovery passphrase is
+  shown once** on the terminal and stored nowhere: write it on the sheet or keep it in your password
+  manager, and copy the bundle off the host. Make a new bundle after every rotation.
+- On a new host, `keys bundle-open key-bundle-<date>.pkb --to restored/` asks for the passphrase
+  and restores the files (mode 0600) under `secrets/restored/`. It never overwrites a file.
+- `keys rotate table-token [--overlap-days 30]` gives `table_token_secret` (K8) a new random value
+  and keeps the old one accepted for the overlap, so the QR codes on the tables keep working. Restart
+  `pos_cloud`, print new table codes in the console within the overlap, then make a new bundle.
 
 ## TLS — four postures, chosen by `TLS_MODE`
 

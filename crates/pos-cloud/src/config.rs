@@ -324,6 +324,16 @@ pub struct CloudConfig {
     /// same way it mints the admin setup token; it never leaves the server.
     #[serde(default)]
     pub table_token_secret: Option<String>,
+    /// The table-token secret before the last rotation, still accepted for verification until
+    /// [`Self::table_token_secret_previous_until_time`] so printed QR codes keep working while new
+    /// ones are printed ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
+    /// rule 3). Never used to mint. `pos-cloud keys rotate table-token` writes both keys.
+    #[serde(default)]
+    pub table_token_secret_previous: Option<String>,
+    /// Until when (Unix milliseconds) [`Self::table_token_secret_previous`] is accepted. Without it
+    /// the previous secret is not accepted at all: an overlap always ends.
+    #[serde(default)]
+    pub table_token_secret_previous_until_time: Option<i64>,
     /// The guest page's own host, such as `order.example.com`
     /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
     /// decision 1, security finding G1). When set, that host serves only `/qr/*`, `/v1/qr/*` and

@@ -64,7 +64,7 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
         field: "table_token_secret",
         hand_over: HandOver::Bundle,
         rotation_days: Some(365),
-        rotation: "new value, then reprint table codes (30-day overlap planned, ADR-0280)",
+        rotation: "pos-cloud keys rotate table-token (30-day overlap), then reprint table codes",
     },
     KeySpec {
         register_id: "K9",
