@@ -1,8 +1,8 @@
-# POS Station
+# POS Desktop
 
 **Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-09-24
 
-POS Station is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
+POS Desktop (formerly POS Station; the code, binary and paths keep `pos-station`, ADR-0274) is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
 store's edge, keeps the device's pairing in the operating system's credential store, and adds what a
 browser tab cannot — a tray on the store PC, and the print agent on a second machine. The decision is
 [ADR-0147](../adr/0147-pos-station-is-a-tauri-shell-over-the-edge.md) and its Amendment 1; it builds on
@@ -290,7 +290,7 @@ because a fixed runtime never updates itself. `offlineInstaller` (the full Everg
 ours) is the middle choice.
 
 **Autostart.** `windows/installer-hooks.nsh` writes `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`
-→ `POS Station` on install (a per-machine installer, so every user of the store PC) and removes it on
+→ `POS Desktop` on install (a per-machine installer, so every user of the store PC) and removes it on
 uninstall.
 
 ### In CI
