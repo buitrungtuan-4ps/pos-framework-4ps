@@ -151,7 +151,7 @@ where
         ran(Some(RunReason::SecretUnreadable)).await;
         return api_error(ErrorStatus::Unavailable, "the connector is unavailable");
     };
-    if !connector.verify(&headers, &body, secret.as_str()) {
+    if !connector.verify(&headers, &body, secret.as_str(), state.clock.now()) {
         tracing::warn!(%connection_id, "a vendor webhook's signature did not verify");
         ran(Some(RunReason::BadSignature)).await;
         return api_error(
