@@ -14313,7 +14313,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data. Served only where a table-token secret is configured",
+            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data; and `guest_origin` when the guest page has a host of its own, which the code's address uses. Served only where a table-token secret is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -39462,6 +39462,10 @@
           "tokens"
         ],
         "properties": {
+          "guest_origin": {
+            "type": "string",
+            "description": "The guest page's own origin (`https://order.example.com`) to print each code with, when the\ndeployment serves the guest page on a host of its own (ADR-0283 decision 1); absent, the\nconsole prints its own origin."
+          },
           "store_id": {
             "type": "string"
           },

@@ -155,6 +155,14 @@ The app provides it itself when `station.json` (in the app's configuration direc
 - the till's own exit, a manager's code and PIN (ADR-0224 decision 4, `device.kiosk.exit`), takes
   a kiosk till back to the floor for staff.
 
+**The store server locks a kiosk to its network address**
+([ADR-0283](../adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+decision 2). The kiosk's first request after the server starts, or after it is bound, fixes its
+address; its token used from any other machine is refused `KIOSK_DEVICE_MOVED`, and the kiosk
+screen says a manager should bind it again. Give a kiosk a **reserved address** on the store's
+router (a DHCP reservation), so a lease change does not move it. To move a kiosk on purpose, a
+manager signs in on it with code and PIN and binds it again on **This device**.
+
 It starts at sign-in through the installer's autostart, under a **dedicated local Windows account**
 with automatic sign-in, which the person setting up the NUC configures (*Settings → Accounts*, or
 `netplwiz`). Off by default: a machine that also does other work keeps its window.
