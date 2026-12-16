@@ -30,7 +30,7 @@ risk. Owners are roles until people are named.
 | R16 | A kiosk's device token copied from a public browser | 3 | 2 | 6 | Reduce: kiosk lockdown | 8.1, 8.26 | B7; review K2, gate P13 | Store operations |
 | R17 | Webhook flooding or replay at a vendor connection | 2 | 2 | 4 | Reduce: limiter after signature, timestamp in the signature | 8.26 | B7; review V1, V2 | Technology lead |
 | R18 | A store server's disk fills and the till stops | 2 | 4 | 8 | Reduce: disk-space alert | 8.6 | B8 | Store operations |
-| R19 | No branch protection or code-owner review: one person changes a boundary alone | 3 | 4 | 12 | Reduce: branch protection and CODEOWNERS teams (people's action, AI reports only) | 5.3, 8.4, 8.32 | B8; gate H5, H16 | Maintainers |
+| R19 | No branch protection or code-owner review: one person changes a boundary alone | 3 | 4 | 12 | Reduce: branch protection and CODEOWNERS teams (people's action, AI reports only; `cargo xtask codeowners` checks CODEOWNERS and, with `--github`, reports the branch protection read-only) | 5.3, 8.4, 8.32 | B8; gate H5, H16 | Maintainers |
 | R20 | Message bus port reachable from the internet | 2 | 3 | 6 | Reduce: host firewall | 8.20, 8.22 | gate H12 | Technology lead |
 | R21 | Personal data processed without a lawful basis or DPIA | 3 | 4 | 12 | Reduce: legal sign-off before the first live store | 5.31, 5.34 | gate L1, L2, L6 | Legal / DPO |
 | R22 | Delivery recipient's data crosses a border with the cell | 2 | 4 | 8 | Reduce: cell in-country or a transfer basis | 5.34, 5.14 | review V3; gate L3 | Legal / DPO |
