@@ -3050,7 +3050,7 @@
   "designer.unchecked": "まだ確認していません。「確認」は適用時と同じチェックを実行し、何も保存しません。",
   "designer.accepted": "適用できます。店舗にはストアサーバー {release} 以降が必要です。",
   "designer.tapWarnings": "{count, plural, other {# 件の操作}}がタップ数の上限を超えています。画面を確認してください。",
-  "designer.refused": "{count, plural, other {クラウドが拒否します: 表示された問題を修正して、もう一度確認してください。}}",
+  "designer.refused": "{count, plural, other {POS Cloudが拒否します: 表示された問題を修正して、もう一度確認してください。}}",
   "designer.check": "確認",
   "designer.publish": "適用",
   "designer.published": "{version} を適用しました。店舗で動作させるには「バージョンと固定」で固定してください。",

@@ -3050,7 +3050,7 @@
   "designer.unchecked": "Not checked yet. Check runs the publish's own checks and stores nothing.",
   "designer.accepted": "Ready to publish. Stores need POS Store Server {release} or later.",
   "designer.tapWarnings": "{count, plural, one {# act is} other {# acts are}} over the tap budget; see the screens.",
-  "designer.refused": "{count, plural, one {The cloud would refuse it: fix the problem shown and check again.} other {The cloud would refuse it: fix the problems shown and check again.}}",
+  "designer.refused": "{count, plural, one {POS Cloud would refuse it: fix the problem shown and check again.} other {POS Cloud would refuse it: fix the problems shown and check again.}}",
   "designer.check": "Check",
   "designer.publish": "Publish",
   "designer.published": "Published {version}. Pin it under Versions and pins to run it on stores.",
