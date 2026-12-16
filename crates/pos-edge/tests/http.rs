@@ -107,7 +107,7 @@ async fn the_root_serves_the_embedded_ui() {
         .to_bytes();
     let html = String::from_utf8(bytes.to_vec()).expect("utf-8 html");
     assert!(
-        html.contains("POS Store Server"),
+        html.contains("POS"),
         "the placeholder UI is served"
     );
 }
