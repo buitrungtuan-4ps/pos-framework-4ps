@@ -16,6 +16,8 @@ POS itself is a community framework (ADR-0274) and names no company.
 |---|---|---|
 | C1 | [Scope and interested parties](01-scope-and-interested-parties.md) | 4.1–4.4 |
 | C2 | [Information security policy](02-information-security-policy.md) and [topic policies](02-topic-policies.md) | 5.2, A.5.1 |
+| C3 | [Risk methodology](03-risk-methodology.md) and [risk register](03-risk-register.md) | 6.1.2, 6.1.3, 8.2, 8.3 |
+| C4 | [Statement of Applicability](04-statement-of-applicability.md) | 6.1.3 d |
 
 ## Document control
 
