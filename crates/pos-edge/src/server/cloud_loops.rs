@@ -94,7 +94,20 @@ where
         Some(wake) => tokio::spawn(config_client.run_waking(wake, CONFIG_POLL_INTERVAL, shutdown)),
         None => tokio::spawn(config_client.run(CONFIG_POLL_INTERVAL, shutdown)),
     };
-    let heartbeat = spawn_heartbeat(&client, store_id, edge, lease, agents, shutdown_rx, drained);
+    // The grid file sits in the store's state directory, beside the database whose volume the
+    // heartbeat reports the free space of (ADR-0284).
+    let state_dir = grid_file.parent().map_or_else(
+        || std::path::PathBuf::from("."),
+        std::path::Path::to_path_buf,
+    );
+    let heartbeat = spawn_heartbeat(
+        &client,
+        store_id,
+        edge,
+        (lease, agents, state_dir),
+        shutdown_rx,
+        drained,
+    );
     spawn_relay(&client, store_id, edge, queue, delivery, shutdown_rx);
     // The tenant's labels, pulled whole beside the configuration (ADR-0043).
     tokio::spawn(
@@ -194,8 +207,7 @@ fn spawn_heartbeat<S, L, P>(
     client: &CloudHttpClient,
     store_id: StoreId,
     edge: &Arc<Edge<S>>,
-    lease: L,
-    agents: P,
+    (lease, agents, state_dir): (L, P, std::path::PathBuf),
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     drained: tokio::sync::oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()>
@@ -206,7 +218,7 @@ where
 {
     let heartbeat_client = HeartbeatClient::reporting(
         HeartbeatHttpTransport::new(client.clone(), store_id),
-        StoreReport::new(Arc::clone(edge), lease, agents),
+        StoreReport::new(Arc::clone(edge), lease, agents).with_disk(state_dir),
         HEARTBEAT_INTERVAL,
     );
     // A dropped sender resolves the receiver too, so a caller that never signals still gets the last

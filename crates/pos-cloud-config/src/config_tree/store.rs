@@ -190,6 +190,48 @@ pub trait ConfigTreeStore {
         let _ = (tenant, store, seen_at, reads);
         async { Ok(()) }
     }
+
+    /// Records the room left on the store's database volume, as a heartbeat said (ADR-0284),
+    /// replacing what was recorded. A heartbeat that said nothing about its disk is not passed here.
+    ///
+    /// The default records nothing, for a store that keeps no fleet row.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the liveness row could not be written.
+    fn record_disk_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &DiskBeat,
+    ) -> impl Future<Output = Result<(), ConfigStoreError>> + Send {
+        let _ = (tenant, store, seen_at, beat);
+        async { Ok(()) }
+    }
+}
+
+/// What one heartbeat said about the volume holding the store's database
+/// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)):
+/// two numbers, and nothing that names a path.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
+)]
+pub struct DiskBeat {
+    /// Bytes the store server may still write.
+    pub free_bytes: u64,
+    /// The volume's size, in bytes.
+    pub total_bytes: u64,
+}
+
+impl DiskBeat {
+    /// Whether the beat is one an edge could have sent: a volume with a size, and no more free than
+    /// that size, within what the database column holds.
+    #[must_use]
+    pub fn is_bounded(&self) -> bool {
+        let fits = |bytes: u64| i64::try_from(bytes).is_ok();
+        self.total_bytes > 0 && self.free_bytes <= self.total_bytes && fits(self.total_bytes)
+    }
 }
 
 /// What one heartbeat said about one paired till (B7.3): the package version it last read from the

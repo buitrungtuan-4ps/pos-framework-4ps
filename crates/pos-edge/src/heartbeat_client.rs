@@ -114,6 +114,10 @@ pub struct HeartbeatReport {
     /// this source did not look. `Some(empty)` is a store none of whose tills has read since it
     /// started.
     pub devices: Option<Vec<DeviceRead>>,
+    /// The room left on the volume holding the store's database
+    /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
+    /// or `None` if this source did not look or the reading failed.
+    pub disk: Option<crate::disk::DiskSpace>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -127,6 +131,12 @@ pub fn insert_delivery_fields(
     }
     if let Some(devices) = &report.devices {
         fields.insert("devices".to_owned(), devices_json(devices));
+    }
+    if let Some(disk) = report.disk {
+        fields.insert(
+            "disk".to_owned(),
+            serde_json::json!({ "free_bytes": disk.free_bytes, "total_bytes": disk.total_bytes }),
+        );
     }
 }
 
@@ -280,6 +290,7 @@ where
             package: Some(PackageReport::of(self)),
             config_wake: Some(self.config_wake_standing().report()),
             devices: Some(self.device_reads().snapshot()),
+            disk: None,
         }
     }
 }
@@ -295,6 +306,9 @@ pub struct StoreReport<S, L, A> {
     edge: Arc<Edge<S>>,
     lease: L,
     agents: A,
+    /// The directory holding the store's database, whose volume's free space each ping carries
+    /// (ADR-0284), or `None` to say nothing about it.
+    state_dir: Option<std::path::PathBuf>,
 }
 
 impl<S, L, A> StoreReport<S, L, A> {
@@ -305,7 +319,15 @@ impl<S, L, A> StoreReport<S, L, A> {
             edge,
             lease,
             agents,
+            state_dir: None,
         }
+    }
+
+    /// Reports the free space of the volume holding `state_dir` on each ping (ADR-0284).
+    #[must_use]
+    pub fn with_disk(mut self, state_dir: std::path::PathBuf) -> Self {
+        self.state_dir = Some(state_dir);
+        self
     }
 }
 
@@ -341,6 +363,14 @@ where
                 None
             }
         };
+        // A file-system call, so off the async workers; a task that could not run reads nothing.
+        let disk = match self.state_dir.clone() {
+            Some(dir) => tokio::task::spawn_blocking(move || crate::disk::read(&dir))
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
         HeartbeatReport {
             outbox_depth: outbox_depth(&self.edge).await,
             lease_generation,
@@ -348,6 +378,7 @@ where
             package: Some(PackageReport::of(&self.edge)),
             config_wake: Some(self.edge.config_wake_standing().report()),
             devices: Some(self.edge.device_reads().snapshot()),
+            disk,
         }
     }
 }
@@ -668,6 +699,7 @@ mod tests {
                 package: None,
                 config_wake: None,
                 devices: None,
+                disk: None,
             }
         }
     }
@@ -684,6 +716,7 @@ mod tests {
                 package: None,
                 config_wake: None,
                 devices: None,
+                disk: None,
             }
         }
     }
@@ -796,6 +829,7 @@ mod tests {
                 package: None,
                 config_wake: None,
                 devices: None,
+                disk: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -823,6 +857,7 @@ mod tests {
                 package: None,
                 config_wake: None,
                 devices: None,
+                disk: None,
             }),
             "the depth the source read is the depth the transport sent"
         );
