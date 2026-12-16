@@ -3659,6 +3659,53 @@ async fn the_sync_surface_is_refused_once_the_connection_is_over_its_budget() {
     );
 }
 
+/// Vendor webhooks are throttled per client address before any signature is checked (ADR-0283
+/// decision 3, finding V1): one address over its budget is refused, another is not, so a prober
+/// spends only its own share.
+#[tokio::test]
+async fn vendor_webhooks_are_throttled_per_client_address_before_the_signature() {
+    let state = app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    );
+    let throttle = state.sync_throttle();
+    let router = http::router(state).layer(axum::middleware::from_fn_with_state(
+        throttle,
+        http::throttle_sync,
+    ));
+    let from = |address: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/connectors/01J0000000000000000000TNT1/01J0000000000000000000CNN1/orders")
+            .header("x-forwarded-for", address)
+            .body(Body::empty())
+            .expect("a request")
+    };
+    let mut refused = None;
+    for attempt in 0..=100 {
+        let answer = router
+            .clone()
+            .oneshot(from("203.0.113.9"))
+            .await
+            .expect("route the webhook");
+        if answer.status() == StatusCode::TOO_MANY_REQUESTS {
+            refused = Some(attempt);
+            break;
+        }
+    }
+    assert_eq!(refused, Some(100), "the 101st in one second is refused");
+    let elsewhere = router
+        .oneshot(from("198.51.100.4"))
+        .await
+        .expect("route the other address");
+    assert_ne!(
+        elsewhere.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "one address's flood must not spend another's budget"
+    );
+}
+
 /// The `/v1/orders` budget (roadmap **Q5**), which nothing bounded before.
 ///
 /// One tenant could hold the intake open indefinitely: every call authenticated, resolved the store
