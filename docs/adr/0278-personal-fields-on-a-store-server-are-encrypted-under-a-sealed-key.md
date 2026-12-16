@@ -4,7 +4,7 @@
 **Date** 2026-12-16 · Phase 7 (ISO plan A6) · Relates to [ADR-0076](0076-subject-request-tooling.md),
 [ADR-0086](0086-edge-keyvault-and-activation.md), [ADR-0124](0124-a-store-that-can-be-restored.md),
 [ADR-0151](0151-a-headless-linux-box-seals-its-secrets-with-systemd-creds.md),
-[ADR-0206](0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
+[ADR-0206](0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) · ADR-0280
 
 ## Context
 
@@ -29,7 +29,7 @@ layer that also covers a copied file.
    systemd-creds exactly like the device key (ADR-0086, ADR-0151). It never leaves the machine in
    clear and is never logged.
 2. **Each `fields` value is XChaCha20-Poly1305 ciphertext**, stored as text
-   `enc:v1:` + base64(24-byte nonce ‖ ciphertext ‖ tag), with a fresh nonce per write and
+   `enc:v1:k<N>:` + base64(24-byte nonce ‖ ciphertext ‖ tag), with a fresh nonce per write and
    `store_id ‖ subject_id` as associated data, so a value moved to another row fails to open.
    `chacha20poly1305` is already a dependency of `pos-edge`; no new crate.
 3. **Reading** opens a value in memory only for the request that needs it (a delivery slip, a
@@ -45,6 +45,14 @@ layer that also covers a copied file.
    the key there and the fields open.
 6. **A lost key** (machine dead, no archive) loses only the personal fields, which are short-lived by
    design; sales and events are unaffected.
+
+7. **The key is the deployment's, and its owner can rotate it (ADR-0280).** It is generated on
+   the store server and nowhere else; no one, upstream included, holds a copy, and the key bundle
+   lists it by fingerprint only. The vault keeps versions (`pii_field_key` v1, v2, …) and each
+   value names the version that sealed it (`enc:v1:k<N>:`). A rotation, started by the Owner from
+   the POS Console Keys screen or on the store server's command line, makes a new version, seals
+   new writes under it, and re-encrypts existing values with the resumable batch of decision 4;
+   the old version is deleted once no value names it. Selling is never paused.
 
 ## Consequences
 
