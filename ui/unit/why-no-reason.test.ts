@@ -29,7 +29,7 @@ describe("why a reason button is disabled", () => {
     applyReasonCodes({
       reasons: [{ reason_code_id: "01FAKEREASONAAAAAAAAAAAAAA", label: "Out of stock", applies_to: ["REASON_ACTION_REFUSE_ORDER"] }],
     } as never);
-    expect(mount().textContent).toContain("Ask a manager to add one on the console");
+    expect(mount().textContent).toContain("Ask a manager to add one in POS Console");
   });
 
   it("says nothing once there is a reason to pick", () => {
