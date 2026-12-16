@@ -73,6 +73,10 @@ pub enum AlertKind {
     /// ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)
     /// decision 4). Clears once every such invoice is submitted.
     EInvoiceOverdue,
+    /// A store's database volume is running out of room
+    /// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+    /// A warning, critical below half of either threshold; clears once space is back.
+    StoreDiskLow,
 }
 
 impl AlertKind {
@@ -86,6 +90,7 @@ impl AlertKind {
         Self::PrintAgentStalled,
         Self::ChainBroken,
         Self::EInvoiceOverdue,
+        Self::StoreDiskLow,
     ];
 
     /// The stable wire/storage token (matches the serde representation).
@@ -100,6 +105,7 @@ impl AlertKind {
             Self::PrintAgentStalled => "print_agent_stalled",
             Self::ChainBroken => "chain_broken",
             Self::EInvoiceOverdue => "einvoice_overdue",
+            Self::StoreDiskLow => "store_disk_low",
         }
     }
 
@@ -116,9 +122,10 @@ impl AlertKind {
     #[must_use]
     pub const fn default_severity(self) -> AlertSeverity {
         match self {
-            Self::StoreOffline | Self::RelayBacklog | Self::WebhookDisabled => {
-                AlertSeverity::Warning
-            }
+            Self::StoreOffline
+            | Self::RelayBacklog
+            | Self::WebhookDisabled
+            | Self::StoreDiskLow => AlertSeverity::Warning,
             // Critical, and unlike `StoreOffline` it does not vary with where the edge runs.
             // ADR-0110 established that a stale heartbeat means different things in different
             // placements — an in-store box gone quiet is very likely still taking money. A stalled

@@ -163,6 +163,25 @@ impl ConfigTreeStore for PostgresConfigTrees {
             .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
+    async fn record_disk_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::DiskBeat,
+    ) -> Result<(), ConfigStoreError> {
+        // `DiskBeat::is_bounded` was checked at the route, so both fit a `bigint`.
+        let bytes = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+        PostgresConfigTrees::record_disk_beat(
+            self,
+            (tenant, store),
+            seen_at.as_milliseconds_since_epoch(),
+            (bytes(beat.free_bytes), bytes(beat.total_bytes)),
+        )
+        .await
+        .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
     async fn record_store_heartbeat(
         &self,
         tenant: TenantId,
