@@ -35,7 +35,7 @@ function mountNextSteps(store = STORE, applied?: readonly string[]) {
 
 /** What a store given a drawer for each till needs before it takes cash (ADR-0167). */
 const DRAWERS =
-  "This store keeps a drawer for each till, so a device takes cash only once it is bound to a terminal. Create a terminal for each till under Devices → Terminals and publish to the store, then on each till open Devices → This device and bind it to its terminal. For its cash drawer to open, mark the drawer on the terminal's receipt printer under Devices.";
+  "This store keeps a drawer for each till, so a device takes cash only once it is bound to a till. Create an entry for each till under Devices → Tills and publish to the store, then on each till's device open Devices → This device and bind it to its till. For its cash drawer to open, mark the drawer on the till's receipt printer under Devices.";
 
 afterEach(cleanup);
 
@@ -83,7 +83,7 @@ describe("the wizard's closing step", () => {
   // store's Devices screen, where terminals are created, as the other two steps are links.
   it("links to the store's devices to create a terminal for each till where it needs them", () => {
     mountNextSteps(STORE, ["shift.drawer_model"]);
-    const link = screen.getByRole("link", { name: "Create a terminal for each till, and publish" });
+    const link = screen.getByRole("link", { name: "Create an entry for each till, and publish" });
     expect(link.getAttribute("href")).toBe(`/t/${TENANT}/devices?store=${STORE}`);
   });
 

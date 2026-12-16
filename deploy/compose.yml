@@ -1,4 +1,4 @@
-# Pizza 4P's — pos_cloud country cell, one VPS, Docker Compose (ADR-0044).
+# POS Cloud (pos_cloud) — one country cell, one VPS, Docker Compose (ADR-0044).
 #
 # Five containers: a Caddy TLS ingress in front of the four backends P7 targets —
 # pos_cloud, PostgreSQL, NATS (JetStream), Garage. Sized to ~1.4 GB across the four
