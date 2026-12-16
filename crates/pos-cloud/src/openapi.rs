@@ -26,9 +26,9 @@ use crate::orders::{MoneyDto, OrderLineRequest, OrderRequest, OrderResponse};
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Pizza 4P's POS Cloud API",
+        title = "POS Cloud API",
         version = "1.0.0",
-        description = "The public read API for the Pizza 4P's cloud. Generated from the handlers; \
+        description = "The public read API of POS Cloud. Generated from the handlers; \
                        see ADR-0019."
     ),
     paths(

@@ -58,7 +58,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Pizza 4P's POS Console API",
+        title = "POS Console API",
         version = "1.0.0",
         description = "The `/admin` surface the back-office console is built on. Generated from \
                        the handlers; see ADR-0019. Requests, parameters and outcomes are \

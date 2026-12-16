@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Pizza 4P's POS Store Box API",
+    "title": "POS Store Server device API",
     "description": "What a store's edge calls on its cloud: the store-facing `/sync` surface, `/activate` and `/claim`, the two ways a box first comes to hold a credential, and `/.well-known/pos-cell`, which says which cell to ask. Generated from the handlers (ADR-0177). Every failure carries the AIP-193 `ErrorResponse` envelope. Every route but `/.well-known/pos-cell`, which answers from memory, is rate-limited per client before any credential is read.",
     "license": {
       "name": "LicenseRef-Proprietary",
