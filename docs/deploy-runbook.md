@@ -138,6 +138,8 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   On the console's host `/qr/` then redirects to the guest host, keeping the table token, so codes
   already printed keep working; new codes print with the guest host. The bootstrap log says
   `set    cloud.toml guest_host = …`.
+  With `TLS_MODE=external`, the Caddy here already answers every host on `:80`; the proxy in front
+  that terminates TLS must route the guest host to this box too and hold a certificate for it.
 - **Fetching a release from the console**: a `[release_source]` block in `secrets/cloud.toml` gives
   the Ota screen a button that pulls the signed pair straight from the release that published it,
   instead of an operator moving six files by hand
