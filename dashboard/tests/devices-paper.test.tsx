@@ -143,7 +143,7 @@ describe("a printer's paper", () => {
           "until it updates to 0.14.1.",
       ),
     ).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Choose agent" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Choose a POS Print Agent" })).toHaveLength(2);
     expect(screen.queryAllByRole("button", { name: "Paper" })).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
