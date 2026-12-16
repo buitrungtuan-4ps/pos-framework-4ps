@@ -927,8 +927,9 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     if let Some(secret) = config.table_token_secret.clone() {
         tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
         service
-            .merge(qr_http::qr_router(
+            .merge(qr_http::qr_router_rotating(
                 TableTokenSecret::new(secret.clone()),
+                qr_http::PreviousTableSecret::from_config(config),
                 OrderRelay::new(
                     store.store_directory(),
                     store.config_trees(),

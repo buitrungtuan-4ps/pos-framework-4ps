@@ -195,6 +195,7 @@ fn key_status() -> Result<(), Box<dyn std::error::Error>> {
 
 /// What `pos-cloud keys` answers when it is used wrongly.
 const USAGE: &str = "usage: pos-cloud keys status\n\
+       pos-cloud keys rotate table-token [--overlap-days <days>]\n\
        pos-cloud keys bundle --out <file.pkb> <secret file>...\n\
        pos-cloud keys bundle-open <file.pkb> --to <directory>\n\
        pos-cloud keys rotate --tenant <tenant_id>\n\
@@ -223,6 +224,7 @@ pub(crate) async fn command(args: &[String]) -> Option<Result<(), Box<dyn std::e
         "status" => key_status(),
         "bundle" => super::key_bundle::write(rest),
         "bundle-open" => super::key_bundle::restore(rest),
+        "rotate" if super::key_rotate::handles(rest) => super::key_rotate::run(rest),
         _ => run_command(verb, rest).await,
     })
 }
