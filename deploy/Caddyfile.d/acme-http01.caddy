@@ -14,11 +14,15 @@
 # TLS_MODE, DOMAIN and ACME_EMAIL come from ./secrets/caddy.env, written on the box by bootstrap.sh
 # and never committed.
 
+# GUEST_DOMAIN (optional, from the same file) is the guest page's own host (ADR-0283 decision 1). When
+# it is empty the site has one address, as before; when set, this block also answers for it, and
+# pos_cloud serves only the guest page there (`guest_host` in cloud.toml, which bootstrap.sh writes).
+
 {
 	email {$ACME_EMAIL}
 }
 
-{$DOMAIN} {
+{$DOMAIN} {$GUEST_DOMAIN} {
 	# No `tls` directive on purpose: Caddy's default already issues over ACME with the HTTP-01 and
 	# TLS-ALPN challenges, which is exactly this posture. The other three files each say what they
 	# do differently, and this one's difference is that it does nothing.
