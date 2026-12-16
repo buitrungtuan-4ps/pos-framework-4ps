@@ -4288,7 +4288,7 @@ test("a guest's line that joins the table's order is on the table's order as it 
 //
 // The void, the fired-line void and the discount each asked for the manager's badge and PIN in
 // plain inputs, which a fixed terminal with its on-screen keyboard switched off cannot fill — so on a
-// POS Station or Terminal touch screen none of the three could be approved. The panels now share
+// POS Desktop touch screen none of the three could be approved. The panels now share
 // `ApproverFields`, whose credential pad appears when a field takes focus and follows it: letters
 // and digits for the badge, digits for the PIN.
 //
@@ -6209,7 +6209,7 @@ test("a store that publishes no till says where tills are created", async ({ pag
     await navigateTo(page, "/devices");
     const card = page.locator('[data-outcome="till"]');
     await expect(card.locator('[data-outcome="till-empty"]')).toHaveText(
-      "The store has no tills yet: they are created in the console under Devices → Terminals.",
+      "The store has no tills yet: they are created in POS Console under Devices → Tills.",
     );
     await expect(card.locator("button")).toHaveCount(0);
     await expect(card.locator('[data-outcome="till-status"]')).toHaveCount(0);
@@ -6346,7 +6346,7 @@ test("a device that is no till says so, offers no drawer of its own, and is refu
     await signIn(page, edge);
     await navigateTo(page, "/shift");
     await expect(page.locator('[data-outcome="no-till"]')).toHaveText(
-      "This device is not one of the store's tills, so it has no drawer of its own: cash is taken at a till. A manager binds a device to a till on the Devices screen, under This device. A store with no tills yet creates them in the console, under Devices → Terminals, and publishes them to the store.",
+      "This device is not one of the store's tills, so it has no drawer of its own: cash is taken at a till. A manager binds a device to a till on the Devices screen, under This device. A store with no tills yet creates them in POS Console, under Devices → Tills, and publishes them to the store.",
     );
     await expect(page.locator('[data-outcome="own-drawer"]')).toHaveCount(0);
     await expect(page.locator('[data-step="openShift"]')).toHaveCount(0);

@@ -282,7 +282,7 @@ as root, keeps its state in one volume, and exposes one port.
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| I1 | **The base image `debian:trixie-slim` is named by tag, not digest**, so a rebuild may take a different base | Low | Tracked: pin it by digest in `deploy/edge-image/Dockerfile` with the release that first ships the image |
+| I1 | **The base image `debian:trixie-slim` is named by tag, not digest**, so a rebuild may take a different base | Low | **Closed**: pinned by digest in `deploy/edge-image/Dockerfile`; Dependabot's `docker` entry proposes the next digest weekly |
 
 ## 18. POS Station's kiosk mode (ADR-0201 decision 2, #1357)
 

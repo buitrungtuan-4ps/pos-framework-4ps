@@ -16,6 +16,7 @@ pub mod deps_rule;
 pub mod guides;
 pub mod hand_types;
 pub mod i18n;
+pub mod i18n_names;
 pub mod links;
 pub mod lint_config;
 pub mod migrations;
