@@ -21,11 +21,11 @@ import { setLocale } from "../src/i18n";
 import { Fees } from "../src/screens/Fees";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const BRAND = {
   brand_id: "01BRANDAAAAAAAAAAAAAAAAAAA",
   tenant_id: TENANT.id,
-  name: "Pizza 4P's",
+  name: "Demo Pizza",
   status: "active",
   etag: "b1",
 };

@@ -17,7 +17,7 @@ import type { Station } from "../src/api/schemas";
 import { Stations } from "../src/screens/Stations";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Ben Thanh" };
 
 const OVEN: Station = {

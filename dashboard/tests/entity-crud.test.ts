@@ -15,8 +15,8 @@ import { ApiError } from "../src/api/client";
 
 type Store = { readonly store_id: string; readonly name: string };
 
-const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "4P's Le Thanh Ton" };
-const BT: Store = { store_id: "01M221KB3CN3XVWHY1NSCKA48H", name: "4P's Ben Thanh" };
+const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "Demo Pizza Le Thanh Ton" };
+const BT: Store = { store_id: "01M221KB3CN3XVWHY1NSCKA48H", name: "Demo Pizza Ben Thanh" };
 
 /** A promise that only settles when the test says so — for observing `saving` mid-flight. */
 function deferred<T>() {
