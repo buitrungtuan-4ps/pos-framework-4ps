@@ -4,7 +4,7 @@
 **Date** 2026-12-16 · Phase 7 (ISO plan A5, decision Q2) · Relates to [ADR-0001](0001-offline-first-store-autonomy.md),
 [ADR-0086](0086-edge-keyvault-and-activation.md), [ADR-0110](0110-edge-placement-is-a-deployment-axis.md),
 [ADR-0151](0151-a-headless-linux-box-seals-its-secrets-with-systemd-creds.md),
-[ADR-0206](0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
+[ADR-0206](0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) · ADR-0280
 
 ## Context
 
@@ -43,6 +43,15 @@ gets a red warning in the console and 90 days; selling is never blocked.
    demo, the simulator and test fleets keep working; `deploy/bootstrap.sh` writes `"enforce"` into a
    new deployment's `cloud.toml` and reports the value on every run.
 6. `pos-proto` gains the two enums; snapshots and the OpenAPI documents change additively.
+
+7. **The recovery key is the deployer's (ADR-0280).** The BitLocker recovery key or LUKS
+   passphrase is created on the machine when its disk is encrypted and escrowed by the deploying
+   organisation (its own directory, password manager or printed sheet), never by upstream or a
+   vendor. The store server reports only whether its volume is protected, never the recovery key or
+   its identifier, and the cloud stores nothing that opens the disk. Rotating it is the operating
+   system's own tool (`manage-bde -protectors`, `cryptsetup luksChangeKey`), run by the deployer; a
+   lost recovery key on a working machine is replaced the same way, and a dead machine is replaced
+   by activation (ADR-0003) with no key needed.
 
 ## Consequences
 
