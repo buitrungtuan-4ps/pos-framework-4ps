@@ -24,6 +24,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
 - [ADR-0280](../adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md) Every key belongs to the deployment that generated it
+- [ADR-0282](../adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md) Alerts can be emailed, and operational records are kept for a configured time
 
 ## Citations of ADRs that do not exist
 
