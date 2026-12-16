@@ -74,7 +74,7 @@ vi.mock("../src/api/client", () => ({
 /** The terminals card, once the store's devices have loaded. */
 async function terminalsCard(): Promise<HTMLElement> {
   await screen.findByText("Bar till");
-  const heading = screen.getByRole("heading", { name: "Terminals" });
+  const heading = screen.getByRole("heading", { name: "Tills" });
   const card = heading.closest("section") ?? heading.parentElement?.parentElement;
   if (!card) {
     throw new Error("the terminals card");
