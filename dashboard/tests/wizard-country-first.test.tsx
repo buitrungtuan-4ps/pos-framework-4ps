@@ -119,10 +119,10 @@ describe("step 1", () => {
 
   it("offers the VN preset for Vietnam only, and lets it go when the country changes", () => {
     const { setCountry, template } = mount("VN");
-    expect(screen.getByRole("option", { name: /Pizza 4P's VN/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Vietnam starter/ })).toBeTruthy();
     expect(screen.getByTestId("country-facts").textContent).toContain("MST");
     setCountry("JP");
-    expect(screen.queryByRole("option", { name: /Pizza 4P's VN/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Vietnam starter/ })).toBeNull();
     expect(template()).toBe("");
     expect(screen.getByTestId("country-facts").textContent).toContain("登録番号");
   });

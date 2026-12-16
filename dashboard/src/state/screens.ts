@@ -606,7 +606,7 @@ export function screenIdAtPath(path: string): ScreenId | undefined {
  * console-level screen.
  *
  * `/t/01ABC/people` is the `people` screen; so is a bare `/people` arriving from an old bookmark.
- * Both must resolve to the same entry, or the breadcrumb reads "Pizza 4P's" with no page name on
+ * Both must resolve to the same entry, or the breadcrumb reads "Demo Pizza" with no page name on
  * exactly the URLs this change introduced.
  */
 export function screenPathOf(pathname: string): string {
