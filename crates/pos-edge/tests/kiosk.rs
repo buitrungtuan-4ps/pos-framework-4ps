@@ -35,6 +35,10 @@ use pos_proto::wire_enum::Open;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+/// The kiosk address lock (ADR-0283 decision 2), over this file's store.
+#[path = "kiosk/lock.rs"]
+mod lock;
+
 const SALT: &[u8] = b"a-fixed-test-slt";
 
 const KIOSK_TERMINAL: u128 = 0x7A01;
@@ -92,7 +96,8 @@ fn staff() -> StaffRoster {
         (
             "MGR-1",
             MANAGER,
-            till.with(Permission::ExitKiosk),
+            till.with(Permission::ExitKiosk)
+                .with(Permission::ManageDevices),
             MANAGER_PIN,
         ),
         ("CSH-1", CASHIER, till, CASHIER_PIN),

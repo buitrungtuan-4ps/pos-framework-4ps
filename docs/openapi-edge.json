@@ -4122,7 +4122,7 @@
             "description": "This device is not paired: no token, or one the edge does not accept"
           },
           "403": {
-            "description": "This device is not bound to a kiosk terminal, or the store publishes no staff record for it"
+            "description": "This device is not bound to a kiosk terminal, or the store publishes no staff record for it; or the kiosk is locked to another network address (`KIOSK_DEVICE_MOVED`, ADR-0283)"
           },
           "503": {
             "description": "The sign-in could not be recorded"

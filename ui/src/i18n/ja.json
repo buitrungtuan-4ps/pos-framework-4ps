@@ -274,6 +274,7 @@
   "keypad.backspace": "最後の数字を削除",
   "keypad.clear": "金額をクリア",
   "keypad.clear_short": "C",
+  "kiosk.device_moved": "このキオスクは別のネットワークアドレスに固定されています。責任者にここでサインインしてもらい、「このデバイス」で再度割り当ててください。",
   "kiosk.empty": "料理をタップして注文を始めてください。",
   "kiosk.exit_cancel": "注文に戻る",
   "kiosk.exit_code": "スタッフコード",
