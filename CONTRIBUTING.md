@@ -112,4 +112,6 @@ The ten-point list at the end of [`docs/design-principles.md`](docs/design-princ
 
 ## 8. Security
 
+**Review ownership is reported, never edited.** `cargo xtask codeowners`, which `just preflight` runs, checks that `CODEOWNERS` names an owner for every path `AGENTS.md` §6 says needs an owner's review and that every line names a well-formed owner. `cargo xtask codeowners --github <owner/repo>` also prints the default branch's protection (code-owner review, approvals, linear history, required checks, admin enforcement, force pushes) through one read-only `gh api` call. It never changes a setting: branch protection is the repository owner's to set ([ADR-0284](docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md) decision 4).
+
 Never commit secrets, keys, or `.env` files — CI scans for them, but the scan is a safety net, not a permission slip. Never modify signing keys, release workflows, or branch protection. Report suspected vulnerabilities privately per `SECURITY.md`; do not open a public issue.
