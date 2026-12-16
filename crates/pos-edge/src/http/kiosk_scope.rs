@@ -144,7 +144,13 @@ pub(crate) async fn kiosk_gate(
     let Some(actor) = request.extensions().get::<Actor>().copied() else {
         return next.run(request).await;
     };
-    if !scope.is_kiosk(actor.employee_id)
+    let kiosk = scope.is_kiosk(actor.employee_id);
+    // A kiosk's own record acts only from the address its device is locked to (ADR-0283 decision
+    // 2, finding K2).
+    if kiosk && !super::kiosk_lock::admits(request.extensions(), actor.device_id) {
+        return super::kiosk_lock::moved();
+    }
+    if !kiosk
         || allowed(
             scope.as_ref(),
             actor.employee_id,

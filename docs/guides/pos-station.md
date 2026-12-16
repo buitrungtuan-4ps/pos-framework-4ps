@@ -1,8 +1,8 @@
-# POS Station
+# POS Desktop
 
 **Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-09-24
 
-POS Station is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
+POS Desktop (formerly POS Station; the code, binary and paths keep `pos-station`, ADR-0274) is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
 store's edge, keeps the device's pairing in the operating system's credential store, and adds what a
 browser tab cannot — a tray on the store PC, and the print agent on a second machine. The decision is
 [ADR-0147](../adr/0147-pos-station-is-a-tauri-shell-over-the-edge.md) and its Amendment 1; it builds on
@@ -155,6 +155,14 @@ The app provides it itself when `station.json` (in the app's configuration direc
 - the till's own exit, a manager's code and PIN (ADR-0224 decision 4, `device.kiosk.exit`), takes
   a kiosk till back to the floor for staff.
 
+**The store server locks a kiosk to its network address**
+([ADR-0283](../adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+decision 2). The kiosk's first request after the server starts, or after it is bound, fixes its
+address; its token used from any other machine is refused `KIOSK_DEVICE_MOVED`, and the kiosk
+screen says a manager should bind it again. Give a kiosk a **reserved address** on the store's
+router (a DHCP reservation), so a lease change does not move it. To move a kiosk on purpose, a
+manager signs in on it with code and PIN and binds it again on **This device**.
+
 It starts at sign-in through the installer's autostart, under a **dedicated local Windows account**
 with automatic sign-in, which the person setting up the NUC configures (*Settings → Accounts*, or
 `netplwiz`). Off by default: a machine that also does other work keeps its window.
@@ -282,7 +290,7 @@ because a fixed runtime never updates itself. `offlineInstaller` (the full Everg
 ours) is the middle choice.
 
 **Autostart.** `windows/installer-hooks.nsh` writes `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`
-→ `POS Station` on install (a per-machine installer, so every user of the store PC) and removes it on
+→ `POS Desktop` on install (a per-machine installer, so every user of the store PC) and removes it on
 uninstall.
 
 ### In CI
