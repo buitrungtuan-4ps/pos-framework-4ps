@@ -369,16 +369,16 @@ full — all rest on there being more than one admin, and there cannot be. The c
 one usable account, and the invite flow reports success while leading to a wall.
 
 Two smaller faults ride along on the same path. The enrolment URI handed to the invitee reads
-`otpauth://totp/Pizza4Ps:super-admin?...` — every invitee's authenticator app labels the entry
+`otpauth://totp/POS:super-admin?...` — every invitee's authenticator app labels the entry
 `super-admin`, so a person who administers two cells gets two identically-named entries. And the
 sign-in screen has no identity field to fill in, which is the visible symptom of the same gap.
 
 ### D2 · The top bar can name the wrong store
 
-Reproduced with two stores in one tenant. Pick *4P's Le Thanh Ton* in the context picker; then open
-a link naming *4P's Ben Thanh* — a shared console URL, a bookmark, a colleague's paste. The screens
+Reproduced with two stores in one tenant. Pick *Demo Pizza Le Thanh Ton* in the context picker; then open
+a link naming *Demo Pizza Ben Thanh* — a shared console URL, a bookmark, a colleague's paste. The screens
 read Ben Thanh (`localStorage pos.dashboard.store` = Ben Thanh's id, and every request carries it),
-and the top bar still reads **"4P's Le Thanh Ton"**.
+and the top bar still reads **"Demo Pizza Le Thanh Ton"**.
 
 `dashboard/src/state/session.ts` has two ways in. `selectStore(id, name)` — the picker's path —
 writes both the id and the name. `setStoreId(next)` — the *URL's* path, called from `TenantContext`
