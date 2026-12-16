@@ -3,7 +3,7 @@
 **Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-04
 
 For a **third party** — a delivery marketplace, an ERP, a loyalty app, an analytics tool — connecting
-to a Pizza 4P's cloud. Three parts, in the order you will need them: get a credential and make a
+to a POS Cloud. Three parts, in the order you will need them: get a credential and make a
 call, learn what the surface offers, then receive events as they happen.
 
 The other guides in this folder are for someone running the software. This one is for someone

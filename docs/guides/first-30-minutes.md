@@ -39,8 +39,8 @@ store*).
    and, for Vietnam only, that each issuing point needs an e-invoice symbol
    ([ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)).
 2. **Tên** (*Name*): a test name, such as "Cửa hàng thử (giả)". **Thương hiệu** (*Brand*) is optional.
-3. **Thiết lập ban đầu** (*Starting setup*): nothing, the preset for that country (the Pizza 4P's
-   VN preset is offered only for Vietnam), or **Sao chép thiết lập từ cửa hàng …** (*Copy the setup
+3. **Thiết lập ban đầu** (*Starting setup*): nothing, the preset for that country (the Vietnam
+   starter preset is offered only for Vietnam), or **Sao chép thiết lập từ cửa hàng …** (*Copy the setup
    of …*), another store. A copy never copies people, the legal entity, devices, the e-invoice symbol or any
    credential.
 4. **Tạo cửa hàng** (*Create store*). The closing step says what was filled in and what waits in

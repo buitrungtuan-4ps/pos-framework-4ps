@@ -111,7 +111,7 @@ describe("the X/Z report's drawers", () => {
     localStorage.clear();
     vi.clearAllMocks();
     setLocale("en");
-    selectTenant(TENANT, "Pizza 4P's Vietnam");
+    selectTenant(TENANT, "Demo Pizza Vietnam");
     selectStore(STORE, "Bến Thành");
     setActingAdmin({
       id: "01ADMINAAAAAAAAAAAAAAAAAAA",

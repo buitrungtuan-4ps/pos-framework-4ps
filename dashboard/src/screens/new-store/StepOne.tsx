@@ -2,7 +2,7 @@
 // then the store's name, its brand and a template. A store's country decides everything a partner
 // in a new market needs to see, so it is asked before the name rather than after it.
 //
-// The templates offered follow the country too: the "Pizza 4P's VN" preset is data naming its
+// The templates offered follow the country too: the "Vietnam starter" preset is data naming its
 // country (ADR-0269 decision 3) and shows only for that country, where a copy of another store is
 // offered for any.
 
@@ -15,7 +15,7 @@ import { countryName } from "../../lib/setting-source";
 import { VN_PRESET } from "../../lib/store-template";
 import { CountryFacts } from "./CountryFacts";
 
-/** The choice that means the "Pizza 4P's VN" preset rather than a store to copy from. */
+/** The choice that means the "Vietnam starter" preset rather than a store to copy from. */
 export const PRESET_VN = "preset:vn";
 
 /** The wizard's starting setup: nothing, a preset for the chosen country, or another store to copy. */

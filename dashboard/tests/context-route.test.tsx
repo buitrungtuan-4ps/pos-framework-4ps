@@ -26,10 +26,10 @@ import {
   tenantName,
 } from "../src/state/session";
 
-const TENANT_VN = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
-const TENANT_JP = { id: "01M2222222222222222222222J", name: "Pizza 4P's Japan" };
-const STORE_LTT = { id: "01M221BB8BB5SESQDB895SJHJS", name: "4P's Le Thanh Ton" };
-const STORE_BT = { id: "01M221KB3CN3XVWHY1NSCKA48H", name: "4P's Ben Thanh" };
+const TENANT_VN = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
+const TENANT_JP = { id: "01M2222222222222222222222J", name: "Demo Pizza Japan" };
+const STORE_LTT = { id: "01M221BB8BB5SESQDB895SJHJS", name: "Demo Pizza Le Thanh Ton" };
+const STORE_BT = { id: "01M221KB3CN3XVWHY1NSCKA48H", name: "Demo Pizza Ben Thanh" };
 
 /**
  * Mounts the real `TenantContext` under the route shape `App` gives it, at one URL.

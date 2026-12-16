@@ -1,5 +1,5 @@
 // HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
-// choice of a preset for that country (the Pizza 4P's VN preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
+// choice of a preset for that country (the Vietnam starter preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
 // it on a store that names none.
 
 import { createSignal } from "solid-js";
@@ -53,9 +53,9 @@ describe("the wizard's first step", () => {
     expect(copy.disabled).toBe(false);
     await waitFor(() => expect(copy.textContent).toContain("Copy the setup of Bến Thành (demo)"));
     // The VN preset names its country (ADR-0269): offered once Vietnam is chosen, not before.
-    expect(copy.textContent).not.toContain("Pizza 4P's VN");
+    expect(copy.textContent).not.toContain("Vietnam starter");
     fireEvent.change(country, { target: { value: "VN" } });
-    await waitFor(() => expect(copy.textContent).toContain("Pizza 4P's VN"));
+    await waitFor(() => expect(copy.textContent).toContain("Vietnam starter"));
     expect(screen.queryByText(t("wizard.issueKey"))).toBeNull();
   });
 });

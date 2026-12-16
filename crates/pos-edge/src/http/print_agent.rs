@@ -237,6 +237,7 @@ where
 pub(super) async fn claim_print_agent<S, A>(
     State(deps): State<Arc<PrintAgentDeps<S, A>>>,
     Extension(actor): Extension<Actor>,
+    extensions: axum::http::Extensions,
     Json(request): Json<AgentRequest>,
 ) -> Response
 where
@@ -261,6 +262,13 @@ where
                 outcome = ?outcome,
                 "a device claimed a print agent"
             );
+            // Binding a device again releases its kiosk address lock (ADR-0283 decision 2): a
+            // manager is moving it, and its next kiosk request locks it where it now is.
+            if outcome == AgentClaim::Bound
+                && let Some(lock) = extensions.get::<Arc<super::kiosk_lock::KioskLock>>()
+            {
+                lock.release(actor.device_id);
+            }
             let outcome = match outcome {
                 AgentClaim::Bound => "BOUND",
                 AgentClaim::HeldByAnotherDevice => "HELD_BY_ANOTHER_DEVICE",
