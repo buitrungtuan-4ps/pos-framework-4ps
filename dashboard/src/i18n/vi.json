@@ -942,7 +942,7 @@
   "fees.kind.perBill": "Số tiền mỗi hóa đơn",
   "fees.kind.perUnit": "Số tiền mỗi đơn vị",
   "fees.kind.percent": "Theo phần trăm",
-  "fees.kindHint": "Phần trăm được tính trên các dòng mà phí áp dụng. Số tiền mỗi đơn vị được thu cho từng phần được gọi, ví dụ mỗi bao bì mang đi.",
+  "fees.kindHint": "Phần trăm được tính trên các dòng mà phí áp dụng. Số tiền mỗi đơn vị được thu cho từng phần được gọi, ví dụ mỗi bao bì mang về.",
   "fees.linesSummary.all": "Mọi dòng",
   "fees.linesSummary.exclude": "Mọi dòng trừ {names}",
   "fees.linesSummary.include": "Chỉ {names}",
