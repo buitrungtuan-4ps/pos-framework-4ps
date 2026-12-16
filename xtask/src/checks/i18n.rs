@@ -14,6 +14,7 @@
 //!   label as such ([ADR-0273](../../../docs/adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md));
 //! - the register lists a language as AI-drafted that it does not support;
 //! - a catalogue lacks a key `en.json` has, or carries one it does not;
+//! - a text uses a retired product name or a brand ([`super::i18n_names`], ADR-0274);
 //! - in the console, a supported catalogue lacks a setting's words: the title and help of every key
 //!   in `docs/snapshots/settings.txt`, the label of every token value, and the notice of every value
 //!   that needs a confirmation (backlog D8). The Settings screen otherwise shows the raw key.
@@ -165,6 +166,17 @@ fn catalogue(path: &Path) -> Result<Catalogue, Error> {
         .collect())
 }
 
+/// A catalogue's keys and texts.
+fn texts(path: &Path) -> Result<Vec<(String, String)>, Error> {
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    Ok(json
+        .as_object()
+        .ok_or("a catalogue is not a JSON object")?
+        .iter()
+        .map(|(key, text)| (key.clone(), text.as_str().unwrap_or_default().to_owned()))
+        .collect())
+}
+
 /// The findings for one front end's catalogues, given the register and the console's settings keys.
 #[must_use]
 pub fn front_end_findings(
@@ -300,6 +312,8 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                let file = format!("{front_end}/src/i18n/{name}.json");
+                findings.extend(super::i18n_names::findings(&file, &name, &texts(&path)?));
                 shipped.push((name, catalogue(&path)?));
             }
         }
