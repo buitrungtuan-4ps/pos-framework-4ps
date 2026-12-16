@@ -1,4 +1,4 @@
-// A new store from a template (ADR-0262 decision 6): the "Pizza 4P's VN" preset and a copy of
+// A new store from a template (ADR-0262 decision 6): the "Vietnam starter" preset and a copy of
 // another store fill authoring only, add nothing that is already there, and touch no personal data
 // or credential — the calls they may make are the whole list below.
 
@@ -60,7 +60,7 @@ function fakeCloud(seed: { stations?: Row[]; areas?: Row[]; tables?: Row[]; clas
   return { api, calls };
 }
 
-describe("the Pizza 4P's VN preset", () => {
+describe("the Vietnam starter preset", () => {
   it("adds VAT 8% and 10% on every channel, reason codes and two stations", async () => {
     const { api, calls } = fakeCloud();
     const report = await applyVnPreset(api, "t", "s");

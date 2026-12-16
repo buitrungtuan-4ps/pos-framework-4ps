@@ -253,7 +253,7 @@ describe("the drawer under md", () => {
 });
 
 // Wave 4 · PR-1 (V13): the breadcrumb led with the working context on every screen, including the
-// ones that ignore it. "Pizza 4P's › Bến Thành › Admins" claimed the console's admin roster belonged
+// ones that ignore it. "Demo Pizza › Bến Thành › Admins" claimed the console's admin roster belonged
 // to one shop — the console has one roster, spanning every tenant. A breadcrumb that names a scope
 // the screen does not have is worse than no breadcrumb: it is the one element on the page whose
 // whole job is to say where you are.

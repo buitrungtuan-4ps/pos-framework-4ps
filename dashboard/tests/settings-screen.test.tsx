@@ -25,11 +25,11 @@ import { Settings } from "../src/screens/Settings";
 import { setLocale } from "../src/i18n";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const BRAND = {
   brand_id: "01BRANDAAAAAAAAAAAAAAAAAAA",
   tenant_id: TENANT.id,
-  name: "Pizza 4P's",
+  name: "Demo Pizza",
   status: "active",
   etag: "b1",
 };
@@ -465,7 +465,7 @@ describe("shared settings", () => {
     await mount();
     expect(
       await screen.findByText(
-        "Bến Thành runs “Refuse until a shift is open”, set for the brand Pizza 4P's.",
+        "Bến Thành runs “Refuse until a shift is open”, set for the brand Demo Pizza.",
       ),
     ).toBeTruthy();
     expect(effectiveSettings).toHaveBeenCalledWith(TENANT.id, CURRENT.store_id);
