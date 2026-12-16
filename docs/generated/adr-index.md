@@ -26,6 +26,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0280](../adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md) Every key belongs to the deployment that generated it
 - [ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md) The store LAN speaks HTTPS under the deployment's own CA
 - [ADR-0282](../adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md) Alerts can be emailed, and operational records are kept for a configured time
+- [ADR-0285](../adr/0285-the-console-exports-an-access-review.md) The console exports an access review
 
 ## Citations of ADRs that do not exist
 
