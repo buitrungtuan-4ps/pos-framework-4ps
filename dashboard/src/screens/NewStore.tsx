@@ -284,7 +284,7 @@ export function NewStore() {
   const [brandId, setBrandId] = createSignal("");
   const [country, setCountry] = createSignal("");
   const [stores, setStores] = createSignal<Store[]>([]);
-  // "" for none, `PRESET_VN` for the Pizza 4P's VN preset, or the id of a store to copy from.
+  // "" for none, `PRESET_VN` for the Vietnam starter preset, or the id of a store to copy from.
   const [template, setTemplate] = createSignal("");
   const [templated, setTemplated] = createSignal<Templated | null>(null);
   const [created, setCreated] = createSignal<Store | null>(null);

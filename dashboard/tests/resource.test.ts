@@ -30,7 +30,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   localStorage.clear();
-  selectTenant(TENANT, "Pizza 4P's Vietnam");
+  selectTenant(TENANT, "Demo Pizza Vietnam");
   selectStore(STORE, "Bến Thành");
 });
 

@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn a_field_this_release_does_not_know_is_ignored() {
         let node: PublishedPrinting = serde_json::from_str(
-            r#"{ "receipt_language": "RECEIPT_LANGUAGE_VI", "receipt_logo": "4PS" }"#,
+            r#"{ "receipt_language": "RECEIPT_LANGUAGE_VI", "receipt_logo": "LOGO" }"#,
         )
         .expect("an unknown field does not refuse the node");
         assert_eq!(node.receipt_language(), ReceiptLanguage::Vietnamese);

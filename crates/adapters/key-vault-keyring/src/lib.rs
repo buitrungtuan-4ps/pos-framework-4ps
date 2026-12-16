@@ -50,6 +50,8 @@ pub use sealed::{SealedFiles, SealedFirst, VAULT_KEY_LEN, VaultKey};
 
 /// The service the edge's secrets are grouped under in the OS credential store. Each [`SecretName`]
 /// is an account within it, so the store holds one named entry per secret a machine may carry.
+/// A legacy identifier ([ADR-0274](../../../../docs/adr/0274-pos-is-a-community-framework-product-names-and-no-brand.md)
+/// decision 5): fielded machines hold their device key under it, so it is never renamed.
 const SERVICE: &str = "pizza4ps-pos-edge";
 
 /// A failure of the underlying OS credential store, as distinct from an absent secret (which is

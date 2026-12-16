@@ -59,7 +59,7 @@ describe("the Reports screen's tax by component", () => {
     localStorage.clear();
     vi.clearAllMocks();
     setLocale("en");
-    selectTenant(TENANT, "Pizza 4P's India");
+    selectTenant(TENANT, "Demo Pizza India");
     selectStore(STORE, "Bengaluru");
   });
   afterEach(() => {
