@@ -10,6 +10,84 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/admin/access-review": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The access review (ADR-0285), for an owner or admin.",
+        "operationId": "admin_access_review",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "description": "`csv` for a dated file; absent for JSON",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each admin's role, the permissions it grants, last sign-in and last recorded change; the pending invitations; and the permission catalogue. With `format=csv`, the same as `text/csv`, a column per permission. Each export is audited as `access_review.export`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "format is not `csv`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.admins.invite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The admin or audit store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.admins.invite"
+      }
+    },
     "/admin/activation-codes": {
       "post": {
         "tags": [
@@ -28221,6 +28299,121 @@
           "token": {
             "type": "string",
             "description": "The single-use invite token from the invite link."
+          }
+        }
+      },
+      "AccessReview": {
+        "type": "object",
+        "description": "The whole review.",
+        "required": [
+          "generated_time",
+          "admins",
+          "invitations",
+          "permissions"
+        ],
+        "properties": {
+          "admins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessReviewAdmin"
+            }
+          },
+          "generated_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the review was drawn (Unix ms)."
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessReviewInvite"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessReviewPermission"
+            }
+          }
+        }
+      },
+      "AccessReviewAdmin": {
+        "type": "object",
+        "description": "One console admin in the review.",
+        "required": [
+          "admin_id",
+          "name",
+          "email",
+          "role",
+          "status",
+          "permissions"
+        ],
+        "properties": {
+          "admin_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "last_change_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the admin's newest recorded console change was (Unix ms), or absent if none."
+          },
+          "last_sign_in_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the admin last signed in with password and TOTP (Unix ms), or absent if never. A\nsign-in by recovery code does not move it."
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The console permissions the role grants, as permission ids."
+          },
+          "role": {
+            "type": "string",
+            "description": "`owner`, `admin`, `ops` or `viewer`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `suspended`."
+          }
+        }
+      },
+      "AccessReviewInvite": {
+        "type": "object",
+        "description": "One pending invitation in the review.",
+        "required": [
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "AccessReviewPermission": {
+        "type": "object",
+        "description": "One permission of the catalogue.",
+        "required": [
+          "id",
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
           }
         }
       },

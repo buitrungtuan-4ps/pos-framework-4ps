@@ -24,7 +24,7 @@ risk. Owners are roles until people are named.
 | R10 | AI or automation merges a harmful change to keys, crypto or permissions | 2 | 4 | 8 | Reduce: human reviewer for that class; AI merges only on green CI under written authorisation | 8.25, 8.32, 5.3 | B1 (Q5) | Maintainers |
 | R11 | A vulnerable or tampered dependency ships unnoticed | 3 | 4 | 12 | Reduce: cargo-deny each PR, Dependabot, SBOM signed with each release | 8.8, 8.28, 5.21 | B2 | Maintainers |
 | R12 | A store image rebuilt from a moved tag takes a different base | 2 | 3 | 6 | Reduce: pin by digest | 8.8, 8.19 | B3; review I1 | Maintainers |
-| R13 | A leaver keeps console access; a shared password is reused | 3 | 4 | 12 | Reduce: SSO via the identity provider, TOTP break-glass, quarterly access review | 5.16–5.18, 8.5 | B4, B5 (Q4) | ISMS lead |
+| R13 | A leaver keeps console access; a shared password is reused | 3 | 4 | 12 | Reduce: SSO via the identity provider, TOTP break-glass, quarterly access review (POS Console, Admins, **Export access review**, ADR-0285) | 5.16–5.18, 8.5 | B4, B5 (Q4) | ISMS lead |
 | R14 | An outage or attack goes unnoticed out of hours | 3 | 3 | 9 | Reduce: email alert channel, configured log retention | 8.15, 8.16 | B6 | Technology lead |
 | R15 | Guest page on the console's origin widens the console's attack surface | 2 | 3 | 6 | Reduce: separate origin | 8.26, 8.27 | B7; review G1 | Technology lead |
 | R16 | A kiosk's device token copied from a public browser | 3 | 2 | 6 | Reduce: kiosk lockdown | 8.1, 8.26 | B7; review K2, gate P13 | Store operations |

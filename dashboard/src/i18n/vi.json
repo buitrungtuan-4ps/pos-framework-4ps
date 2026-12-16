@@ -58,6 +58,8 @@
   "activation.stale": "Người khác vừa thay đổi thiết bị này trong lúc bạn đang sửa. Danh sách đã được tải lại — hãy kiểm tra rồi thử lại.",
   "activation.title": "Kích hoạt",
   "activity.description": "Số sự kiện mỗi ngày bán hàng của cửa hàng đang chọn, theo loại, và tệp CSV. Dành cho kỹ thuật viên kiểm tra máy chủ cửa hàng có gửi dữ liệu đều không; doanh thu nằm ở Báo cáo.",
+  "admins.accessReview": "Xuất báo cáo rà soát quyền",
+  "admins.accessReviewHint": "Tệp CSV ghi vai trò, quyền và lần đăng nhập gần nhất của từng quản trị viên. Tệp có tên và email: hãy lưu giữ theo quy định hồ sơ của bạn.",
   "activation.claimBox": "Nhận máy",
   "activation.claimTitle": "Nhận một máy đang hiển thị mã",
   "activation.claimHint": "Máy cài từ bản cài chung cho mọi cửa hàng sẽ hiển thị một mã 8 ký tự trên màn hình. Nhập mã đó vào đây và chọn thiết bị mà máy sẽ trở thành; máy tự nhận thông tin xác thực trong vài giây. Mỗi mã có hiệu lực một giờ và chỉ dùng được một lần.",

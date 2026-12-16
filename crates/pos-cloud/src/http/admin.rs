@@ -15,6 +15,7 @@ use crate::auth::admin::{AdminRole, AdminStatus, AdminStore};
 mod admins;
 mod api_keys;
 // `pub(super)`: the audit-view unit tests in `http.rs` reach the views and the staff redaction.
+mod access_review;
 pub(super) mod audit;
 mod auth;
 mod invites;
@@ -35,6 +36,7 @@ pub(crate) use security::{
 };
 pub(super) use sessions::{admin_list_sessions, admin_revoke_other_sessions, admin_revoke_session};
 // The handlers the console's OpenAPI document names.
+pub(crate) use access_review::__path_admin_access_review;
 pub(crate) use admins::{
     __path_admin_list_admins, __path_admin_set_admin_role, __path_admin_set_admin_status,
 };

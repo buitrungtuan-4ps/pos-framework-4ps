@@ -31,10 +31,10 @@ use pos_cloud_api::paged::ListOrPage;
 /// store (the [`AuditRecorder`] the write routes carry exposes only `record`, so the read carries the
 /// store itself), plus the admin and clock the session guard uses.
 #[derive(Clone)]
-struct AuditReadState<Au, A, C> {
-    audit: Au,
-    admin: A,
-    clock: C,
+pub(super) struct AuditReadState<Au, A, C> {
+    pub(super) audit: Au,
+    pub(super) admin: A,
+    pub(super) clock: C,
 }
 
 /// The default and maximum number of audit rows one read returns.
@@ -136,6 +136,11 @@ where
 {
     Router::new()
         .route("/admin/audit", get(admin_list_audit::<Au, A, C>))
+        // The access review (ADR-0285) reads the same roster and trail, and records its export.
+        .route(
+            "/admin/access-review",
+            get(super::access_review::admin_access_review::<Au, A, C>),
+        )
         .with_state(AuditReadState {
             audit,
             admin,

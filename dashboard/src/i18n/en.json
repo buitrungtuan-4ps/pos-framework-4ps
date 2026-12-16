@@ -58,6 +58,8 @@
   "activation.stale": "Someone else changed this device while you were editing. The list has been reloaded — please check and try again.",
   "activation.title": "Activation",
   "activity.description": "How many events each trading day carried at the chosen store, by kind, with the CSV. For an engineer checking that the POS Store Server sends its data; takings are in Reports.",
+  "admins.accessReview": "Export access review",
+  "admins.accessReviewHint": "A CSV of each admin's role, permissions and last sign-in. It holds names and emails: keep it under your records rule.",
   "activation.claimBox": "Claim a machine",
   "activation.claimTitle": "Claim a machine that shows a code",
   "activation.claimHint": "A machine installed from the one image for every store shows an eight-character code on its screen. Type it here and choose the device it becomes; the machine collects its credential by itself within a few seconds. A code lasts an hour and works once.",
