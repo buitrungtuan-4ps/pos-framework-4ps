@@ -20,8 +20,9 @@ async function fresh() {
   return { credentials, tls, held };
 }
 
-const trust = (mode: StoreTrust["mode"], https_port: number | null = 8443): StoreTrust => ({
+const trust = (mode: string, https_port: number | null = 8443): StoreTrust => ({
   mode,
+  root_pem: null,
   fingerprint: "3F2A 9C01 77B0 0D1E 5A6C 2B90 11FE 4C3D",
   fingerprint_sha256: "3F:2A",
   https_port,
@@ -48,7 +49,7 @@ describe("the decision", () => {
 
   it("moves when HTTPS answers, under OFFERED and REQUIRED alike", async () => {
     const { tls } = await fresh();
-    for (const mode of ["STORE_LAN_TLS_MODE_OFFERED", "STORE_LAN_TLS_MODE_REQUIRED"] as const) {
+    for (const mode of ["STORE_LAN_TLS_MODE_OFFERED", "STORE_LAN_TLS_MODE_REQUIRED"]) {
       expect(tls.decide({ ...onHttp, trust: trust(mode), httpsAnswers: true })).toEqual({
         kind: "move",
         origin: "https://192.168.1.20:8443",

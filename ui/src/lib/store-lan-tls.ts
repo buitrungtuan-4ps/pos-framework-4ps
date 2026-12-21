@@ -26,25 +26,15 @@
 // cost a manager and a fresh code per device, which decision 3 does not ask for.
 
 import { deviceToken, edgeBase, inShell, rememberPairing } from "../api/credentials";
+import type { EdgeUrlFor } from "../api/paths";
+import type { StorePairCa } from "../api/schemas";
 
-/** The three values of the `store_lan_tls` node, as the edge names them on the wire. */
-export type StoreLanTlsMode =
-  | "STORE_LAN_TLS_MODE_UNSPECIFIED"
-  | "STORE_LAN_TLS_MODE_OFF"
-  | "STORE_LAN_TLS_MODE_OFFERED"
-  | "STORE_LAN_TLS_MODE_REQUIRED";
+/** The CA route, typed against the edge's route map so a rename fails to compile. */
+const PAIR_CA = "/api/pair/ca" satisfies EdgeUrlFor<"GET">;
 
-/** What `GET /api/pair/ca?format=json` tells a device about its store's root and mode. */
-export interface StoreTrust {
-  mode: StoreLanTlsMode;
-  /** The root's short fingerprint (8 groups of 4 hex digits): what the person compares by eye with the
-   * POS Console's Devices screen. `null` until the store server holds the root. */
-  fingerprint: string | null;
-  /** The full SHA-256 of the root, colon-separated hex: for pinning and MDM, not for reading aloud. */
-  fingerprint_sha256: string | null;
-  /** The store server's HTTPS port, or `null` while there is no listener. */
-  https_port: number | null;
-}
+/** What `GET /api/pair/ca?format=json` says: the store's mode, its HTTPS port while the listener
+ * serves, and its root with the short fingerprint a person compares (the generated wire type). */
+export type StoreTrust = StorePairCa;
 
 /** What the till should do about HTTPS at this moment. */
 export type TrustDecision =
@@ -56,7 +46,7 @@ export type TrustDecision =
   | { kind: "trust"; origin: string; required: boolean };
 
 /** Whether a mode asks devices to move at all. An unknown or unspecified mode is `OFF`. */
-export function httpsWanted(mode: StoreLanTlsMode | undefined): boolean {
+export function httpsWanted(mode: string | undefined): boolean {
   return mode === "STORE_LAN_TLS_MODE_OFFERED" || mode === "STORE_LAN_TLS_MODE_REQUIRED";
 }
 
@@ -99,7 +89,7 @@ export function decide(facts: {
 /** Reads the store's trust facts. `null` for a store server older than the route (ADR-0281), or a failed read. */
 export async function readStoreTrust(): Promise<StoreTrust | null> {
   try {
-    const response = await fetch(`${edgeBase()}/api/pair/ca?format=json`, { cache: "no-store" });
+    const response = await fetch(`${edgeBase()}${PAIR_CA}?format=json`, { cache: "no-store" });
     if (!response.ok) {
       return null;
     }
@@ -109,6 +99,7 @@ export async function readStoreTrust(): Promise<StoreTrust | null> {
     }
     return {
       mode: body.mode,
+      root_pem: body.root_pem ?? null,
       fingerprint: body.fingerprint ?? null,
       fingerprint_sha256: body.fingerprint_sha256 ?? null,
       https_port: typeof body.https_port === "number" ? body.https_port : null,
@@ -193,5 +184,5 @@ export function takeHandover(location: Pick<Location, "protocol" | "hash" | "pat
 
 /** Where a device downloads the root: DER for Android's installer, or an Apple configuration profile. */
 export function rootDownloadUrl(format: "der" | "mobileconfig"): string {
-  return `/api/pair/ca?format=${format}`;
+  return `${PAIR_CA}?format=${format}`;
 }

@@ -35,7 +35,7 @@ import { readFileSync } from "node:fs";
 import { expect, test as base } from "@playwright/test";
 
 import { TASKS } from "../scripts/step-tasks.mjs";
-import { startEdge } from "./edge.mjs";
+import { freePort, startEdge } from "./edge.mjs";
 
 /**
  * A stub that forwards to the edge can still be running when its test's `finally` stops that edge:
@@ -1051,6 +1051,59 @@ test("trust this store: a device that trusts the root pairs over HTTPS, and a pa
   } finally {
     await edge.stop();
   }
+});
+
+// The same against the real store server: minimal-edge serves HTTPS beside HTTP under a throwaway
+// root when `POS_EDGE_DEMO_HTTPS_BIND` is set, with its node `OFFERED`. A browser context with
+// `ignoreHTTPSErrors` stands in for a device that installed the root; one without it, for a device
+// that has not. What is real here: the CA route's answer and fingerprint, the HTTP page's widened
+// `connect-src`, the HTTPS listener, the move, the token carried across, and the till selling over
+// `https://` and `wss://`.
+test("trust this store, against the store server: an untrusted till keeps HTTP, a trusting one moves with its pairing and sells over wss", async ({
+  browser,
+}) => {
+  const httpsPort = await freePort();
+  const edge = await startEdge(undefined, { POS_EDGE_DEMO_HTTPS_BIND: `127.0.0.1:${httpsPort}` });
+  const refused = [];
+  const watch = (page) =>
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) refused.push(message.text());
+    });
+  const untrusted = await browser.newContext();
+  try {
+    const page = await untrusted.newPage();
+    watch(page);
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect(page.locator("#pair-trust-fingerprint"), "the store server's own root, short form").toHaveText(
+      /^[0-9A-F]{4}( [0-9A-F]{4}){7}$/,
+    );
+    // OFFERED: a device that cannot trust the root yet still pairs and signs in over HTTP.
+    await page.locator("#pair-trust-managed").click();
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/signin$/);
+    const state = await untrusted.storageState();
+
+    // The same device once it trusts the root: it moves, keeps its pairing, and sells over HTTPS.
+    const trusting = await browser.newContext({ storageState: state, ignoreHTTPSErrors: true });
+    try {
+      const moved = await trusting.newPage();
+      watch(moved);
+      const sockets = [];
+      moved.on("websocket", (socket) => sockets.push(socket.url()));
+      await moved.goto(`${edge.baseURL}/signin`);
+      await moved.waitForURL((url) => url.protocol === "https:" && url.pathname === "/signin");
+      expect(new URL(moved.url()).hash, "the carried token leaves the address at once").toBe("");
+      await signIn(moved, edge);
+      expect(new URL(moved.url()).origin).toBe(`https://127.0.0.1:${httpsPort}`);
+      await expect.poll(() => sockets.some((url) => url.startsWith(`wss://127.0.0.1:${httpsPort}/`))).toBe(true);
+    } finally {
+      await trusting.close();
+    }
+  } finally {
+    await untrusted.close();
+    await edge.stop();
+  }
+  expect(refused, "connections the till's content security policy refused").toEqual([]);
 });
 
 // A store the console has not staffed yet: the device pairs, and every code it tries is refused as

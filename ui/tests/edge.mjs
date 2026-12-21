@@ -31,7 +31,7 @@ const BOOT_TIMEOUT_MS = 30_000;
 const ANSI = /\u001B\[[0-9;]*m/g;
 
 /** A port nothing is listening on, by binding one and letting go. */
-async function freePort() {
+export async function freePort() {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.on("error", reject);
