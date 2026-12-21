@@ -132,6 +132,7 @@ mod release_schedule;
 mod settings;
 mod settings_confirm;
 mod store_groups;
+pub(crate) mod store_lan;
 pub(crate) mod subjects;
 mod sync;
 pub mod well_known;
@@ -202,7 +203,8 @@ pub(crate) use devices::{
     __path_admin_set_terminal_receipt,
 };
 pub use devices::{
-    activation_router, claim_router, device_publish_router, device_revoke_router, device_router,
+    activation_router, claim_router, claim_router_issuing, device_publish_router,
+    device_revoke_router, device_router,
 };
 pub use einvoices::einvoices_router;
 pub use fees::fees_router;
@@ -260,6 +262,7 @@ pub use reason_codes::{config_reason_codes_router, reason_code_router};
 pub use reconcile::reconcile_router;
 pub use registry::registry_router;
 use setting_refusal::save_if_confirmed;
+pub use store_lan::store_lan_router;
 pub(crate) use sync::{
     __path_edge_config_sync, __path_edge_events_hello, __path_edge_heartbeat,
     __path_edge_publish_events,

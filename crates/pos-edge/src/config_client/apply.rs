@@ -23,6 +23,7 @@ use pos_proto::kiosk::PublishedKiosk;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
 use pos_proto::scan::PublishedScan;
+use pos_proto::store_lan::PublishedStoreLanTls;
 use pos_proto::tabs::PublishedTabs;
 use pos_proto::vendors::PublishedVendors;
 use pos_proto::weighing::PublishedWeighing;
@@ -503,6 +504,12 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
             }
         }
     }
+    // The `store_lan_tls` node (ADR-0281): whether HTTPS is served on the LAN. An unreadable node
+    // reads as absent, so it never turns HTTP off.
+    session.store_lan_tls = document
+        .get(PublishedStoreLanTls::NODE)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default();
     // The `tabs` node (ADR-0221): whether a tab may carry a label. A node of settings like `scan`.
     match document.get(PublishedTabs::NODE) {
         None => session.tabs = PublishedTabs::default(),

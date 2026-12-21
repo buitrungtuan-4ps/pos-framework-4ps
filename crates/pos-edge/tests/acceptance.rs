@@ -204,6 +204,8 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
     let config = pos_edge::EdgeConfig {
         // Port 0 is never bound here — `compose` does not touch the socket, which is the point.
         bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+        // Never bound: this store has no cloud, so no store-LAN certificate (ADR-0281).
+        https_bind: SocketAddr::from(([127, 0, 0, 1], 0)),
         store_id: store_id(),
         advertised_ip: None,
         // In-store, so no public origin: this box's devices are on its LAN (ADR-0111).
