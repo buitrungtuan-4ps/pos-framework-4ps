@@ -933,6 +933,126 @@ test("a spent pairing code says where the next one comes from", async ({ page, b
   }
 });
 
+// HTTPS on the store LAN (ADR-0281 decisions 3 and 5). minimal-edge's node is `OFF`, so these stub the
+// store server's half as the A7 contract publishes it: `GET /api/pair/ca?format=json` with a mode and
+// a port, the `connect-src` the HTTP page then carries, and the HTTPS port's `/healthz`, which
+// answers when the device trusts the root and fails the handshake when it does not.
+const HTTPS_PORT = 9443;
+const STUB_FINGERPRINT = "3F2A 9C01 77B0 0D1E 5A6C 2B90 11FE 4C3D";
+async function offerHttps(page, edge, mode, { trusted }) {
+  const httpsOrigin = `https://127.0.0.1:${HTTPS_PORT}`;
+  await page.route(
+    (url) => url.origin === edge.baseURL && url.pathname === "/api/pair/ca" && url.searchParams.get("format") === "json",
+    (route) =>
+      route.fulfill({
+        json: {
+          mode,
+          https_port: HTTPS_PORT,
+          root_pem: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+          fingerprint: STUB_FINGERPRINT,
+          fingerprint_sha256: "3F:2A",
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.origin === edge.baseURL,
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch();
+      const headers = { ...response.headers() };
+      const policy = headers["content-security-policy"];
+      if (policy !== undefined) {
+        headers["content-security-policy"] = `${policy} ${httpsOrigin} wss://127.0.0.1:${HTTPS_PORT}`;
+      }
+      await route.fulfill({ response, headers });
+    },
+  );
+  await page.route(`${httpsOrigin}/**`, (route) => {
+    if (!trusted) {
+      return route.abort("failed");
+    }
+    return route.request().resourceType() === "document"
+      ? route.fulfill({ contentType: "text/html", body: "<!doctype html><title>https</title>" })
+      : route.fulfill({ status: 200, body: "ok" });
+  });
+  return httpsOrigin;
+}
+
+test("trust this store: an untrusted device under OFFERED sees the step and may still pair over HTTP", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await offerHttps(page, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: false });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect(page.locator("#pair-trust-fingerprint"), "the person compares this with the Console").toHaveText(
+      STUB_FINGERPRINT,
+    );
+    await expect(page.locator("#pair-trust-android")).toHaveAttribute("href", "/api/pair/ca?format=der");
+    await expect(page.locator("#pair-trust-ios")).toHaveAttribute("href", "/api/pair/ca?format=mobileconfig");
+    await expect(page.locator("#pair-submit"), "the code waits until the trust step is passed").toHaveCount(0);
+
+    await page.locator("#pair-trust-check").click();
+    await expect(page.getByRole("alert"), "an untrusted root is said so, not passed over").toBeVisible();
+
+    // A managed device whose profile has not arrived: OFFERED keeps HTTP, so it pairs as before.
+    await page.locator("#pair-trust-managed").click();
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("trust this store: under REQUIRED an untrusted device has no way round the step", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await offerHttps(page, edge, "STORE_LAN_TLS_MODE_REQUIRED", { trusted: false });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await page.locator("#pair-trust-managed").click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.locator("#pair-submit")).toHaveCount(0);
+    await expect(page.locator("#pair-trust")).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("trust this store: a device that trusts the root pairs over HTTPS, and a paired till moves with its token", async ({
+  page,
+  browser,
+}) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    const token = await page.evaluate(() => localStorage.getItem("pos-edge.device-token"));
+    expect(token, "the till paired over HTTP while the store was OFF").not.toBeNull();
+
+    const httpsOrigin = await offerHttps(page, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: true });
+    // A paired till boots, finds HTTPS trusted, and moves there carrying its token once.
+    await page.goto(`${edge.baseURL}/signin`);
+    await page.waitForURL((url) => url.origin === httpsOrigin);
+    const moved = new URL(page.url());
+    expect(moved.pathname).toBe("/signin");
+    expect(decodeURIComponent(moved.hash)).toBe(`#handover=${token}`);
+
+    // An unpaired device that already trusts the root (an MDM profile) redeems its code on HTTPS.
+    const context = await browser.newContext();
+    const fresh = await context.newPage();
+    try {
+      await offerHttps(fresh, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: true });
+      await fresh.goto(`${edge.baseURL}/pair?code=123456`);
+      await fresh.waitForURL((url) => url.origin === httpsOrigin);
+      expect(new URL(fresh.url()).pathname + new URL(fresh.url()).search).toBe("/pair?code=123456");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A store the console has not staffed yet: the device pairs, and every code it tries is refused as
 // a wrong one, because there is nobody to sign in as. The screen says so before anyone types.
 test("a store nobody can sign in to says so on the sign-in screen", async ({ page }) => {
