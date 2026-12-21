@@ -28,6 +28,7 @@ mod monitor;
 mod sidecar;
 mod station;
 mod store_root;
+mod trust_step;
 mod vault;
 
 fn main() -> ExitCode {

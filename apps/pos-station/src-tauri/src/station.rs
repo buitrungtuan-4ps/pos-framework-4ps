@@ -47,7 +47,11 @@ use crate::health::{EdgeReading, Notice, PairingReading, Snapshot};
 use crate::i18n::{self, Key, Lang};
 use crate::monitor::{Monitor, Target};
 use crate::sidecar::{self, AgentStatus, Launch, Supervisor};
-use crate::store_root::{self, PinnedRoot, RootError, StoreTrust};
+use crate::store_root::{self, PinnedRoot};
+use crate::trust_step::{
+    NO_TRUST_STEP, NOTICE_ROOT_MISMATCH, PendingTrust, TRUST_REFUSED, TRUST_REQUIRED, TrustOffer,
+    pinned_root, trust_step_for,
+};
 use crate::{init_script, kiosk, vault};
 
 /// The window labels. The capability file grants commands to `connect` and `status` only.
@@ -90,80 +94,6 @@ pub(crate) fn decide_mode(local_edge_answers: bool, paired_with: Option<&EdgeOri
 
 /// What the connect page says above the form, as a key into `ui/i18n.js`.
 pub(crate) const NOTICE_PAIRING_LOST: &str = "connect.notice.pairing_lost";
-
-/// The store's root hashed to something other than what the store server said (ADR-0281): someone
-/// may be between this computer and the store server. Nothing is trusted, and nothing opens.
-pub(crate) const NOTICE_ROOT_MISMATCH: &str = "connect.error.root_mismatch";
-
-/// The trust step, waiting on the person (ADR-0281 decision 3): the HTTP pairing it came from, the
-/// root this device hashed, and the HTTPS origin it leads to.
-#[derive(Clone)]
-pub(crate) struct PendingTrust {
-    http_origin: EdgeOrigin,
-    https_origin: EdgeOrigin,
-    token: String,
-    saved: bool,
-    root: PinnedRoot,
-    required: bool,
-}
-
-impl core::fmt::Debug for PendingTrust {
-    /// Redacts the token.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("PendingTrust")
-            .field("http_origin", &self.http_origin)
-            .field("https_origin", &self.https_origin)
-            .field("token", &"<redacted>")
-            .field("required", &self.required)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What the connect page shows for the trust step: the fingerprint this device computed, and
-/// whether the store still accepts HTTP.
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct TrustOffer {
-    fingerprint: String,
-    required: bool,
-}
-
-/// The trust step for a device paired over HTTP with `origin`, or `None` when its store does not
-/// ask for HTTPS (`OFF`, no listener yet, or a store server older than the route). Blocking.
-///
-/// # Errors
-///
-/// [`RootError`] when the store server's root is not a certificate or does not hash to what it
-/// claimed: the caller refuses, and trusts nothing.
-pub(crate) fn trust_step_for(
-    origin: &EdgeOrigin,
-    token: &str,
-    saved: bool,
-) -> Result<Option<PendingTrust>, RootError> {
-    // Loopback is the store PC's own edge: nothing crosses the LAN, and the store server's
-    // certificate names its LAN addresses, not 127.0.0.1.
-    if origin.is_secure() || origin.is_loopback() {
-        return Ok(None);
-    }
-    let trust: StoreTrust = EdgeClient::new().store_trust(origin);
-    let Some(port) = trust.https_port.filter(|_| trust.wants_https()) else {
-        return Ok(None);
-    };
-    let root = PinnedRoot::from_trust(&trust)?;
-    let https_origin = store_root::https_origin(origin, port);
-    // Already trusted and pinned, and the store still takes HTTP: a Linux machine whose webview
-    // waits for the system store (`settle_trust`). Not asked again at every start.
-    if !trust.required() && pinned_root(&https_origin).as_ref() == Some(&root) {
-        return Ok(None);
-    }
-    Ok(Some(PendingTrust {
-        http_origin: origin.clone(),
-        https_origin,
-        token: token.to_owned(),
-        saved,
-        root,
-        required: trust.required(),
-    }))
-}
 
 /// Holds the trust step for the connect page and says what it shows.
 pub(crate) fn offer_trust(app: &AppHandle, pending: PendingTrust) -> TrustOffer {
@@ -250,13 +180,6 @@ pub(crate) fn settle_trust(app: &AppHandle, accept: bool) -> Result<(), &'static
     }
     Ok(())
 }
-
-/// `settle_trust` found no step waiting.
-pub(crate) const NO_TRUST_STEP: &str = "error.unexpected";
-/// "Not now" on a store that accepts nothing but HTTPS.
-pub(crate) const TRUST_REQUIRED: &str = "connect.trust.required";
-/// The user store refused the root, or the person said no to Windows' confirmation.
-pub(crate) const TRUST_REFUSED: &str = "connect.error.trust_refused";
 
 struct Paths {
     settings: PathBuf,
@@ -764,25 +687,6 @@ fn pairing_lost(app: &AppHandle) {
     close(app, TILL);
     close(app, PAIRING);
     open_connect(app);
-}
-
-/// The root pinned for `origin` in the credential store, when it is an HTTPS origin and one is.
-fn pinned_root(origin: &EdgeOrigin) -> Option<PinnedRoot> {
-    if !origin.is_secure() {
-        return None;
-    }
-    match vault::load_root(&origin.to_string()) {
-        Ok(Some(pem)) => PinnedRoot::from_pem(&pem)
-            .inspect_err(|error| {
-                log::error!("the pinned root for {origin} is unreadable: {error:?}");
-            })
-            .ok(),
-        Ok(None) => None,
-        Err(error) => {
-            log::error!("{error}");
-            None
-        }
-    }
 }
 
 /// A successful pairing from the connect page: remember it, open the till, start the agent.

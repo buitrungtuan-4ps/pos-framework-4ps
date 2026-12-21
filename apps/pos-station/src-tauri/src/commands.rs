@@ -19,7 +19,8 @@ use tauri::{AppHandle, Webview};
 use crate::address::{self, AddressError, PairingCode};
 use crate::edge::{EdgeClient, PairRefusal};
 use crate::i18n::Lang;
-use crate::station::{self, ConnectContext, StatusView, TrustOffer};
+use crate::station::{self, ConnectContext, StatusView};
+use crate::trust_step::{self, TrustOffer};
 use crate::vault;
 
 /// A refusal the page shows: a key into `ui/i18n.js` and, for a rate limit, when to retry.
@@ -56,9 +57,9 @@ const REFUSAL_KEYS: &[&str] = &[
     UNAVAILABLE,
     UNREACHABLE,
     UNEXPECTED,
-    station::NOTICE_ROOT_MISMATCH,
-    station::TRUST_REQUIRED,
-    station::TRUST_REFUSED,
+    trust_step::NOTICE_ROOT_MISMATCH,
+    trust_step::TRUST_REQUIRED,
+    trust_step::TRUST_REFUSED,
 ];
 
 const NOT_ALLOWED: &str = "error.not_allowed";
@@ -168,12 +169,12 @@ pub(crate) async fn pair(
                 false
             }
         };
-        let step = station::trust_step_for(&origin, &token, saved).map_err(|error| {
+        let step = trust_step::trust_step_for(&origin, &token, saved).map_err(|error| {
             log::error!("the store-LAN root from {origin} did not check out: {error:?}");
             if let Err(error) = vault::forget(&origin.to_string()) {
                 log::warn!("{error}");
             }
-            Refusal::key(station::NOTICE_ROOT_MISMATCH)
+            Refusal::key(trust_step::NOTICE_ROOT_MISMATCH)
         })?;
         Ok::<_, Refusal>(((origin, step), token, saved))
     })
