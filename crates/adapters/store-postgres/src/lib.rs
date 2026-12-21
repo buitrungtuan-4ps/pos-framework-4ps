@@ -66,6 +66,7 @@ mod scheduling;
 mod settings;
 mod store;
 mod store_groups;
+mod store_lan_ca;
 mod subjects;
 mod task_health;
 mod tax_rates;
@@ -132,6 +133,7 @@ pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, Schedul
 pub use settings::{PostgresSettings, SettingSlot};
 pub use store::{PostgresStore, RowUpdate};
 pub use store_groups::{BatchResultRow, ConfigBatchRow, PostgresStoreGroups, StoreGroupRow};
+pub use store_lan_ca::{PostgresStoreLanCa, StoreLanIntermediateRow, StoreLanRootRow};
 pub use subjects::{PostgresSubjects, StoreSubjectRow, SubjectRow};
 pub use task_health::{PostgresTaskHealth, TaskHealthRow};
 pub use tax_rates::{PostgresTaxRates, TaxRateRow};

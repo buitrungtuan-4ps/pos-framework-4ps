@@ -30,6 +30,7 @@ mod einvoice_nodes;
 mod kitchen_nodes;
 mod nodes;
 mod recipient_nodes;
+mod store_lan_nodes;
 mod wording_nodes;
 
 /// The settings on the `order_channels` node (ADR-0260), in the register's order.
@@ -537,6 +538,7 @@ pub fn register() -> Vec<Setting> {
         correction_nodes::correction_settings(),
         nodes::package_settings(),
         wording_nodes::wording_settings(),
+        store_lan_nodes::store_lan_settings(),
     ]
     .into_iter()
     .flatten()

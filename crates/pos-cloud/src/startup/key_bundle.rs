@@ -3,8 +3,10 @@
 //! ([ADR-0280](../../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
 //! rule 2).
 //!
-//! `bundle --out <file.pkb> <file>...` seals the named secret files (run from the host's `secrets/`
-//! directory, so the names are relative) under a new recovery passphrase, writes the bundle and a
+//! `bundle --out <file.pkb> [--store-lan-root] <file>...` seals the named secret files (run from the
+//! host's `secrets/` directory, so the names are relative), and with `--store-lan-root` the
+//! deployment's store-LAN root and its private key, read from the database and opened with the
+//! environment key (ADR-0281, key K21), under a new recovery passphrase, writes the bundle and a
 //! recovery sheet beside it, and shows the passphrase **once** on the terminal. The sheet lists the
 //! files and the keys' fingerprints, never a value and never the passphrase: the deployer writes the
 //! passphrase on it by hand, or keeps it in their password manager.
@@ -25,23 +27,32 @@ use pos_cloud::keys::inventory;
 use pos_proto::determinism::ClockSource as _;
 use sha2::{Digest as _, Sha256};
 
-const USAGE: &str = "usage: pos-cloud keys bundle --out <file.pkb> <secret file>...\n\
+/// The flag that adds the store-LAN root to a bundle.
+pub(crate) const STORE_LAN_ROOT_FLAG: &str = "--store-lan-root";
+
+const USAGE: &str = "usage: pos-cloud keys bundle --out <file.pkb> [--store-lan-root] <secret file>...\n\
        pos-cloud keys bundle-open <file.pkb> --to <directory>";
 
-/// `pos-cloud keys bundle --out <file.pkb> <file>...`.
-pub(crate) fn write(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+/// `pos-cloud keys bundle --out <file.pkb> [--store-lan-root] <file>...`, with `extra` the files
+/// read from elsewhere than the directory (the store-LAN root).
+pub(crate) fn write(
+    args: &[String],
+    extra: Vec<BundleFile>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut out_path = None;
     let mut names = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if arg == "--out" {
             out_path = rest.next().map(PathBuf::from);
+        } else if arg == STORE_LAN_ROOT_FLAG {
+            // Read by the caller, which hands the files over in `extra`.
         } else {
             names.push(arg.clone());
         }
     }
     let out_path = out_path.ok_or(USAGE)?;
-    if names.is_empty() {
+    if names.is_empty() && extra.is_empty() {
         return Err(USAGE.into());
     }
     if out_path.exists() {
@@ -59,6 +70,7 @@ pub(crate) fn write(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             contents,
         });
     }
+    files.extend(extra);
     let created_time = SystemClock.now().as_milliseconds_since_epoch();
     let sealed_bundle = Bundle {
         created_time,
