@@ -28,6 +28,15 @@ export const KEPT_IN_LABEL: Record<KeyView["kept_in"], MessageKey> = {
     KEY_KEPT_IN_SINGLE_USE: "keys.keptIn.singleUse",
 };
 
+/**
+ * What a key's row adds beyond its command, by register number. K21, the store-LAN root
+ * (ADR-0281 decision 7), has no rotation command yet: rotating it means a second root trusted beside
+ * the first until every device has the new one, which is a follow-up.
+ */
+export const ROTATION_NOTE: Partial<Record<string, MessageKey>> = {
+    K21: "keys.rotation.storeLanRoot",
+};
+
 /** "Every N days" or "When needed", for a key's rotation period. */
 export function rotationLabel(days: number | null): string {
     return days === null
@@ -82,6 +91,13 @@ export function Keys() {
                             <code class="text-xs text-ink-muted">
                                 {command()}
                             </code>
+                        )}
+                    </Show>
+                    <Show when={ROTATION_NOTE[row.register_id]}>
+                        {(note) => (
+                            <span class="text-xs text-ink-muted">
+                                {t(note())}
+                            </span>
                         )}
                     </Show>
                 </div>
