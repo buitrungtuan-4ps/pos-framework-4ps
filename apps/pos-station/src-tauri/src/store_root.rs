@@ -251,10 +251,22 @@ mod tests {
     use super::{PinnedRoot, RootError, StoreTrust, UserStore};
 
     /// A self-signed P-256 certificate made for this test only (`openssl req -x509 -newkey ec
-    /// -pkeyopt ec_paramgen_curve:P-256 -subj /CN=test-root -days 1`). Its key was discarded.
-    const ROOT_PEM: &str = include_str!("../tests/fixtures/test-root.pem");
+    /// -pkeyopt ec_paramgen_curve:P-256 -subj /CN=pos-station-test-root -days 1`). A certificate is
+    /// public; its key was discarded. Inline because the repository ignores `*.pem` files.
+    const ROOT_PEM: &str = "\
+-----BEGIN CERTIFICATE-----
+MIIBlTCCATugAwIBAgIUUDIffujcHxxaQXfBfbIpY1T4it0wCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVcG9zLXN0YXRpb24tdGVzdC1yb290MB4XDTI2MTIyMTA3NDIy
+N1oXDTI2MTIyMjA3NDIyN1owIDEeMBwGA1UEAwwVcG9zLXN0YXRpb24tdGVzdC1y
+b290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElOwdARL9NWBEsHkkLDmJe7Ji
+mt1Bc1iH/tRml4PO0xAKg0W01mQXHS420YsAGHvJRsgqvUU3COCAG1pt38R8Z6NT
+MFEwHQYDVR0OBBYEFD5crmKGrrCyPYuIammWP9UCXA1fMB8GA1UdIwQYMBaAFD5c
+rmKGrrCyPYuIammWP9UCXA1fMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwID
+SAAwRQIhAO+3+5ULZQaFd0vEYiixgUUlHpIfp9UV4coN/qfxdFauAiB5nm+RIElP
+qP+YzNFS9xEsIXAxnlcifR9ThnrKLYBtWw==
+-----END CERTIFICATE-----\n";
     /// Its SHA-256, from `openssl x509 -outform der | sha256sum`.
-    const ROOT_SHA256: &str = include_str!("../tests/fixtures/test-root.sha256");
+    const ROOT_SHA256: &str = "e06be575833125de2bd56a1c9f5e81b1e56a5d0621f52dcb24f6f56ce4f03ce4";
 
     fn offered(pem: Option<&str>, claimed: Option<&str>) -> StoreTrust {
         StoreTrust {
