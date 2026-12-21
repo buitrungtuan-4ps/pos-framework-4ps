@@ -39374,7 +39374,7 @@
           "http_device_count": {
             "type": "integer",
             "format": "int32",
-            "description": "How many of the store's devices last connected over HTTP. `0` until the store reports it.",
+            "description": "How many of the store's paired devices last connected over HTTP, within the last day, as its\nheartbeat reports. `0` until the store reports it.",
             "minimum": 0
           },
           "https_device_count": {

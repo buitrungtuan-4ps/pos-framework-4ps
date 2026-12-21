@@ -72,6 +72,7 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/orders/{id}/weigh` | `weigh_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
 | GET | `/api/package` | `package_standing` | `till_session` | — | [`crates/pos-edge/src/http/package.rs`](../../crates/pos-edge/src/http/package.rs) |
 | POST | `/api/pair` | `pair` | public: a pairing code a manager minted, spent once (ADR-0030) | — | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
+| GET | `/api/pair/ca` | `pair_ca` | public: nothing: a root certificate is public, and a device reads it before it is paired (ADR-0281) | — | [`crates/pos-edge/src/http/pair_ca.rs`](../../crates/pos-edge/src/http/pair_ca.rs) |
 | POST | `/api/pair/codes` | `mint_pairing_code` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
 | GET | `/api/pair/devices` | `paired_devices` | `till_session` | — | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
 | POST | `/api/pair/revoke` | `revoke_paired_device` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |

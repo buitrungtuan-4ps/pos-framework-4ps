@@ -5,8 +5,8 @@
 //! ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)):
 //!
 //! - `GET /admin/store-lan-tls`: the deployment's root fingerprint, and for each of a tenant's stores
-//!   its `store_lan_tls` mode, its intermediate's expiry and how many devices still use HTTP, for
-//!   the POS Console (decisions 3 and 5).
+//!   its `store_lan_tls` mode, its intermediate's expiry and how many devices its heartbeat says
+//!   use HTTP and HTTPS, for the POS Console (decisions 3 and 5).
 //! - `POST /sync/stores/{store_id}/store-lan-intermediate`: a store server asks for a new
 //!   intermediate for its public key, which it does when 60 days remain or when it has none
 //!   (decision 2). Only the store's own device credential may ask.
@@ -15,6 +15,7 @@
 //! environment key) answers the console with no root, and a store's request with `503`: the store
 //! keeps serving HTTP.
 
+use core::future::Future;
 use std::sync::Arc;
 
 use axum::Router;
@@ -43,11 +44,34 @@ use crate::store_groups::StoreGroupStore;
 use crate::store_lan_ca::authority::{StoreLanCa, fingerprint_sha256};
 use crate::store_lan_ca::fingerprint;
 use pos_cloud_config::route::TenantLayout;
+use store_postgres::StoreLanDeviceRow;
+
+/// Where the console's store list reads how many devices each store's heartbeat said use HTTP
+/// and HTTPS (ADR-0281 decision 5, migration 0113).
+pub trait StoreLanDevices: Send + Sync {
+    /// The counts of every store of the tenant that has reported them.
+    fn store_lan_devices(
+        &self,
+        tenant_id: TenantId,
+    ) -> impl Future<Output = Result<Vec<StoreLanDeviceRow>, String>> + Send;
+}
+
+impl StoreLanDevices for store_postgres::PostgresConfigTrees {
+    async fn store_lan_devices(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<StoreLanDeviceRow>, String> {
+        Self::store_lan_devices(self, tenant_id)
+            .await
+            .map_err(|error| error.to_string())
+    }
+}
 
 /// The routes' state: the CA when the cloud has one, and what the guards and the store list read.
 #[derive(Clone)]
-pub(crate) struct StoreLanState<K, St, Rg, Grp, A, C> {
+pub(crate) struct StoreLanState<K, St, Rg, Grp, A, C, D> {
     ca: Option<Arc<dyn StoreLanCa>>,
+    devices: D,
     api_keys: K,
     settings: St,
     registry: Rg,
@@ -58,8 +82,8 @@ pub(crate) struct StoreLanState<K, St, Rg, Grp, A, C> {
 
 /// `GET /admin/store-lan-tls` and `POST /sync/stores/{store_id}/store-lan-intermediate`, over `ca`
 /// (`None` for a cloud with no environment key).
-pub fn store_lan_router<K, St, Rg, Grp, A, C>(
-    ca: Option<Arc<dyn StoreLanCa>>,
+pub fn store_lan_router<K, St, Rg, Grp, A, C, D>(
+    (ca, devices): (Option<Arc<dyn StoreLanCa>>, D),
     api_keys: K,
     settings: St,
     registry: Rg,
@@ -74,18 +98,20 @@ where
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
+    D: StoreLanDevices + Clone + 'static,
 {
     Router::new()
         .route(
             "/admin/store-lan-tls",
-            get(admin_store_lan_tls::<K, St, Rg, Grp, A, C>),
+            get(admin_store_lan_tls::<K, St, Rg, Grp, A, C, D>),
         )
         .route(
             "/sync/stores/{store_id}/store-lan-intermediate",
-            post(renew_store_lan_intermediate::<K, St, Rg, Grp, A, C>),
+            post(renew_store_lan_intermediate::<K, St, Rg, Grp, A, C, D>),
         )
         .with_state(StoreLanState {
             ca,
+            devices,
             api_keys,
             settings,
             registry,
@@ -129,7 +155,8 @@ pub(crate) struct StoreLanTlsStoreView {
     /// has none.
     #[schema(required = true)]
     intermediate_expiry_time: Option<i64>,
-    /// How many of the store's devices last connected over HTTP. `0` until the store reports it.
+    /// How many of the store's paired devices last connected over HTTP, within the last day, as its
+    /// heartbeat reports. `0` until the store reports it.
     http_device_count: u32,
     /// How many of the store's devices last connected over HTTPS. `0` until the store reports it.
     https_device_count: u32,
@@ -177,8 +204,8 @@ fn ca_unavailable() -> Response {
     tag = "devices",
 )]
 /// `GET /admin/store-lan-tls`: the root's fingerprint and each store's HTTPS standing.
-pub(crate) async fn admin_store_lan_tls<K, St, Rg, Grp, A, C>(
-    State(state): State<StoreLanState<K, St, Rg, Grp, A, C>>,
+pub(crate) async fn admin_store_lan_tls<K, St, Rg, Grp, A, C, D>(
+    State(state): State<StoreLanState<K, St, Rg, Grp, A, C, D>>,
     headers: HeaderMap,
     Query(query): Query<StoreLanQuery>,
 ) -> Response
@@ -189,6 +216,7 @@ where
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
+    D: StoreLanDevices + Clone + 'static,
 {
     if let Err(denied) = require_permission(
         &state.admin,
@@ -228,6 +256,13 @@ where
             }
         },
     };
+    let devices = match state.devices.store_lan_devices(tenant_id).await {
+        Ok(devices) => devices,
+        Err(error) => {
+            tracing::warn!(%error, "the store-LAN device counts could not be read");
+            return api_error(ErrorStatus::Unavailable, "the fleet store is unavailable");
+        }
+    };
     let stores = layout
         .stores
         .iter()
@@ -238,6 +273,8 @@ where
                     mode_for(&values, &placement)
                 });
             let store_id = store.store_id.to_string();
+            let reported = devices.iter().find(|row| row.store_id == store_id);
+            let count = |value: i32| u32::try_from(value).unwrap_or(0);
             StoreLanTlsStoreView {
                 intermediate_expiry_time: intermediates
                     .iter()
@@ -245,9 +282,9 @@ where
                     .map(|row| row.not_after_ms),
                 store_id,
                 mode: mode.as_wire(),
-                http_device_count: 0,
-                https_device_count: 0,
-                device_counts_reported_time: None,
+                http_device_count: reported.map_or(0, |row| count(row.http)),
+                https_device_count: reported.map_or(0, |row| count(row.https)),
+                device_counts_reported_time: reported.map(|row| row.reported_at_ms),
             }
         })
         .collect();
@@ -315,8 +352,8 @@ pub(crate) struct RenewIntermediateRequest {
     tag = "store sync",
 )]
 /// `POST /sync/stores/{store_id}/store-lan-intermediate`: a store server's new intermediate.
-pub(crate) async fn renew_store_lan_intermediate<K, St, Rg, Grp, A, C>(
-    State(state): State<StoreLanState<K, St, Rg, Grp, A, C>>,
+pub(crate) async fn renew_store_lan_intermediate<K, St, Rg, Grp, A, C, D>(
+    State(state): State<StoreLanState<K, St, Rg, Grp, A, C, D>>,
     headers: HeaderMap,
     Path(store_id): Path<String>,
     Json(request): Json<RenewIntermediateRequest>,
@@ -328,6 +365,7 @@ where
     Grp: Clone + Send + Sync + 'static,
     A: Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
+    D: Clone + Send + Sync + 'static,
 {
     let grant = match authenticate(&state.api_keys, &state.clock, &headers).await {
         Ok(grant) => grant,

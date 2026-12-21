@@ -31,7 +31,7 @@ const BOOT_TIMEOUT_MS = 30_000;
 const ANSI = /\u001B\[[0-9;]*m/g;
 
 /** A port nothing is listening on, by binding one and letting go. */
-async function freePort() {
+export async function freePort() {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.on("error", reject);
@@ -45,7 +45,9 @@ async function freePort() {
 /**
  * Starts an edge and waits until it has printed its pairing URL.
  *
- * Resolves to `{ baseURL, pairingCode, staffCode, staffPin, log(), stop() }`. Every field but
+ * Resolves to `{ baseURL, httpURL, httpsURL, pairingCode, staffCode, staffPin, log(), stop() }`.
+ * `httpsURL` is set when the store serves HTTPS (`POS_EDGE_DEMO_HTTPS_BIND` in `extraEnv`, or
+ * `POS_EDGE_TLS=1`), and with `POS_EDGE_TLS=1` it is also `baseURL`. Every field but
  * `baseURL` comes out of the process's own output, so nothing here can disagree with the binary;
  * `log()` is that output so far, for a test that checks what the edge never logs. The
  * `"unstaffed"` store has no badge, so its `staffCode` and `staffPin` are `undefined`.
@@ -58,6 +60,11 @@ export async function startEdge(profile, extraEnv = {}) {
   }
   const port = await freePort();
   const baseURL = `http://127.0.0.1:${port}`;
+  // `POS_EDGE_TLS=1` runs every test over HTTPS (ADR-0281 decision 6): the demonstration store
+  // serves its throwaway root's leaf on a second port, and `baseURL` below is that port.
+  if (process.env["POS_EDGE_TLS"] === "1" && extraEnv.POS_EDGE_DEMO_HTTPS_BIND === undefined) {
+    extraEnv = { ...extraEnv, POS_EDGE_DEMO_HTTPS_BIND: `127.0.0.1:${await freePort()}` };
+  }
   const child = spawn(BINARY, {
     env: {
       ...process.env,
@@ -103,9 +110,15 @@ export async function startEdge(profile, extraEnv = {}) {
     const manager = /approve with code (\S+) and PIN (\S+)/.exec(output);
     // The unstaffed store prints no badge, because it has none to print.
     const unstaffed = /publishes no staff/.test(output);
-    if (pairing !== null && (staff !== null || unstaffed) && (!["approvals", "custom-data"].includes(profile) || manager !== null)) {
+    // With `POS_EDGE_DEMO_HTTPS_BIND`, the demonstration store also serves HTTPS under a throwaway
+    // root (ADR-0281), and says the port once it is open.
+    const https = /serving HTTPS on the store LAN.*?port=(\d+)/.exec(output);
+    const wantsHttps = extraEnv.POS_EDGE_DEMO_HTTPS_BIND !== undefined;
+    if (pairing !== null && (staff !== null || unstaffed) && (!["approvals", "custom-data"].includes(profile) || manager !== null) && (!wantsHttps || https !== null)) {
       return {
-        baseURL,
+        baseURL: https === null || process.env["POS_EDGE_TLS"] !== "1" ? baseURL : `https://127.0.0.1:${https[1]}`,
+        httpURL: baseURL,
+        httpsURL: https === null ? undefined : `https://127.0.0.1:${https[1]}`,
         pairingCode: pairing[1],
         staffCode: staff?.[1],
         staffPin: staff?.[2],

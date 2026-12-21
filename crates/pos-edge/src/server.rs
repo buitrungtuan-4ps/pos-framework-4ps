@@ -1025,22 +1025,8 @@ where
         https_plan = https_bits.demo_plan();
     }
 
-    // Every route this binary serves now exists, so the stamp can reach all of them (ADR-0111,
-    // ADR-0123). Here rather than inside the cloud branch above, because a LAN-only box merges no
-    // activation router and would otherwise be the one deployment that answers without a version.
-    // This is the last thing done to the application: a route merged below this line has no release
-    // and no lease standing on its answers.
-    // Compressed inside the stamp, so the stamp's headers ride a compressed answer unchanged
-    // (ADR-0138). A client that did not ask for gzip is served exactly what it was before.
-    let app = crate::http::compress(https.with_routes(app));
-    let app = crate::http::stamp_version(app, standing);
-    // Outermost of all, and after the stamp for the reason the stamp is after everything else: a
-    // request the deadline cut off still gets an answer, and that answer should still say what this
-    // box is running. A layer added below this line would sit inside the deadline rather than
-    // covering it (see [`crate::http::time_out`]).
-    let app = crate::http::time_out(app);
-    // The store-LAN HTTPS port beside this one (ADR-0281), and this port's answer once it is open.
-    let app = https.serve(app, https_plan, mode_of(&config_edge), shutdown_rx);
+    let app = finished(https.with_routes(app), standing);
+    let app = https.serve(&app, https_plan, mode_of(&config_edge), shutdown_rx);
 
     Ok(Composed {
         app,
@@ -1050,6 +1036,24 @@ where
         publisher,
         farewell,
     })
+}
+
+/// The last layers on the application, once every route it serves exists.
+fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding>) -> axum::Router {
+    // Every route this binary serves now exists, so the stamp can reach all of them (ADR-0111,
+    // ADR-0123). Here rather than in the cloud branch of [`compose`], because a LAN-only box merges no
+    // activation router and would otherwise be the one deployment that answers without a version.
+    // This is the last thing done to the application: a route merged below this line has no release
+    // and no lease standing on its answers.
+    // Compressed inside the stamp, so the stamp's headers ride a compressed answer unchanged
+    // (ADR-0138). A client that did not ask for gzip is served exactly what it was before.
+    let app = crate::http::compress(app);
+    let app = crate::http::stamp_version(app, standing);
+    // Outermost of all, and after the stamp for the reason the stamp is after everything else: a
+    // request the deadline cut off still gets an answer, and that answer should still say what this
+    // box is running. A layer added below this line would sit inside the deadline rather than
+    // covering it (see [`crate::http::time_out`]).
+    crate::http::time_out(app)
 }
 
 /// The store's `store_lan_tls` mode as its published node says it.

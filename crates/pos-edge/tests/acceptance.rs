@@ -204,7 +204,6 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
     let config = pos_edge::EdgeConfig {
         // Port 0 is never bound here — `compose` does not touch the socket, which is the point.
         bind: SocketAddr::from(([127, 0, 0, 1], 0)),
-        // Never bound: this store has no cloud, so no store-LAN certificate (ADR-0281).
         https_bind: SocketAddr::from(([127, 0, 0, 1], 0)),
         store_id: store_id(),
         advertised_ip: None,
@@ -217,8 +216,7 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
         nats: None,
         // Not set, as on a store whose window is the console's to publish (ADR-0160 decision 6).
         sign_in_idle_timeout_minutes: None,
-        // No fonts: this suite exercises the domain, and printing is an effect it does not compose.
-        // A store that does load them still prints ASCII the same way (ADR-0102).
+        // No fonts: printing is an effect this suite does not compose (ADR-0102).
         font_directories: Vec::new(),
         // Not set, as on a store whose size is the console's to publish (ADR-0160 decision 6).
         font_size_dots: None,
