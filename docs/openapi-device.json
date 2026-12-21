@@ -3010,6 +3010,17 @@
               "$ref": "#/components/schemas/PrintAgentStanding"
             },
             "description": "One standing per bound print agent ([ADR-0112](../../../docs/adr/0112-print-agents.md)), or\n`None` when the store said nothing about them — an older edge, or one whose record could not\nbe read.\n\nThe distinction between absent and empty is load-bearing and is why this is not a bare\n`Vec`. Absent leaves whatever the cloud last knew alone. Empty says *this store has no bound\nagent*, which a manager releasing the last terminal produces and which must replace the\nstored list — a console still showing an agent nobody is bound to is the stale answer this\nfield exists to prevent."
+          },
+          "store_lan_devices": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoreLanBeat",
+                "description": "How many paired devices last used HTTP and HTTPS\n([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)),\nor `None` when the store said nothing about them, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3473,6 +3484,28 @@
         "type": "string",
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StoreLanBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the store LAN\n([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)\ndecision 5): how many paired devices last used HTTP, and HTTPS. Counts only, never a device.",
+        "required": [
+          "http",
+          "https"
+        ],
+        "properties": {
+          "http": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached the store server over HTTP.",
+            "minimum": 0
+          },
+          "https": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached it over HTTPS.",
+            "minimum": 0
+          }
+        }
       },
       "StoreLanGrant": {
         "type": "object",

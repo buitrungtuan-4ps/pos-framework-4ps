@@ -571,6 +571,32 @@ days remain. A failure at any step is logged and changes nothing: the store serv
 before. A wiped vault means a new key; the store server sees that `store-lan.json` was issued for
 another key and asks again.
 
+**Serving HTTPS.** Once the store's `store_lan_tls` mode is `OFFERED` or `REQUIRED` (set in POS
+Console, see the deploy runbook) and the store server holds a certificate, it opens its HTTPS port:
+`https_bind` in `config.toml`, by default every interface on port 8443. It serves TLS 1.3 only, with
+session resumption, so each device pays the full handshake once per connection. It logs
+`serving HTTPS on the store LAN` with the port, and `minted this store server's HTTPS certificate`
+with the names the leaf carries. It checks the mode every five seconds, and closes the port when
+the mode goes back to `OFF`.
+
+- **`OFFERED`**: HTTP serves everything as before. A device that trusts the root moves to HTTPS.
+- **`REQUIRED`**, while the HTTPS port is open: HTTP serves only `/healthz`, `POST /api/pair`,
+  `GET /api/pair/ca`, the activation routes and the till's own files. Every other request gets a
+  `308` to HTTPS, with the reason `STORE_LAN_HTTPS_REQUIRED`.
+- **`GET /api/pair/ca`** is always on HTTP, in every mode, and needs no token. It returns the root
+  (PEM, `?format=der`, `?format=mobileconfig` for iOS), or `?format=json` with the mode, the HTTPS
+  port and the fingerprint a person compares with the console's Devices screen.
+- **Device counts.** Every heartbeat reports how many paired devices last used HTTP and HTTPS in
+  the last day, so the console shows how many a move to `REQUIRED` would leave behind.
+
+Open 8443/tcp to the store's devices in the machine's firewall, as for 8787. HTTPS names only the
+machine's private addresses and `<host>.local`: a device must dial one of those, never `localhost`
+or `127.0.0.1`.
+
+For a demonstration or the `perf-gate`, `minimal-edge` serves HTTPS on loopback under a throwaway
+root when `POS_EDGE_DEMO_HTTPS_BIND=127.0.0.1:<port>` is set. That root permits loopback; no real
+store's does.
+
 ### `sign_in_idle_timeout_minutes` is deprecated
 
 How long a signed-in till may sit unused before it asks for a PIN again is a setting of the store's

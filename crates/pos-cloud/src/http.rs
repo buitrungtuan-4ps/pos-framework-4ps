@@ -262,7 +262,7 @@ pub use reason_codes::{config_reason_codes_router, reason_code_router};
 pub use reconcile::reconcile_router;
 pub use registry::registry_router;
 use setting_refusal::save_if_confirmed;
-pub use store_lan::store_lan_router;
+pub use store_lan::{StoreLanDevices, store_lan_router};
 pub(crate) use sync::{
     __path_edge_config_sync, __path_edge_events_hello, __path_edge_heartbeat,
     __path_edge_publish_events,

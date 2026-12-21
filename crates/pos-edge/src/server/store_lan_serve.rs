@@ -118,7 +118,7 @@ impl HttpsSide {
     /// the store's published mode.
     pub(super) fn serve(
         &self,
-        app: Router,
+        app: &Router,
         plan: Option<HttpsPlan>,
         mode: impl Fn() -> StoreLanTlsMode + Send + 'static,
         shutdown_rx: &tokio::sync::watch::Receiver<bool>,

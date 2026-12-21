@@ -10,6 +10,7 @@
 //! A root certificate is public by design, so nothing here is a secret. `?format=json` answers 200
 //! even before the store server holds a root; the three download formats answer 404 then.
 
+use core::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::Json;
@@ -172,11 +173,10 @@ fn mobileconfig(root: &RootView) -> String {
         .to_ascii_lowercase();
     let uuid = |salt: &str| {
         let digest = <sha2::Sha256 as sha2::Digest>::digest(format!("{salt}{hex}").as_bytes());
-        let h: String = digest
-            .iter()
-            .take(16)
-            .map(|byte| format!("{byte:02X}"))
-            .collect();
+        let h = digest.iter().take(16).fold(String::new(), |mut out, byte| {
+            let _ = write!(out, "{byte:02X}");
+            out
+        });
         format!(
             "{}-{}-{}-{}-{}",
             h.get(0..8).unwrap_or_default(),

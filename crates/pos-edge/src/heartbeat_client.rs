@@ -50,6 +50,8 @@ use core::future::Future;
 use core::time::Duration;
 use std::sync::Arc;
 
+use crate::store_lan::devices::DeviceTransports;
+
 use pos_core::lease::LeaseGeneration;
 use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource as _;
@@ -118,9 +120,7 @@ pub struct HeartbeatReport {
     /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
     /// or `None` if this source did not look or the reading failed.
     pub disk: Option<crate::disk::DiskSpace>,
-    /// How many paired devices last reached the store server over HTTP and over HTTPS
-    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
-    /// decision 5), or `None` if this source did not look.
+    /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
     pub store_lan_devices: Option<(u32, u32)>,
 }
 
@@ -137,10 +137,8 @@ pub fn insert_delivery_fields(
         fields.insert("devices".to_owned(), devices_json(devices));
     }
     if let Some((http, https)) = report.store_lan_devices {
-        fields.insert(
-            "store_lan_devices".to_owned(),
-            serde_json::json!({ "http": http, "https": https }),
-        );
+        let counts = serde_json::json!({ "http": http, "https": https });
+        fields.insert("store_lan_devices".to_owned(), counts);
     }
     if let Some(disk) = report.disk {
         fields.insert(
@@ -321,7 +319,7 @@ pub struct StoreReport<S, L, A> {
     /// (ADR-0284), or `None` to say nothing about it.
     state_dir: Option<std::path::PathBuf>,
     /// Which transport each paired device last used (ADR-0281), or `None` to say nothing.
-    store_lan_devices: Option<Arc<crate::store_lan::devices::DeviceTransports>>,
+    store_lan_devices: Option<Arc<DeviceTransports>>,
 }
 
 impl<S, L, A> StoreReport<S, L, A> {
@@ -339,10 +337,7 @@ impl<S, L, A> StoreReport<S, L, A> {
 
     /// Reports how many paired devices last used HTTP and HTTPS on each ping (ADR-0281).
     #[must_use]
-    pub fn with_store_lan_devices(
-        mut self,
-        devices: Arc<crate::store_lan::devices::DeviceTransports>,
-    ) -> Self {
+    pub fn with_store_lan_devices(mut self, devices: Arc<DeviceTransports>) -> Self {
         self.store_lan_devices = Some(devices);
         self
     }
@@ -403,10 +398,10 @@ where
             config_wake: Some(self.edge.config_wake_standing().report()),
             devices: Some(self.edge.device_reads().snapshot()),
             disk,
-            store_lan_devices: self.store_lan_devices.as_ref().map(|devices| {
-                devices
-                    .counts(pos_proto::ClockSource::now(&SystemClock).as_milliseconds_since_epoch())
-            }),
+            store_lan_devices: self
+                .store_lan_devices
+                .as_ref()
+                .map(|seen| seen.counts(now_ms)),
         }
     }
 }
