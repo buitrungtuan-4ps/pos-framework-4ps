@@ -1180,6 +1180,7 @@ where
     ));
     // Where the store keeps its copy of the tenant's translation grid (ADR-0043).
     let grid_file = state_dir.join(crate::grid_client::GRID_FILE_NAME);
+    let chain_dir = state_dir.clone();
     let app = app.merge(activation_router(
         Arc::clone(wiring.edge),
         cloud,
@@ -1195,7 +1196,15 @@ where
     // logged and the box runs without cloud sync rather than refusing to start.
     match boot_standing(&*vault).await {
         Ok(ActivationStanding::Activated) => {
-            start_cloud_sync(app, wiring, nats, &*vault, shutdown_rx, grid_file).await
+            start_cloud_sync(
+                app,
+                wiring,
+                nats,
+                &*vault,
+                shutdown_rx,
+                (grid_file, &chain_dir),
+            )
+            .await
         }
         Ok(ActivationStanding::NeedsActivation) => {
             tracing::info!(
@@ -1234,7 +1243,7 @@ async fn start_cloud_sync<S, Q, L, P, V>(
     nats: Option<&NatsConfig>,
     vault: &V,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
-    grid_file: std::path::PathBuf,
+    (grid_file, state_dir): (std::path::PathBuf, &std::path::Path),
 ) -> CloudSurface
 where
     S: EventStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
@@ -1270,6 +1279,8 @@ where
     let publisher = event_rail::spawn_event_publish(edge, rail, cloud, vault, shutdown_rx).await;
     // The till's lookups go out beside the loops, over the device credential (ADR-0214).
     let app = gateway_link::with_gateway(app, edge.store_id(), cloud, vault).await;
+    // The store server's intermediate, kept current over the device credential (ADR-0281).
+    store_lan_link::spawn_renewal(edge.store_id(), cloud, vault, state_dir, shutdown_rx).await;
     CloudSurface {
         app,
         cloud: keyed_client,
@@ -1827,5 +1838,6 @@ pub async fn shutdown_signal() {
 mod cloud_loops;
 mod event_rail;
 mod gateway_link;
+mod store_lan_link;
 #[cfg(test)]
 mod tests;
