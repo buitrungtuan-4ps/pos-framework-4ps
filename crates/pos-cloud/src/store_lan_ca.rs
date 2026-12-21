@@ -10,9 +10,8 @@
 //! certificate any browser would accept for a public site. The store server mints its own leaf for
 //! its current LAN addresses, offline.
 //!
-//! This module only builds certificates. Where the root's key is kept (sealed under the environment
-//! key, and in the deployer's key bundle) is the next slice. Times are Unix seconds; the caller reads
-//! the clock.
+//! This module builds certificates; times are Unix seconds and the caller reads the clock.
+//! [`authority`] keeps the root (sealed under the environment key) and records what it issues.
 
 use core::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -207,6 +206,8 @@ pub fn fingerprint(cert_der: &[u8]) -> String {
     }
     out
 }
+
+pub mod authority;
 
 #[cfg(test)]
 mod tests;

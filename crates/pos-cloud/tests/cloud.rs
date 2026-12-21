@@ -150,6 +150,8 @@ mod settings_law;
 mod settings_nodes;
 #[path = "cloud/store_groups.rs"]
 mod store_groups;
+#[path = "cloud/store_lan.rs"]
+mod store_lan;
 #[path = "cloud/subjects.rs"]
 mod subjects;
 #[path = "cloud/sync.rs"]

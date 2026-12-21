@@ -17821,7 +17821,7 @@
         "operationId": "admin_list_keys",
         "responses": {
           "200": {
-            "description": "The deployment's keys that cloud.toml may hold, in key-register order: each with `register_id`, `name`, `fingerprint` (null when not set; never a value), `kept_in`, `rotation_days` and `rotation_command`. Owner only (ADR-0280)",
+            "description": "The deployment's keys that cloud.toml may hold, in key-register order: each with `register_id`, `name`, `fingerprint` (null when not set; never a value), `kept_in`, `rotation_days` and `rotation_command`, then K21, the store-LAN root kept in the database, whose fingerprint is the one the Devices screen shows (ADR-0281). Owner only (ADR-0280)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23076,6 +23076,84 @@
           }
         ],
         "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/store-lan-tls": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "`GET /admin/store-lan-tls`: the root's fingerprint and each store's HTTPS standing.",
+        "operationId": "admin_store_lan_tls",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's store-LAN `root` (fingerprints, made and expiry times; `null` before any store server asked for an intermediate) and, for every store of the tenant, its `store_lan_tls` `mode`, its intermediate's `intermediate_expiry_time` and how many devices last used HTTP and HTTPS (ADR-0281)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLanTlsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The CA, the registry, the store groups or the settings store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
       }
     },
     "/admin/stores": {
@@ -34137,7 +34215,7 @@
               "string",
               "null"
             ],
-            "description": "Four groups of four hexadecimal digits, or `null` when the key is not set."
+            "description": "Four groups of four hexadecimal digits, or `null` when the key is not set. For K21, the\nstore-LAN root, its certificate's fingerprint as the Devices screen shows it: eight groups of\nfour, `null` before the deployment has made it."
           },
           "kept_in": {
             "$ref": "#/components/schemas/KeyKeptIn",
@@ -39242,6 +39320,115 @@
         "type": "string",
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StoreLanRootView": {
+        "type": "object",
+        "description": "The deployment's store-LAN root, as the console shows it. Public facts only.",
+        "required": [
+          "fingerprint",
+          "fingerprint_sha256",
+          "created_time",
+          "not_after_time"
+        ],
+        "properties": {
+          "created_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the root was made, Unix milliseconds."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The first 16 bytes of the root's SHA-256, eight groups of four upper-case hexadecimal\ndigits: what a person compares with the till's pairing screen."
+          },
+          "fingerprint_sha256": {
+            "type": "string",
+            "description": "The root's whole SHA-256, upper-case hexadecimal pairs joined by colons."
+          },
+          "not_after_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the root stops being valid, Unix milliseconds."
+          }
+        }
+      },
+      "StoreLanTlsStoreView": {
+        "type": "object",
+        "description": "One store's HTTPS standing.",
+        "required": [
+          "store_id",
+          "mode",
+          "intermediate_expiry_time",
+          "http_device_count",
+          "https_device_count",
+          "device_counts_reported_time"
+        ],
+        "properties": {
+          "device_counts_reported_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the store last reported its device counts, Unix milliseconds; `null` until it has."
+          },
+          "http_device_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of the store's devices last connected over HTTP. `0` until the store reports it.",
+            "minimum": 0
+          },
+          "https_device_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of the store's devices last connected over HTTPS. `0` until the store reports it.",
+            "minimum": 0
+          },
+          "intermediate_expiry_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the store server's intermediate stops being valid, Unix milliseconds; `null` while it\nhas none."
+          },
+          "mode": {
+            "type": "string",
+            "description": "The `store_lan_tls` mode the store's settings resolve to; `STORE_LAN_TLS_MODE_OFF` when\nnothing sets it.",
+            "example": "STORE_LAN_TLS_MODE_OFF"
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store."
+          }
+        }
+      },
+      "StoreLanTlsView": {
+        "type": "object",
+        "description": "The console's view of HTTPS on the store LAN.",
+        "required": [
+          "root",
+          "stores"
+        ],
+        "properties": {
+          "root": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoreLanRootView",
+                "description": "The deployment's root, or `null` until the first store server asked for an intermediate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreLanTlsStoreView"
+            },
+            "description": "Every store of the tenant, in the registry's order."
+          }
+        }
       },
       "StoreNotChecking": {
         "type": "object",
