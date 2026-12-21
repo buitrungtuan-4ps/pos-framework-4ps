@@ -118,6 +118,10 @@ pub struct HeartbeatReport {
     /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
     /// or `None` if this source did not look or the reading failed.
     pub disk: Option<crate::disk::DiskSpace>,
+    /// How many paired devices last reached the store server over HTTP and over HTTPS
+    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+    /// decision 5), or `None` if this source did not look.
+    pub store_lan_devices: Option<(u32, u32)>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -131,6 +135,12 @@ pub fn insert_delivery_fields(
     }
     if let Some(devices) = &report.devices {
         fields.insert("devices".to_owned(), devices_json(devices));
+    }
+    if let Some((http, https)) = report.store_lan_devices {
+        fields.insert(
+            "store_lan_devices".to_owned(),
+            serde_json::json!({ "http": http, "https": https }),
+        );
     }
     if let Some(disk) = report.disk {
         fields.insert(
@@ -291,6 +301,7 @@ where
             config_wake: Some(self.config_wake_standing().report()),
             devices: Some(self.device_reads().snapshot()),
             disk: None,
+            store_lan_devices: None,
         }
     }
 }
@@ -309,6 +320,8 @@ pub struct StoreReport<S, L, A> {
     /// The directory holding the store's database, whose volume's free space each ping carries
     /// (ADR-0284), or `None` to say nothing about it.
     state_dir: Option<std::path::PathBuf>,
+    /// Which transport each paired device last used (ADR-0281), or `None` to say nothing.
+    store_lan_devices: Option<Arc<crate::store_lan::devices::DeviceTransports>>,
 }
 
 impl<S, L, A> StoreReport<S, L, A> {
@@ -320,7 +333,18 @@ impl<S, L, A> StoreReport<S, L, A> {
             lease,
             agents,
             state_dir: None,
+            store_lan_devices: None,
         }
+    }
+
+    /// Reports how many paired devices last used HTTP and HTTPS on each ping (ADR-0281).
+    #[must_use]
+    pub fn with_store_lan_devices(
+        mut self,
+        devices: Arc<crate::store_lan::devices::DeviceTransports>,
+    ) -> Self {
+        self.store_lan_devices = Some(devices);
+        self
     }
 
     /// Reports the free space of the volume holding `state_dir` on each ping (ADR-0284).
@@ -379,6 +403,10 @@ where
             config_wake: Some(self.edge.config_wake_standing().report()),
             devices: Some(self.edge.device_reads().snapshot()),
             disk,
+            store_lan_devices: self.store_lan_devices.as_ref().map(|devices| {
+                devices
+                    .counts(pos_proto::ClockSource::now(&SystemClock).as_milliseconds_since_epoch())
+            }),
         }
     }
 }
@@ -700,6 +728,7 @@ mod tests {
                 config_wake: None,
                 devices: None,
                 disk: None,
+                store_lan_devices: None,
             }
         }
     }
@@ -717,6 +746,7 @@ mod tests {
                 config_wake: None,
                 devices: None,
                 disk: None,
+                store_lan_devices: None,
             }
         }
     }
@@ -830,6 +860,7 @@ mod tests {
                 config_wake: None,
                 devices: None,
                 disk: None,
+                store_lan_devices: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -858,6 +889,7 @@ mod tests {
                 config_wake: None,
                 devices: None,
                 disk: None,
+                store_lan_devices: None,
             }),
             "the depth the source read is the depth the transport sent"
         );
