@@ -47,6 +47,11 @@ use crate::health::{EdgeReading, Notice, PairingReading, Snapshot};
 use crate::i18n::{self, Key, Lang};
 use crate::monitor::{Monitor, Target};
 use crate::sidecar::{self, AgentStatus, Launch, Supervisor};
+use crate::store_root::{self, PinnedRoot};
+use crate::trust_step::{
+    NO_TRUST_STEP, NOTICE_ROOT_MISMATCH, PendingTrust, TRUST_REFUSED, TRUST_REQUIRED, TrustOffer,
+    pinned_root, trust_step_for,
+};
 use crate::{init_script, kiosk, vault};
 
 /// The window labels. The capability file grants commands to `connect` and `status` only.
@@ -90,6 +95,92 @@ pub(crate) fn decide_mode(local_edge_answers: bool, paired_with: Option<&EdgeOri
 /// What the connect page says above the form, as a key into `ui/i18n.js`.
 pub(crate) const NOTICE_PAIRING_LOST: &str = "connect.notice.pairing_lost";
 
+/// Holds the trust step for the connect page and says what it shows.
+pub(crate) fn offer_trust(app: &AppHandle, pending: PendingTrust) -> TrustOffer {
+    let offer = TrustOffer {
+        fingerprint: pending.root.fingerprint(),
+        required: pending.required,
+    };
+    app.state::<Station>()
+        .with(|inner| inner.pending = Some(pending));
+    offer
+}
+
+/// The person's answer to the trust step. Blocking: it may run `certutil`, which on Windows waits
+/// for Windows' own confirmation.
+///
+/// Trusting adds the root to the user's store, pins it beside the token under the HTTPS origin and,
+/// where the webview now trusts it (Windows) or the store accepts nothing else (`REQUIRED`), opens
+/// the till over HTTPS. Declining keeps HTTP, which only `OFFERED` allows.
+///
+/// # Errors
+///
+/// A key into `ui/i18n.js`: no step is waiting, the store requires the step, or the user store
+/// refused the root.
+pub(crate) fn settle_trust(app: &AppHandle, accept: bool) -> Result<(), &'static str> {
+    let station = app.state::<Station>();
+    let Some(pending) = station.with(|inner| inner.pending.clone()) else {
+        return Err(NO_TRUST_STEP);
+    };
+    if !accept {
+        if pending.required {
+            return Err(TRUST_REQUIRED);
+        }
+        station.with(|inner| inner.pending = None);
+        paired(
+            app,
+            &pending.http_origin,
+            pending.token,
+            pending.saved,
+            None,
+        );
+        return Ok(());
+    }
+    let user_store =
+        store_root::add_to_user_store(&pending.root, &station.paths.data).map_err(|error| {
+            log::warn!("the store-LAN root was not added to the user's store: {error}");
+            TRUST_REFUSED
+        })?;
+    let https = pending.https_origin.to_string();
+    let saved = match (
+        vault::save_root(&https, pending.root.pem()),
+        vault::save(&https, &pending.token),
+    ) {
+        (Ok(()), Ok(())) => pending.saved,
+        (root, token) => {
+            for error in [root.err(), token.err()].into_iter().flatten() {
+                log::error!("{error}; the pinned root lasts until the app quits");
+            }
+            false
+        }
+    };
+    station.with(|inner| inner.pending = None);
+    log::info!(
+        "trusted the store-LAN root {} ({user_store:?})",
+        pending.root.fingerprint()
+    );
+    if user_store.webview_trusts() || pending.required {
+        paired(
+            app,
+            &pending.https_origin,
+            pending.token,
+            saved,
+            Some(pending.root),
+        );
+    } else {
+        // Linux: the webview reads the system store only (docs/guides/pos-station.md). The till stays
+        // on HTTP while the store allows it; the root is pinned for the HTTPS origin already.
+        paired(
+            app,
+            &pending.http_origin,
+            pending.token,
+            pending.saved,
+            None,
+        );
+    }
+    Ok(())
+}
+
 struct Paths {
     settings: PathBuf,
     data: PathBuf,
@@ -109,6 +200,10 @@ struct Inner {
     tray_text: String,
     /// Whether the token in use is in the OS credential store, or only in memory for this run.
     token_saved: bool,
+    /// The store-LAN root pinned for `origin`, when it is the store's HTTPS origin (ADR-0281).
+    root: Option<PinnedRoot>,
+    /// The trust step waiting on the person, if any.
+    pending: Option<PendingTrust>,
 }
 
 struct Tray {
@@ -209,6 +304,8 @@ fn try_start(app: &AppHandle) -> Result<bool, Box<dyn Error>> {
             notice: None,
             tray_text: String::new(),
             token_saved: true,
+            root: None,
+            pending: None,
         }),
         tray: Mutex::new(None),
         monitor: Mutex::new(None),
@@ -250,7 +347,26 @@ fn begin(app: &AppHandle) {
             None
         })
     });
-    let paired = origin.is_some() && token.is_some();
+    let mut paired = origin.is_some() && token.is_some();
+    // A store that left `OFF` since this device paired over HTTP: the trust step comes before the
+    // till (ADR-0281). Its root, when the device already trusts it over HTTPS, is the pin.
+    if let (Some(origin), Some(token)) = (origin.as_ref(), token.as_ref()) {
+        let root = pinned_root(origin);
+        let saved = true;
+        match trust_step_for(origin, token, saved) {
+            Ok(Some(pending)) => {
+                let _offer = offer_trust(app, pending);
+                paired = false;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                log::error!("the store-LAN root from {origin} did not check out: {error:?}");
+                station.with(|inner| inner.notice = Some(NOTICE_ROOT_MISMATCH));
+                paired = false;
+            }
+        }
+        station.with(|inner| inner.root = root);
+    }
     let lang = station.with(|inner| {
         inner.mode = mode;
         inner.token = token;
@@ -454,11 +570,12 @@ fn close(app: &AppHandle, label: &str) {
 
 /// What the monitor asks about this round.
 pub(crate) fn target(app: &AppHandle) -> Target {
-    let (origin, token, till_pending) = app.state::<Station>().with(|inner| {
+    let (origin, token, till_pending, root) = app.state::<Station>().with(|inner| {
         (
             inner.origin.clone(),
             inner.token.clone(),
             inner.till_pending,
+            inner.root.clone(),
         )
     });
     let till_open =
@@ -468,6 +585,7 @@ pub(crate) fn target(app: &AppHandle) -> Target {
         token,
         till_open,
         till_pending,
+        root,
     }
 }
 
@@ -572,11 +690,19 @@ fn pairing_lost(app: &AppHandle) {
 }
 
 /// A successful pairing from the connect page: remember it, open the till, start the agent.
-/// `saved` says whether the credential store took the token or it lives only for this run.
-pub(crate) fn paired(app: &AppHandle, origin: &EdgeOrigin, token: String, saved: bool) {
+/// `saved` says whether the credential store took the token or it lives only for this run. `root`
+/// is the store-LAN root pinned for `origin` when the trust step moved this device to HTTPS.
+pub(crate) fn paired(
+    app: &AppHandle,
+    origin: &EdgeOrigin,
+    token: String,
+    saved: bool,
+    root: Option<PinnedRoot>,
+) {
     let station = app.state::<Station>();
     let (previous, settings, mode) = station.with(|inner| {
         let previous = inner.origin.replace(origin.clone());
+        inner.root = root;
         inner.token = Some(token);
         inner.token_saved = saved;
         inner.settings.edge_origin = Some(origin.to_string());
@@ -613,7 +739,13 @@ fn ensure_sidecar(app: &AppHandle) {
     if supervisor.is_some() {
         return;
     }
-    let (origin, token) = station.with(|inner| (inner.origin.clone(), inner.token.clone()));
+    let (origin, token, root) = station.with(|inner| {
+        (
+            inner.origin.clone(),
+            inner.token.clone(),
+            inner.root.clone(),
+        )
+    });
     let (Some(origin), Some(token)) = (origin, token) else {
         return;
     };
@@ -631,6 +763,7 @@ fn ensure_sidecar(app: &AppHandle) {
         log_path: station.paths.logs.join("print-agent.log"),
         edge_url: origin.to_string(),
         token,
+        store_root: root.map(|root| (station.paths.data.join("store-lan-root.der"), root)),
     };
     match Supervisor::start(launch) {
         Ok(started) => *supervisor = Some(started),
@@ -681,6 +814,8 @@ pub(crate) struct ConnectContext {
     address: String,
     /// A key into `ui/i18n.js` for a notice above the form, such as a lost pairing.
     notice: Option<&'static str>,
+    /// The trust step waiting on the person, which the page shows instead of the form.
+    offer: Option<TrustOffer>,
 }
 
 /// The connect page's prefill.
@@ -692,6 +827,10 @@ pub(crate) fn connect_context(app: &AppHandle) -> ConnectContext {
             (None, Mode::Terminal) => String::new(),
         },
         notice: inner.notice,
+        offer: inner.pending.as_ref().map(|pending| TrustOffer {
+            fingerprint: pending.root.fingerprint(),
+            required: pending.required,
+        }),
     })
 }
 

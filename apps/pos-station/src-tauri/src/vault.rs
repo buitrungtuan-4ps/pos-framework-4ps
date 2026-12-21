@@ -56,6 +56,23 @@ pub(crate) fn load(origin: &str) -> Result<Option<String>, VaultError> {
     }
 }
 
+/// The account the store-LAN root pinned for `origin` is filed under, beside its token. A root is
+/// not secret; it lives here because this is where the app keeps what it trusts, and a file beside
+/// the settings would be one more thing a reinstall leaves behind.
+fn root_account(origin: &str) -> String {
+    format!("{origin} store-lan-root")
+}
+
+/// Keeps the store-LAN root pinned for `origin` (ADR-0281), as PEM.
+pub(crate) fn save_root(origin: &str, pem: &str) -> Result<(), VaultError> {
+    save(&root_account(origin), pem)
+}
+
+/// The store-LAN root pinned for `origin`, or `None`.
+pub(crate) fn load_root(origin: &str) -> Result<Option<String>, VaultError> {
+    load(&root_account(origin))
+}
+
 /// Forgets the token for `origin`. Forgetting one that is not there succeeds.
 pub(crate) fn forget(origin: &str) -> Result<(), VaultError> {
     match entry(origin)?.delete_credential() {
