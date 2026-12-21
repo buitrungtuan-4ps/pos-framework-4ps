@@ -27,6 +27,7 @@ mod logging;
 mod monitor;
 mod sidecar;
 mod station;
+mod store_root;
 mod vault;
 
 fn main() -> ExitCode {
@@ -37,6 +38,7 @@ fn main() -> ExitCode {
             commands::set_language,
             commands::connect_context,
             commands::pair,
+            commands::trust_store,
             commands::status,
         ])
         .on_window_event(station::on_window_event)
