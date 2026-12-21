@@ -873,7 +873,7 @@
   "devices.storeLan.noRoot": "Chưa có chứng chỉ mạng cửa hàng. Chứng chỉ được tạo khi kích hoạt máy chủ cửa hàng đầu tiên.",
   "devices.storeLan.noStores": "Chưa có cửa hàng",
   "devices.storeLan.notReported": "Chưa báo cáo",
-  "devices.storeLan.rootHint": "Khi máy bán hàng yêu cầu tin cậy cửa hàng này, dấu vân tay trên máy phải khớp chính xác với dấu dưới đây. Nếu không khớp, đừng cài chứng chỉ.",
+  "devices.storeLan.rootHint": "Khi quầy thu ngân yêu cầu tin cậy cửa hàng này, dấu vân tay trên đó phải khớp chính xác với dấu dưới đây. Nếu không khớp, đừng cài chứng chỉ.",
   "devices.storeLan.store": "Cửa hàng",
   "devices.storeLan.title": "HTTPS trên mạng cửa hàng",
   "fees.active": "Hiệu lực",
