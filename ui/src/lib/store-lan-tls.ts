@@ -25,7 +25,7 @@
 // carrying it adds no exposure; re-pairing every till of a store on the day it reaches `OFFERED` would
 // cost a manager and a fresh code per device, which decision 3 does not ask for.
 
-import { deviceToken, edgeBase, rememberPairing } from "../api/credentials";
+import { deviceToken, edgeBase, inShell, rememberPairing } from "../api/credentials";
 
 /** The three values of the `store_lan_tls` node, as the edge names them on the wire. */
 export type StoreLanTlsMode =
@@ -69,8 +69,8 @@ export function httpsOrigin(location: Pick<Location, "hostname">, port: number):
 /**
  * The decision, from facts already gathered. Pure, so every branch is a unit test.
  *
- * - A page already on `https:`, a shell that set its own base (POS Desktop handles its own trust,
- *   ADR-0281 decision 3), or a store whose node is `OFF` or has no port: stay.
+ * - A page already on `https:`, a shell that set its own base or owns the connection (POS Desktop
+ *   handles its own trust, ADR-0281 decision 3), or a store whose node is `OFF` or has no port: stay.
  * - HTTPS answers: move.
  * - HTTPS does not answer: the trust step, which under `OFFERED` may be skipped (HTTP keeps working)
  *   and under `REQUIRED` may not.
@@ -143,7 +143,12 @@ export async function httpsAnswers(origin: string): Promise<boolean> {
 
 /** Gathers the facts and decides. One read and at most one probe, at boot or on the pairing screen. */
 export async function storeTrustDecision(): Promise<{ decision: TrustDecision; trust: StoreTrust | null }> {
-  const facts = { protocol: window.location.protocol, hostname: window.location.hostname, base: edgeBase() };
+  // A native shell that owns the connection reads as a shell with its own base: it decides HTTPS.
+  const facts = {
+    protocol: window.location.protocol,
+    hostname: window.location.hostname,
+    base: inShell() ? "shell" : edgeBase(),
+  };
   const trust = facts.base === "" && facts.protocol !== "https:" ? await readStoreTrust() : null;
   const first = decide({ ...facts, trust, httpsAnswers: false });
   if (first.kind === "stay") {

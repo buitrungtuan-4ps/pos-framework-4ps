@@ -102,6 +102,16 @@ describe("the token crosses once", () => {
   });
 });
 
+describe("a shell that owns the connection", () => {
+  it("is never moved, and its page reads nothing", async () => {
+    const { tls, held } = await fresh();
+    held.set("pos-edge.shell", "pos-station");
+    const fetch = vi.spyOn(globalThis, "fetch");
+    expect((await tls.storeTrustDecision()).decision).toEqual({ kind: "stay" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("reading the store", () => {
   it("reads the JSON variant, and treats a missing route or a failed read as no route", async () => {
     const { tls } = await fresh();
