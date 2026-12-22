@@ -28,5 +28,9 @@ export default defineConfig({
       : { launchOptions: { executablePath: process.env["POS_UI_CHROMIUM"] } }),
     trace: "off",
     video: "off",
+    // The HTTPS run (`POS_EDGE_TLS=1`, ADR-0281 decision 6) serves the till under the demonstration
+    // store's throwaway root, which this browser has not been asked to trust. TLS 1.3 and the
+    // session are exactly a real store's; only the trust decision is skipped.
+    ignoreHTTPSErrors: process.env["POS_EDGE_TLS"] === "1",
   },
 });

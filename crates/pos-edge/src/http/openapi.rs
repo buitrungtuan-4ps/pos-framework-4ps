@@ -44,6 +44,7 @@ use utoipa::{Modify, OpenApi};
         super::health::healthz,
         super::ws::fan_out,
         super::pair::pair,
+        super::pair_ca::pair_ca,
         super::pair::this_device,
         super::pair::paired_devices,
         super::auth::current_session,
