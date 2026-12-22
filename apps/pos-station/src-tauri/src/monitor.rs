@@ -24,6 +24,7 @@ use crate::health::{
     StoreReading,
 };
 use crate::station;
+use crate::store_root::PinnedRoot;
 
 /// The round's period: the till's own status bar polls `/api/sync` at the same rate.
 const POLL: Duration = Duration::from_secs(15);
@@ -43,6 +44,8 @@ pub(crate) struct Target {
     pub(crate) till_open: bool,
     /// Whether a till is waiting to be opened once the edge answers.
     pub(crate) till_pending: bool,
+    /// The store-LAN root pinned for `origin`, which the round's client trusts alone (ADR-0281).
+    pub(crate) root: Option<PinnedRoot>,
 }
 
 impl core::fmt::Debug for Target {
@@ -53,6 +56,7 @@ impl core::fmt::Debug for Target {
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .field("till_open", &self.till_open)
             .field("till_pending", &self.till_pending)
+            .field("root", &self.root.as_ref().map(PinnedRoot::fingerprint))
             .finish()
     }
 }
@@ -100,10 +104,15 @@ impl Monitor {
 }
 
 fn run(app: &AppHandle, woken: &Receiver<Wake>) {
-    let client = EdgeClient::new();
     let mut previous = Snapshot::unknown();
     loop {
         let target = station::target(app);
+        let client = target
+            .origin
+            .as_ref()
+            .map_or_else(EdgeClient::new, |origin| {
+                EdgeClient::for_origin(origin, target.root.as_ref())
+            });
         let next = observe(&client, &target);
         log::debug!("round: {next:?}");
         let notices = crate::health::notices(&previous, &next);

@@ -3,6 +3,7 @@
 
 //! The infrastructure fakes: link, blobs, metrics, signing, secrets, the device registry.
 
+use pos_proto::store_lan::StoreLanGrant;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -621,6 +622,9 @@ pub struct FakeCloudSync {
     /// Whether this cloud keeps store archives; `false` is one configured without archive storage
     /// ([ADR-0185](../../../docs/adr/0185-the-cloud-says-when-it-keeps-no-archives.md)).
     keeps_archives: bool,
+    /// What this cloud issues a store server for its store-LAN key (ADR-0281); `None` is a cloud
+    /// with no store-LAN CA, which issues nothing and answers a renewal as unavailable.
+    store_lan: Option<StoreLanGrant>,
 }
 
 impl Default for FakeCloudSync {
@@ -648,6 +652,17 @@ impl FakeCloudSync {
         Self {
             signature: Self::artifact_signature(),
             keeps_archives: true,
+            store_lan: None,
+        }
+    }
+
+    /// A channel to a cloud that issues `grant` for any store-LAN key, at activation and on a
+    /// renewal (ADR-0281 decision 2).
+    #[must_use]
+    pub fn issuing_store_lan(grant: StoreLanGrant) -> Self {
+        Self {
+            store_lan: Some(grant),
+            ..Self::new()
         }
     }
 
@@ -746,6 +761,27 @@ impl CloudSync for FakeCloudSync {
                 "activation refused",
             ))
         }
+    }
+
+    async fn activate_with_store_lan(
+        &self,
+        activation_code: &str,
+        _store_lan_public_key: &str,
+    ) -> Result<(ActivationGrant, Option<StoreLanGrant>), PortError> {
+        Ok((
+            self.activate(activation_code).await?,
+            self.store_lan.clone(),
+        ))
+    }
+
+    async fn renew_store_lan_intermediate(
+        &self,
+        _store: StoreId,
+        _store_lan_public_key: &str,
+    ) -> Result<StoreLanGrant, PortError> {
+        self.store_lan.clone().ok_or_else(|| {
+            PortError::unavailable(PortName::CloudSync, "this cloud has no store-LAN CA")
+        })
     }
 
     async fn fetch_update(&self, release: &ReleaseTag) -> Result<SignedArtifact, PortError> {

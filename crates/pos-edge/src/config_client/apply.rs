@@ -23,6 +23,7 @@ use pos_proto::kiosk::PublishedKiosk;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
 use pos_proto::scan::PublishedScan;
+use pos_proto::store_lan::PublishedStoreLanTls;
 use pos_proto::tabs::PublishedTabs;
 use pos_proto::vendors::PublishedVendors;
 use pos_proto::weighing::PublishedWeighing;
@@ -803,5 +804,14 @@ fn apply_wording(document: &serde_json::Value, session: &mut EdgeSession) {
             console: pos_proto::wording::Texts::new(),
             ..wording
         })
+        .unwrap_or_default();
+}
+
+/// The `store_lan_tls` node (ADR-0281): whether HTTPS is served on the LAN. An unreadable node
+/// reads as absent, so it never turns HTTP off.
+pub(super) fn apply_store_lan_tls(session: &mut EdgeSession, document: &serde_json::Value) {
+    session.store_lan_tls = document
+        .get(PublishedStoreLanTls::NODE)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
         .unwrap_or_default();
 }

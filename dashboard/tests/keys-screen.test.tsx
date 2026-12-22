@@ -20,6 +20,14 @@ vi.mock("../src/api/keys", () => ({
                     rotation_command: "pos-cloud keys rotate table-token",
                 },
                 {
+                    register_id: "K21",
+                    name: "store_lan_root",
+                    fingerprint: "3F2A 9C01 77B0 0D1E 5A6C 2B90 11FE 4C3D",
+                    kept_in: "KEY_KEPT_IN_BUNDLE",
+                    rotation_days: null,
+                    rotation_command: null,
+                },
+                {
                     register_id: "K9",
                     name: "internal_shared_secret",
                     fingerprint: null,
@@ -46,7 +54,10 @@ describe("Keys", () => {
         ).toBeTruthy();
         expect(screen.getByText(t("keys.notSet"))).toBeTruthy();
         expect(screen.getByText(rotationLabel(365))).toBeTruthy();
-        expect(screen.getByText(t("keys.rotation.onNeed"))).toBeTruthy();
+        expect(screen.getAllByText(t("keys.rotation.onNeed")).length).toBe(2);
+        // K21, the store-LAN root (ADR-0281): no rotation command yet, and the row says so.
+        expect(screen.getByText("3F2A 9C01 77B0 0D1E 5A6C 2B90 11FE 4C3D")).toBeTruthy();
+        expect(screen.getByText(t("keys.rotation.storeLanRoot"))).toBeTruthy();
     });
 
     it("names every way a key is kept in each language", () => {

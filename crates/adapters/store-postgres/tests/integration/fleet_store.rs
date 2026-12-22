@@ -833,3 +833,46 @@ fn a_disk_report_reaches_the_fleet_row_and_the_next_replaces_it() {
         );
     });
 }
+
+/// A heartbeat's store-LAN device counts land on the liveness row and come back per tenant
+/// (migration 0113, ADR-0281); the next report replaces them, and a store that never reported is
+/// not listed.
+#[test]
+fn store_lan_device_counts_reach_the_liveness_row_and_the_next_replaces_them() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EEB));
+        let shop = StoreId::new(Ulid::from_u128(0x570F));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "LAN")
+            .await
+            .expect("insert the store");
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        assert!(
+            trees
+                .store_lan_devices(tenant)
+                .await
+                .expect("read")
+                .is_empty(),
+            "never reported"
+        );
+        trees
+            .record_store_lan_beat((tenant, shop), 2000, (3, 1))
+            .await
+            .expect("record");
+        trees
+            .record_store_lan_beat((tenant, shop), 3000, (0, 4))
+            .await
+            .expect("replace");
+        let rows = trees.store_lan_devices(tenant).await.expect("read");
+        assert_eq!(rows.len(), 1);
+        let row = rows.first().expect("the store");
+        assert_eq!((row.http, row.https, row.reported_at_ms), (0, 4, 3000));
+        assert_eq!(row.store_id, shop.to_string());
+    });
+}
