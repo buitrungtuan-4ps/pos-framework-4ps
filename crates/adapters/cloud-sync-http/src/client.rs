@@ -13,6 +13,7 @@ use pos_ports::cloud_sync::{ActivationGrant, CloudSync, SignedArtifact, UpdateRe
 use pos_ports::signer::Signature;
 use pos_ports::{PortError, PortName, Secret};
 use pos_proto::ids::{DeviceId, StoreId};
+use pos_proto::store_lan::StoreLanGrant;
 use pos_proto::text::ReleaseTag;
 use pos_proto::time::Timestamp;
 
@@ -113,6 +114,19 @@ impl<T> HttpCloudSync<T> {
 struct ActivateRequest<'a> {
     code: &'a str,
     store_id: String,
+    /// The store server's store-LAN public key (ADR-0281); left off when it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    store_lan_public_key: Option<&'a str>,
+}
+
+/// The store-LAN renewal request body (ADR-0281 decision 2).
+#[derive(serde::Serialize)]
+struct RenewRequest<'a> {
+    store_lan_public_key: &'a str,
+}
+
+fn store_lan_intermediate_path(store_id: StoreId) -> String {
+    format!("/sync/stores/{store_id}/store-lan-intermediate")
 }
 
 /// The activation response body: the device the credential authenticates as, and the credential.
@@ -120,6 +134,9 @@ struct ActivateRequest<'a> {
 struct ActivateResponse {
     device_id: String,
     credential: String,
+    /// The store server's intermediate, when it sent a key and the cloud issued one (ADR-0281).
+    #[serde(default)]
+    store_lan: Option<StoreLanGrant>,
 }
 
 /// The artifact-fetch request body: the release to fetch, and the architecture to fetch it for.
@@ -152,11 +169,17 @@ struct ReportRequest<'a> {
     self_test_passed: Option<bool>,
 }
 
-impl<T: HttpTransport> CloudSync for HttpCloudSync<T> {
-    async fn activate(&self, activation_code: &str) -> Result<ActivationGrant, PortError> {
+impl<T: HttpTransport> HttpCloudSync<T> {
+    /// `POST /activate`, with the store-LAN public key when there is one.
+    async fn exchange(
+        &self,
+        activation_code: &str,
+        store_lan_public_key: Option<&str>,
+    ) -> Result<(ActivationGrant, Option<StoreLanGrant>), PortError> {
         let body = serde_json::to_vec(&ActivateRequest {
             code: activation_code,
             store_id: self.store_id.to_string(),
+            store_lan_public_key,
         })
         .map_err(|error| {
             PortError::internal(
@@ -170,6 +193,43 @@ impl<T: HttpTransport> CloudSync for HttpCloudSync<T> {
             .await
             .map_err(|error| PortError::unavailable(PORT, error.to_string()))?;
         parse_activate(&response)
+    }
+}
+
+impl<T: HttpTransport> CloudSync for HttpCloudSync<T> {
+    async fn activate(&self, activation_code: &str) -> Result<ActivationGrant, PortError> {
+        Ok(self.exchange(activation_code, None).await?.0)
+    }
+
+    async fn activate_with_store_lan(
+        &self,
+        activation_code: &str,
+        store_lan_public_key: &str,
+    ) -> Result<(ActivationGrant, Option<StoreLanGrant>), PortError> {
+        self.exchange(activation_code, Some(store_lan_public_key))
+            .await
+    }
+
+    async fn renew_store_lan_intermediate(
+        &self,
+        store: StoreId,
+        store_lan_public_key: &str,
+    ) -> Result<StoreLanGrant, PortError> {
+        let body = serde_json::to_vec(&RenewRequest {
+            store_lan_public_key,
+        })
+        .map_err(|error| {
+            PortError::internal(
+                PORT,
+                format!("encoding the renewal request failed: {error}"),
+            )
+        })?;
+        let response = self
+            .transport
+            .post_json(&store_lan_intermediate_path(store), body)
+            .await
+            .map_err(|error| PortError::unavailable(PORT, error.to_string()))?;
+        parse_store_lan(&response)
     }
 
     async fn fetch_update(&self, release: &ReleaseTag) -> Result<SignedArtifact, PortError> {
@@ -319,7 +379,33 @@ struct ArchiveKeyResponse {
 /// ([`invalid_argument`](PortError::invalid_argument)); `403` is a refusal
 /// ([`permission_denied`](PortError::permission_denied), with no oracle — spent, revoked, and unknown
 /// are one status); anything else is retryable ([`unavailable`](PortError::unavailable)).
-fn parse_activate(response: &HttpResponse) -> Result<ActivationGrant, PortError> {
+/// The renewal response: a store-LAN grant, or why there is none.
+fn parse_store_lan(response: &HttpResponse) -> Result<StoreLanGrant, PortError> {
+    match response.status {
+        200..=299 => serde_json::from_slice(&response.body).map_err(|error| {
+            PortError::internal(
+                PORT,
+                format!("the cloud's store-LAN intermediate did not parse: {error}"),
+            )
+        }),
+        400 => Err(PortError::invalid_argument(
+            PORT,
+            "the cloud refused the store-LAN public key",
+        )),
+        401 | 403 => Err(PortError::permission_denied(
+            PORT,
+            "this store's credential does not authorise a store-LAN intermediate",
+        )),
+        status => Err(PortError::unavailable(
+            PORT,
+            format!("the cloud issued no store-LAN intermediate (status {status})"),
+        )),
+    }
+}
+
+fn parse_activate(
+    response: &HttpResponse,
+) -> Result<(ActivationGrant, Option<StoreLanGrant>), PortError> {
     match response.status {
         200..=299 => {
             let parsed: ActivateResponse =
@@ -338,10 +424,13 @@ fn parse_activate(response: &HttpResponse) -> Result<ActivationGrant, PortError>
                     "the cloud returned an empty credential",
                 ));
             }
-            Ok(ActivationGrant {
-                device_id,
-                credential: Secret::new(parsed.credential.into_bytes()),
-            })
+            Ok((
+                ActivationGrant {
+                    device_id,
+                    credential: Secret::new(parsed.credential.into_bytes()),
+                },
+                parsed.store_lan,
+            ))
         }
         400 => Err(PortError::invalid_argument(
             PORT,
@@ -451,7 +540,7 @@ fn parse_report(response: &HttpResponse) -> Result<(), PortError> {
 mod tests {
     use super::{
         HttpResponse, SIGNATURE_HEADER, decode_hex, parse_activate, parse_archive_key, parse_fetch,
-        parse_report,
+        parse_report, parse_store_lan,
     };
     use pos_proto::ids::DeviceId;
     use pos_proto::ulid::Ulid;
@@ -506,9 +595,43 @@ mod tests {
     fn a_granted_activation_parses_the_device_and_credential() {
         let device = DeviceId::new(Ulid::from_u128(0x0DE7));
         let json = format!(r#"{{"device_id":"{device}","credential":"posdev_abc_secret"}}"#);
-        let grant = parse_activate(&response(201, json.as_bytes())).expect("a grant");
+        let (grant, store_lan) = parse_activate(&response(201, json.as_bytes())).expect("a grant");
         assert_eq!(grant.device_id, device);
         assert_eq!(grant.credential.expose(), b"posdev_abc_secret");
+        assert!(
+            store_lan.is_none(),
+            "a cloud older than ADR-0281 sends none"
+        );
+    }
+
+    #[test]
+    fn a_granted_activation_carries_the_store_lan_grant_when_the_cloud_issued_one() {
+        let device = DeviceId::new(Ulid::from_u128(0x0DE8));
+        let json = format!(
+            r#"{{"device_id":"{device}","credential":"posdev_abc_secret","store_lan":{{"intermediate_pem":"I","root_pem":"R","root_fingerprint":"F","intermediate_expiry_time":5}}}}"#
+        );
+        let (_, store_lan) = parse_activate(&response(201, json.as_bytes())).expect("a grant");
+        let store_lan = store_lan.expect("a store-LAN grant");
+        assert_eq!(store_lan.intermediate_pem, "I");
+        assert_eq!(store_lan.intermediate_expiry_time, 5);
+    }
+
+    #[test]
+    fn a_renewal_maps_each_refusal() {
+        let ok = r#"{"intermediate_pem":"I","root_pem":"R","root_fingerprint":"F","intermediate_expiry_time":5}"#;
+        assert!(parse_store_lan(&response(200, ok.as_bytes())).is_ok());
+        assert_eq!(
+            parse_store_lan(&response(400, b"{}")).map_err(|error| error.status()),
+            Err(pos_proto::ErrorStatus::InvalidArgument)
+        );
+        assert_eq!(
+            parse_store_lan(&response(403, b"{}")).map_err(|error| error.status()),
+            Err(pos_proto::ErrorStatus::PermissionDenied)
+        );
+        assert_eq!(
+            parse_store_lan(&response(503, b"{}")).map_err(|error| error.status()),
+            Err(pos_proto::ErrorStatus::Unavailable)
+        );
     }
 
     #[test]

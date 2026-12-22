@@ -167,6 +167,12 @@ http-body-util = "0.1"
 bytes          = "1"
 tokio-rustls   = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots   = "1"
+# The store-LAN certificates (ADR-0281 decisions 2 and 8): the store server's own P-256 key and the
+# 90-day leaf it mints under its intermediate, offline. The `ring` backend only, as in pos-cloud, so
+# no OpenSSL and no second crypto provider; both crates are already in the lock through pos-cloud.
+# `time` is the validity type rcgen takes.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+time  = { version = "0.3", default-features = false }
 # `serde` so `EdgeConfig.cloud_url` (an `Option<Url>`) deserializes from the TOML string.
 url            = { version = "2", features = ["serde"] }
 

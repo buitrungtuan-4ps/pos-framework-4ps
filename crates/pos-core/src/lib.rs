@@ -55,6 +55,7 @@ pub mod package;
 pub mod permission;
 pub mod reaction;
 pub mod state_machine;
+pub mod tree;
 pub mod variable_measure;
 pub mod weighing;
 

@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use pos_proto::floor::{FloorArea, MAX_AREA_LEVELS};
 use pos_proto::ids::AreaId;
 
+use crate::tree::{TreeLink, TreeRefusal, tree_change_refusal};
+
 /// One area as the tree rule reads it: its identity, its parent, and whether it is live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AreaLink {
@@ -68,16 +70,6 @@ impl AreaTreeRefusal {
 /// not). The rule is checked on the store as it would stand after the write.
 #[must_use]
 pub fn area_change_refusal(areas: &[AreaLink], change: &AreaLink) -> Option<AreaTreeRefusal> {
-    let mut parents: BTreeMap<AreaId, Option<AreaId>> = BTreeMap::new();
-    let mut active: BTreeSet<AreaId> = BTreeSet::new();
-    for area in areas.iter().chain(core::iter::once(change)) {
-        parents.insert(area.area_id, area.parent_area_id);
-        if area.active {
-            active.insert(area.area_id);
-        } else {
-            active.remove(&area.area_id);
-        }
-    }
     if !change.active
         && areas.iter().any(|area| {
             area.active
@@ -87,68 +79,33 @@ pub fn area_change_refusal(areas: &[AreaLink], change: &AreaLink) -> Option<Area
     {
         return Some(AreaTreeRefusal::HasLiveChildren);
     }
-    let Some(parent) = change.parent_area_id else {
-        return levels_refusal(1, change.area_id, &parents);
-    };
-    if parent == change.area_id {
-        return Some(AreaTreeRefusal::Cycle);
-    }
-    if !parents.contains_key(&parent) {
-        return Some(AreaTreeRefusal::ParentNotFound);
-    }
-    if change.active && !active.contains(&parent) {
+    // A live area under an archived one is refused before the walk, so it is named for what it is
+    // rather than for a cycle or a depth the same parent might also cause.
+    if let Some(parent) = change.parent_area_id
+        && parent != change.area_id
+        && change.active
+        && let Some(stored) = areas.iter().rfind(|area| area.area_id == parent)
+        && !stored.active
+    {
         return Some(AreaTreeRefusal::ParentArchived);
     }
-    // Walk up from the parent: meeting the area itself is a cycle. The walk is bounded by the
-    // number of areas, so a store that is already broken cannot hold it forever.
-    let mut level: usize = 1;
-    let mut cursor = Some(parent);
-    let mut seen = BTreeSet::new();
-    while let Some(current) = cursor {
-        if current == change.area_id {
-            return Some(AreaTreeRefusal::Cycle);
-        }
-        if !seen.insert(current) {
-            break;
-        }
-        level += 1;
-        cursor = parents.get(&current).copied().flatten();
-    }
-    levels_refusal(level, change.area_id, &parents)
-}
-
-/// [`AreaTreeRefusal::TooDeep`] when an area at `level` (the top counting as one), with the branch
-/// below it, holds more than [`MAX_AREA_LEVELS`] levels.
-fn levels_refusal(
-    level: usize,
-    area_id: AreaId,
-    parents: &BTreeMap<AreaId, Option<AreaId>>,
-) -> Option<AreaTreeRefusal> {
-    let mut children: BTreeMap<AreaId, Vec<AreaId>> = BTreeMap::new();
-    for (child, parent) in parents {
-        if let Some(parent) = parent {
-            children.entry(*parent).or_default().push(*child);
-        }
-    }
-    // Breadth first below the area, one level at a time, never visiting an area twice.
-    let mut deepest = level;
-    let mut frontier = vec![area_id];
-    let mut seen = BTreeSet::from([area_id]);
-    while !frontier.is_empty() {
-        let next: Vec<AreaId> = frontier
-            .iter()
-            .filter_map(|area| children.get(area))
-            .flatten()
-            .copied()
-            .filter(|child| seen.insert(*child))
-            .collect();
-        if next.is_empty() {
-            break;
-        }
-        deepest += 1;
-        frontier = next;
-    }
-    (deepest > usize::from(MAX_AREA_LEVELS)).then_some(AreaTreeRefusal::TooDeep)
+    // The cycle, the unknown parent and the depth are the rule every parent pointer keeps.
+    let links: Vec<TreeLink<AreaId>> = areas
+        .iter()
+        .map(|area| TreeLink {
+            id: area.area_id,
+            parent: area.parent_area_id,
+        })
+        .collect();
+    let link = TreeLink {
+        id: change.area_id,
+        parent: change.parent_area_id,
+    };
+    tree_change_refusal(&links, link, usize::from(MAX_AREA_LEVELS)).map(|refusal| match refusal {
+        TreeRefusal::ParentNotFound => AreaTreeRefusal::ParentNotFound,
+        TreeRefusal::Cycle => AreaTreeRefusal::Cycle,
+        TreeRefusal::TooDeep => AreaTreeRefusal::TooDeep,
+    })
 }
 
 /// The published order of `areas`, each with its `depth` and `path` computed from its

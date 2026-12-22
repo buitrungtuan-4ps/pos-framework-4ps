@@ -127,8 +127,10 @@ engineering around it. The default is set to bound a runaway retry loop, not to 
 
 ## Part 2 — The API tour
 
-The machine-readable contract is served live at **`GET /v1/openapi.json`** and is the authority; this
-section is the map.
+The machine-readable contract is served live at **`GET /v1/openapi.json`** and is the authority; the
+same document is rendered as a page to read in a browser at **`GET /v1/docs`** (no script, nothing
+loaded from elsewhere; [ADR-0287](../adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+This section is the map.
 
 Conventions worth knowing before the first call:
 

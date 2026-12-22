@@ -71,6 +71,7 @@ pub mod server;
 pub mod setup;
 pub mod state;
 pub mod state_access;
+pub mod store_lan;
 pub mod telemetry;
 pub mod trusted_keys;
 mod vault;

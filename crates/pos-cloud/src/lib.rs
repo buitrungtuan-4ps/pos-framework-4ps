@@ -105,6 +105,7 @@ mod openapi_admin;
 #[cfg(test)]
 mod openapi_bodies;
 mod openapi_device;
+mod openapi_page;
 #[cfg(test)]
 mod openapi_required;
 #[cfg(test)]
