@@ -9,8 +9,10 @@
 //! order either way — the paper is the part that can be missing, and the response says so rather than
 //! letting the till imply a ticket came out.
 //!
-//! The edge does not invent prices: the device sends the amounts it captured from the menu it holds
-//! (`sales.order_line.added` §14.2), and this shell records them. A line's guest note reaches the
+//! The edge prices a table's line itself, from the menu, tax table and channel it holds
+//! ([ADR-0290](../../../../docs/adr/0290-the-edge-prices-a-tables-line-as-it-prices-every-other.md)):
+//! the amounts, name and tax rate a device sends are accepted on the wire and not trusted, except an
+//! open-price item's typed price within its bounds. A line's guest note reaches the
 //! event log as a boolean (`note_present`) and never as its text — the text is personal data, held in
 //! the edge's memory for the kitchen and printed on the ticket
 //! ([ADR-0157](../../../../docs/adr/0157-a-guest-note-lives-in-the-stores-memory-for-the-service.md)).
@@ -39,7 +41,9 @@ use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::printing::{PrintOutcome, Printers};
 
-/// A line as a device asks for it to be added — the amounts captured from the menu it holds.
+/// A line as a device asks for it to be added. The amounts, name and tax rate are the device's copy
+/// of the menu; the edge prices the line itself and reads them only for an open-price item's typed
+/// price (ADR-0290).
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct LineRequest {
@@ -142,7 +146,9 @@ impl From<LineView> for LineResponse {
         content = LineRequest, description = "The line as the till captured it from the menu it holds: `menu_item_id`, \
                        `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, \
                        `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, \
-                       `modifier_menu_item_ids` and `note`",
+                       `modifier_menu_item_ids` and `note`. The edge prices the line from its own \
+                       menu and tax table (ADR-0290): the amounts, name and rate sent are not \
+                       trusted, except an open-price item's typed `unit_price` within its bounds",
         content_type = "application/json",
     ),
     responses(

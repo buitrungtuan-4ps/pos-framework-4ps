@@ -35,6 +35,12 @@ pub struct EdgeConfig {
     /// The address the HTTP server binds. Defaults to [`DEFAULT_BIND`].
     #[serde(default = "default_bind")]
     pub bind: SocketAddr,
+    /// The address the store-LAN HTTPS port binds while the store's `store_lan_tls` mode is
+    /// `OFFERED` or `REQUIRED`
+    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+    /// Defaults to every interface on port 8443. Nothing listens there while the mode is `OFF`.
+    #[serde(default = "default_https_bind")]
+    pub https_bind: SocketAddr,
     /// Which store this machine is. Assigned at activation ([ADR-0003](../../../docs/adr/0003-cattle-not-pets.md));
     /// it identifies the event log this edge owns and is not itself PII.
     pub store_id: StoreId,
@@ -227,6 +233,7 @@ impl EdgeConfig {
     pub fn new(bind: SocketAddr, store_id: StoreId) -> Self {
         Self {
             bind,
+            https_bind: default_https_bind(),
             store_id,
             advertised_ip: None,
             public_origin: None,
@@ -333,6 +340,11 @@ fn default_bind() -> SocketAddr {
     DEFAULT_BIND
         .parse()
         .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 8787)))
+}
+
+/// The serde default for [`EdgeConfig::https_bind`]: every interface, port 8443.
+fn default_https_bind() -> SocketAddr {
+    SocketAddr::from(([0, 0, 0, 0], 8443))
 }
 
 /// The serde default for [`EdgeConfig::store_path`].
