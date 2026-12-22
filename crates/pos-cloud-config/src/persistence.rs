@@ -182,6 +182,25 @@ impl ConfigTreeStore for PostgresConfigTrees {
         .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
+    async fn record_store_lan_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::StoreLanBeat,
+    ) -> Result<(), ConfigStoreError> {
+        // `StoreLanBeat::is_bounded` was checked at the route, so both fit an `integer`.
+        let count = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+        PostgresConfigTrees::record_store_lan_beat(
+            self,
+            (tenant, store),
+            seen_at.as_milliseconds_since_epoch(),
+            (count(beat.http), count(beat.https)),
+        )
+        .await
+        .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
     async fn record_store_heartbeat(
         &self,
         tenant: TenantId,

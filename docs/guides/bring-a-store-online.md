@@ -483,6 +483,26 @@ This is the milestone that matters: the store can trade, and from here it trades
 cloud is reachable. What it needed first was a published configuration — the roster it authorises
 sign-ins against and the menu it prices from both arrive in Step 4, and are empty until then.
 
+### Trust this store (HTTPS on the store LAN)
+
+Once the store's `store_lan_tls` node is `OFFERED` or `REQUIRED`
+([ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)), the pairing
+screen shows **Trust this store** before the code. It shows the store's certificate fingerprint:
+compare it with **POS Console → Devices** and install only if every character matches.
+
+* **Android:** **Download the certificate**, then Settings → Security → Encryption & credentials →
+  Install a certificate → CA certificate, and choose `pos-store-lan-root.crt`.
+* **iPhone and iPad:** **Download the profile**, install it under Settings → General → VPN & Device
+  Management, then switch on full trust under Settings → General → About → Certificate Trust
+  Settings. The profile alone is not enough.
+* **A managed device (MDM):** push the root (the PEM from `/api/pair/ca`) as a
+  trusted root through the MDM, and choose **Managed device (MDM): skip**.
+
+Then **I installed it, continue**: the tablet moves to `https://<store server>:8443` and pairs there.
+A tablet already paired over HTTP moves on its own once it trusts the root, keeping its pairing.
+While the store is `OFFERED`, a device that cannot trust the root yet keeps working over HTTP; under
+`REQUIRED` it cannot skip the step.
+
 ---
 
 ## Retiring a till that was lost or replaced

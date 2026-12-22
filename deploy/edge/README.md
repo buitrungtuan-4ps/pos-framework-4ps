@@ -555,6 +555,48 @@ why. The claim, which has nothing to trade, refuses to start instead.
 | `WARN activation failed: the cloud could not be reached` (`error`) | The cloud's name did not resolve, nothing accepted the connection, or it did not answer in time. | Check the box's internet connection and `cloud_url`. |
 | `WARN activation failed` (`error`) | The cloud answered and refused, or the credential could not be kept. `/setup` says which. | Follow what `/setup` says. |
 
+### The store-LAN key and intermediate (HTTPS on the store's network)
+
+The store server makes its own P-256 key once and keeps it in the vault beside the device
+credential (`store_lan_key`); only its public key ever leaves the machine
+([ADR-0281](../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)). It
+sends that public key with the activation code, and POS Cloud returns an intermediate certificate
+valid for a year, which may sign only for private addresses and `.local` names, and the deployment's
+root. Both are public and kept in `store-lan.json` in the state directory. Every six hours the store
+server checks the file, and asks POS Cloud for a new intermediate over its device credential when
+there is none, or 60 days remain: a box activated before this release, or claimed rather than
+activated, gets one at its first check. From the intermediate it mints its own 90-day leaf for its
+private LAN addresses and `<host>.local`, offline, and mints again when an address changes or 30
+days remain. A failure at any step is logged and changes nothing: the store server serves HTTP as
+before. A wiped vault means a new key; the store server sees that `store-lan.json` was issued for
+another key and asks again.
+
+**Serving HTTPS.** Once the store's `store_lan_tls` mode is `OFFERED` or `REQUIRED` (set in POS
+Console, see the deploy runbook) and the store server holds a certificate, it opens its HTTPS port:
+`https_bind` in `config.toml`, by default every interface on port 8443. It serves TLS 1.3 only, with
+session resumption, so each device pays the full handshake once per connection. It logs
+`serving HTTPS on the store LAN` with the port, and `minted this store server's HTTPS certificate`
+with the names the leaf carries. It checks the mode every five seconds, and closes the port when
+the mode goes back to `OFF`.
+
+- **`OFFERED`**: HTTP serves everything as before. A device that trusts the root moves to HTTPS.
+- **`REQUIRED`**, while the HTTPS port is open: HTTP serves only `/healthz`, `POST /api/pair`,
+  `GET /api/pair/ca`, the activation routes and the till's own files. Every other request gets a
+  `308` to HTTPS, with the reason `STORE_LAN_HTTPS_REQUIRED`.
+- **`GET /api/pair/ca`** is always on HTTP, in every mode, and needs no token. It returns the root
+  (PEM, `?format=der`, `?format=mobileconfig` for iOS), or `?format=json` with the mode, the HTTPS
+  port and the fingerprint a person compares with the console's Devices screen.
+- **Device counts.** Every heartbeat reports how many paired devices last used HTTP and HTTPS in
+  the last day, so the console shows how many a move to `REQUIRED` would leave behind.
+
+Open 8443/tcp to the store's devices in the machine's firewall, as for 8787. HTTPS names only the
+machine's private addresses and `<host>.local`: a device must dial one of those, never `localhost`
+or `127.0.0.1`.
+
+For a demonstration or the `perf-gate`, `minimal-edge` serves HTTPS on loopback under a throwaway
+root when `POS_EDGE_DEMO_HTTPS_BIND=127.0.0.1:<port>` is set. That root permits loopback; no real
+store's does.
+
 ### `sign_in_idle_timeout_minutes` is deprecated
 
 How long a signed-in till may sit unused before it asks for a PIN again is a setting of the store's
@@ -792,6 +834,23 @@ sudo systemctl daemon-reload && sudo systemctl enable --now pos-print-agent
 The token is **not** in the config file, deliberately: it is a credential, and the config sits beside
 the state where whoever is diagnosing a printer will read it. Same split the edge makes for
 `POS_EDGE_SYNC_KEY`.
+
+**A store on HTTPS** ([ADR-0281](../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+Once the store's `store_lan_tls` node is `OFFERED` or `REQUIRED`, pin the store-LAN root at pairing,
+while `edge_url` is still the store server's HTTP address. Read the root's fingerprint off POS
+Console → Devices and run, with the same configuration and token as the service:
+
+```bash
+sudo -u pos-print-agent env POS_PRINT_AGENT_CONFIG=/etc/pos-print-agent/print-agent.toml \
+  POS_PRINT_AGENT_TOKEN="$TOKEN" /usr/local/bin/pos_print_agent --pin-store-root "3F2A 9C01 …"
+```
+
+The agent downloads the root from `/api/pair/ca?format=der`, hashes it itself and keeps it only if
+it matches what you typed (the short form or the full SHA-256). It logs `store_root_path` and
+`store_root_sha256`: add both to the configuration and set `edge_url` to
+`https://<store server>:8443`, then restart the service. From then on the agent trusts that root
+alone, over TLS 1.3, and refuses to start if the file no longer hashes to the fingerprint. An agent
+under POS Desktop will not need this: the app pins the root for it (its own pull request).
 
 The unit puts the agent in the `lp` group and allows the three character-device classes a printer
 uses. A network printer needs none of that; a `/dev/usb/lp0` one needs all of it.

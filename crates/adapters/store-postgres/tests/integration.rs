@@ -884,6 +884,8 @@ mod einvoice_correction_requests_store;
 
 /// Tenant keys (ADR-0217, migration 0100): a version is stored once, read oldest first, kept
 /// apart per tenant, and out of reach of the tenant-scoped role.
+#[path = "integration/store_lan_ca_store.rs"]
+mod store_lan_ca_store;
 #[path = "integration/tenant_keys_store.rs"]
 mod tenant_keys_store;
 

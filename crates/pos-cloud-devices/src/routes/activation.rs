@@ -31,6 +31,7 @@ use serde::Deserialize;
 use crate::activation::{ActivationCodeStore, hash_code, mint_device_credential};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::store_lan::{NoStoreLan, StoreLanIssuer, issue_if_asked};
 use pos_cloud_api::console::random_hex_32;
 
 // --- Device activation (`/admin/activation-codes` + `/activate`) --------------------------------
@@ -44,6 +45,7 @@ struct ActivationState<X, A, C> {
     admin: A,
     clock: C,
     cell: Arc<dyn ActivationCell>,
+    store_lan: Arc<dyn StoreLanIssuer>,
 }
 
 /// Which cell the activation routes answer for
@@ -107,6 +109,25 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    activation_router_issuing(activations, admin, clock, cell, Arc::new(NoStoreLan))
+}
+
+/// [`activation_router_in_cell`] whose `/activate` also hands a box that sends its store-LAN public
+/// key an intermediate from `store_lan`
+/// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+/// decision 2).
+pub fn activation_router_issuing<X, A, C>(
+    activations: X,
+    admin: A,
+    clock: C,
+    cell: Arc<dyn ActivationCell>,
+    store_lan: Arc<dyn StoreLanIssuer>,
+) -> Router
+where
+    X: ActivationCodeStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
     Router::new()
         .route(
             "/admin/activation-codes",
@@ -122,6 +143,7 @@ where
             admin,
             clock,
             cell,
+            store_lan,
         })
 }
 
@@ -181,6 +203,10 @@ struct ExchangeRequest {
     /// is refused before it is spent. Optional, because an edge older than the field sends none.
     #[serde(default)]
     store_id: Option<String>,
+    /// The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.
+    /// Optional: a box older than the field sends none and gets no `store_lan` (ADR-0281).
+    #[serde(default)]
+    store_lan_public_key: Option<String>,
 }
 
 /// The device's minted credential and the device id it was activated as — shown once.
@@ -190,6 +216,12 @@ struct ExchangeResponse {
     device_id: String,
     /// The `posdev_<id>_<secret>` bearer token the device stores in its `KeyVault`.
     credential: String,
+    /// The store server's intermediate, the deployment's root and its fingerprint, when the box sent
+    /// `store_lan_public_key` and the cloud could issue one (ADR-0281). Absent otherwise: the box
+    /// serves HTTP and asks again over `/sync`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    store_lan: Option<pos_proto::store_lan::StoreLanGrant>,
 }
 
 #[utoipa::path(
@@ -349,12 +381,15 @@ where
     extensions(("x-public-reason" = json!("a single-use activation code from the store's setup sheet"))),
     request_body(
         content = ExchangeRequest, description = "`code`, the activation code from the store's setup sheet, and optionally the \
-                       `store_id` the box expects to belong to",
+                       `store_id` the box expects to belong to and its `store_lan_public_key` \
+                       (ADR-0281)",
         content_type = "application/json",
     ),
     responses(
         (status = 201, body = ExchangeResponse, description = "Activated: the `device_id`, and the device `credential`, returned this \
-                                      once; the cloud keeps only its hash (ADR-0050)"),
+                                      once; the cloud keeps only its hash (ADR-0050). With \
+                                      `store_lan` too when the box sent its store-LAN public key \
+                                      and an intermediate could be issued (ADR-0281)"),
         (status = 400, description = "The code or the store id is malformed", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "Refused: a spent, revoked, unknown or raced code, or one issued for \
                                       another store, all answer the same. A code whose cell prefix \
@@ -431,14 +466,26 @@ where
                 .consume_and_provision(code_hash, &credential)
                 .await
             {
-                Ok(true) => (
-                    StatusCode::CREATED,
-                    Json(ExchangeResponse {
-                        device_id: issued.device_id.to_string(),
-                        credential: token,
-                    }),
-                )
-                    .into_response(),
+                Ok(true) => {
+                    // After the code is spent, so a failed issue never costs the box its
+                    // activation: it serves HTTP and asks again over `/sync`.
+                    let store_lan = issue_if_asked(
+                        state.store_lan.as_ref(),
+                        issued.tenant_id,
+                        issued.store_id,
+                        request.store_lan_public_key,
+                    )
+                    .await;
+                    (
+                        StatusCode::CREATED,
+                        Json(ExchangeResponse {
+                            device_id: issued.device_id.to_string(),
+                            credential: token,
+                            store_lan,
+                        }),
+                    )
+                        .into_response()
+                }
                 // The code was spent or revoked between the lookup and the consume — same refusal.
                 Ok(false) => activation_refused_in(&code, state.cell.as_ref()),
                 Err(error) => activation_error_response(&error),
