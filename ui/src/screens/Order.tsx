@@ -8,6 +8,7 @@ import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse, ModifierGroup } from "../api/schemas";
+import { LayoutChildren } from "../components/LayoutChildren";
 import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
@@ -48,6 +49,7 @@ import { useInFlight } from "../lib/in-flight";
 import { createTableScoped, resetPerTable, useKeptTable } from "../state/kept-table";
 import { createTableCheck } from "../state/table-check";
 import { lineWaits } from "../state/flows";
+import { sellingCategories } from "../state/layout-tree";
 import { createMenuSearch } from "../state/menu-search";
 import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
@@ -380,12 +382,10 @@ export function Order() {
   // Only categories that still have something to sell. Memoized to prevent re-filtering layout
   // categories on every access/re-render, reducing overall layout grid assembly complexity from
   // O(M * N) to O(M + N) where M is layout buttons count and N is menu items count.
+  // A category may hold children (ADR-0288); one walk per layout and price book says which sell.
+  const selling = createMemo(() => sellingCategories(state.layout, priced));
   const arranged = createMemo(() =>
-    state.layout.filter(
-      (category) =>
-        category.buttons.some(priced) ||
-        category.subcategories.some((subcategory) => subcategory.buttons.some(priced)),
-    ),
+    state.layout.filter((category) => selling().has(category.display_category_id)),
   );
 
   // Which category the grid shows, when the console arranged more than one (F15). A large store's
@@ -1480,6 +1480,7 @@ export function Order() {
                     </div>
                   )}
                 </For>
+                <LayoutChildren of={category.children} selling={selling} button={arrangedButton} />
               </section>
             )}
           </For>

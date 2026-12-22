@@ -343,6 +343,9 @@ pub struct MenuPlacement {
 /// than merely imported so every caller that says `catalog::ModifierGroupId` keeps saying it.
 pub use pos_proto::ids::ModifierGroupId;
 
+mod display;
+pub use display::{DisplayCategory, DisplaySubcategory};
+
 /// A modifier group — a set of modifier choices with a min/max selection rule, attached to items
 /// (ADR-0066 entities 4 and 5).
 ///
@@ -407,41 +410,6 @@ pub struct Course {
     pub sort: i32,
     /// Active or archived. An archived course is not published, the same posture an archived item
     /// and an archived modifier group already get.
-    pub status: EntityStatus,
-}
-
-/// A display category — the **presentation** taxonomy a screen groups by (ADR-0066 entity 11).
-///
-/// Deliberately distinct from an [`ItemCategory`] (the operational taxonomy): a screen may show a
-/// "Summer specials" tab whose items report under "Pizza". Its id is a [`DisplayCategoryId`] — the
-/// same id the compiled [`pos_proto::DisplayCategory`] carries, the way an item's id crosses into the
-/// compiled `MenuEntry`.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-#[schema(as = CatalogDisplayCategory)]
-pub struct DisplayCategory {
-    /// The display-category id — carried into the compiled `DisplayPlan`.
-    pub display_category_id: DisplayCategoryId,
-    /// The owning tenant.
-    pub tenant_id: TenantId,
-    /// The name a screen shows as a tab or section.
-    pub name: String,
-    /// Active or archived.
-    pub status: EntityStatus,
-}
-
-/// A display sub-category — a second grouping level under a [`DisplayCategory`] (ADR-0066 entity 11).
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-#[schema(as = CatalogDisplaySubcategory)]
-pub struct DisplaySubcategory {
-    /// The display-sub-category id — carried into the compiled plan.
-    pub display_subcategory_id: DisplaySubcategoryId,
-    /// The owning tenant.
-    pub tenant_id: TenantId,
-    /// The parent display category.
-    pub display_category_id: DisplayCategoryId,
-    /// The name a screen shows.
-    pub name: String,
-    /// Active or archived.
     pub status: EntityStatus,
 }
 
@@ -1228,6 +1196,7 @@ mod tests {
                 return Ok(UpdateOutcome::VersionMismatch);
             }
             row.record.name.clone_from(&category.name);
+            row.record.parent_display_category_id = category.parent_display_category_id;
             row.record.status = category.status;
             row.etag = version.clone();
             Ok(UpdateOutcome::Updated(version))

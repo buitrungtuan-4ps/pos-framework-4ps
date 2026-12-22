@@ -121,6 +121,9 @@ pub(super) struct UpdateItemSubcategoryRequest {
 pub(super) struct CreateDisplayCategoryRequest {
     pub(super) tenant_id: String,
     pub(super) name: String,
+    /// The display category this one sits under; absent for a top-level one (ADR-0288).
+    #[serde(default)]
+    pub(super) parent_display_category_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -128,6 +131,9 @@ pub(super) struct UpdateDisplayCategoryRequest {
     pub(super) tenant_id: String,
     pub(super) name: String,
     pub(super) status: String,
+    /// The display category this one sits under; absent for a top-level one (ADR-0288).
+    #[serde(default)]
+    pub(super) parent_display_category_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]

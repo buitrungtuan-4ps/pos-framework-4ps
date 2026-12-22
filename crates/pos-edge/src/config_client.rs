@@ -699,6 +699,7 @@ mod tests {
                 position: None,
             }],
             subcategories: Vec::new(),
+            children: Vec::new(),
         });
         let book = LayoutBook::new().with(base.sales_channel, plan);
         let document =
@@ -725,6 +726,7 @@ mod tests {
             name: DisplayName::new("Grab"),
             buttons: Vec::new(),
             subcategories: Vec::new(),
+            children: Vec::new(),
         });
         let book = LayoutBook::new().with(SalesChannel::Delivery, plan);
         let document =

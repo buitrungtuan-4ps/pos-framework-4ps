@@ -557,3 +557,67 @@ async fn catalog_display_taxonomy_and_layout_buttons_round_trip() {
         .expect("route list layout buttons again");
     assert_eq!(json_body(empty).await.as_array().expect("array").len(), 0);
 }
+
+/// A display category may sit under another, to four levels; a loop, an unknown parent and a fifth
+/// level are refused at the write (ADR-0288).
+#[tokio::test]
+async fn a_display_category_takes_a_parent_and_the_tree_rule_is_held_at_the_write() {
+    let router = catalog_app(provisioned_admin(), FakeCatalog::default());
+    let cookie = admin_cookie(&router).await;
+    let tenant = ulid_text(1);
+    let create = |name: &str, parent: Option<&str>| {
+        post_with_cookie(
+            "/admin/catalog/display-categories",
+            &serde_json::json!({ "tenant_id": tenant, "name": name, "parent_display_category_id": parent }),
+            &cookie,
+        )
+    };
+
+    let mut ids: Vec<String> = Vec::new();
+    let mut etags: Vec<String> = Vec::new();
+    for level in 0..4 {
+        let parent = ids.last().map(String::as_str);
+        let created = router
+            .clone()
+            .oneshot(create(&format!("level {level}"), parent))
+            .await
+            .expect("route create");
+        assert_eq!(created.status(), StatusCode::CREATED, "level {level}");
+        etags.push(etag_of(&created));
+        let body = json_body(created).await;
+        assert_eq!(body["parent_display_category_id"].as_str(), parent);
+        ids.push(
+            body["display_category_id"]
+                .as_str()
+                .expect("an id")
+                .to_owned(),
+        );
+    }
+
+    let fifth = router
+        .clone()
+        .oneshot(create("level 4", Some(&ids[3])))
+        .await
+        .expect("route a fifth level");
+    assert_eq!(fifth.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let unknown = router
+        .clone()
+        .oneshot(create("orphan", Some(&ulid_text(999))))
+        .await
+        .expect("route an unknown parent");
+    assert_eq!(unknown.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Putting the top under its own grandchild is a loop.
+    let looped = router
+        .clone()
+        .oneshot(patch_with_etag(
+            &format!("/admin/catalog/display-categories/{}", ids[0]),
+            &serde_json::json!({ "tenant_id": tenant, "name": "level 0", "status": "active", "parent_display_category_id": ids[2] }),
+            &cookie,
+            &etags[0],
+        ))
+        .await
+        .expect("route a loop");
+    assert_eq!(looped.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
