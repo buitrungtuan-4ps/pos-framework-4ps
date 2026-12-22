@@ -7,44 +7,57 @@ use store_postgres::NewApiKeyRow;
 
 use super::{block_on, prepared};
 
+/// A key of tenant `AA` with an obviously fake hash, as the cloud would insert it.
+fn new_key<'row>(
+    id: &'row str,
+    store_id: Option<&'row str>,
+    scopes: &'row [String],
+    label: Option<&'row str>,
+    allowed_networks: &'row [String],
+) -> NewApiKeyRow<'row> {
+    NewApiKeyRow {
+        id,
+        tenant_id: "TENANT000000000000000000AA",
+        store_id,
+        secret_hash: &[3_u8; 32],
+        scopes,
+        expires_at_ms: None,
+        label,
+        allowed_networks,
+    }
+}
+
 /// Insert reads back by id, lists by tenant without the secret, and revoke is idempotent.
 #[test]
 fn insert_fetch_list_and_revoke_round_trip() {
     block_on(async {
         let (store, _admin) = prepared().await.expect("prepare the database");
         let keys = store.api_keys();
-        let hash: &[u8] = &[3_u8; 32];
         // Two names, one of which this build does not know: the adapter stores whatever it is
         // given and the domain drops unknown names on the way back out (`Scope::from_wire`), so
         // a key issued by a newer cloud round-trips through an older one without loss.
         let scopes = vec!["read_rollups".to_owned(), "read_config".to_owned()];
 
         let networks = vec!["192.0.2.0/24".to_owned()];
-        keys.insert(&NewApiKeyRow {
-            id: "KEY0000000000000000000001",
-            tenant_id: "TENANT000000000000000000AA",
-            store_id: Some("STORE0000000000000000000A"),
-            secret_hash: hash,
-            scopes: &scopes,
-            expires_at_ms: None,
-            label: Some("Acme Delivery"),
-            allowed_networks: &networks,
-        })
+        keys.insert(&new_key(
+            "KEY0000000000000000000001",
+            Some("STORE0000000000000000000A"),
+            &scopes,
+            Some("Acme Delivery"),
+            &networks,
+        ))
         .await
         .expect("insert the key");
         // A second key in the same tenant, bound to no store — the tenant-wide integration key
         // (S1). Both shapes must round-trip, because the guard that reads `store_id` treats
         // `NULL` and a store id as different authorities, not as a present-or-missing detail.
-        keys.insert(&NewApiKeyRow {
-            id: "KEY0000000000000000000002",
-            tenant_id: "TENANT000000000000000000AA",
-            store_id: None,
-            secret_hash: hash,
-            scopes: &scopes,
-            expires_at_ms: None,
-            label: None,
-            allowed_networks: &[],
-        })
+        keys.insert(&new_key(
+            "KEY0000000000000000000002",
+            None,
+            &scopes,
+            None,
+            &[],
+        ))
         .await
         .expect("insert the tenant-wide key");
 
