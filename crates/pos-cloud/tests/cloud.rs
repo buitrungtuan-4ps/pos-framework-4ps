@@ -18,6 +18,8 @@ mod admin;
 mod admin_management;
 #[path = "cloud/alerts.rs"]
 mod alerts;
+#[path = "cloud/api_key_partner.rs"]
+mod api_key_partner;
 #[path = "cloud/archives.rs"]
 mod archives;
 #[path = "cloud/audit.rs"]
@@ -423,6 +425,8 @@ impl ApiKeyAdminStore for FakeKeys {
                 scopes: key.scope_wire_names(),
                 revoked: key.revoked,
                 expires_at_ms: key.expires_at_ms(),
+                label: key.label.clone(),
+                allowed_networks: key.allowed_network_strings(),
             })
             .collect())
     }
