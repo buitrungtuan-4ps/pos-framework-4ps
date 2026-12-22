@@ -94,12 +94,20 @@ fn hash_of(pin: &str) -> String {
 /// The store's published menu, so a relayed takeaway order is priced from what the store knows
 /// rather than from what the caller claimed (ADR-0063).
 fn catalog() -> MenuCatalog {
-    MenuCatalog::new().with(MenuEntry::new(
-        MenuItemId::new(Ulid::from_u128(ITEM)),
-        DisplayName::new("Margherita"),
-        vnd(UNIT_PRICE),
-        EdgeSession::standard_tax_class(),
-    ))
+    MenuCatalog::new()
+        .with(MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(ITEM)),
+            DisplayName::new("Margherita"),
+            vnd(UNIT_PRICE),
+            EdgeSession::standard_tax_class(),
+        ))
+        // A free modifier, so a table line can carry a choice the edge can price (ADR-0290).
+        .with(MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(ITEM + 1)),
+            DisplayName::new("No onion"),
+            vnd(0),
+            EdgeSession::standard_tax_class(),
+        ))
 }
 
 /// A tax table charging 10% on the standard class, so the totals below are the store's own figures.
