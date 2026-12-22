@@ -147,6 +147,8 @@ pub(super) fn cloud_app(
     .with_orders_rate_limit(config.orders_max_requests, config.orders_window_secs)
     .with_sync_rate_limit(config.sync_max_requests, config.sync_window_secs)
     .with_trusted_proxy_hops(config.trusted_proxy_hops)
+    // Checked by `CloudConfig::validate` at boot, so a malformed list never reaches here.
+    .with_webhook_allowed_hosts(config.webhook_allowed_hosts().unwrap_or_default())
     .with_admin_setup_token(config.admin_setup_token.clone())
     .with_internal_shared_secret(config.internal_shared_secret.clone())
     .with_qr_switch_since(one_switch.since)

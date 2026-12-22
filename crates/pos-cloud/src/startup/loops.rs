@@ -326,7 +326,11 @@ pub(crate) fn webhook_dispatcher(config: &CloudConfig, store: &PostgresStore) ->
         TlsWebhookSender::new(webhook_timeout),
         SystemClock,
         store.task_health(),
-        webhook_interval,
+        webhook::runner::DispatchSettings {
+            interval: webhook_interval,
+            // Checked by `CloudConfig::validate` at boot, so a malformed list never reaches here.
+            allowed_hosts: config.webhook_allowed_hosts().unwrap_or_default(),
+        },
         shutdown_signal(),
     ))
 }

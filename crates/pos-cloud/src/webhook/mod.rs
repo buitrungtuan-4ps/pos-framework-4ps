@@ -25,6 +25,7 @@
 //! already in the tree, dialing only the pre-vetted address. [`runner`] is the background task that
 //! ties it all together — load the enabled fleet, re-vet, deliver after the cursor, persist progress.
 
+pub mod allowed_hosts;
 pub mod breaker;
 pub mod dispatch;
 pub mod runner;
@@ -33,6 +34,7 @@ pub mod ssrf;
 pub mod store;
 pub mod transport;
 
+pub use allowed_hosts::AllowedHosts;
 pub use dispatch::{
     DeliveryError, DeliveryOutcome, WebhookEndpoint, WebhookError, WebhookTransport, deliver_next,
 };

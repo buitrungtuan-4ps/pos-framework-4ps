@@ -28232,7 +28232,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found",
+            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found; `WEBHOOK_HOST_NOT_ALLOWED` when the deployment's `webhook_allowed_hosts` does not list the host",
             "content": {
               "application/json": {
                 "schema": {
