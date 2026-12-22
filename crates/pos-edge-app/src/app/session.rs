@@ -319,6 +319,10 @@ pub struct EdgeSession {
     /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)): 120
     /// seconds in the bootstrap and wherever the node sets none.
     pub kiosk: pos_proto::kiosk::PublishedKiosk,
+    /// Whether the store server serves HTTPS on the LAN, from the `store_lan_tls` node
+    /// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+    /// decision 5): `OFF` in the bootstrap and wherever the node sets none.
+    pub store_lan_tls: pos_proto::store_lan::PublishedStoreLanTls,
     /// Whether a bar tab may carry a guest's label, from the `tabs` node
     /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)):
     /// off in the bootstrap and wherever the node sets none.

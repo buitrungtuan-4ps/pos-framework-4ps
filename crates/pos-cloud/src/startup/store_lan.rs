@@ -21,7 +21,7 @@ pub(super) fn store_lan_routes(deps: &RouteDeps<'_>) -> Router {
         store, store_lan, ..
     } = *deps;
     http::store_lan_router(
-        store_lan.map(Arc::clone),
+        (store_lan.map(Arc::clone), store.config_trees()),
         store.api_keys(),
         store.settings(),
         store.registry(),

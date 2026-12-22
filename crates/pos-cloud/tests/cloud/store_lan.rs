@@ -136,9 +136,22 @@ async fn a_bad_key_never_costs_a_box_its_activation() {
     assert_eq!(activations.minted(), 1);
 }
 
+/// The device counts the console reads, fixed for a test.
+#[derive(Clone, Default)]
+struct Counts(Vec<store_postgres::StoreLanDeviceRow>);
+
+impl http::StoreLanDevices for Counts {
+    async fn store_lan_devices(
+        &self,
+        _tenant_id: pos_proto::ids::TenantId,
+    ) -> Result<Vec<store_postgres::StoreLanDeviceRow>, String> {
+        Ok(self.0.clone())
+    }
+}
+
 fn renewal_router(keys: FakeKeys, ca: Option<Arc<dyn StoreLanCa>>) -> axum::Router {
     http::store_lan_router(
-        ca,
+        (ca, Counts::default()),
         keys,
         FakeSettings::default(),
         FakeRegistry::default(),
@@ -219,8 +232,14 @@ async fn the_console_reads_the_root_and_each_stores_mode_and_expiry() {
     .await
     .expect("write the mode");
     let ca = ca();
+    let counts = Counts(vec![store_postgres::StoreLanDeviceRow {
+        store_id: store_id().to_string(),
+        http: 2,
+        https: 5,
+        reported_at_ms: NOW_MS,
+    }]);
     let router = http::store_lan_router(
-        Some(Arc::clone(&ca)),
+        (Some(Arc::clone(&ca)), counts),
         FakeKeys::default(),
         settings,
         registry,
@@ -267,8 +286,9 @@ async fn the_console_reads_the_root_and_each_stores_mode_and_expiry() {
         mine["intermediate_expiry_time"].as_i64(),
         Some(grant.intermediate_expiry_time)
     );
-    assert_eq!(mine["http_device_count"], 0);
-    assert!(mine["device_counts_reported_time"].is_null());
+    assert_eq!(mine["http_device_count"], 2);
+    assert_eq!(mine["https_device_count"], 5);
+    assert_eq!(mine["device_counts_reported_time"], NOW_MS);
     let other = stores
         .iter()
         .find(|store| store["store_id"] == other_store().to_string())
@@ -276,6 +296,8 @@ async fn the_console_reads_the_root_and_each_stores_mode_and_expiry() {
         .unwrap_or_default();
     assert_eq!(other["mode"], "STORE_LAN_TLS_MODE_OFF");
     assert!(other["intermediate_expiry_time"].is_null());
+    assert_eq!(other["http_device_count"], 0);
+    assert!(other["device_counts_reported_time"].is_null());
 }
 
 #[tokio::test]

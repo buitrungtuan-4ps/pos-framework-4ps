@@ -149,7 +149,10 @@ impl PublicKeyData for StorePublicKey<'_> {
 fn intermediate_params(store_id: &str, now_secs: i64) -> Result<CertificateParams, CaError> {
     let mut params = CertificateParams::default();
     let mut name = DistinguishedName::new();
-    name.push(DnType::CommonName, format!("POS Store Server {store_id}"));
+    name.push(
+        DnType::CommonName,
+        pos_proto::store_lan::intermediate_common_name(store_id),
+    );
     params.distinguished_name = name;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![

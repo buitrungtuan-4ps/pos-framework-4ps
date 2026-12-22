@@ -77,6 +77,7 @@ where
         revocations,
         backup,
         delivery,
+        store_lan_devices,
     } = wiring;
     let client = sync_client(cloud_url, cloud_roots, sync_key)?;
     let config_client = config_client(
@@ -104,7 +105,7 @@ where
         &client,
         store_id,
         edge,
-        (lease, agents, state_dir),
+        (lease, agents, state_dir, store_lan_devices),
         shutdown_rx,
         drained,
     );
@@ -207,7 +208,12 @@ fn spawn_heartbeat<S, L, P>(
     client: &CloudHttpClient,
     store_id: StoreId,
     edge: &Arc<Edge<S>>,
-    (lease, agents, state_dir): (L, P, std::path::PathBuf),
+    (lease, agents, state_dir, devices): (
+        L,
+        P,
+        std::path::PathBuf,
+        Arc<crate::store_lan::devices::DeviceTransports>,
+    ),
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     drained: tokio::sync::oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()>
@@ -218,7 +224,9 @@ where
 {
     let heartbeat_client = HeartbeatClient::reporting(
         HeartbeatHttpTransport::new(client.clone(), store_id),
-        StoreReport::new(Arc::clone(edge), lease, agents).with_disk(state_dir),
+        StoreReport::new(Arc::clone(edge), lease, agents)
+            .with_disk(state_dir)
+            .with_store_lan_devices(devices),
         HEARTBEAT_INTERVAL,
     );
     // A dropped sender resolves the receiver too, so a caller that never signals still gets the last
