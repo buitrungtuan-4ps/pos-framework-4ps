@@ -47,7 +47,7 @@ where
         .merge(webhook_routes())
 }
 
-/// The public and machine-to-machine surface: liveness, ingest, the keyed `/v1` rollups, and the two OpenAPI documents.
+/// The public and machine-to-machine surface: liveness, ingest, the keyed `/v1` rollups, the two OpenAPI documents and the `/v1` reference page.
 fn public_routes<S, R, K, C, A, T, W>() -> Router<CloudApp<S, R, K, C, A, T, W>>
 where
     S: EventStore + Clone + Send + Sync + 'static,
@@ -67,6 +67,7 @@ where
             get(daily_rollups::<R, K, C, A, PublishedTillNames<T>>),
         )
         .route("/v1/openapi.json", get(openapi))
+        .route("/v1/docs", get(crate::openapi_page::api_reference_page))
         .route("/admin/openapi.json", get(admin_openapi))
 }
 

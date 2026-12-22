@@ -2333,6 +2333,38 @@ async fn the_openapi_document_is_served() {
     );
 }
 
+#[tokio::test]
+async fn the_reference_page_is_served_as_html_without_a_key() {
+    let response = http::router(app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    ))
+    .oneshot(get("/v1/docs", None))
+    .await
+    .expect("route the request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(content_type.starts_with("text/html"), "{content_type}");
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("read the body")
+        .to_bytes();
+    let page = String::from_utf8(bytes.to_vec()).expect("the page is UTF-8");
+    assert!(page.contains("<code>/v1/orders</code>"));
+    assert!(
+        !page.contains("/admin/login"),
+        "the console surface is not on the page"
+    );
+}
+
 // --- Rollup reset-cursor-and-replay (`POST /admin/stores/{id}/rollups/reset`) -------------------
 
 #[tokio::test]
