@@ -152,6 +152,8 @@ mod settings_law;
 mod settings_nodes;
 #[path = "cloud/store_groups.rs"]
 mod store_groups;
+#[path = "cloud/store_lan.rs"]
+mod store_lan;
 #[path = "cloud/subjects.rs"]
 mod subjects;
 #[path = "cloud/sync.rs"]
@@ -1086,6 +1088,8 @@ struct FakeConfigTrees {
     device_reads: Arc<Mutex<HashMap<(TenantId, StoreId), DeviceReads>>>,
     /// The disk reading a heartbeat last reported (migration 0111, ADR-0284).
     disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
+    /// The store-LAN device counts a heartbeat last reported (migration 0113, ADR-0281).
+    store_lan: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::StoreLanBeat>>>,
     /// A store's recorded answer to its region difference, mirroring
     /// `store_region_acknowledgement` ([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).
     /// One row per store and overwritten, exactly as the table is.
@@ -1520,6 +1524,16 @@ impl ConfigTreeStore for FakeConfigTrees {
         beat: &pos_cloud::config_tree::DiskBeat,
     ) -> Result<(), ConfigStoreError> {
         sync::record_beat(&self.disks, (tenant, store), beat)
+    }
+
+    async fn record_store_lan_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        beat: &pos_cloud::config_tree::StoreLanBeat,
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.store_lan, (tenant, store), beat)
     }
 
     async fn record_store_heartbeat(
@@ -2345,6 +2359,38 @@ async fn the_openapi_document_is_served() {
     assert!(
         document["paths"]["/admin/login"].is_null(),
         "the admin surface is not part of the public OpenAPI contract"
+    );
+}
+
+#[tokio::test]
+async fn the_reference_page_is_served_as_html_without_a_key() {
+    let response = http::router(app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    ))
+    .oneshot(get("/v1/docs", None))
+    .await
+    .expect("route the request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(content_type.starts_with("text/html"), "{content_type}");
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("read the body")
+        .to_bytes();
+    let page = String::from_utf8(bytes.to_vec()).expect("the page is UTF-8");
+    assert!(page.contains("<code>/v1/orders</code>"));
+    assert!(
+        !page.contains("/admin/login"),
+        "the console surface is not on the page"
     );
 }
 
@@ -6773,6 +6819,7 @@ impl CatalogStore for FakeCatalog {
                     return Ok(UpdateOutcome::VersionMismatch);
                 }
                 row.record.name.clone_from(&category.name);
+                row.record.parent_display_category_id = category.parent_display_category_id;
                 row.record.status = category.status;
                 row.etag = version.clone();
                 return Ok(UpdateOutcome::Updated(version));

@@ -16,7 +16,7 @@ async fn the_owner_sees_fingerprints_and_never_a_value() {
     let admin = provisioned_admin();
     let cookie = role_session_cookie(&admin, AdminRole::Owner, "owner-keys-token").await;
     let keys = status(CLOUD_TOML).expect("valid toml");
-    let response = key_status_router(admin, clock(), keys)
+    let response = key_status_router(admin, clock(), keys, None)
         .oneshot(get_with_cookie("/admin/keys", &cookie))
         .await
         .expect("route the keys read");
@@ -45,6 +45,15 @@ async fn the_owner_sees_fingerprints_and_never_a_value() {
         .cloned()
         .unwrap_or_default();
     assert!(unset["fingerprint"].is_null(), "{unset}");
+    // K21, the store-LAN root (ADR-0281), is listed after the file's keys; with no CA it has none.
+    let root = body["keys"]
+        .as_array()
+        .and_then(|keys| keys.last())
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(root["register_id"], "K21");
+    assert_eq!(root["name"], "store_lan_root");
+    assert!(root["fingerprint"].is_null(), "{root}");
 }
 
 #[tokio::test]
@@ -52,13 +61,13 @@ async fn an_admin_is_refused_and_no_session_is_unauthorised() {
     for role in [AdminRole::Admin, AdminRole::Ops, AdminRole::Viewer] {
         let admin = provisioned_admin();
         let cookie = role_session_cookie(&admin, role, "not-owner-keys-token").await;
-        let response = key_status_router(admin, clock(), status(CLOUD_TOML).expect("toml"))
+        let response = key_status_router(admin, clock(), status(CLOUD_TOML).expect("toml"), None)
             .oneshot(get_with_cookie("/admin/keys", &cookie))
             .await
             .expect("route the keys read");
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{role:?}");
     }
-    let response = key_status_router(provisioned_admin(), clock(), Vec::new())
+    let response = key_status_router(provisioned_admin(), clock(), Vec::new(), None)
         .oneshot(get("/admin/keys", None))
         .await
         .expect("route the keys read");

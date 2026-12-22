@@ -26,6 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pos_core::tree::{TreeLink, TreeRefusal, tree_change_refusal};
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{
     CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, ModifierGroupId,
@@ -55,6 +56,10 @@ pub enum CompileError {
     /// The inheritance chain loops back on itself.
     #[error("menu inheritance forms a cycle at {0}")]
     InheritanceCycle(MenuId),
+    /// The inheritance chain holds more than [`MAX_MENU_DEPTH`] menus
+    /// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md) decision 5).
+    #[error("menu {0} inherits through more than {MAX_MENU_DEPTH} menus")]
+    InheritanceTooDeep(MenuId),
     /// The menu being compiled, or one it inherits from, is archived.
     ///
     /// The compiler already omitted archived *items*, and the asymmetry was the defect: a menu an
@@ -69,6 +74,10 @@ pub enum CompileError {
     #[error("a placement references item {0}, which is not in the catalog")]
     UnknownItem(MenuItemId),
 }
+
+/// How many menus an inheritance chain may hold, the menu itself counting as one
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md) decision 5).
+pub const MAX_MENU_DEPTH: usize = 8;
 
 /// Whether re-parenting `menu_id` onto `proposed_parent` would make the inheritance chain loop.
 ///
@@ -105,6 +114,24 @@ pub fn would_cycle(menus: &[Menu], menu_id: MenuId, proposed_parent: MenuId) -> 
         current = parent_of.get(&id).copied().flatten();
     }
     false
+}
+
+/// Whether giving `menu_id` the parent `proposed_parent` would make an inheritance chain longer than
+/// [`MAX_MENU_DEPTH`], counting the menus that already inherit from `menu_id`.
+#[must_use]
+pub fn would_be_too_deep(menus: &[Menu], menu_id: MenuId, proposed_parent: MenuId) -> bool {
+    let links: Vec<TreeLink<MenuId>> = menus
+        .iter()
+        .map(|menu| TreeLink {
+            id: menu.menu_id,
+            parent: menu.parent_menu_id,
+        })
+        .collect();
+    let change = TreeLink {
+        id: menu_id,
+        parent: Some(proposed_parent),
+    };
+    tree_change_refusal(&links, change, MAX_MENU_DEPTH) == Some(TreeRefusal::TooDeep)
 }
 
 /// Compiles one menu (with its inheritance chain) into a per-channel [`MenuBook`].
@@ -244,6 +271,9 @@ fn menu_chain(
     while let Some(id) = current {
         if !seen.insert(id) {
             return Err(CompileError::InheritanceCycle(id));
+        }
+        if chain.len() == MAX_MENU_DEPTH {
+            return Err(CompileError::InheritanceTooDeep(root));
         }
         let menu = menu_by_id.get(&id).ok_or(CompileError::UnknownMenu(id))?;
         // Every menu in the chain, not just the root. A store special inheriting from an archived
@@ -555,8 +585,16 @@ fn placeable_buttons<'a>(
     by_channel
 }
 
-/// One channel's plan: its buttons by sort, then item id, under their categories in ascending order
-/// of each category's minimum sort.
+/// One channel's plan: its buttons by sort, then item id, under their categories as a tree
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+///
+/// Siblings come in ascending order of the smallest `(sort, item id)` among the buttons in their
+/// subtree, which for a tenant whose categories are all at the top is exactly the order a category's
+/// first button gave before. A category with no button anywhere below it is left out.
+///
+/// The tree is read from the roots down, so a category whose parent is archived or unknown, or that
+/// sits on a cycle, is never reached and is skipped with its buttons, as an archived one is. The walk
+/// stops at [`MAX_DISPLAY_DEPTH`], which also bounds the recursion.
 fn display_plan(
     mut channel_buttons: Vec<&LayoutButton>,
     active_categories: &BTreeMap<DisplayCategoryId, &DisplayCategory>,
@@ -568,28 +606,120 @@ fn display_plan(
             .cmp(&b.sort)
             .then(a.menu_item_id.cmp(&b.menu_item_id))
     });
-
-    // Category display order = ascending minimum sort of its buttons.
-    let mut category_order: Vec<DisplayCategoryId> = Vec::new();
-    for button in &channel_buttons {
-        if !category_order.contains(&button.display_category_id) {
-            category_order.push(button.display_category_id);
+    let mut by_category: BTreeMap<DisplayCategoryId, Vec<&LayoutButton>> = BTreeMap::new();
+    for button in channel_buttons {
+        by_category
+            .entry(button.display_category_id)
+            .or_default()
+            .push(button);
+    }
+    let mut roots: Vec<DisplayCategoryId> = Vec::new();
+    let mut children: BTreeMap<DisplayCategoryId, Vec<DisplayCategoryId>> = BTreeMap::new();
+    for (id, category) in active_categories {
+        match category.parent_display_category_id {
+            None => roots.push(*id),
+            Some(parent) if parent != *id && active_categories.contains_key(&parent) => {
+                children.entry(parent).or_default().push(*id);
+            }
+            Some(_) => {}
         }
     }
-
+    let tree = LayoutTree {
+        categories: active_categories,
+        subcategories: active_subcategories,
+        buttons: &by_category,
+        children: &children,
+    };
     let mut plan = DisplayPlan::new();
-    for category_id in category_order {
-        let Some(category) = active_categories.get(&category_id) else {
-            continue;
-        };
-        let group: Vec<&LayoutButton> = channel_buttons
+    for (_key, mut root) in tree.ordered(&roots, 1) {
+        // A till that predates `children` reads only `subcategories`: mirror each child there, with
+        // its whole subtree's buttons, so that till still shows every button (ADR-0288 decision 3).
+        let mirrored: Vec<ProtoDisplaySubcategory> = root
+            .children
             .iter()
-            .copied()
-            .filter(|button| button.display_category_id == category_id)
+            .map(|child| ProtoDisplaySubcategory {
+                display_subcategory_id: DisplaySubcategoryId::new(
+                    child.display_category_id.as_ulid(),
+                ),
+                name: child.name.clone(),
+                buttons: subtree_buttons(child),
+            })
             .collect();
-        plan = plan.with(display_category(category, &group, active_subcategories));
+        root.subcategories.extend(mirrored);
+        plan = plan.with(root);
     }
     plan
+}
+
+/// How deep the display tree goes, the top counting as one
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+pub const MAX_DISPLAY_DEPTH: usize = 4;
+
+/// One channel's display taxonomy, read for compiling its tree.
+struct LayoutTree<'a> {
+    categories: &'a BTreeMap<DisplayCategoryId, &'a DisplayCategory>,
+    subcategories: &'a BTreeMap<DisplaySubcategoryId, &'a DisplaySubcategory>,
+    buttons: &'a BTreeMap<DisplayCategoryId, Vec<&'a LayoutButton>>,
+    children: &'a BTreeMap<DisplayCategoryId, Vec<DisplayCategoryId>>,
+}
+
+/// The order key of a compiled category: the smallest `(sort, item id)` in its subtree.
+type OrderKey = (i32, MenuItemId);
+
+impl LayoutTree<'_> {
+    /// `ids` compiled at `level`, the empty ones left out, in display order with their keys.
+    fn ordered(
+        &self,
+        ids: &[DisplayCategoryId],
+        level: usize,
+    ) -> Vec<(OrderKey, ProtoDisplayCategory)> {
+        if level > MAX_DISPLAY_DEPTH {
+            return Vec::new();
+        }
+        let mut compiled: Vec<(OrderKey, ProtoDisplayCategory)> = ids
+            .iter()
+            .filter_map(|id| self.compile(*id, level))
+            .collect();
+        compiled.sort_by(|(a, x), (b, y)| {
+            a.cmp(b)
+                .then(x.display_category_id.cmp(&y.display_category_id))
+        });
+        compiled
+    }
+
+    /// One category with its subtree, or `None` when nothing below it has a button.
+    fn compile(
+        &self,
+        id: DisplayCategoryId,
+        level: usize,
+    ) -> Option<(OrderKey, ProtoDisplayCategory)> {
+        let category = self.categories.get(&id)?;
+        let group: &[&LayoutButton] = self.buttons.get(&id).map_or(&[], Vec::as_slice);
+        let children = self.ordered(self.children.get(&id).map_or(&[], Vec::as_slice), level + 1);
+        let own_key = group
+            .first()
+            .map(|button| (button.sort, button.menu_item_id));
+        let key = own_key
+            .into_iter()
+            .chain(children.iter().map(|(key, _child)| *key))
+            .min()?;
+        let mut compiled = display_category(category, group, self.subcategories);
+        compiled.children = children.into_iter().map(|(_key, child)| child).collect();
+        Some((key, compiled))
+    }
+}
+
+/// Every button in `category`'s subtree, in tree order: its own, its sub-categories', then each
+/// child's.
+fn subtree_buttons(category: &ProtoDisplayCategory) -> Vec<DisplayButton> {
+    let mut buttons = category.buttons.clone();
+    for subcategory in &category.subcategories {
+        buttons.extend(subcategory.buttons.iter().cloned());
+    }
+    for child in &category.children {
+        buttons.extend(subtree_buttons(child));
+    }
+    buttons
 }
 
 /// One category of a plan: the buttons placed directly under it, then its sub-categories in the
@@ -637,6 +767,7 @@ fn display_category(
         name: DisplayName::new(category.name.as_str()),
         buttons: direct,
         subcategories,
+        children: Vec::new(),
     }
 }
 

@@ -20,7 +20,8 @@ use pos_proto::determinism::ClockSource;
 
 use crate::auth::admin::{AdminRole, AdminStore, authenticated_admin};
 use crate::http::Json;
-use crate::keys::inventory::{HandOver, KeyStatus};
+use crate::keys::inventory::{HandOver, KeyStatus, STORE_LAN_ROOT};
+use crate::store_lan_ca::authority::StoreLanCa;
 
 /// How a key is kept, as the console names it.
 #[derive(Debug, Clone, Copy, serde::Serialize, utoipa::ToSchema)]
@@ -53,7 +54,9 @@ struct KeyView {
     register_id: &'static str,
     /// The `cloud.toml` key name.
     name: &'static str,
-    /// Four groups of four hexadecimal digits, or `null` when the key is not set.
+    /// Four groups of four hexadecimal digits, or `null` when the key is not set. For K21, the
+    /// store-LAN root, its certificate's fingerprint as the Devices screen shows it: eight groups of
+    /// four, `null` before the deployment has made it.
     #[schema(required = true)]
     fingerprint: Option<String>,
     /// How the deployer keeps it.
@@ -79,11 +82,18 @@ pub(crate) struct KeyStatusState<A, C> {
     admin: A,
     clock: C,
     keys: Arc<[KeyStatus]>,
+    store_lan: Option<Arc<dyn StoreLanCa>>,
 }
 
 /// `GET /admin/keys`, with `keys` computed at boot by
-/// [`crate::keys::inventory::status`].
-pub fn key_status_router<A, C>(admin: A, clock: C, keys: Vec<KeyStatus>) -> Router
+/// [`crate::keys::inventory::status`], and K21 read from `store_lan` on each request (the root is
+/// made on first need, after boot).
+pub fn key_status_router<A, C>(
+    admin: A,
+    clock: C,
+    keys: Vec<KeyStatus>,
+    store_lan: Option<Arc<dyn StoreLanCa>>,
+) -> Router
 where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
@@ -94,6 +104,7 @@ where
             admin,
             clock,
             keys: keys.into(),
+            store_lan,
         })
 }
 
@@ -105,8 +116,10 @@ where
         (status = 200, body = KeysView, description = "The deployment's keys that cloud.toml may \
                                       hold, in key-register order: each with `register_id`, \
                                       `name`, `fingerprint` (null when not set; never a value), \
-                                      `kept_in`, `rotation_days` and `rotation_command`. Owner \
-                                      only (ADR-0280)"),
+                                      `kept_in`, `rotation_days` and `rotation_command`, then \
+                                      K21, the store-LAN root kept in the database, whose \
+                                      fingerprint is the one the Devices screen shows (ADR-0281). \
+                                      Owner only (ADR-0280)"),
         (status = 401, description = "No live session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The signed-in administrator is not an Owner", body = crate::openapi_admin::ErrorResponse),
     ),
@@ -131,7 +144,7 @@ where
             "only an Owner sees the deployment's keys",
         );
     }
-    let keys = state
+    let mut keys: Vec<KeyView> = state
         .keys
         .iter()
         .map(|status| KeyView {
@@ -143,5 +156,24 @@ where
             rotation_command: status.spec.command,
         })
         .collect();
+    // K21, the store-LAN root (ADR-0281): its fingerprint is the one the Devices screen and the
+    // till's pairing screen show, `null` before the deployment has made it or when it cannot be read.
+    let root_fingerprint = match &state.store_lan {
+        Some(ca) => ca
+            .root_facts()
+            .await
+            .ok()
+            .flatten()
+            .map(|root| crate::store_lan_ca::fingerprint(&root.cert_der)),
+        None => None,
+    };
+    keys.push(KeyView {
+        register_id: STORE_LAN_ROOT.register_id,
+        name: STORE_LAN_ROOT.field,
+        fingerprint: root_fingerprint,
+        kept_in: STORE_LAN_ROOT.hand_over.into(),
+        rotation_days: STORE_LAN_ROOT.rotation_days,
+        rotation_command: STORE_LAN_ROOT.command,
+    });
     (StatusCode::OK, Json(KeysView { keys })).into_response()
 }
