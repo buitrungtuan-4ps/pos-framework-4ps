@@ -10,6 +10,7 @@ import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
 import { t } from "./i18n";
+import { moveTo, storeTrustDecision, takeHandover } from "./lib/store-lan-tls";
 import { Devices } from "./screens/Devices";
 import { Expo } from "./screens/Expo";
 import { Kds } from "./screens/Kds";
@@ -157,6 +158,8 @@ const KEPT: ReadonlySet<ScreenId> = new Set<ScreenId>(["floor", "tableOrder"]);
 const DRAWN_BY_LAYOUT: Component = () => null;
 
 export function App() {
+  // A page that has just moved to HTTPS keeps the token it carried, before anything reads it.
+  takeHandover(window.location);
   // A box being claimed (ADR-0148) is not a store server yet: `pos-edge claim` serves this page and
   // `GET /api/claim`, and nothing else. So it gets the page alone — no status bar, no navigation, no
   // sign-out and no live link. Each of those reaches for a store that does not exist yet, and on the
@@ -197,6 +200,23 @@ export function App() {
       sendTo("/pair");
       return;
     }
+    // A store whose `store_lan_tls` node left `OFF` serves HTTPS too (ADR-0281). A till that trusts
+    // the root moves there with its token; one that does not stays on HTTP while the store is
+    // `OFFERED` and is shown the trust step once it is `REQUIRED`. A store that is `OFF` costs one
+    // read here and changes nothing; a page already on HTTPS skips even that.
+    void storeTrustDecision().then(({ decision }) => {
+      if (decision.kind === "move") {
+        moveTo(decision.origin);
+        return;
+      }
+      if (decision.kind === "trust" && decision.required) {
+        sendTo("/pair");
+        return;
+      }
+      routeSignedIn();
+    });
+  };
+  const routeSignedIn = () => {
     // Paired, but a command needs a signed-in employee (S0b): confirm one is signed in before drawing
     // the store, and route to sign-in if not. A `401` here means the token is stale — the device must
     // re-pair.

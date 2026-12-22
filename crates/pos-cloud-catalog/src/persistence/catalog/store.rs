@@ -259,6 +259,10 @@ impl CatalogStore for PostgresCatalog {
             &category.display_category_id.to_string(),
             &category.tenant_id.to_string(),
             &category.name,
+            category
+                .parent_display_category_id
+                .map(|parent| parent.to_string())
+                .as_deref(),
         )
         .await
         .map(Version::new)
@@ -287,6 +291,10 @@ impl CatalogStore for PostgresCatalog {
             &category.tenant_id.to_string(),
             &category.display_category_id.to_string(),
             &category.name,
+            category
+                .parent_display_category_id
+                .map(|parent| parent.to_string())
+                .as_deref(),
             category.status.as_str(),
             expected.as_str(),
         )

@@ -226,6 +226,7 @@ async fn surface_over(
             revocations: &revocations,
             backup,
             delivery: None,
+            store_lan_devices: Arc::default(),
         },
         None,
         super::Lifecycle {

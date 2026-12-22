@@ -51,6 +51,11 @@ pub enum SecretName {
     /// (config-pull and heartbeat, ADR-0085). Held in the vault so it need not live in a service-unit
     /// environment file; the edge falls back to `POS_EDGE_SYNC_KEY` for a headless bring-up (ADR-0086).
     SyncKey,
+    /// The store server's own store-LAN private key, PKCS#8: the key its intermediate certifies and
+    /// its leaves are signed with
+    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+    /// decision 2). Made on this machine and never sent anywhere; only its public key travels.
+    StoreLanKey,
 }
 
 impl SecretName {
@@ -65,6 +70,7 @@ impl SecretName {
         Self::WebhookSigningKey,
         Self::VendorApiKey,
         Self::SyncKey,
+        Self::StoreLanKey,
     ];
 
     /// The `snake_case` name under which the secret is stored.
@@ -76,6 +82,7 @@ impl SecretName {
             Self::WebhookSigningKey => "webhook_signing_key",
             Self::VendorApiKey => "vendor_api_key",
             Self::SyncKey => "sync_key",
+            Self::StoreLanKey => "store_lan_key",
         }
     }
 }
@@ -250,7 +257,7 @@ mod tests {
     fn every_secret_name_is_enumerable_so_revocation_can_wipe_them_all() {
         // The revocation path in ADR-0003 needs a list, not a guess about what a machine
         // might be holding.
-        assert_eq!(SecretName::ALL.len(), 5);
+        assert_eq!(SecretName::ALL.len(), 6);
         let mut labels: Vec<&str> = SecretName::ALL.iter().map(|name| name.as_label()).collect();
         let count = labels.len();
         labels.sort_unstable();
