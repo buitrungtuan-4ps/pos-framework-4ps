@@ -555,6 +555,22 @@ why. The claim, which has nothing to trade, refuses to start instead.
 | `WARN activation failed: the cloud could not be reached` (`error`) | The cloud's name did not resolve, nothing accepted the connection, or it did not answer in time. | Check the box's internet connection and `cloud_url`. |
 | `WARN activation failed` (`error`) | The cloud answered and refused, or the credential could not be kept. `/setup` says which. | Follow what `/setup` says. |
 
+### The store-LAN key and intermediate (HTTPS on the store's network)
+
+The store server makes its own P-256 key once and keeps it in the vault beside the device
+credential (`store_lan_key`); only its public key ever leaves the machine
+([ADR-0281](../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)). It
+sends that public key with the activation code, and POS Cloud returns an intermediate certificate
+valid for a year, which may sign only for private addresses and `.local` names, and the deployment's
+root. Both are public and kept in `store-lan.json` in the state directory. Every six hours the store
+server checks the file, and asks POS Cloud for a new intermediate over its device credential when
+there is none, or 60 days remain: a box activated before this release, or claimed rather than
+activated, gets one at its first check. From the intermediate it mints its own 90-day leaf for its
+private LAN addresses and `<host>.local`, offline, and mints again when an address changes or 30
+days remain. A failure at any step is logged and changes nothing: the store server serves HTTP as
+before. A wiped vault means a new key; the store server sees that `store-lan.json` was issued for
+another key and asks again.
+
 ### `sign_in_idle_timeout_minutes` is deprecated
 
 How long a signed-in till may sit unused before it asks for a PIN again is a setting of the store's

@@ -94,6 +94,14 @@ pub struct StoreLanGrant {
     pub intermediate_expiry_time: i64,
 }
 
+/// The common name of store `store_id`'s intermediate. The cloud issues the intermediate under it
+/// and the store server names the issuer of its leaves with it, so a leaf's issuer is the
+/// intermediate's subject without either side parsing a certificate.
+#[must_use]
+pub fn intermediate_common_name(store_id: &str) -> String {
+    format!("POS Store Server {store_id}")
+}
+
 /// How many days before its intermediate expires a store server asks for a new one.
 pub const RENEW_DAYS_BEFORE_EXPIRY: i64 = 60;
 
