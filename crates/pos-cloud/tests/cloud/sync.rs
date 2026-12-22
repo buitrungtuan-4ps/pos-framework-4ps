@@ -763,6 +763,53 @@ async fn a_heartbeat_reports_the_stores_free_disk() {
     assert_eq!(beat(disk(70_000, 64_000)).await, StatusCode::BAD_REQUEST);
 }
 
+/// A heartbeat carries how many paired devices last used HTTP and HTTPS (ADR-0281); a beat that
+/// says nothing leaves them, and a count no store could have is refused.
+#[tokio::test]
+async fn a_heartbeat_reports_how_many_devices_use_http_and_https() {
+    let keys = FakeKeys::default();
+    let config_trees = FakeConfigTrees::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        config_trees.clone(),
+        FakeWebhooks::default(),
+    ));
+    let uri = format!("/sync/stores/{}/heartbeat", store_id().as_ulid());
+    let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ReadConfig]);
+    let beat = |body: serde_json::Value| {
+        let router = router.clone();
+        let (uri, token) = (uri.clone(), token.clone());
+        async move {
+            let request = post_json_bearer(&uri, &body, &token);
+            router
+                .oneshot(request)
+                .await
+                .expect("route the heartbeat")
+                .status()
+        }
+    };
+    let recorded = || {
+        let counts = config_trees.store_lan.lock().expect("lock");
+        counts.get(&(tenant(), store_id())).copied()
+    };
+    let counts = |http: u32, https: u32| serde_json::json!({ "store_lan_devices": { "http": http, "https": https } });
+    assert_eq!(beat(counts(3, 2)).await, StatusCode::NO_CONTENT);
+    assert_eq!(recorded().map(|beat| (beat.http, beat.https)), Some((3, 2)));
+    assert_eq!(
+        beat(serde_json::json!({ "outbox_depth": 0 })).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        recorded().map(|beat| beat.https),
+        Some(2),
+        "a beat that says nothing leaves them"
+    );
+    assert_eq!(beat(counts(1, 1_000_000)).await, StatusCode::BAD_REQUEST);
+}
+
 /// A heartbeat carries which package version each paired till last read (B7.3); each report
 /// replaces the last, a beat that says nothing about the tills leaves them, and a report no edge
 /// could send (a till named twice, more than 64) is refused.

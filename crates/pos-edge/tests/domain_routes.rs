@@ -30,6 +30,7 @@ use tower::ServiceExt;
 const SERVED_ELSEWHERE: &[&str] = &[
     "GET /api/activation",
     "GET /api/claim",
+    "GET /api/pair/ca",
     "GET /api/pair/devices",
     "GET /api/pair/this_device",
     "POST /api/activate",

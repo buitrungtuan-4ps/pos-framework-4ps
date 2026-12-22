@@ -58,6 +58,7 @@ use pos_ports::printer::{PrintJob, PrinterCapabilities, PrinterConnection};
 use pos_proto::ids::EventId;
 
 pub mod printers;
+pub mod store_root;
 pub mod telemetry;
 pub mod wire;
 
@@ -122,6 +123,14 @@ pub struct Config {
     /// Where to keep the one id per printer. Defaults beside the configuration file.
     #[serde(default = "default_state_path")]
     pub state_path: PathBuf,
+    /// The store-LAN root this agent pinned at pairing, as a DER file
+    /// ([`store_root`], ADR-0281). Set with [`Self::store_root_sha256`]: an `https://` edge is then
+    /// trusted under this root alone. Not secret.
+    #[serde(default)]
+    pub store_root_path: Option<PathBuf>,
+    /// The pinned root's SHA-256, the full colon-hex form. The file must still hash to it.
+    #[serde(default)]
+    pub store_root_sha256: Option<String>,
 }
 
 impl core::fmt::Debug for Config {
@@ -133,9 +142,14 @@ impl core::fmt::Debug for Config {
             .field("edge_url", &self.edge_url)
             .field("device_token", &"<redacted>")
             .field("state_path", &self.state_path)
+            .field("store_root_path", &self.store_root_path)
+            .field("store_root_sha256", &self.store_root_sha256)
             .finish()
     }
 }
+
+/// Where `--pin-store-root` writes the root when the configuration names no file.
+pub const DEFAULT_STORE_ROOT_PATH: &str = "store-lan-root.der";
 
 /// The default for [`Config::state_path`]: a file beside the binary's working directory.
 fn default_state_path() -> PathBuf {
@@ -198,6 +212,25 @@ impl Config {
             )));
         }
         Ok(self)
+    }
+
+    /// The pinned store-LAN root, checked against its fingerprint, or `None` when none is pinned.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentError::Config`] when only one of the two fields is set, or the file no longer hashes
+    /// to the fingerprint. Starting anyway would mean trusting either nothing or something else.
+    pub fn store_root(&self) -> Result<Option<store_root::StoreRoot>, AgentError> {
+        match (&self.store_root_path, &self.store_root_sha256) {
+            (None, None) => Ok(None),
+            (Some(path), Some(fingerprint)) => {
+                store_root::StoreRoot::load(path, fingerprint).map(Some)
+            }
+            _ => Err(AgentError::Config(
+                "store_root_path and store_root_sha256 go together: set both, or neither"
+                    .to_owned(),
+            )),
+        }
     }
 }
 

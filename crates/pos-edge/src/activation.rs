@@ -256,10 +256,14 @@ where
         Err(error) => return activation_error(&error),
     }
 
-    let grant = match state.cloud.activate(&request.code).await {
-        Ok(grant) => grant,
-        Err(error) => return cloud_refusal(&error),
-    };
+    // The store server's store-LAN public key goes with the code (ADR-0281 decision 2).
+    let (grant, store_lan) =
+        match crate::store_lan::exchange(state.cloud.as_ref(), state.vault.as_ref(), &request.code)
+            .await
+        {
+            Ok(exchanged) => exchanged,
+            Err(error) => return cloud_refusal(&error),
+        };
 
     // Store the credential before announcing success: the vault is what the boot gate reads, so a
     // credential that reached it is what makes the box activated.
@@ -276,6 +280,11 @@ where
     // leaves the box exactly as it was.
     if let Some(lease) = &state.lease {
         lease.adopt_this_box().await;
+    }
+
+    // The intermediate is public and the box is activated without it.
+    if let (Some(store_lan), Some(state_dir)) = (&store_lan, &state.state_dir) {
+        crate::store_lan::keep(state_dir, store_lan);
     }
 
     // The completion event is a notification to the cloud, not the source of truth (the vault is), so

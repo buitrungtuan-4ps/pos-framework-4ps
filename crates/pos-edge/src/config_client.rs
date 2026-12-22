@@ -179,6 +179,7 @@ pub fn session_from_config(base: &EdgeSession, document: &serde_json::Value) -> 
     apply::apply_pricing(&mut session, document);
     apply::apply_bill_rules(&mut session, document);
     apply::apply_till_settings(&mut session, document);
+    apply::apply_store_lan_tls(&mut session, document);
     apply::apply_qr_and_retention(&mut session, document);
     apply::apply_locale(&mut session, document);
     apply::apply_updates(&mut session, document);

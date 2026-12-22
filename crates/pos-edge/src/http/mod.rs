@@ -44,6 +44,7 @@ mod openapi;
 mod openapi_required;
 pub mod package;
 pub mod pair;
+pub mod pair_ca;
 mod payments;
 mod print_agent;
 mod print_jobs;
