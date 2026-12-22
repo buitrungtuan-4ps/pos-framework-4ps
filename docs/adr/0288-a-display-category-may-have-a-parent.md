@@ -21,12 +21,14 @@ place and not in the other:
 
 ## Options considered
 
-1. **Keep two levels.** No work, but the owner's question is answered "no".
-2. **A recursive wire type with nothing else.** `DisplayCategory` gains `children`. Old tills ignore
-   the field and lose every button below the second level.
-3. **A parent column, a recursive wire field, and the legacy field still filled.** Chosen. One
-   table holds every level. The new field carries the tree. The old `subcategories` field is still
-   filled, so a till that does not read the new field still shows every button.
+| Option | Pros | Cons |
+|---|---|---|
+| 1. Keep two levels | No work, no risk | The owner's question is answered "no"; "Drinks → Wine → Red" cannot be authored |
+| 2. A recursive `children` wire field only | Smallest wire change | An older edge in a canary ring ignores the field and loses every button below the second level until it updates |
+| 3. A parent column, `children`, and the legacy field still filled | Any depth to the limit; an older edge still shows every button; a flat layout compiles exactly as before; one tree rule shared with menus and areas | A button below the top level is sent twice until the legacy field is dropped; the sub-category table stays as a second way to make level two until it is deprecated |
+| 4. A flat list with parent ids on the wire, the till builds the tree | No recursion in the wire type | More work in the till at every load; a larger UI change; a harder diff to read |
+
+Option 3 is chosen: it is the only one that is flexible and safe for a mixed fleet.
 
 ## Decision
 
