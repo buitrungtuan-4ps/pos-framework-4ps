@@ -298,7 +298,7 @@ export function ApiKeys() {
           footer={<Button onClick={() => setToken("")}>{t("action.close")}</Button>}
         >
           <Banner tone="ok" message={t("apiKeys.tokenOnce")} />
-          <code class="mt-3 block break-all rounded-token border border-line bg-surface-raised p-2 text-xs text-ink">
+          <code data-outcome="api-key-shown" class="mt-3 block break-all rounded-token border border-line bg-surface-raised p-2 text-xs text-ink">
             {token()}
           </code>
         </Modal>

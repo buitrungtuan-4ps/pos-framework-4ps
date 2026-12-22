@@ -191,4 +191,15 @@ export const TASKS = [
     steps: [{ nav: "fleet" }],
     outcome: { file: "screens/fleet/package-columns.tsx", mark: "config-delivery" },
   },
+  {
+    task: "Rotate a partner's API key",
+    budget: 3,
+    note: "Three: open API keys, Rotate on the key's row, and confirm with the overlap already on one day (ADR-0287 decision 4). The replacement is shown once in the same dialog a new key uses. The overlap choice is a select with a default, not a step, because a day is right for a planned rotation; a leak changes it to none.",
+    steps: [
+      { nav: "apiKeys" },
+      { file: "screens/api-keys/partner.tsx", action: "openRotation" },
+      { file: "screens/api-keys/partner.tsx", action: "rotate" },
+    ],
+    outcome: { file: "screens/ApiKeys.tsx", mark: "api-key-shown" },
+  },
 ];

@@ -120,14 +120,17 @@ export function useRotation(onToken: (token: string) => void, onDone: () => void
       });
   };
 
+  const openRotation = (row: ApiKeySummary) => {
+    setOverlap("24");
+    rotation.confirm(row);
+  };
+
   const button = (row: ApiKeySummary) => (
     <Button
       variant="ghost"
+      data-step="openRotation"
       disabled={rotation.saving()}
-      onClick={() => {
-        setOverlap("24");
-        rotation.confirm(row);
-      }}
+      onClick={() => openRotation(row)}
     >
       {t("apiKeys.rotate")}
     </Button>
@@ -144,7 +147,7 @@ export function useRotation(onToken: (token: string) => void, onDone: () => void
           <Button variant="ghost" onClick={rotation.close}>
             {t("action.cancel")}
           </Button>
-          <Button disabled={rotation.saving()} onClick={rotate}>
+          <Button data-step="rotate" disabled={rotation.saving()} onClick={rotate}>
             {t("apiKeys.rotate")}
           </Button>
         </div>

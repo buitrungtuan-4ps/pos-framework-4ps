@@ -286,6 +286,15 @@ async function pinPackage(fields) {
 const versionIds = () => fixtures.versions.map((version) => version.content.package_version_id);
 
 const PRECONDITIONS = {
+  // A partner's key to rotate (ADR-0287).
+  "Rotate a partner's API key": async () => {
+    await cloud.call("POST", "/admin/api-keys", {
+      tenant_id: fixtures.tenant.tenant_id,
+      scopes: ["place_orders"],
+      label: "Fake Partner",
+      allowed_networks: ["203.0.113.0/24"],
+    });
+  },
   // Every store already runs the newer version, so there is an earlier one to roll back to.
   "Roll every store back to an earlier package version": async () => {
     await pinPackage({ locked_version_id: versionIds()[1], mode: "PACKAGE_MODE_LOCKED" });
