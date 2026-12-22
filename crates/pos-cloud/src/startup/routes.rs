@@ -20,6 +20,7 @@ use pos_cloud::qr::TableTokenSecret;
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::starting_roles::RoleSeeder;
+use pos_cloud::store_lan_ca::authority::StoreLanCa;
 use pos_cloud::wake::SharedWake;
 use pos_cloud::{CloudConfig, assets, countries, http, orders, qr_http, relay};
 use pos_providers::Registry;
@@ -58,6 +59,8 @@ pub(crate) struct RouteDeps<'a> {
     /// decision 5); its worker is spawned beside the server by
     /// [`package_catch_up`](super::packages::package_catch_up).
     pub(crate) package_catch_up: &'a http::PackageCatchUp,
+    /// The deployment's store-LAN CA (ADR-0281), `None` for a cloud with no environment key.
+    pub(crate) store_lan: Option<&'a Arc<dyn StoreLanCa>>,
 }
 
 /// Every sub-router the cloud serves beside its own, merged onto it in the order the flat chain
@@ -70,6 +73,7 @@ pub(crate) fn api_routes(app: App, deps: &RouteDeps<'_>) -> Router {
         .merge(ota_artifact_routes(deps))
         .merge(store_archive_routes(deps))
         .merge(device_routes(deps))
+        .merge(super::store_lan::store_lan_routes(deps))
         .merge(store_group_routes(deps))
         .merge(config_release_routes(deps))
         .merge(people_routes(deps))
@@ -215,9 +219,7 @@ fn store_archive_routes(deps: &RouteDeps<'_>) -> Router {
 
 /// Devices, translations, activation, claims, and the store registry.
 fn device_routes(deps: &RouteDeps<'_>) -> Router {
-    let RouteDeps {
-        store, audit, cell, ..
-    } = *deps;
+    let RouteDeps { store, audit, .. } = *deps;
     Router::new()
         .merge(http::device_router(
             store.device_proposals(),
@@ -238,29 +240,8 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             store.translations(),
         ))
-        // A named cell issues codes with its id as their prefix, and answers a prefix naming
-        // another cell from its directory (ADR-0181).
-        .merge(pos_cloud_devices::routes::activation_router_in_cell(
-            // A redeemed code allocates a store with none its e-invoice symbol (ADR-0240).
-            pos_cloud::einvoice::automatic::AllocatingActivations::new(
-                store.activation_codes(),
-                store.config_trees(),
-                SystemClock,
-                Arc::clone(audit),
-                Arc::new(store.einvoice_symbols()),
-            ),
-            store.admin(),
-            SystemClock,
-            Arc::clone(cell) as Arc<dyn pos_cloud_devices::routes::ActivationCell>,
-        ))
-        // A box installed with no store claims itself (ADR-0148): it shows a code, a console user
-        // binds it to a device slot, and the box collects its credential once.
-        .merge(http::claim_router(
-            store.claims(),
-            store.admin(),
-            SystemClock,
-            Arc::clone(audit),
-        ))
+        // Activation and claims, which hand a store server its store-LAN intermediate (ADR-0281).
+        .merge(super::store_lan::activation_and_claim_routes(deps))
         // The org registry (ADR-0065): named Tenant/Brand/Store/Device under the super-admin session,
         // the source of the dashboard's named pickers. Its tables are backfilled from `config_trees`
         // by migration 0011, so an existing cell's fleet appears here on the first boot after upgrade.
