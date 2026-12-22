@@ -6,6 +6,7 @@
 use core::time::Duration;
 use std::num::NonZeroU16;
 use std::sync::Arc;
+use store_lan_serve::{HttpsBits, HttpsSide};
 
 use tokio::net::TcpListener;
 
@@ -809,6 +810,7 @@ where
     let state_dir = crate::state_access::state_dir(&config.store_path);
     // Refuse a configuration that would misbehave rather than starting with it (ADR-0091).
     config.validate()?;
+    let (https_bits, https) = (HttpsBits::of(&config), HttpsSide::default());
     // Refuse to start if the compiled-in country modules disagree, and log which countries this
     // build can serve (ADR-0027).
     let countries = crate::countries::registry();
@@ -983,8 +985,10 @@ where
     let mut cloud = None;
     let mut publisher = None;
     let mut farewell = None;
+    let https_plan;
     if let Some(cloud_url) = cloud_url {
         let vault = open_vault().await;
+        https_plan = https_bits.plan(&*vault).await;
         let surface = compose_cloud_surface(
             app,
             CloudWiring {
@@ -1001,6 +1005,7 @@ where
                 revocations: &revocations,
                 backup,
                 delivery: Some(Delivery::new(printers, answers, answer_queue)),
+                store_lan_devices: Arc::clone(&https.devices),
             },
             nats.as_ref(),
             Lifecycle {
@@ -1017,10 +1022,26 @@ where
         farewell = surface.farewell;
     } else {
         tracing::info!("no cloud_url set; running LAN-only (no activation or cloud sync)");
+        https_plan = https_bits.demo_plan();
     }
 
+    let app = finished(https.with_routes(app), standing);
+    let app = https.serve(&app, https_plan, mode_of(&config_edge), shutdown_rx);
+
+    Ok(Composed {
+        app,
+        pairing,
+        sessions,
+        cloud,
+        publisher,
+        farewell,
+    })
+}
+
+/// The last layers on the application, once every route it serves exists.
+fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding>) -> axum::Router {
     // Every route this binary serves now exists, so the stamp can reach all of them (ADR-0111,
-    // ADR-0123). Here rather than inside the cloud branch above, because a LAN-only box merges no
+    // ADR-0123). Here rather than in the cloud branch of [`compose`], because a LAN-only box merges no
     // activation router and would otherwise be the one deployment that answers without a version.
     // This is the last thing done to the application: a route merged below this line has no release
     // and no lease standing on its answers.
@@ -1032,16 +1053,15 @@ where
     // request the deadline cut off still gets an answer, and that answer should still say what this
     // box is running. A layer added below this line would sit inside the deadline rather than
     // covering it (see [`crate::http::time_out`]).
-    let app = crate::http::time_out(app);
+    crate::http::time_out(app)
+}
 
-    Ok(Composed {
-        app,
-        pairing,
-        sessions,
-        cloud,
-        publisher,
-        farewell,
-    })
+/// The store's `store_lan_tls` mode as its published node says it.
+fn mode_of<S: Send + Sync + 'static>(
+    edge: &Arc<Edge<S>>,
+) -> impl Fn() -> pos_proto::store_lan::StoreLanTlsMode + Send + 'static {
+    let edge = Arc::clone(edge);
+    move || edge.session().store_lan_tls.mode()
 }
 
 /// Builds the device-revocation carrier and carries out anything the stored config still names
@@ -1140,6 +1160,8 @@ struct CloudWiring<'a, S, Q, L, P> {
     backup: Option<BackupPlan>,
     /// Where the relay prints a delivery order's slip and answers its vendor, or `None` for neither.
     delivery: Option<Delivery>,
+    /// Which transport each paired device last used, for the heartbeat (ADR-0281).
+    store_lan_devices: Arc<crate::store_lan::devices::DeviceTransports>,
 }
 
 /// Composes the cloud surface onto `app` for a store that has a `cloud_url` (ADR-0086): the vault
@@ -1839,5 +1861,6 @@ mod cloud_loops;
 mod event_rail;
 mod gateway_link;
 mod store_lan_link;
+mod store_lan_serve;
 #[cfg(test)]
 mod tests;

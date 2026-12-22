@@ -27,8 +27,12 @@ use pos_proto::store_lan::{RENEW_DAYS_BEFORE_EXPIRY, StoreLanGrant};
 use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256};
 use serde::{Deserialize, Serialize};
 
+pub mod demo;
+pub mod devices;
+pub mod http_side;
 pub mod leaf;
 pub mod renew;
+pub mod serve;
 
 /// The file beside the database that holds the store server's intermediate, the root and the
 /// public key they were issued for. Public data only.
@@ -82,6 +86,17 @@ impl StoreLanKey {
             .await?;
         tracing::info!("made this store server's store-LAN key (ADR-0281)");
         Ok(Self(key))
+    }
+
+    /// A key made now and kept nowhere: the demonstration store's, which has no vault.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreLanError::Key`] when no key can be made.
+    pub fn ephemeral() -> Result<Self, StoreLanError> {
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
+            .map(Self)
+            .map_err(|_error| StoreLanError::Key)
     }
 
     /// The public key as POS Cloud takes it: the uncompressed P-256 point, base64.
@@ -186,7 +201,7 @@ pub fn needs_renewal(chain: Option<&StoredChain>, now_ms: i64) -> bool {
 }
 
 /// Standard base64 with padding: the 65 bytes of a public key, nothing secret.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let symbol = |index: u32| {
         ALPHABET

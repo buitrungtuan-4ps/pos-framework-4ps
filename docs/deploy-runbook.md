@@ -275,6 +275,37 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   `deploy/secrets/tls/`, then `docker compose -f deploy/compose.yml kill -s HUP caddy`. Nothing
   automates this — the source of those files is outside this deployment by definition.
 
+- **HTTPS on the store LAN** ([ADR-0281](adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+  Nothing to configure in the cloud. It needs an environment key: the `systemd-creds` keeper in
+  production, or `integration_secret` with the `file` keeper. Without one, no store server gets a
+  certificate and every store keeps serving HTTP.
+  - **What happens on its own.** POS Cloud makes the deployment's root the first time a store
+    server sends its public key. That happens when the store server is activated or claimed with
+    this release, or at its first renewal after it updates.
+  - **Make a new key bundle** with `--store-lan-root` (section 5, keys) once the root exists. The
+    root's fingerprint is on POS Console's Devices screen and on the Keys screen as K21.
+  - **Roll out by canary**, as configuration only. In POS Console's shared settings, set
+    `store_lan_tls.mode` ("HTTPS on the store's network") on one store or store group at a time:
+    1. **`OFF`** (the default): nothing changes. The store server serves HTTP only.
+    2. **`OFFERED`**: the store server opens its HTTPS port (8443 by default, `https_bind` in its
+       `config.toml`) beside HTTP.
+       - A till, kitchen display or POS Desktop that trusts the root moves to `https://` and
+         `wss://`; one that does not keeps working over HTTP.
+       - Each device trusts the root once, at its "Trust this store" step, or through your MDM
+         profile.
+       - Run the full till replay over HTTPS (`POS_EDGE_TLS=1 pnpm replay` in `ui/`) before
+         `OFFERED` reaches a ring.
+    3. **`REQUIRED`**, once the console's store list shows **0 devices on HTTP** for that store.
+       - HTTP then serves only the health check, pairing, activation, the root download
+         (`/api/pair/ca`) and the till's own files.
+       - Everything else gets a `308` to HTTPS, so a device that does not trust the root yet is
+         shown the trust step.
+  - **The safety rules.** A store whose store server holds no certificate yet narrows nothing,
+    whatever its mode: selling never waits for a certificate. To undo, set the mode back to
+    `OFFERED` or `OFF`. The HTTPS port closes within seconds of an `OFF` reaching the store.
+  - **The store's firewall** must allow the HTTPS port (8443/tcp) from the store's devices, as it
+    allows 8787.
+
 ## 6. The store event bus
 
 Stores publish their committed events to NATS JetStream, and the cloud's rollups, revenue reports,
