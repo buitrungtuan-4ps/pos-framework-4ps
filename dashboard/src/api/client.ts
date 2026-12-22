@@ -2346,22 +2346,22 @@ export const api = {
       "GET",
       `/admin/catalog/display-categories?${tenantQuery(tenantId)}`,
     ),
-  createDisplayCategory: (tenantId: string, name: string) =>
+  createDisplayCategory: (tenantId: string, name: string, parentId: string | null = null) =>
     requestJson<DisplayCategory>("POST", "/admin/catalog/display-categories", {
-      tenant_id: tenantId,
-      name,
+      tenant_id: tenantId, name, parent_display_category_id: parentId,
     }),
+  // The update states the whole row (ADR-0288): a rename keeps the parent only because it is sent back.
   updateDisplayCategory: (
     displayCategoryId: string,
     tenantId: string,
-    fields: { name: string; status: EntityStatus },
+    fields: { name: string; status: EntityStatus; parentId: string | null },
     etag: ETag,
   ) =>
     requestJsonIfMatch<DisplayCategory>(
       "PATCH",
       `/admin/catalog/display-categories/${encodeURIComponent(displayCategoryId)}`,
       etag,
-      { tenant_id: tenantId, name: fields.name, status: fields.status },
+      { tenant_id: tenantId, name: fields.name, status: fields.status, parent_display_category_id: fields.parentId },
     ),
   listDisplaySubcategories: (tenantId: string) =>
     requestJson<DisplaySubcategory[]>(

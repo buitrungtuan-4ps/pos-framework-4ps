@@ -179,6 +179,7 @@ pub fn session_from_config(base: &EdgeSession, document: &serde_json::Value) -> 
     apply::apply_pricing(&mut session, document);
     apply::apply_bill_rules(&mut session, document);
     apply::apply_till_settings(&mut session, document);
+    apply::apply_store_lan_tls(&mut session, document);
     apply::apply_qr_and_retention(&mut session, document);
     apply::apply_locale(&mut session, document);
     apply::apply_updates(&mut session, document);
@@ -690,16 +691,15 @@ mod tests {
         let base = EdgeSession::bootstrap();
         assert!(base.layout.is_empty(), "the bootstrap lays nothing out");
 
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Pizza"),
-            buttons: vec![DisplayButton {
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Pizza"),
+            vec![DisplayButton {
                 menu_item_id: item(),
                 label: DisplayName::new("Margherita"),
                 position: None,
             }],
-            subcategories: Vec::new(),
-        });
+        ));
         let book = LayoutBook::new().with(base.sales_channel, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });
@@ -720,12 +720,11 @@ mod tests {
         use pos_proto::ids::DisplayCategoryId;
 
         let base = EdgeSession::bootstrap(); // DineIn
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Grab"),
-            buttons: Vec::new(),
-            subcategories: Vec::new(),
-        });
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Grab"),
+            Vec::new(),
+        ));
         let book = LayoutBook::new().with(SalesChannel::Delivery, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });

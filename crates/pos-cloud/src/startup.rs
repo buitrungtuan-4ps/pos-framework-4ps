@@ -11,6 +11,7 @@ pub(super) mod keys;
 pub(super) mod loops;
 pub(super) mod packages;
 pub(super) mod routes;
+mod store_lan;
 
 use std::sync::Arc;
 

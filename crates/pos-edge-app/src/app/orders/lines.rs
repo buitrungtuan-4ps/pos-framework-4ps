@@ -87,8 +87,9 @@ impl<S: EventStore> Edge<S> {
 
     /// Adds a line to the order the table holds (`sales.order_line.added`).
     ///
-    /// Adding a line is not a state-machine transition; it needs `sales.line.add` (ADR-0158) and
-    /// records what the device captured. A new line starts [`OrderLineState::Added`].
+    /// Adding a line is not a state-machine transition; it needs `sales.line.add` (ADR-0158). The
+    /// edge prices it from the session's book, as the counter path does, and the device's amounts,
+    /// name and tax rate are not trusted (ADR-0290). A new line starts [`OrderLineState::Added`].
     ///
     /// **The modifiers are checked**, and the device is not trusted to have asked (ADR-0127
     /// decision 5). A line names `modifier_menu_item_ids`; the item it names attaches zero or more
@@ -161,9 +162,10 @@ impl<S: EventStore> Edge<S> {
             check_source(entry.codes.sold_by_weight(), None).map_err(AppError::Weighing)?;
         }
         Self::check_modifiers(&session.menu, &draft)?;
-        let draft = super::open_price::priced_open(&session, draft)?;
-        // The device priced this line from the session's price book and sends the modifiers' ids,
-        // never their names, so the names come from that book (ADR-0144).
+        // The edge prices the line from the session's book, whatever the device sent (ADR-0290).
+        let draft = super::open_price::priced_table_line(&session, draft)?;
+        // The device sends the modifiers' ids, never their names, so the names come from the
+        // session's book (ADR-0144).
         let modifier_display_names =
             Self::modifier_names(&session.menu, &draft.modifier_menu_item_ids);
         let (order_id, billed) = {
@@ -188,10 +190,10 @@ impl<S: EventStore> Edge<S> {
     /// Adds a line to an order by its id, **priced by the edge** at the order's own channel
     /// ([ADR-0146](../../../../../docs/adr/0146-a-counter-store-starts-its-own-orders.md)).
     ///
-    /// The table path records the prices the device copied from the menu, which is priced for the
-    /// session's channel. A takeaway order carrying dine-in prices but taxed at the takeaway rate
-    /// would be a receipt that does not add up, so this path looks the item up itself, as the order
-    /// intake does, and the device sends only what the guest chose.
+    /// The table path prices from the session's book at the session's channel (ADR-0290). An order
+    /// here may be on another channel, and a takeaway order carrying dine-in prices but taxed at the
+    /// takeaway rate would be a receipt that does not add up, so this path prices at the order's own
+    /// channel, as the order intake does, and the device sends only what the guest chose.
     ///
     /// # Errors
     ///

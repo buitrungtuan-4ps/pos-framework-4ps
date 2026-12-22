@@ -33,6 +33,9 @@ const MIGRATION_0108: &str = include_str!("../migrations/0108_einvoice_submissio
 const MIGRATION_0109: &str = include_str!("../migrations/0109_einvoice_correction_requests.sql");
 const MIGRATION_0110: &str = include_str!("../migrations/0110_integration_runs.sql");
 const MIGRATION_0111: &str = include_str!("../migrations/0111_store_liveness_disk.sql");
+const MIGRATION_0112: &str = include_str!("../migrations/0112_store_lan_ca.sql");
+const MIGRATION_0113: &str = include_str!("../migrations/0113_store_liveness_store_lan.sql");
+const MIGRATION_0114: &str = include_str!("../migrations/0114_catalog_display_category_parent.sql");
 
 /// Applies 0089 onwards on `connection`, one `batch_execute` each, as `store.rs`'s wiring tests read.
 pub(crate) async fn migrate_from_0089(connection: &Object) -> Result<(), PortError> {
@@ -126,6 +129,24 @@ pub(crate) async fn migrate_from_0089(connection: &Object) -> Result<(), PortErr
         .map_err(unavailable)?;
     connection
         .batch_execute(MIGRATION_0111)
+        .await
+        .map_err(unavailable)?;
+    migrate_from_0112(connection).await
+}
+
+/// Applies 0112 onwards: the store-LAN CA (ADR-0281). A function of its own so each stays inside
+/// the size rule.
+async fn migrate_from_0112(connection: &Object) -> Result<(), PortError> {
+    connection
+        .batch_execute(MIGRATION_0112)
+        .await
+        .map_err(unavailable)?;
+    connection
+        .batch_execute(MIGRATION_0113)
+        .await
+        .map_err(unavailable)?;
+    connection
+        .batch_execute(MIGRATION_0114)
         .await
         .map_err(unavailable)
 }

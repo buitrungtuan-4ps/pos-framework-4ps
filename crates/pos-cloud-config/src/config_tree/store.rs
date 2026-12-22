@@ -209,6 +209,49 @@ pub trait ConfigTreeStore {
         let _ = (tenant, store, seen_at, beat);
         async { Ok(()) }
     }
+
+    /// Records how many paired devices use HTTP and HTTPS, as a heartbeat said (ADR-0281),
+    /// replacing what was recorded. A heartbeat that said nothing about them is not passed here.
+    ///
+    /// The default records nothing, for a store that keeps no fleet row.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the liveness row could not be written.
+    fn record_store_lan_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &StoreLanBeat,
+    ) -> impl Future<Output = Result<(), ConfigStoreError>> + Send {
+        let _ = (tenant, store, seen_at, beat);
+        async { Ok(()) }
+    }
+}
+
+/// What one heartbeat said about the store LAN
+/// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+/// decision 5): how many paired devices last used HTTP, and HTTPS. Counts only, never a device.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
+)]
+pub struct StoreLanBeat {
+    /// Devices that last reached the store server over HTTP.
+    pub http: u32,
+    /// Devices that last reached it over HTTPS.
+    pub https: u32,
+}
+
+impl StoreLanBeat {
+    /// The most devices one store reports: far more than any shop pairs, and what the column holds.
+    pub const DEVICES_MAX: u32 = 100_000;
+
+    /// Whether the beat is one an edge could have sent.
+    #[must_use]
+    pub const fn is_bounded(&self) -> bool {
+        self.http <= Self::DEVICES_MAX && self.https <= Self::DEVICES_MAX
+    }
 }
 
 /// What one heartbeat said about the volume holding the store's database

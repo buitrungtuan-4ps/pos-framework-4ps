@@ -78,7 +78,9 @@ pub struct DisplaySubcategory {
 /// A display category: the top grouping a screen shows as a tab or section.
 ///
 /// A **presentation** taxonomy, distinct from an item's operational category ([ADR-0066](../../../docs/adr/0066-cloud-catalog.md)):
-/// a flat category has only `buttons`; a nested one groups its items into `subcategories`.
+/// a flat category has only `buttons`; a nested one groups its items into `subcategories`, and
+/// since [ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md) into
+/// `children`, which are categories themselves, to any depth the cloud allows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
@@ -91,8 +93,37 @@ pub struct DisplayCategory {
     #[serde(default)]
     pub buttons: Vec<DisplayButton>,
     /// Nested sub-categories, in display order.
+    ///
+    /// On a top-level category that has [`children`](Self::children), this list also mirrors each
+    /// child as one sub-category with the same id, holding the child's whole subtree of buttons, so a
+    /// till that predates `children` still shows every button
+    /// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)). A till that
+    /// reads `children` skips a sub-category whose id is a child's.
     #[serde(default)]
     pub subcategories: Vec<DisplaySubcategory>,
+    /// Child categories, in display order: the tree below this one. Left off the wire when empty, and
+    /// empty when absent, so an older cloud's plan still loads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    pub children: Vec<DisplayCategory>,
+}
+
+impl DisplayCategory {
+    /// A category with buttons only: no sub-categories and no children.
+    #[must_use]
+    pub const fn flat(
+        display_category_id: DisplayCategoryId,
+        name: DisplayName,
+        buttons: Vec<DisplayButton>,
+    ) -> Self {
+        Self {
+            display_category_id,
+            name,
+            buttons,
+            subcategories: Vec::new(),
+            children: Vec::new(),
+        }
+    }
 }
 
 /// One sales channel's presentation plan: the display categories a screen groups by, in order.
@@ -289,6 +320,7 @@ mod tests {
                     Some(GridPosition { column: 1, row: 0 }),
                 )],
             }],
+            children: Vec::new(),
         }
     }
 
@@ -313,12 +345,11 @@ mod tests {
     #[test]
     fn a_layout_book_draws_a_channel_specifically_and_falls_back_otherwise() {
         let dine_in = DisplayPlan::new().with(pizza_tab());
-        let fallback = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: category(99),
-            name: DisplayName::new("All items"),
-            buttons: vec![button(500, "Margherita", None)],
-            subcategories: Vec::new(),
-        });
+        let fallback = DisplayPlan::new().with(DisplayCategory::flat(
+            category(99),
+            DisplayName::new("All items"),
+            vec![button(500, "Margherita", None)],
+        ));
         let book = LayoutBook::new()
             .with(SalesChannel::DineIn, dine_in)
             .with_fallback(fallback);
@@ -382,5 +413,35 @@ mod tests {
             book.is_empty(),
             "no channels and a defaulted empty fallback"
         );
+    }
+
+    #[test]
+    fn a_category_with_children_round_trips_and_an_empty_list_is_left_off() {
+        let mut drinks =
+            DisplayCategory::flat(category(30), DisplayName::new("Drinks"), Vec::new());
+        let mut wine = DisplayCategory::flat(category(31), DisplayName::new("Wine"), Vec::new());
+        wine.children.push(DisplayCategory::flat(
+            category(32),
+            DisplayName::new("Red"),
+            vec![button(700, "Chianti", None)],
+        ));
+        drinks.children.push(wine);
+
+        let json = serde_json::to_string(&drinks).expect("serialise");
+        let back: DisplayCategory = serde_json::from_str(&json).expect("deserialise");
+        assert_eq!(back, drinks);
+
+        let leaf = serde_json::to_string(&pizza_tab()).expect("serialise");
+        assert!(
+            !leaf.contains("children"),
+            "a category with no children leaves the field off the wire"
+        );
+    }
+
+    #[test]
+    fn a_category_from_before_children_loads_with_none() {
+        let old = r#"{"display_category_id":"00000000000000000000000010","name":"Pizza","buttons":[],"subcategories":[]}"#;
+        let category: DisplayCategory = serde_json::from_str(old).expect("deserialise");
+        assert!(category.children.is_empty());
     }
 }

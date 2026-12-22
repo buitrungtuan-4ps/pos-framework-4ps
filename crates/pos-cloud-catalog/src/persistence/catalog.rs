@@ -215,6 +215,11 @@ fn catalog_display_category_record(
             display_category_id: parse_catalog_display_category(&row.id)?,
             tenant_id: parse_registry_tenant(&row.tenant_id)
                 .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+            parent_display_category_id: row
+                .parent_id
+                .as_deref()
+                .map(parse_catalog_display_category)
+                .transpose()?,
             name: row.name,
             status: EntityStatus::from_db(&row.status),
         },
