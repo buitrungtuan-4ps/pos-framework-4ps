@@ -258,4 +258,23 @@ impl PostgresApiKeys {
             .map_err(unavailable)?;
         Ok(changed == 1)
     }
+
+    /// Brings the live key's expiry forward to `until_ms`, keeping an earlier one, and never
+    /// extending it (ADR-0287 decision 4). Returns whether a live key was found.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn cut_expiry(&self, id: &str, until_ms: i64) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let changed = connection
+            .execute(
+                "UPDATE api_keys SET expires_at = LEAST(COALESCE(expires_at, $2), $2) \
+                 WHERE id = $1 AND revoked = false",
+                &[&id, &until_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(changed == 1)
+    }
 }

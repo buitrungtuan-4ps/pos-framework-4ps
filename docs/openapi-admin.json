@@ -942,6 +942,115 @@
         "x-permission": "console.apikeys.manage"
       }
     },
+    "/admin/api-keys/{id}/rotate": {
+      "post": {
+        "tags": [
+          "integrator access"
+        ],
+        "summary": "Rotates an API key: issues its replacement once and lets the old key live for the overlap.",
+        "operationId": "admin_rotate_api_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The id of the key to replace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`overlap_hours`, how long the old key keeps working (0 to 168, default 24), and `expires_at_ms` for the replacement, or absent for one that never expires. An empty object takes both defaults",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rotated. The body carries the replacement's `id` and its `token`, returned exactly once, the `replaced_id`, and `replaced_expires_at_ms`, when the old key stops. The audit entry records both ids and the overlap, never the token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateApiKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id is not a ULID, or overlap_hours or expires_at_ms is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.apikeys.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No key has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key is revoked or expired; issue a new one instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The key store or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.apikeys.manage"
+      }
+    },
     "/admin/assignments": {
       "get": {
         "tags": [
@@ -38216,6 +38325,58 @@
           "version_id": {
             "type": "string",
             "description": "The version to restore (a ULID); its effective document becomes the new current version."
+          }
+        }
+      },
+      "RotateApiKeyRequest": {
+        "type": "object",
+        "description": "A request to rotate a key. Every field is optional; an empty body is a one-day overlap and a\nreplacement that never expires.",
+        "properties": {
+          "expires_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The replacement's expiry, in milliseconds since the Unix epoch; absent for one that never\nexpires."
+          },
+          "overlap_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many hours the old key keeps working, 0 to 168; absent is 24. `0` retires it at once.",
+            "minimum": 0
+          }
+        }
+      },
+      "RotateApiKeyResponse": {
+        "type": "object",
+        "description": "The one-time answer: the replacement and its token, and when the old key stops.",
+        "required": [
+          "id",
+          "token",
+          "replaced_id",
+          "replaced_expires_at_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The replacement's public id."
+          },
+          "replaced_expires_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the replaced key stops working, in milliseconds since the Unix epoch."
+          },
+          "replaced_id": {
+            "type": "string",
+            "description": "The id of the key it replaces."
+          },
+          "token": {
+            "type": "string",
+            "description": "The replacement's full `pos_<id>_<secret>` token. **Shown once**."
           }
         }
       },

@@ -140,6 +140,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/api-keys` | `admin_list_api_keys` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
 | POST | `/admin/api-keys` | `admin_create_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
 | DELETE | `/admin/api-keys/{id}` | `admin_revoke_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
+| POST | `/admin/api-keys/{id}/rotate` | `admin_rotate_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_key_rotate.rs`](../../crates/pos-cloud/src/http/admin/api_key_rotate.rs) |
 | GET | `/admin/assignments` | `admin_list_assignments` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |
 | POST | `/admin/assignments` | `admin_create_assignment` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |
 | DELETE | `/admin/assignments/{assignment_id}` | `admin_remove_assignment` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |

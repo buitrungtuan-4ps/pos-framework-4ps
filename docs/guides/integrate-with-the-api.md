@@ -26,6 +26,10 @@ Keys are minted by an operator in the back-office console, not self-served: **Ac
 API keys → Create a key** (in Vietnamese, **Truy cập & tích hợp → Khóa API → Tạo khóa**). Ask for the **scopes** you need (below) and you are handed a token **once**. It is shown a
 single time and stored only as a hash, so if it is lost it is replaced, never recovered.
 
+To change a key without downtime, the operator **rotates** it: you receive the replacement once,
+and the old key keeps working for an agreed overlap (24 hours unless agreed otherwise, at most a
+week) so you can deploy the new token before the old one stops.
+
 A token looks like this, and the three parts matter:
 
 ```
