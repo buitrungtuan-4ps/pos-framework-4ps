@@ -132,6 +132,7 @@ mod release_schedule;
 mod settings;
 mod settings_confirm;
 mod store_groups;
+pub(crate) mod store_lan;
 pub(crate) mod subjects;
 mod sync;
 pub mod well_known;
@@ -152,8 +153,8 @@ pub(crate) use admin::{
 use admin::{
     admin_accept_invite, admin_create_api_key, admin_invite_admin, admin_list_admins,
     admin_list_api_keys, admin_list_invites, admin_list_sessions, admin_revoke_api_key,
-    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_set_admin_role,
-    admin_set_admin_status,
+    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_rotate_api_key,
+    admin_set_admin_role, admin_set_admin_status,
 };
 pub(crate) use admitted_devices::__path_admin_admitted_devices;
 use admitted_devices::admin_admitted_devices;
@@ -202,7 +203,8 @@ pub(crate) use devices::{
     __path_admin_set_terminal_receipt,
 };
 pub use devices::{
-    activation_router, claim_router, device_publish_router, device_revoke_router, device_router,
+    activation_router, claim_router, claim_router_issuing, device_publish_router,
+    device_revoke_router, device_router,
 };
 pub use einvoices::einvoices_router;
 pub use fees::fees_router;
@@ -260,6 +262,7 @@ pub use reason_codes::{config_reason_codes_router, reason_code_router};
 pub use reconcile::reconcile_router;
 pub use registry::registry_router;
 use setting_refusal::save_if_confirmed;
+pub use store_lan::{StoreLanDevices, store_lan_router};
 pub(crate) use sync::{
     __path_edge_config_sync, __path_edge_events_hello, __path_edge_heartbeat,
     __path_edge_publish_events,
@@ -882,7 +885,7 @@ const DEFAULT_TRUSTED_PROXY_HOPS: usize = 1;
 ///
 /// `X-Real-IP` is deliberately **not** consulted as a fallback: it is a single client-settable value
 /// with no chain to count back along, so honouring it would reopen exactly the hole this closes.
-fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
+pub(crate) fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
     let chain = header_str(headers, "x-forwarded-for")?;
     let hops: Vec<&str> = chain.split(',').map(str::trim).collect();
     // Take the leftmost hop this deployment is responsible for: with one trusted proxy that is the

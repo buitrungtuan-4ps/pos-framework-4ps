@@ -52,6 +52,7 @@ use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorResponse};
         crate::http::edge_config_sync,
         crate::http::serve_store_grid,
         crate::http::edge_heartbeat,
+        crate::http::store_lan::renew_store_lan_intermediate,
         crate::http::edge_publish_events,
         crate::http::edge_events_hello,
         crate::http::reconcile::store_reconcile,

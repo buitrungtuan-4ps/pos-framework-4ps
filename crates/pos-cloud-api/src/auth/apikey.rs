@@ -33,6 +33,8 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest as _, Sha256};
 
+use super::network::AllowedNetwork;
+
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
@@ -255,6 +257,11 @@ pub struct StoredApiKey {
     pub revoked: bool,
     /// When the key expires, if ever.
     pub expires_at: Option<Timestamp>,
+    /// The partner the key is for — an organisation or system, never a person (ADR-0287). `None`
+    /// on a key issued before labels existed. Redacted from [`fmt::Debug`].
+    pub label: Option<String>,
+    /// The networks the key may be used from; empty means any address (ADR-0287).
+    pub allowed_networks: Vec<AllowedNetwork>,
 }
 
 impl fmt::Debug for StoredApiKey {
@@ -268,6 +275,8 @@ impl fmt::Debug for StoredApiKey {
             .field("scopes", &self.scopes)
             .field("revoked", &self.revoked)
             .field("expires_at", &self.expires_at)
+            .field("label", &self.label.as_ref().map(|_| "<redacted>"))
+            .field("allowed_networks", &self.allowed_networks)
             .finish()
     }
 }
@@ -327,6 +336,8 @@ impl StoredApiKey {
             scopes,
             revoked,
             expires_at,
+            label: None,
+            allowed_networks: Vec::new(),
         })
     }
 
@@ -360,6 +371,8 @@ impl StoredApiKey {
             scopes: DEVICE_SCOPES.into_iter().collect(),
             revoked: false,
             expires_at: None,
+            label: None,
+            allowed_networks: Vec::new(),
         })
     }
 
@@ -378,6 +391,28 @@ impl StoredApiKey {
         self.scopes
             .iter()
             .map(|scope| scope.as_wire().to_owned())
+            .collect()
+    }
+
+    /// The same key naming its partner and the networks it may be used from (ADR-0287).
+    #[must_use]
+    pub fn with_partner(
+        mut self,
+        label: Option<String>,
+        allowed_networks: Vec<AllowedNetwork>,
+    ) -> Self {
+        self.label = label;
+        self.allowed_networks = allowed_networks;
+        self
+    }
+
+    /// The allowed networks in their canonical `address/prefix` spelling — for the persistence
+    /// adapter to write and for a listing to show.
+    #[must_use]
+    pub fn allowed_network_strings(&self) -> Vec<String> {
+        self.allowed_networks
+            .iter()
+            .map(ToString::to_string)
             .collect()
     }
 
@@ -411,6 +446,8 @@ pub fn issue(
         scopes,
         revoked: false,
         expires_at,
+        label: None,
+        allowed_networks: Vec::new(),
     };
     (stored, token)
 }
@@ -572,6 +609,19 @@ pub trait ApiKeyAdminStore {
     ///
     /// [`ApiKeyStoreError`] if the store could not be written.
     fn revoke(&self, id: ApiKeyId) -> impl Future<Output = Result<bool, ApiKeyStoreError>> + Send;
+
+    /// Brings the expiry of the live key `id` forward to `until`, keeping an earlier expiry if it
+    /// already has one — how a rotated key's overlap ends (ADR-0287 decision 4). Never extends a
+    /// key. Returns whether a live key was found.
+    ///
+    /// # Errors
+    ///
+    /// [`ApiKeyStoreError`] if the store could not be written.
+    fn cut_expiry(
+        &self,
+        id: ApiKeyId,
+        until: Timestamp,
+    ) -> impl Future<Output = Result<bool, ApiKeyStoreError>> + Send;
 }
 
 /// A key's metadata for a listing — everything but the secret and its hash, which never leave the
@@ -590,6 +640,11 @@ pub struct ApiKeySummary {
     /// When the key expires, in milliseconds since the Unix epoch, if ever.
     #[schema(required = true)]
     pub expires_at_ms: Option<i64>,
+    /// The partner the key is for, or `None` for a key issued before labels existed (ADR-0287).
+    #[schema(required = true)]
+    pub label: Option<String>,
+    /// The networks the key may be used from, as `address/prefix`; empty means any address.
+    pub allowed_networks: Vec<String>,
 }
 
 /// A failure of the API-key store itself — the database is unreachable — as distinct from a key

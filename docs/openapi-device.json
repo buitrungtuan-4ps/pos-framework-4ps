@@ -82,7 +82,7 @@
         "summary": "A device exchanges its activation code for a credential (unauthenticated — the code is the\ncredential). Single-use and deny-by-default, per [`pos_core::activation::redeem`].",
         "operationId": "exchange_activation_code",
         "requestBody": {
-          "description": "`code`, the activation code from the store's setup sheet, and optionally the `store_id` the box expects to belong to",
+          "description": "`code`, the activation code from the store's setup sheet, and optionally the `store_id` the box expects to belong to and its `store_lan_public_key` (ADR-0281)",
           "content": {
             "application/json": {
               "schema": {
@@ -94,7 +94,7 @@
         },
         "responses": {
           "201": {
-            "description": "Activated: the `device_id`, and the device `credential`, returned this once; the cloud keeps only its hash (ADR-0050)",
+            "description": "Activated: the `device_id`, and the device `credential`, returned this once; the cloud keeps only its hash (ADR-0050). With `store_lan` too when the box sent its store-LAN public key and an intermediate could be issued (ADR-0281)",
             "content": {
               "application/json": {
                 "schema": {
@@ -210,7 +210,7 @@
           }
         ],
         "requestBody": {
-          "description": "`secret`, the one the claim was opened with",
+          "description": "`secret`, the one the claim was opened with, and optionally the box's `store_lan_public_key` (ADR-0281)",
           "content": {
             "application/json": {
               "schema": {
@@ -222,7 +222,7 @@
         },
         "responses": {
           "200": {
-            "description": "Bound: the box's `tenant_id`, `store_id` and `device_id`, and its device `credential`, returned this once",
+            "description": "Bound: the box's `tenant_id`, `store_id` and `device_id`, and its device `credential`, returned this once; with `store_lan` too when the box sent its store-LAN public key (ADR-0281)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1780,6 +1780,106 @@
         ]
       }
     },
+    "/sync/stores/{store_id}/store-lan-intermediate": {
+      "post": {
+        "tags": [
+          "store sync"
+        ],
+        "summary": "`POST /sync/stores/{store_id}/store-lan-intermediate`: a store server's new intermediate.",
+        "operationId": "renew_store_lan_intermediate",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a ULID); the credential must be this store's device credential",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`store_lan_public_key`, the store server's uncompressed P-256 public key in base64",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewIntermediateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A new intermediate for the key, valid for a year, with the deployment's root and its fingerprint (ADR-0281 decision 2). The store server asks when 60 days remain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLanGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id is not a ULID, or the key is not an uncompressed P-256 point in base64 (`store_lan_public_key` `INVALID_VALUE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential, or one that is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is not this store's device credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client: `Retry-After` says when",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The cloud has no store-LAN CA (no environment key) or cannot reach it: the store keeps serving HTTP and asks again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device_credential": [
+              "read_config"
+            ]
+          }
+        ]
+      }
+    },
     "/sync/stores/{store_id}/subjects/{subject_id}": {
       "get": {
         "tags": [
@@ -2132,6 +2232,13 @@
         "properties": {
           "secret": {
             "type": "string"
+          },
+          "store_lan_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.\nOptional: a box older than the field sends none (ADR-0281)."
           }
         }
       },
@@ -2154,6 +2261,10 @@
           },
           "store_id": {
             "type": "string"
+          },
+          "store_lan": {
+            "$ref": "#/components/schemas/StoreLanGrant",
+            "description": "The store server's intermediate, the deployment's root and its fingerprint, when the box sent\n`store_lan_public_key` and one could be issued (ADR-0281). Absent otherwise."
           },
           "tenant_id": {
             "type": "string"
@@ -2723,6 +2834,13 @@
               "null"
             ],
             "description": "The store the box was installed for, from its `config.toml`. A code issued for another store\nis refused before it is spent. Optional, because an edge older than the field sends none."
+          },
+          "store_lan_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.\nOptional: a box older than the field sends none and gets no `store_lan` (ADR-0281)."
           }
         }
       },
@@ -2741,6 +2859,10 @@
           "device_id": {
             "type": "string",
             "description": "The device id the credential authenticates as."
+          },
+          "store_lan": {
+            "$ref": "#/components/schemas/StoreLanGrant",
+            "description": "The store server's intermediate, the deployment's root and its fingerprint, when the box sent\n`store_lan_public_key` and the cloud could issue one (ADR-0281). Absent otherwise: the box\nserves HTTP and asks again over `/sync`."
           }
         }
       },
@@ -2888,6 +3010,17 @@
               "$ref": "#/components/schemas/PrintAgentStanding"
             },
             "description": "One standing per bound print agent ([ADR-0112](../../../docs/adr/0112-print-agents.md)), or\n`None` when the store said nothing about them — an older edge, or one whose record could not\nbe read.\n\nThe distinction between absent and empty is load-bearing and is why this is not a bare\n`Vec`. Absent leaves whatever the cloud last knew alone. Empty says *this store has no bound\nagent*, which a manager releasing the last terminal produces and which must replace the\nstored list — a console still showing an agent nobody is bound to is the stale answer this\nfield exists to prevent."
+          },
+          "store_lan_devices": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoreLanBeat",
+                "description": "How many paired devices last used HTTP and HTTPS\n([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)),\nor `None` when the store said nothing about them, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3305,6 +3438,19 @@
         "type": "string",
         "description": "A release identifier, such as `v1.4.0`.\n\nAdmissible in an event payload: it names a build, not a person. Fleet rollout\nevents carry it so the dashboard can show which store runs which version."
       },
+      "RenewIntermediateRequest": {
+        "type": "object",
+        "description": "A store server's request for a new intermediate.",
+        "required": [
+          "store_lan_public_key"
+        ],
+        "properties": {
+          "store_lan_public_key": {
+            "type": "string",
+            "description": "The store server's store-LAN public key: the uncompressed P-256 point (65 bytes), base64."
+          }
+        }
+      },
       "ShiftId": {
         "type": "string",
         "description": "A `ShiftId`: a ULID, 26 Crockford base-32 characters",
@@ -3338,6 +3484,57 @@
         "type": "string",
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StoreLanBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the store LAN\n([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)\ndecision 5): how many paired devices last used HTTP, and HTTPS. Counts only, never a device.",
+        "required": [
+          "http",
+          "https"
+        ],
+        "properties": {
+          "http": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached the store server over HTTP.",
+            "minimum": 0
+          },
+          "https": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached it over HTTPS.",
+            "minimum": 0
+          }
+        }
+      },
+      "StoreLanGrant": {
+        "type": "object",
+        "description": "What POS Cloud returns to a store server for the public key it sent (ADR-0281 decision 2): its\nintermediate, the deployment's root, and the root's fingerprint. Certificates only; no private\nkey ever crosses the wire in either direction.",
+        "required": [
+          "intermediate_pem",
+          "root_pem",
+          "root_fingerprint",
+          "intermediate_expiry_time"
+        ],
+        "properties": {
+          "intermediate_expiry_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the intermediate stops being valid, Unix milliseconds. The store server asks for a new\none when 60 days remain."
+          },
+          "intermediate_pem": {
+            "type": "string",
+            "description": "The store server's intermediate, PEM. Valid for a year, it may sign only leaves for private\naddresses and `.local` names."
+          },
+          "root_fingerprint": {
+            "type": "string",
+            "description": "The root's fingerprint as a person compares it: the first 16 bytes of its SHA-256, eight\ngroups of four upper-case hexadecimal digits."
+          },
+          "root_pem": {
+            "type": "string",
+            "description": "The deployment's root, PEM: what a device trusts once at pairing."
+          }
+        }
       },
       "StoreOutcome": {
         "oneOf": [
