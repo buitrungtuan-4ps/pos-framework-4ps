@@ -733,7 +733,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked` and `expires_at_ms`. Never a token or a secret",
+            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked`, `expires_at_ms`, `label` and `allowed_networks`. Never a token or a secret",
             "content": {
               "application/json": {
                 "schema": {
@@ -801,7 +801,7 @@
         "description": "Behind the session guard. Mints a CSPRNG id and secret at the edge, [`issue`]s the key, and\npersists it (storing only the secret's hash). The token in the `201` body is the only time the\nsecret is visible.",
         "operationId": "admin_create_api_key",
         "requestBody": {
-          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires",
+          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires; `label`, the partner the key is for (1 to 80 characters, an organisation, never a person); and `allowed_networks`, CIDR blocks the key may be used from (at most 32; absent or empty for any address)",
           "content": {
             "application/json": {
               "schema": {
@@ -823,7 +823,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, a scope is unknown, or expires_at_ms is out of range",
+            "description": "tenant_id or store_id is not a ULID, a scope is unknown, expires_at_ms is out of range, the label is empty or too long, or a network is not a CIDR block",
             "content": {
               "application/json": {
                 "schema": {
@@ -925,6 +925,115 @@
           },
           "503": {
             "description": "The key store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.apikeys.manage"
+      }
+    },
+    "/admin/api-keys/{id}/rotate": {
+      "post": {
+        "tags": [
+          "integrator access"
+        ],
+        "summary": "Rotates an API key: issues its replacement once and lets the old key live for the overlap.",
+        "operationId": "admin_rotate_api_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The id of the key to replace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`overlap_hours`, how long the old key keeps working (0 to 168, default 24), and `expires_at_ms` for the replacement, or absent for one that never expires. An empty object takes both defaults",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rotated. The body carries the replacement's `id` and its `token`, returned exactly once, the `replaced_id`, and `replaced_expires_at_ms`, when the old key stops. The audit entry records both ids and the overlap, never the token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateApiKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id is not a ULID, or overlap_hours or expires_at_ms is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.apikeys.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No key has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key is revoked or expired; issue a new one instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The key store or the entropy source is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2779,7 +2888,7 @@
         "summary": "A super-admin creates a display category; the id is minted here and returned once.",
         "operationId": "admin_create_display_category",
         "requestBody": {
-          "description": "`tenant_id` and the category's `name`, as the till's layout shows it",
+          "description": "`tenant_id` and the category's `name`, as the till's layout shows it, and optionally `parent_display_category_id`, the category it sits under",
           "content": {
             "application/json": {
               "schema": {
@@ -2801,7 +2910,7 @@
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID",
+            "description": "tenant_id or parent_display_category_id is not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -2822,6 +2931,16 @@
           },
           "403": {
             "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -2877,7 +2996,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, and the category's `name` and `status` (`active` or `archived`) as they should now stand",
+          "description": "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
           "content": {
             "application/json": {
               "schema": {
@@ -2940,6 +3059,16 @@
           },
           "412": {
             "description": "The display category changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -4930,6 +5059,16 @@
               }
             }
           },
+          "422": {
+            "description": "The parent would make the inheritance chain hold more than eight menus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The catalog store or the entropy source is unavailable",
             "content": {
@@ -5049,7 +5188,7 @@
             }
           },
           "422": {
-            "description": "The parent would make the inheritance chain loop",
+            "description": "The parent would make the inheritance chain loop, or hold more than eight menus",
             "content": {
               "application/json": {
                 "schema": {
@@ -17821,7 +17960,7 @@
         "operationId": "admin_list_keys",
         "responses": {
           "200": {
-            "description": "The deployment's keys that cloud.toml may hold, in key-register order: each with `register_id`, `name`, `fingerprint` (null when not set; never a value), `kept_in`, `rotation_days` and `rotation_command`. Owner only (ADR-0280)",
+            "description": "The deployment's keys that cloud.toml may hold, in key-register order: each with `register_id`, `name`, `fingerprint` (null when not set; never a value), `kept_in`, `rotation_days` and `rotation_command`, then K21, the store-LAN root kept in the database, whose fingerprint is the one the Devices screen shows (ADR-0281). Owner only (ADR-0280)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23078,6 +23217,84 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/store-lan-tls": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "`GET /admin/store-lan-tls`: the root's fingerprint and each store's HTTPS standing.",
+        "operationId": "admin_store_lan_tls",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's store-LAN `root` (fingerprints, made and expiry times; `null` before any store server asked for an intermediate) and, for every store of the tenant, its `store_lan_tls` `mode`, its intermediate's `intermediate_expiry_time` and how many devices last used HTTP and HTTPS (ADR-0281)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLanTlsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The CA, the registry, the store groups or the settings store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
     "/admin/stores": {
       "get": {
         "tags": [
@@ -28015,7 +28232,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found",
+            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found; `WEBHOOK_HOST_NOT_ALLOWED` when the deployment's `webhook_allowed_hosts` does not list the host",
             "content": {
               "application/json": {
                 "schema": {
@@ -28794,9 +29011,18 @@
           "store_id",
           "scopes",
           "revoked",
-          "expires_at_ms"
+          "expires_at_ms",
+          "label",
+          "allowed_networks"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as `address/prefix`; empty means any address."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -28808,6 +29034,13 @@
           "id": {
             "type": "string",
             "description": "The public id (the ULID half of the token)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for, or `None` for a key issued before labels existed (ADR-0287)."
           },
           "revoked": {
             "type": "boolean",
@@ -29642,6 +29875,7 @@
           "display_category_id",
           "tenant_id",
           "name",
+          "parent_display_category_id",
           "status"
         ],
         "properties": {
@@ -29652,6 +29886,17 @@
           "name": {
             "type": "string",
             "description": "The name a screen shows as a tab or section."
+          },
+          "parent_display_category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayCategoryId",
+                "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -30656,6 +30901,13 @@
           "scopes"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as CIDR blocks (`203.0.113.0/24`, `2001:db8::/32`) or\nsingle addresses; at most 32. Absent or empty: any address (ADR-0287)."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -30663,6 +30915,13 @@
             ],
             "format": "int64",
             "description": "An optional expiry, in milliseconds since the Unix epoch. Omit for a key that never expires."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for: the organisation or system, never a person; 1 to 80 characters\n(ADR-0287). Optional here so older callers keep working; the console always sends it."
           },
           "scopes": {
             "type": "array",
@@ -30834,6 +31093,13 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
           },
           "tenant_id": {
             "type": "string"
@@ -34137,7 +34403,7 @@
               "string",
               "null"
             ],
-            "description": "Four groups of four hexadecimal digits, or `null` when the key is not set."
+            "description": "Four groups of four hexadecimal digits, or `null` when the key is not set. For K21, the\nstore-LAN root, its certificate's fingerprint as the Devices screen shows it: eight groups of\nfour, `null` before the deployment has made it."
           },
           "kept_in": {
             "$ref": "#/components/schemas/KeyKeptIn",
@@ -38062,6 +38328,58 @@
           }
         }
       },
+      "RotateApiKeyRequest": {
+        "type": "object",
+        "description": "A request to rotate a key. Every field is optional; an empty body is a one-day overlap and a\nreplacement that never expires.",
+        "properties": {
+          "expires_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The replacement's expiry, in milliseconds since the Unix epoch; absent for one that never\nexpires."
+          },
+          "overlap_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many hours the old key keeps working, 0 to 168; absent is 24. `0` retires it at once.",
+            "minimum": 0
+          }
+        }
+      },
+      "RotateApiKeyResponse": {
+        "type": "object",
+        "description": "The one-time answer: the replacement and its token, and when the old key stops.",
+        "required": [
+          "id",
+          "token",
+          "replaced_id",
+          "replaced_expires_at_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The replacement's public id."
+          },
+          "replaced_expires_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the replaced key stops working, in milliseconds since the Unix epoch."
+          },
+          "replaced_id": {
+            "type": "string",
+            "description": "The id of the key it replaces."
+          },
+          "token": {
+            "type": "string",
+            "description": "The replacement's full `pos_<id>_<secret>` token. **Shown once**."
+          }
+        }
+      },
       "RoutingRuleId": {
         "$ref": "#/components/schemas/Ulid",
         "description": "A routing rule's identifier — a ULID minted at creation. Cloud-local (like `pos-cloud`'s\n`people::EmployeeId`): a rule is authoring-only and compiles into the\n`stations` node's flat routing list, which carries no rule id."
@@ -39243,6 +39561,115 @@
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
       },
+      "StoreLanRootView": {
+        "type": "object",
+        "description": "The deployment's store-LAN root, as the console shows it. Public facts only.",
+        "required": [
+          "fingerprint",
+          "fingerprint_sha256",
+          "created_time",
+          "not_after_time"
+        ],
+        "properties": {
+          "created_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the root was made, Unix milliseconds."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The first 16 bytes of the root's SHA-256, eight groups of four upper-case hexadecimal\ndigits: what a person compares with the till's pairing screen."
+          },
+          "fingerprint_sha256": {
+            "type": "string",
+            "description": "The root's whole SHA-256, upper-case hexadecimal pairs joined by colons."
+          },
+          "not_after_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the root stops being valid, Unix milliseconds."
+          }
+        }
+      },
+      "StoreLanTlsStoreView": {
+        "type": "object",
+        "description": "One store's HTTPS standing.",
+        "required": [
+          "store_id",
+          "mode",
+          "intermediate_expiry_time",
+          "http_device_count",
+          "https_device_count",
+          "device_counts_reported_time"
+        ],
+        "properties": {
+          "device_counts_reported_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the store last reported its device counts, Unix milliseconds; `null` until it has."
+          },
+          "http_device_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of the store's paired devices last connected over HTTP, within the last day, as its\nheartbeat reports. `0` until the store reports it.",
+            "minimum": 0
+          },
+          "https_device_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of the store's devices last connected over HTTPS. `0` until the store reports it.",
+            "minimum": 0
+          },
+          "intermediate_expiry_time": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the store server's intermediate stops being valid, Unix milliseconds; `null` while it\nhas none."
+          },
+          "mode": {
+            "type": "string",
+            "description": "The `store_lan_tls` mode the store's settings resolve to; `STORE_LAN_TLS_MODE_OFF` when\nnothing sets it.",
+            "example": "STORE_LAN_TLS_MODE_OFF"
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store."
+          }
+        }
+      },
+      "StoreLanTlsView": {
+        "type": "object",
+        "description": "The console's view of HTTPS on the store LAN.",
+        "required": [
+          "root",
+          "stores"
+        ],
+        "properties": {
+          "root": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoreLanRootView",
+                "description": "The deployment's root, or `null` until the first store server asked for an intermediate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreLanTlsStoreView"
+            },
+            "description": "Every store of the tenant, in the registry's order."
+          }
+        }
+      },
       "StoreNotChecking": {
         "type": "object",
         "description": "One store that does not check each person's permissions yet, in the tenant-wide count.",
@@ -40185,6 +40612,13 @@
           "name": {
             "type": "string"
           },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
+          },
           "status": {
             "type": "string"
           },
@@ -41023,6 +41457,7 @@
               "display_category_id",
               "tenant_id",
               "name",
+              "parent_display_category_id",
               "status"
             ],
             "properties": {
@@ -41033,6 +41468,17 @@
               "name": {
                 "type": "string",
                 "description": "The name a screen shows as a tab or section."
+              },
+              "parent_display_category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DisplayCategoryId",
+                    "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",

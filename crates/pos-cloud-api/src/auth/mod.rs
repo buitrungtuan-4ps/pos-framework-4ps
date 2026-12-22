@@ -29,6 +29,7 @@ pub mod bearer;
 pub mod console_rbac;
 pub mod device_credential;
 pub mod enrol;
+pub mod network;
 pub mod password;
 pub mod rate_limit;
 pub mod session;

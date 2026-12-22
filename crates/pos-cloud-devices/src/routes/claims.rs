@@ -28,6 +28,7 @@ use crate::claim::{
     BindOutcome, CLAIM_TTL_MS, ClaimStore, CollectOutcome, USER_CODE_ENTROPY, UserCode,
     hash_claim_secret, hash_user_code,
 };
+use crate::store_lan::{NoStoreLan, StoreLanIssuer, issue_if_asked};
 use pos_cloud_api::console::random_hex_32;
 
 // --- Device claims (`/claim`, `/claim/{claim_id}/collect`, `/admin/claims/bind`) ------------------
@@ -46,6 +47,7 @@ struct ClaimState<Cl, A, C> {
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
+    store_lan: Arc<dyn StoreLanIssuer>,
 }
 
 /// Builds the claim sub-router
@@ -67,6 +69,25 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    claim_router_issuing(claims, admin, clock, audit, Arc::new(NoStoreLan))
+}
+
+/// [`claim_router`] whose collection also hands a box that sends its store-LAN public key an
+/// intermediate from `store_lan`
+/// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+/// decision 2).
+pub fn claim_router_issuing<Cl, A, C>(
+    claims: Cl,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+    store_lan: Arc<dyn StoreLanIssuer>,
+) -> Router
+where
+    Cl: ClaimStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
     Router::new()
         .route(CLAIM_PATH, post(open_claim::<Cl, A, C>))
         .route("/claim/{claim_id}/collect", post(collect_claim::<Cl, A, C>))
@@ -76,6 +97,7 @@ where
             admin,
             clock,
             audit,
+            store_lan,
         })
 }
 
@@ -172,6 +194,10 @@ where
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct CollectClaimRequest {
     secret: String,
+    /// The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.
+    /// Optional: a box older than the field sends none (ADR-0281).
+    #[serde(default)]
+    store_lan_public_key: Option<String>,
 }
 
 /// What a collection answers once: the box's slot and its device credential.
@@ -182,6 +208,11 @@ struct CollectedClaim {
     device_id: String,
     /// The `posdev_<id>_<secret>` token, shown this once; only its hash is kept.
     credential: String,
+    /// The store server's intermediate, the deployment's root and its fingerprint, when the box sent
+    /// `store_lan_public_key` and one could be issued (ADR-0281). Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    store_lan: Option<pos_proto::store_lan::StoreLanGrant>,
 }
 
 #[utoipa::path(
@@ -193,12 +224,14 @@ struct CollectedClaim {
         ("claim_id" = String, Path, description = "The claim the box opened, a ULID"),
     ),
     request_body(
-        content = CollectClaimRequest, description = "`secret`, the one the claim was opened with",
+        content = CollectClaimRequest, description = "`secret`, the one the claim was opened with, and optionally the box's \
+                       `store_lan_public_key` (ADR-0281)",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = CollectedClaim, description = "Bound: the box's `tenant_id`, `store_id` and `device_id`, and its \
-                                      device `credential`, returned this once"),
+                                      device `credential`, returned this once; with `store_lan` too \
+                                      when the box sent its store-LAN public key (ADR-0281)"),
         (status = 202, body = ClaimPending, description = "Nobody has bound the code yet: `status` is `PENDING`, and the box asks \
                                       again"),
         (status = 400, description = "claim_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -250,16 +283,27 @@ where
             tenant_id,
             store_id,
             device_id,
-        }) => (
-            StatusCode::OK,
-            Json(CollectedClaim {
-                tenant_id: tenant_id.to_string(),
-                store_id: store_id.to_string(),
-                device_id: device_id.to_string(),
-                credential: token,
-            }),
-        )
-            .into_response(),
+        }) => {
+            // After the claim is collected, so a failed issue never costs the box its credential.
+            let store_lan = issue_if_asked(
+                state.store_lan.as_ref(),
+                tenant_id,
+                store_id,
+                request.store_lan_public_key,
+            )
+            .await;
+            (
+                StatusCode::OK,
+                Json(CollectedClaim {
+                    tenant_id: tenant_id.to_string(),
+                    store_id: store_id.to_string(),
+                    device_id: device_id.to_string(),
+                    credential: token,
+                    store_lan,
+                }),
+            )
+                .into_response()
+        }
         Ok(CollectOutcome::Pending) => (
             StatusCode::ACCEPTED,
             Json(ClaimPending {

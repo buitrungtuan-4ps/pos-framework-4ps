@@ -31,18 +31,25 @@ pub(crate) const TOKEN_KEY: &str = "pos-edge.device-token";
 /// The key the till reads a non-default edge base from. Must match `BASE_KEY` in `credentials.ts`.
 pub(crate) const BASE_KEY: &str = "pos-edge.base-url";
 
+/// The key that tells the till a native shell owns its connection, and so its HTTPS. Must match
+/// `SHELL_KEY` in `credentials.ts`: the app trusts and pins the store-LAN root itself and loads the
+/// till from the origin it chose, so the till does not move itself (ADR-0281).
+pub(crate) const SHELL_KEY: &str = "pos-edge.shell";
+
 /// Builds the initialization script for a till served by `origin`, paired with `token`.
 pub(crate) fn build(origin: &EdgeOrigin, token: &str) -> String {
     let origin = js_string(&origin.to_string());
     let token = js_string(token);
     let token_key = js_string(TOKEN_KEY);
     let base_key = js_string(BASE_KEY);
+    let shell_key = js_string(SHELL_KEY);
     format!(
         "(function () {{\n\
          \x20 if (window.location.origin !== {origin}) {{ return; }}\n\
          \x20 try {{\n\
          \x20   window.localStorage.setItem({token_key}, {token});\n\
          \x20   window.localStorage.removeItem({base_key});\n\
+         \x20   window.localStorage.setItem({shell_key}, \"pos-station\");\n\
          \x20 }} catch (_) {{\n\
          \x20   // Storage refused (a locked-down profile): the till shows its pairing screen instead.\n\
          \x20 }}\n\
@@ -75,6 +82,11 @@ mod tests {
             r#"window.localStorage.setItem("pos-edge.device-token", "not-a-real-token");"#
         ));
         assert!(script.contains(r#"window.localStorage.removeItem("pos-edge.base-url");"#));
+        // The till leaves HTTPS to the app (ADR-0281); `credentials.ts` reads this key.
+        assert_eq!(super::SHELL_KEY, "pos-edge.shell");
+        assert!(
+            script.contains(r#"window.localStorage.setItem("pos-edge.shell", "pos-station");"#)
+        );
     }
 
     #[test]

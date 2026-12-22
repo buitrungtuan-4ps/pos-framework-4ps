@@ -19,9 +19,10 @@ use super::{
     admin_list_invites, admin_list_sessions, admin_list_webhooks, admin_login, admin_logout,
     admin_recovery_codes_status, admin_reenrol_totp, admin_register_webhook, admin_revenue_daily,
     admin_revoke_api_key, admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session,
-    admin_rollups_reset, admin_session, admin_set_admin_role, admin_set_admin_status, admin_setup,
-    admin_whoami, admin_xz_report, daily_rollups, delete, edge_config_sync, edge_events_hello,
-    edge_heartbeat, edge_publish_events, get, health, ingest, openapi, post,
+    admin_rollups_reset, admin_rotate_api_key, admin_session, admin_set_admin_role,
+    admin_set_admin_status, admin_setup, admin_whoami, admin_xz_report, daily_rollups, delete,
+    edge_config_sync, edge_events_hello, edge_heartbeat, edge_publish_events, get, health, ingest,
+    openapi, post,
 };
 use crate::openapi_admin::admin_openapi;
 
@@ -47,7 +48,7 @@ where
         .merge(webhook_routes())
 }
 
-/// The public and machine-to-machine surface: liveness, ingest, the keyed `/v1` rollups, and the two OpenAPI documents.
+/// The public and machine-to-machine surface: liveness, ingest, the keyed `/v1` rollups, the two OpenAPI documents and the `/v1` reference page.
 fn public_routes<S, R, K, C, A, T, W>() -> Router<CloudApp<S, R, K, C, A, T, W>>
 where
     S: EventStore + Clone + Send + Sync + 'static,
@@ -67,6 +68,7 @@ where
             get(daily_rollups::<R, K, C, A, PublishedTillNames<T>>),
         )
         .route("/v1/openapi.json", get(openapi))
+        .route("/v1/docs", get(crate::openapi_page::api_reference_page))
         .route("/admin/openapi.json", get(admin_openapi))
 }
 
@@ -165,6 +167,10 @@ where
         .route(
             "/admin/api-keys/{id}",
             delete(admin_revoke_api_key::<S, R, K, C, A, T, W>),
+        )
+        .route(
+            "/admin/api-keys/{id}/rotate",
+            post(admin_rotate_api_key::<S, R, K, C, A, T, W>),
         )
         .route(
             "/admin/admins",

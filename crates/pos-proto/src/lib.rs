@@ -76,6 +76,7 @@ pub mod session;
 pub mod settings;
 pub mod shift;
 pub mod snapshot;
+pub mod store_lan;
 pub mod store_profile;
 mod string_value;
 pub mod tabs;

@@ -74,6 +74,7 @@ pub use pos_cloud_floor::{floor_compiler, floorplan, qr};
 pub use pos_cloud_people::{people, people_compiler, people_readiness, people_republish};
 pub mod alerts;
 pub mod anchor;
+pub mod api_key_networks;
 pub mod archive;
 pub mod archive_retention;
 pub mod assets;
@@ -104,6 +105,7 @@ mod openapi_admin;
 #[cfg(test)]
 mod openapi_bodies;
 mod openapi_device;
+mod openapi_page;
 #[cfg(test)]
 mod openapi_required;
 #[cfg(test)]

@@ -65,6 +65,43 @@ clause keeps a store PC a Station when the app starts before the edge's service 
    its requests stay root-relative. The script writes nothing unless `window.location.origin` is that
    edge.
 
+**Trust this store** ([ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+decision 3, [ADR-0286](../adr/0286-pos-desktop-hashes-the-store-lan-root-itself.md)). After the code
+is redeemed, the app reads `GET /api/pair/ca?format=json`. On a store whose `store_lan_tls` node is
+`OFFERED` or `REQUIRED`, with its HTTPS listener up, **connect** shows the store-LAN root's
+fingerprint instead of opening the till. The app computes that fingerprint itself from the root's
+DER, and refuses a root that does not hash to what the store server claimed (the pairing is undone
+and nothing is trusted). The person compares it with POS Console → Devices and chooses:
+
+- **The fingerprints match: trust this store.** On Windows the app runs
+  `certutil -user -addstore Root`, and Windows shows its own confirmation with the certificate's
+  thumbprint; answer **Yes**. The root goes into the current user's store, which the till's WebView2
+  trusts, and is also pinned in the credential store beside the token, under the HTTPS origin
+  (`https://<store server>:8443`). The app's own calls to that origin trust the pinned root alone,
+  the till opens from it (`https://` and `wss://`), and the print agent is given the root's file and
+  fingerprint to pin as well. On Linux the till's webview (WebKitGTK) reads the **system** store
+  only. The app adds the root to the user's NSS database when `certutil` (libnss3-tools) is there,
+  which serves a browser on the same machine, and pins it. While the store is `OFFERED` the till stays
+  on HTTP; for HTTPS, or before the store reaches `REQUIRED`, an administrator installs the root
+  system-wide: save it from `http://<store server>:8787/api/pair/ca` as
+  `/usr/local/share/ca-certificates/pos-store-lan-root.crt` and run `sudo update-ca-certificates`.
+- **Not now** (only while `OFFERED`): the app pairs over HTTP as before and asks again at the next
+  start. Under `REQUIRED` there is no HTTP to fall back to, and the page says so.
+
+A computer paired over HTTP before its store left `OFF` gets the same step at its next start. The
+store PC's own edge (a loopback address) is never moved: nothing crosses the LAN. The till itself does
+not move when the app owns the connection: the initialization script also sets
+`localStorage["pos-edge.shell"]`, which the till reads through [`credentials.ts`](../../ui/src/api/credentials.ts) (the POS App half of ADR-0281).
+
+**The manual check for the trust store**, which no test can do (it needs a real Windows profile):
+pair a Windows computer with a store in `OFFERED`; confirm the fingerprint on **connect** equals
+POS Console → Devices; choose **trust** and answer **Yes**; open `certmgr.msc` → *Trusted Root
+Certification Authorities* → *Certificates* and find the store-LAN root (its SHA-256 matches the
+Console's full fingerprint); the till opens at `https://…:8443`; the print agent's
+`print-agent.toml` names `store_root_path` and `store_root_sha256` and a test print comes out.
+Then delete the root in `certmgr.msc` and restart the app: the till must not open over HTTPS
+without it. On Linux, check `certutil -d sql:$HOME/.pki/nssdb -L` lists *POS store LAN root*.
+
 If the credential store refuses the token, the pairing still succeeds for this run — the code is
 single-use and already spent — and the status page says it will not survive a restart. That is the
 till's own rule: a device that cannot persist its token pairs again next session.
@@ -111,7 +148,8 @@ Linux's AppIndicator shows no tooltip, so the summary is also the first, disable
 
 The bundle ships `pos_print_agent` beside the app's executable (`bundle.externalBin`), and the app
 starts it the way its installers do (ADR-0112): a `print-agent.toml` in the app's data directory
-naming `edge_url` and `state_path` (rewritten at every start), the token in `POS_PRINT_AGENT_TOKEN`
+naming `edge_url` and `state_path` (rewritten at every start; with a pinned store-LAN root, also
+`store_root_path` and `store_root_sha256`, so the agent trusts that root alone), the token in `POS_PRINT_AGENT_TOKEN`
 (never in the file), and its durable log in `POS_PRINT_AGENT_LOG_FILE` under the app's log directory.
 It is restarted when it exits — after 1 s, doubling to 60 s, back to 1 s after a run of a minute —
 and killed on **Quit**; a job it was printing returns to the queue at its lease.
@@ -350,6 +388,7 @@ The app has no over-the-air update of its own yet, so there is no minisign step 
 | `serde`, `serde_json` | command payloads, `station.json`, the edge's JSON |
 | `ureq` 3 (`rustls`, `json`) | the six edge calls. Synchronous, on the app's own threads, so no async task blocks; ring and the bundled Mozilla roots, as in the workspace's own client |
 | `keyring` 3 | the credential store, with `key-vault-keyring`'s backends |
+| `sha2` 0.10 | the store-LAN root's SHA-256, computed here rather than taken from the store server ([ADR-0286](../adr/0286-pos-desktop-hashes-the-store-lan-root-itself.md)); already in the lock through Tauri |
 | `log` | the facade Tauri already logs through; `logging.rs` is a small stderr sink |
 
 Deliberately not taken: `tauri-plugin-shell` (the sidecar is spawned with `std::process`, and the

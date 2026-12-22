@@ -286,6 +286,15 @@ async function pinPackage(fields) {
 const versionIds = () => fixtures.versions.map((version) => version.content.package_version_id);
 
 const PRECONDITIONS = {
+  // A partner's key to rotate (ADR-0287).
+  "Rotate a partner's API key": async () => {
+    await cloud.call("POST", "/admin/api-keys", {
+      tenant_id: fixtures.tenant.tenant_id,
+      scopes: ["place_orders"],
+      label: "Fake Partner",
+      allowed_networks: ["203.0.113.0/24"],
+    });
+  },
   // Every store already runs the newer version, so there is an earlier one to roll back to.
   "Roll every store back to an earlier package version": async () => {
     await pinPackage({ locked_version_id: versionIds()[1], mode: "PACKAGE_MODE_LOCKED" });
@@ -540,6 +549,28 @@ test("an area dragged onto another is saved inside it", async ({ browser }) => {
   await expect(page.locator(`[data-tree-area="${vip}"]`)).toHaveAttribute("style", /padding-inline-start: 1\.5rem/);
   const areas = await cloud.call("GET", `/admin/floor/areas?tenant_id=${scope.tenant_id}&store_id=${scope.store_id}`);
   expect(areas.find((row) => row.area_id === vip).parent_area_id).toBe(upstairs);
+  await context.close();
+});
+
+// HTTPS on the store LAN (ADR-0281): Devices leads with the store-LAN root, the fingerprint a till's
+// "Trust this store" step asks the person to compare, and lists each store's `store_lan_tls` mode
+// and its devices still on HTTP; Keys lists the root as K21. The run's cloud has activated no store
+// server with a key, so there is no root yet and the card says so rather than drawing an empty
+// fingerprint, and the fixture store reads `OFF` with no counts reported.
+test("Devices shows the store-LAN root and each store's HTTPS standing, and Keys lists K21", async ({
+  browser,
+}) => {
+  const { context, page } = await openConsole(browser);
+  await openNavGroupFor(page, "devices");
+  await page.locator('[data-nav="devices"]').first().click();
+  const card = page.locator("section, div").filter({ hasText: /HTTPS on the store network|HTTPS trên mạng cửa hàng/ }).last();
+  await expect(card.getByText(/No store network certificate yet|Chưa có chứng chỉ mạng cửa hàng/)).toBeVisible();
+  await expect(page.locator('[data-testid="store-lan-http"]').first()).toHaveText(/Not reported|Chưa báo cáo/);
+
+  await openNavGroupFor(page, "keys");
+  await page.locator('[data-nav="keys"]').first().click();
+  await expect(page.getByText("K21", { exact: true })).toBeVisible();
+  await expect(page.getByText("store_lan_root", { exact: true })).toBeVisible();
   await context.close();
 });
 

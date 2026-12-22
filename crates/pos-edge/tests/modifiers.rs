@@ -244,13 +244,23 @@ fn an_item_with_no_groups_sells_with_no_questions() {
 #[test]
 fn a_store_that_has_published_no_groups_still_takes_modifiers() {
     run_ready(async {
+        // The modifier is on the menu, as the edge prices it from there (ADR-0290); it is in no group.
         let plain = EdgeSession::bootstrap()
-            .with_menu(MenuCatalog::new().with(MenuEntry::new(
-                menu_item(500),
-                DisplayName::new("Margherita"),
-                vnd(149_000),
-                class(),
-            )))
+            .with_menu(
+                MenuCatalog::new()
+                    .with(MenuEntry::new(
+                        menu_item(500),
+                        DisplayName::new("Margherita"),
+                        vnd(149_000),
+                        class(),
+                    ))
+                    .with(MenuEntry::new(
+                        menu_item(210),
+                        DisplayName::new("Extra basil"),
+                        vnd(10_000),
+                        class(),
+                    )),
+            )
             .with_tax_rates(TaxRateTable::new().with(
                 class(),
                 SalesChannel::DineIn,

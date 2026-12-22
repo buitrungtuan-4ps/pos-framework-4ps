@@ -38,6 +38,31 @@ pub struct ApiKeyRow {
     pub revoked: bool,
     /// When the key expires, in milliseconds since the Unix epoch, if ever.
     pub expires_at_ms: Option<i64>,
+    /// The partner the key is for, or `None` (ADR-0287).
+    pub label: Option<String>,
+    /// The networks the key may be used from, as `address/prefix`; empty means any.
+    pub allowed_networks: Vec<String>,
+}
+
+/// A freshly issued key to insert, as plain types. Only the hash of the secret, never the secret.
+#[derive(Clone, Debug)]
+pub struct NewApiKeyRow<'row> {
+    /// The public id (a ULID string).
+    pub id: &'row str,
+    /// The tenant the key acts for.
+    pub tenant_id: &'row str,
+    /// The one store the key acts for, or `None` for a tenant-wide key.
+    pub store_id: Option<&'row str>,
+    /// `SHA-256(secret)` — 32 bytes.
+    pub secret_hash: &'row [u8],
+    /// The granted scopes, as their wire names.
+    pub scopes: &'row [String],
+    /// When the key expires, in milliseconds since the Unix epoch, if ever.
+    pub expires_at_ms: Option<i64>,
+    /// The partner the key is for, or `None` (ADR-0287).
+    pub label: Option<&'row str>,
+    /// The networks the key may be used from; empty means any.
+    pub allowed_networks: &'row [String],
 }
 
 /// One device-credential row, as plain types, with whether its device is archived.
@@ -72,6 +97,10 @@ pub struct ApiKeySummaryRow {
     pub revoked: bool,
     /// When the key expires, in milliseconds since the Unix epoch, if ever.
     pub expires_at_ms: Option<i64>,
+    /// The partner the key is for, or `None` (ADR-0287).
+    pub label: Option<String>,
+    /// The networks the key may be used from, as `address/prefix`; empty means any.
+    pub allowed_networks: Vec<String>,
 }
 
 /// The API-key store over a shared pool. Built by [`PostgresStore::api_keys`](crate::PostgresStore::api_keys).
@@ -97,7 +126,8 @@ impl PostgresApiKeys {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT tenant_id, store_id, secret_hash, scopes, revoked, expires_at \
+                "SELECT tenant_id, store_id, secret_hash, scopes, revoked, expires_at, label, \
+                        allowed_networks \
                  FROM api_keys WHERE id = $1",
                 &[&id],
             )
@@ -110,6 +140,8 @@ impl PostgresApiKeys {
             scopes: row.get(3),
             revoked: row.get(4),
             expires_at_ms: row.get(5),
+            label: row.get(6),
+            allowed_networks: row.get(7),
         }))
     }
 
@@ -153,27 +185,22 @@ impl PostgresApiKeys {
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the insert fails (a duplicate
     /// id among them).
-    pub async fn insert(
-        &self,
-        id: &str,
-        tenant_id: &str,
-        store_id: Option<&str>,
-        secret_hash: &[u8],
-        scopes: &[String],
-        expires_at_ms: Option<i64>,
-    ) -> Result<(), PortError> {
+    pub async fn insert(&self, key: &NewApiKeyRow<'_>) -> Result<(), PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO api_keys (id, tenant_id, store_id, secret_hash, scopes, expires_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO api_keys (id, tenant_id, store_id, secret_hash, scopes, expires_at, \
+                                       label, allowed_networks) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                 &[
-                    &id,
-                    &tenant_id,
-                    &store_id,
-                    &secret_hash,
-                    &scopes,
-                    &expires_at_ms,
+                    &key.id,
+                    &key.tenant_id,
+                    &key.store_id,
+                    &key.secret_hash,
+                    &key.scopes,
+                    &key.expires_at_ms,
+                    &key.label,
+                    &key.allowed_networks,
                 ],
             )
             .await
@@ -193,8 +220,8 @@ impl PostgresApiKeys {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT id, store_id, scopes, revoked, expires_at FROM api_keys \
-                 WHERE tenant_id = $1 ORDER BY created_at DESC",
+                "SELECT id, store_id, scopes, revoked, expires_at, label, allowed_networks \
+                 FROM api_keys WHERE tenant_id = $1 ORDER BY created_at DESC",
                 &[&tenant_id],
             )
             .await
@@ -207,6 +234,8 @@ impl PostgresApiKeys {
                 scopes: row.get(2),
                 revoked: row.get(3),
                 expires_at_ms: row.get(4),
+                label: row.get(5),
+                allowed_networks: row.get(6),
             })
             .collect())
     }
@@ -224,6 +253,25 @@ impl PostgresApiKeys {
             .execute(
                 "UPDATE api_keys SET revoked = true WHERE id = $1 AND revoked = false",
                 &[&id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(changed == 1)
+    }
+
+    /// Brings the live key's expiry forward to `until_ms`, keeping an earlier one, and never
+    /// extending it (ADR-0287 decision 4). Returns whether a live key was found.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn cut_expiry(&self, id: &str, until_ms: i64) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let changed = connection
+            .execute(
+                "UPDATE api_keys SET expires_at = LEAST(COALESCE(expires_at, $2), $2) \
+                 WHERE id = $1 AND revoked = false",
+                &[&id, &until_ms],
             )
             .await
             .map_err(unavailable)?;

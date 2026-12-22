@@ -17,6 +17,8 @@ use crate::catalog::{
 };
 use crate::registry::EntityStatus;
 
+mod tree;
+
 fn tenant() -> TenantId {
     TenantId::new(Ulid::from_u128(1))
 }
@@ -614,6 +616,7 @@ fn display_category(n: u128, name: &str, status: EntityStatus) -> DisplayCategor
         display_category_id: display_category_id(n),
         tenant_id: tenant(),
         name: name.to_owned(),
+        parent_display_category_id: None,
         status,
     }
 }

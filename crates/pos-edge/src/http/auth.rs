@@ -28,6 +28,7 @@
 //! A PIN never enters a log, a span, or a response. A sign-in logs only the employee id (an identifier,
 //! not PII) and the outcome — see [`crate::telemetry`].
 
+use crate::store_lan::devices::{DeviceTransports, Transport};
 use std::sync::Arc;
 
 use axum::Json;
@@ -108,6 +109,17 @@ async fn gate(
     let Some(device_id) = presented.and_then(|token| pairing.device_for(&token)) else {
         return not_paired();
     };
+    // Which transport the device came over, for the heartbeat's counts (ADR-0281).
+    if let (Some(transport), Some(devices)) = (
+        request.extensions().get::<Transport>().copied(),
+        request.extensions().get::<Arc<DeviceTransports>>(),
+    ) {
+        devices.note(
+            device_id,
+            transport,
+            SystemClock.now().as_milliseconds_since_epoch(),
+        );
+    }
     request.extensions_mut().insert(device_id);
     next.run(request).await
 }

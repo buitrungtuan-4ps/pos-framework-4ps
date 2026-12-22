@@ -11,11 +11,13 @@ use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, service
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::time::Timestamp;
 use serde::Deserialize;
 
 use crate::auth::admin::AdminStore;
 use crate::auth::apikey::{ApiKeyAdminStore, ApiKeyId, issue};
 use crate::auth::console_rbac::ConsolePermission;
+use crate::auth::network::{AllowedNetwork, parse_label, parse_networks};
 use crate::http::{CloudApp, Json, mint_api_key_id, parse_scopes, random_hex_32};
 
 /// A super-admin request to provision a new API key for a tenant.
@@ -36,6 +38,61 @@ pub(in crate::http) struct CreateApiKeyRequest {
     /// An optional expiry, in milliseconds since the Unix epoch. Omit for a key that never expires.
     #[serde(default)]
     expires_at_ms: Option<i64>,
+    /// The partner the key is for: the organisation or system, never a person; 1 to 80 characters
+    /// (ADR-0287). Optional here so older callers keep working; the console always sends it.
+    #[serde(default)]
+    label: Option<String>,
+    /// The networks the key may be used from, as CIDR blocks (`203.0.113.0/24`, `2001:db8::/32`) or
+    /// single addresses; at most 32. Absent or empty: any address (ADR-0287).
+    #[serde(default)]
+    allowed_networks: Vec<String>,
+}
+
+/// What a key carries besides its scopes, parsed from the request (ADR-0287).
+struct KeyTerms {
+    expires_at: Option<Timestamp>,
+    label: Option<String>,
+    networks: Vec<AllowedNetwork>,
+}
+
+/// The [`KeyTerms`] of a request, or the `400` naming the field that is wrong.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it *is* the 400 the caller returns"
+)]
+fn key_terms(request: &CreateApiKeyRequest) -> Result<KeyTerms, Response> {
+    let expires_at = match request.expires_at_ms {
+        Some(ms) => Some(Timestamp::from_milliseconds_since_epoch(ms).map_err(|_| {
+            api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                "expires_at_ms is out of range",
+                &[("expires_at_ms", "OUT_OF_RANGE")],
+            )
+        })?),
+        None => None,
+    };
+    let label = match request.label.as_deref() {
+        Some(raw) => Some(parse_label(raw).map_err(|error| {
+            api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                error.to_string(),
+                &[("label", "INVALID_LABEL")],
+            )
+        })?),
+        None => None,
+    };
+    let networks = parse_networks(&request.allowed_networks).map_err(|error| {
+        api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            error.to_string(),
+            &[("allowed_networks", "INVALID_NETWORK")],
+        )
+    })?;
+    Ok(KeyTerms {
+        expires_at,
+        label,
+        networks,
+    })
 }
 
 /// The one-time response to a provisioning request: the id, and the token shown exactly once.
@@ -65,7 +122,10 @@ pub(in crate::http) struct ListApiKeysQuery {
                        tenant-wide key (a store's own sync credential must name its store); \
                        `scopes`, the only things the key may do: `read_rollups`, `read_config`, \
                        `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and \
-                       `expires_at_ms`, or absent for a key that never expires",
+                       `expires_at_ms`, or absent for a key that never expires; `label`, the \
+                       partner the key is for (1 to 80 characters, an organisation, never a \
+                       person); and `allowed_networks`, CIDR blocks the key may be used from (at \
+                       most 32; absent or empty for any address)",
         content_type = "application/json",
     ),
     responses(
@@ -73,8 +133,9 @@ pub(in crate::http) struct ListApiKeysQuery {
                                       `pos_<id>_<secret>`. The token is returned exactly once — only \
                                       a hash of the secret is stored. The audit entry records the \
                                       scopes and the expiry, never the token"),
-        (status = 400, description = "tenant_id or store_id is not a ULID, a scope is unknown, or \
-                                      expires_at_ms is out of range", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "tenant_id or store_id is not a ULID, a scope is unknown, \
+                                      expires_at_ms is out of range, the label is empty or too \
+                                      long, or a network is not a CIDR block", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.apikeys.manage", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The key store or the entropy source is unavailable", body = crate::openapi_admin::ErrorResponse),
@@ -134,34 +195,28 @@ where
             );
         }
     };
+    let terms = match key_terms(&request) {
+        Ok(terms) => terms,
+        Err(refusal) => return refusal,
+    };
     let now_ms = app.clock.now().as_milliseconds_since_epoch();
     let (Some(id), Some(secret)) = (mint_api_key_id(now_ms), random_hex_32()) else {
         tracing::error!("could not read OS entropy to mint an API key");
         return service_unavailable("provisioning");
     };
-    let expires_at = match request.expires_at_ms {
-        Some(ms) => match pos_proto::time::Timestamp::from_milliseconds_since_epoch(ms) {
-            Ok(timestamp) => Some(timestamp),
-            Err(_) => {
-                return api_error_with_details(
-                    ErrorStatus::InvalidArgument,
-                    "expires_at_ms is out of range",
-                    &[("expires_at_ms", "OUT_OF_RANGE")],
-                );
-            }
-        },
-        None => None,
-    };
-    let (stored, token) = issue(id, tenant_id, store_id, scopes, &secret, expires_at);
+    let (stored, token) = issue(id, tenant_id, store_id, scopes, &secret, terms.expires_at);
+    let stored = stored.with_partner(terms.label, terms.networks);
     if let Err(error) = app.keys.insert(&stored).await {
         tracing::error!(%error, "persisting a new API key failed");
         return service_unavailable("provisioning");
     }
-    // Records the grant, never the secret: the scopes and expiry are the auditable fact; the token
-    // is shown once to the caller and never written to the trail.
+    // Records the grant, never the secret: the scopes, expiry, partner and networks are the
+    // auditable fact; the token is shown once to the caller and never written to the trail.
     let after = serde_json::json!({
         "scopes": request.scopes,
         "expires_at_ms": request.expires_at_ms,
+        "label": stored.label,
+        "allowed_networks": stored.allowed_network_strings(),
     });
     audit_action(
         &app.audit,
@@ -195,8 +250,9 @@ where
     ),
     responses(
         (status = 200, body = [pos_cloud_api::auth::apikey::ApiKeySummary], description = "The tenant's keys, as an array: each with `id`, `store_id` \
-                                      (absent for a tenant-wide key), `scopes`, `revoked` and \
-                                      `expires_at_ms`. Never a token or a secret"),
+                                      (absent for a tenant-wide key), `scopes`, `revoked`, \
+                                      `expires_at_ms`, `label` and `allowed_networks`. Never a \
+                                      token or a secret"),
         (status = 400, description = "tenant_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),

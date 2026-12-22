@@ -316,6 +316,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0109_einvoice_correction_requests"),
     migration!("0110_integration_runs"),
     migration!("0111_store_liveness_disk"),
+    migration!("0112_store_lan_ca"),
+    migration!("0113_store_liveness_store_lan"),
+    migration!("0114_catalog_display_category_parent"),
+    migration!("0115_api_key_partner"),
 ];
 
 /// How many pooled connections the cloud keeps to PostgreSQL.

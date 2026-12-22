@@ -14,7 +14,9 @@
 //!
 //! Most thermal printers accept a single concurrent connection and drop an idle one without warning.
 //! So the socket is held and reused — opening one per receipt is slow enough to be felt at a till —
-//! and a failed write reconnects once and tries again. A printer that dropped an idle connection is
+//! but before each reuse the transport looks, without waiting, for the printer having closed it, and
+//! dials again if it has; a failed write also reconnects once and tries again. The look comes first
+//! because a write into a closed socket succeeds on this side and is lost. A printer that dropped an idle connection is
 //! the ordinary case, not a fault, and treating it as one would put a "printer offline" toast in
 //! front of a cashier every quiet afternoon.
 //!
@@ -100,9 +102,11 @@ impl TcpTransport {
 impl Transport for TcpTransport {
     fn write(&self, bytes: &[u8]) -> Result<(), Unreachable> {
         let mut held = self.stream.lock().map_err(|_| Unreachable)?;
-        // The held socket first. A printer that closed an idle connection fails here, which is
-        // ordinary, so the second attempt is on a fresh socket rather than an error.
+        // The held socket first, unless the printer has closed it. A printer that closed an idle
+        // connection is ordinary, and a write into that socket would still succeed locally and be
+        // lost, so the close is looked for before writing and the job goes out on a fresh socket.
         if let Some(stream) = held.as_mut()
+            && !peer_closed(stream)
             && send(stream, bytes).is_ok()
         {
             return Ok(());
@@ -123,6 +127,27 @@ impl Transport for TcpTransport {
         // Both sensors unknown, deliberately — see the module docs. Reachability was just proven.
         Ok(TransportStatus::default())
     }
+}
+
+/// Whether the printer has closed (or reset) the held connection.
+///
+/// A peek that does not wait: end of stream or an error means the socket is dead; nothing to read
+/// means it is still open. Bytes waiting (a printer's status reply) are left where they are. Checked
+/// before every reuse because a write into a socket the peer has closed succeeds on this side —
+/// the kernel buffers it and the printer answers with a reset — so without the check the job is
+/// reported printed and never comes out. A printer that closes between this check and the write
+/// is still possible, but that window is microseconds rather than every quiet afternoon.
+fn peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut probe = [0_u8; 1];
+    let closed = match stream.peek(&mut probe) {
+        Ok(read) => read == 0,
+        Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
+    };
+    // A socket that cannot go back to blocking writes is no use to `send`, so it counts as closed.
+    stream.set_nonblocking(false).is_err() || closed
 }
 
 fn send(stream: &mut TcpStream, bytes: &[u8]) -> Result<(), Unreachable> {
@@ -196,6 +221,49 @@ mod tests {
         drop(transport);
 
         assert_eq!(accepted.join().expect("the listener thread"), b"ESC/POS");
+    }
+
+    #[test]
+    fn a_job_after_the_printer_dropped_the_idle_connection_reaches_it() {
+        // Most thermal printers close a connection that has gone quiet. The first write into a
+        // socket the peer has closed still succeeds locally (the kernel buffers it and the peer
+        // answers with a reset), so the transport must notice the close *before* it writes, or the
+        // job is reported printed and never comes out. Seen on the demo store: two receipts acked by
+        // the print agent, one on paper.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+        let address = listener.local_addr().expect("an address").to_string();
+        let (closed, closed_rx) = std::sync::mpsc::channel();
+        let printer = std::thread::spawn(move || {
+            let mut jobs = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("a connection");
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                    .expect("a read timeout");
+                let mut buffer = [0_u8; 64];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                jobs.push(buffer.get(..read).unwrap_or_default().to_vec());
+                // The printer's idle close.
+                drop(stream);
+                let _ = closed.send(());
+            }
+            jobs
+        });
+
+        let transport = TcpTransport::new(&address);
+        transport.write(b"FIRST").expect("the first job goes out");
+        closed_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the printer read the first job and closed");
+        transport.write(b"SECOND").expect("the second job goes out");
+        // A transport that wrote into the dead socket never dials again, so this connection is the
+        // printer's second accept and brings no bytes. One that dialled again was accepted first,
+        // and the printer may already have stopped listening, so this connection may be refused.
+        let nudge = std::net::TcpStream::connect(&address).ok();
+
+        let jobs = printer.join().expect("the printer thread");
+        drop(nudge);
+        assert_eq!(jobs, vec![b"FIRST".to_vec(), b"SECOND".to_vec()]);
     }
 
     #[test]
