@@ -146,6 +146,7 @@ impl EdgeSession {
             weighing: pos_proto::weighing::PublishedWeighing::default(),
             einvoice: pos_proto::einvoice::PublishedEInvoice::default(),
             kiosk: pos_proto::kiosk::PublishedKiosk::default(),
+            store_lan_tls: pos_proto::store_lan::PublishedStoreLanTls::default(),
             tabs: pos_proto::tabs::PublishedTabs::default(),
             billing: PublishedBilling::default(),
             backup: PublishedBackup::default(),

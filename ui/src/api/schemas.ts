@@ -8,6 +8,8 @@ import type { components } from "./generated/edge";
 type Schemas = components["schemas"];
 
 export type LineRequest = Schemas["LineRequest"];
+/** What `GET /api/pair/ca?format=json` tells a device about its store's root and HTTPS (ADR-0281). */
+export type StorePairCa = Schemas["StorePairCa"];
 export type LineResponse = Schemas["LineResponse"];
 export type OrderLineRequest = Schemas["OrderLineRequest"];
 export type OpenedOrder = Schemas["OpenedOrderResponse"];
