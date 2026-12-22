@@ -70,6 +70,16 @@ records the old price, while a counter line on the same store records the new on
    Nothing marks a line recorded before the change. An operator who suspects a bill compares its
    lines with the menu of that day.
 
+6. **A store that has synced no menu records the line as sent.** With an empty menu, the edge has
+   nothing to price from, and the till, which reads the same menu, shows nothing to sell. The line
+   is recorded as before this change, as `check_modifiers` already does for an item with no groups.
+   - Pros: an unsynced or test store behaves as today, and about 140 existing tests that sell on a
+     bare session keep their meaning unchanged.
+   - Cons: a device can still set its own price on a store whose menu node never arrived. That store
+     cannot sign anyone in either (no roster), so the exposure is a box that is not trading. The
+     alternative, refusing every line, is stricter, and it would turn a sync fault into "nothing can
+     be sold".
+
 ## Consequences
 
 - An approver is needed for every price below the menu's, on every path.
@@ -78,5 +88,6 @@ records the old price, while a counter line on the same store records the new on
   it.
 - A till that showed a price published less than a poll ago is corrected by the edge. The guest
   pays the current price, as on the counter.
-- Tests that relied on a device-chosen price on the table path are changed to price from the menu.
-  That is the behaviour being fixed, not a loosened test.
+- The few tests that sold a table line at a price, a modifier or a channel the session's menu did not
+  have now put that item or rate on their menu. That is the behaviour being fixed, not a loosened
+  test.
