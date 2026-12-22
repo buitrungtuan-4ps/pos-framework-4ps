@@ -125,12 +125,17 @@ keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /
 ```
 
 - `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
-  value), with how each is kept and rotated.
+  value), with how each is kept and rotated, and names K21, the store-LAN root, which the database
+  holds (its fingerprint is on the console's Keys and Devices screens).
 - `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env nats.conf caddy.env` (add
   `nats-ca/ca.key` and your rclone configuration where they exist) seals those files into one
   encrypted file in `secrets/` and writes a recovery sheet beside it. The **recovery passphrase is
   shown once** on the terminal and stored nowhere: write it on the sheet or keep it in your password
   manager, and copy the bundle off the host. Make a new bundle after every rotation.
+- Add `--store-lan-root` once a store server has been activated: the bundle then also holds the
+  deployment's store-LAN root (K21, ADR-0281) as `store-lan-root/v1/root.crt.pem` and
+  `root.key.pem`, read from the database and opened with the environment key. It refuses while the
+  deployment has made no root yet, so a bundle never seems to hold one it does not.
 - On a new host, `keys bundle-open key-bundle-<date>.pkb --to restored/` asks for the passphrase
   and restores the files (mode 0600) under `secrets/restored/`. It never overwrites a file.
 - `keys rotate table-token [--overlap-days 30]` gives `table_token_secret` (K8) a new random value

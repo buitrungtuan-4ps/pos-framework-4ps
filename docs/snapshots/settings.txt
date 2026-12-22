@@ -583,6 +583,17 @@ shift.variance_reason_minor	scope=SETTING_SCOPE_STORE_GROUP
 shift.variance_reason_minor	scope=SETTING_SCOPE_TENANT
 shift.variance_reason_minor	since=0.14.1
 shift.variance_reason_minor	unit=SETTING_UNIT_MINOR_UNITS
+store_lan_tls.mode
+store_lan_tls.mode	default=STORE_LAN_TLS_MODE_OFF
+store_lan_tls.mode	kind=SETTING_KIND_CHOICE
+store_lan_tls.mode	scope=SETTING_SCOPE_BRAND
+store_lan_tls.mode	scope=SETTING_SCOPE_STORE
+store_lan_tls.mode	scope=SETTING_SCOPE_STORE_GROUP
+store_lan_tls.mode	scope=SETTING_SCOPE_TENANT
+store_lan_tls.mode	since=0.14.1
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_OFF
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_OFFERED
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_REQUIRED
 tabs.guest_label
 tabs.guest_label	confirm=GUEST_LABEL_ON
 tabs.guest_label	default=GUEST_LABEL_OFF

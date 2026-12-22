@@ -379,6 +379,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/store-groups/{group_id}/batches/{batch_id}` | `admin_read_store_group_batch` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/store_groups/history.rs`](../../crates/pos-cloud/src/http/store_groups/history.rs) |
 | PUT | `/admin/store-groups/{group_id}/members` | `admin_set_store_group_members` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/store_groups/groups.rs`](../../crates/pos-cloud/src/http/store_groups/groups.rs) |
 | POST | `/admin/store-groups/{group_id}/publish` | `admin_publish_to_store_group` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/store_groups/publish.rs`](../../crates/pos-cloud/src/http/store_groups/publish.rs) |
+| GET | `/admin/store-lan-tls` | `admin_store_lan_tls` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |
 | GET | `/admin/stores` | `admin_list_stores` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
 | POST | `/admin/stores` | `admin_create_store` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
 | PATCH | `/admin/stores/{store_id}` | `admin_update_store` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
@@ -456,6 +457,7 @@ From [`docs/openapi-device.json`](../openapi-device.json).
 | POST | `/sync/stores/{store_id}/orders/{queued_id}/ack` | `ack_order` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay.rs`](../../crates/pos-cloud/src/relay.rs) |
 | POST | `/sync/stores/{store_id}/reconcile` | `store_reconcile` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | POST | `/sync/stores/{store_id}/report` | `receive_store_report` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/ota/report.rs`](../../crates/pos-cloud/src/http/ota/report.rs) |
+| POST | `/sync/stores/{store_id}/store-lan-intermediate` | `renew_store_lan_intermediate` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |
 | GET | `/sync/stores/{store_id}/subjects/{subject_id}` | `read_recipient` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/connectors/recipient.rs`](../../crates/pos-cloud/src/connectors/recipient.rs) |
 | GET | `/sync/stores/{store_id}/translations` | `serve_store_grid` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/grid_sync.rs`](../../crates/pos-cloud/src/http/grid_sync.rs) |
 
