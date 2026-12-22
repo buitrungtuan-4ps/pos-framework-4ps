@@ -3,6 +3,8 @@
 
 //! The scoped per-tenant API-key store (ADR-0037).
 
+use store_postgres::NewApiKeyRow;
+
 use super::{block_on, prepared};
 
 /// Insert reads back by id, lists by tenant without the secret, and revoke is idempotent.
@@ -17,27 +19,32 @@ fn insert_fetch_list_and_revoke_round_trip() {
         // a key issued by a newer cloud round-trips through an older one without loss.
         let scopes = vec!["read_rollups".to_owned(), "read_config".to_owned()];
 
-        keys.insert(
-            "KEY0000000000000000000001",
-            "TENANT000000000000000000AA",
-            Some("STORE0000000000000000000A"),
-            hash,
-            &scopes,
-            None,
-        )
+        let networks = vec!["192.0.2.0/24".to_owned()];
+        keys.insert(&NewApiKeyRow {
+            id: "KEY0000000000000000000001",
+            tenant_id: "TENANT000000000000000000AA",
+            store_id: Some("STORE0000000000000000000A"),
+            secret_hash: hash,
+            scopes: &scopes,
+            expires_at_ms: None,
+            label: Some("Acme Delivery"),
+            allowed_networks: &networks,
+        })
         .await
         .expect("insert the key");
         // A second key in the same tenant, bound to no store — the tenant-wide integration key
         // (S1). Both shapes must round-trip, because the guard that reads `store_id` treats
         // `NULL` and a store id as different authorities, not as a present-or-missing detail.
-        keys.insert(
-            "KEY0000000000000000000002",
-            "TENANT000000000000000000AA",
-            None,
-            hash,
-            &scopes,
-            None,
-        )
+        keys.insert(&NewApiKeyRow {
+            id: "KEY0000000000000000000002",
+            tenant_id: "TENANT000000000000000000AA",
+            store_id: None,
+            secret_hash: hash,
+            scopes: &scopes,
+            expires_at_ms: None,
+            label: None,
+            allowed_networks: &[],
+        })
         .await
         .expect("insert the tenant-wide key");
 
@@ -55,6 +62,8 @@ fn insert_fetch_list_and_revoke_round_trip() {
         assert_eq!(row.secret_hash, vec![3_u8; 32]);
         assert!(!row.revoked, "a fresh key is live");
         assert_eq!(row.expires_at_ms, None);
+        assert_eq!(row.label.as_deref(), Some("Acme Delivery"));
+        assert_eq!(row.allowed_networks, networks, "the networks round-trip");
 
         let tenant_wide = keys
             .fetch("KEY0000000000000000000002")
@@ -64,6 +73,11 @@ fn insert_fetch_list_and_revoke_round_trip() {
         assert_eq!(
             tenant_wide.store_id, None,
             "a tenant-wide key reads back bound to no store"
+        );
+        assert_eq!(tenant_wide.label, None);
+        assert!(
+            tenant_wide.allowed_networks.is_empty(),
+            "a key with no networks reads back with none: any address"
         );
 
         let listed = keys
@@ -76,6 +90,8 @@ fn insert_fetch_list_and_revoke_round_trip() {
             .find(|key| key.id == "KEY0000000000000000000001")
             .expect("the store-bound key is listed");
         assert_eq!(only.scopes, scopes, "the granted scopes are listed");
+        assert_eq!(only.label.as_deref(), Some("Acme Delivery"));
+        assert_eq!(only.allowed_networks, networks);
         assert_eq!(
             only.store_id.as_deref(),
             Some("STORE0000000000000000000A"),

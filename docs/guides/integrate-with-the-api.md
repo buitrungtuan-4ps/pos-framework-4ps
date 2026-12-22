@@ -60,6 +60,15 @@ for them and should not be given them.
 Ask only for what you use. A key with `place_orders` alone cannot read a single figure, which is the
 answer you want when a laptop goes missing.
 
+### Your key names you, and may name your addresses
+
+The operator records who the key is for (your organisation or system) and may pin it to the
+networks you call from, as CIDR blocks such as `203.0.113.0/24`
+([ADR-0287](../adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+A pinned key used from anywhere else is refused with `403` and `details` carrying
+`API_KEY_NETWORK_REFUSED`, even though it is otherwise valid. Tell the operator before your egress
+addresses change.
+
 ### Tenancy is the boundary
 
 A key belongs to exactly one **tenant** (a brand or company), and every request is confined to it. A
@@ -90,7 +99,7 @@ The ones you will meet:
 | `status` | HTTP | What to do |
 |---|---|---|
 | `UNAUTHENTICATED` | `401` | The token is missing, malformed, revoked or expired. Do not retry with it. |
-| `PERMISSION_DENIED` | `403` | The key lacks a scope. Ask the operator to reissue; retrying will not help. |
+| `PERMISSION_DENIED` | `403` | The key lacks a scope, or (`API_KEY_NETWORK_REFUSED` in `details`) is used from outside its networks. Ask the operator; retrying will not help. |
 | `INVALID_ARGUMENT` | `400` | A field is wrong. `details` names it. Fix and resend. |
 | `NOT_FOUND` | `404` | No such resource **within your tenant**. |
 | `FAILED_PRECONDITION` | `409` | The store refused it (a closed shift, an unsellable item). |

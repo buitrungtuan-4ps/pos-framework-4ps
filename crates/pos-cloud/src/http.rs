@@ -871,7 +871,7 @@ const DEFAULT_TRUSTED_PROXY_HOPS: usize = 1;
 ///
 /// `X-Real-IP` is deliberately **not** consulted as a fallback: it is a single client-settable value
 /// with no chain to count back along, so honouring it would reopen exactly the hole this closes.
-fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
+pub(crate) fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
     let chain = header_str(headers, "x-forwarded-for")?;
     let hops: Vec<&str> = chain.split(',').map(str::trim).collect();
     // Take the leftmost hop this deployment is responsible for: with one trusted proxy that is the

@@ -733,7 +733,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked` and `expires_at_ms`. Never a token or a secret",
+            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked`, `expires_at_ms`, `label` and `allowed_networks`. Never a token or a secret",
             "content": {
               "application/json": {
                 "schema": {
@@ -801,7 +801,7 @@
         "description": "Behind the session guard. Mints a CSPRNG id and secret at the edge, [`issue`]s the key, and\npersists it (storing only the secret's hash). The token in the `201` body is the only time the\nsecret is visible.",
         "operationId": "admin_create_api_key",
         "requestBody": {
-          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires",
+          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires; `label`, the partner the key is for (1 to 80 characters, an organisation, never a person); and `allowed_networks`, CIDR blocks the key may be used from (at most 32; absent or empty for any address)",
           "content": {
             "application/json": {
               "schema": {
@@ -823,7 +823,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, a scope is unknown, or expires_at_ms is out of range",
+            "description": "tenant_id or store_id is not a ULID, a scope is unknown, expires_at_ms is out of range, the label is empty or too long, or a network is not a CIDR block",
             "content": {
               "application/json": {
                 "schema": {
@@ -28794,9 +28794,18 @@
           "store_id",
           "scopes",
           "revoked",
-          "expires_at_ms"
+          "expires_at_ms",
+          "label",
+          "allowed_networks"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as `address/prefix`; empty means any address."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -28808,6 +28817,13 @@
           "id": {
             "type": "string",
             "description": "The public id (the ULID half of the token)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for, or `None` for a key issued before labels existed (ADR-0287)."
           },
           "revoked": {
             "type": "boolean",
@@ -30656,6 +30672,13 @@
           "scopes"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as CIDR blocks (`203.0.113.0/24`, `2001:db8::/32`) or\nsingle addresses; at most 32. Absent or empty: any address (ADR-0287)."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -30663,6 +30686,13 @@
             ],
             "format": "int64",
             "description": "An optional expiry, in milliseconds since the Unix epoch. Omit for a key that never expires."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for: the organisation or system, never a person; 1 to 80 characters\n(ADR-0287). Optional here so older callers keep working; the console always sends it."
           },
           "scopes": {
             "type": "array",
