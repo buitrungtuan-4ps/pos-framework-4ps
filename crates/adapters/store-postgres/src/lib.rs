@@ -51,7 +51,6 @@ mod liveness_disk;
 mod liveness_store_lan;
 mod liveness_wake;
 mod media;
-mod migrations_late;
 mod operational;
 mod order_queue;
 mod ota;
