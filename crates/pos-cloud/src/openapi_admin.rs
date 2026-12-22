@@ -79,6 +79,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin::admin_revoke_session,
         crate::http::admin::admin_revoke_other_sessions,
         crate::http::admin::admin_list_keys,
+        crate::http::store_lan::admin_store_lan_tls,
         crate::http::admin::admin_list_admins,
         crate::http::admin::admin_set_admin_role,
         crate::http::admin::admin_set_admin_status,

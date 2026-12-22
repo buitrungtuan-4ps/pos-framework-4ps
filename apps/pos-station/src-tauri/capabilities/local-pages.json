@@ -8,6 +8,7 @@
     "allow-set-language",
     "allow-connect-context",
     "allow-pair",
+    "allow-trust-store",
     "allow-status"
   ]
 }

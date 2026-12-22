@@ -3514,6 +3514,49 @@
         "x-public-reason": "a pairing code a manager minted, spent once (ADR-0030)"
       }
     },
+    "/api/pair/ca": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "`GET /api/pair/ca`: the store's root and its HTTPS standing.",
+        "operationId": "pair_ca",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "description": "`json`, `der` or `mobileconfig`; absent for PEM.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "With `format=json`: the store's `mode`, the `https_port` while HTTPS is served, and the root (`root_pem`, `fingerprint`, `fingerprint_sha256`), each `null` until the store server holds one. Otherwise the root itself: PEM (`application/x-pem-file`), `format=der` (`application/x-x509-ca-cert`) or `format=mobileconfig`, an Apple configuration profile (`application/x-apple-aspen-config`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorePairCa"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A `format` that is none of these (`INVALID_ARGUMENT`)"
+          },
+          "404": {
+            "description": "A download asked for before the store server holds a root (`STORE_LAN_ROOT_ABSENT`)"
+          }
+        },
+        "security": [],
+        "x-public-reason": "nothing: a root certificate is public, and a device reads it before it is paired (ADR-0281)"
+      }
+    },
     "/api/pair/codes": {
       "post": {
         "tags": [
@@ -5383,7 +5426,7 @@
           }
         ],
         "requestBody": {
-          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`",
+          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
           "content": {
             "application/json": {
               "schema": {
@@ -7841,7 +7884,7 @@
       },
       "LineRequest": {
         "type": "object",
-        "description": "A line as a device asks for it to be added — the amounts captured from the menu it holds.",
+        "description": "A line as a device asks for it to be added. The amounts, name and tax rate are the device's copy\nof the menu; the edge prices the line itself and reads them only for an open-price item's typed\nprice (ADR-0290).",
         "required": [
           "menu_item_id",
           "display_name",
@@ -10570,6 +10613,53 @@
         "type": "string",
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StorePairCa": {
+        "type": "object",
+        "description": "What `?format=json` answers.",
+        "required": [
+          "mode",
+          "https_port",
+          "root_pem",
+          "fingerprint",
+          "fingerprint_sha256"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root's fingerprint as a person compares it with POS Console's Devices screen: the\nfirst 16 bytes of its SHA-256, eight groups of four upper-case hex digits. `null` with\n`root_pem`."
+          },
+          "fingerprint_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root's whole SHA-256, upper-case hex pairs joined by colons, for pinning. `null` with\n`root_pem`."
+          },
+          "https_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The HTTPS port on this same host while HTTPS is served, else `null`. A device moves to\nHTTPS only when it is set.",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "description": "The store's `store_lan_tls` mode: `STORE_LAN_TLS_MODE_OFF`, `_OFFERED` or `_REQUIRED`."
+          },
+          "root_pem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root, PEM, or `null` until the store server holds one."
+          }
+        }
       },
       "StoreXResponse": {
         "type": "object",

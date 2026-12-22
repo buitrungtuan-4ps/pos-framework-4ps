@@ -662,6 +662,11 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
+        crate::store_lan::PublishedStoreLanTls::NODE => {
+            let node: crate::store_lan::PublishedStoreLanTls =
+                serde_json::from_value(document).ok()?;
+            (field == "mode").then(|| json!(node.mode().as_wire()))
+        }
         _ => None,
     }
 }

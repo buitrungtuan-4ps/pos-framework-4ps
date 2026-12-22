@@ -46,9 +46,9 @@ pub struct TransferView {
     pub to: TableView,
 }
 
-/// A line as the caller wants it added — the amounts captured from the menu the device holds
-/// (`sales.order_line.added` §: a line never references the live menu, so these are recorded now and
-/// never looked up later). The edge does not invent prices; it records what the device supplies.
+/// A line as the caller wants it added (`sales.order_line.added` §: a line never references the
+/// live menu, so its amounts are recorded now and never looked up later). On the table path the edge
+/// replaces the amounts, name and tax rate with its own pricing before recording them (ADR-0290).
 #[derive(Debug, Clone)]
 pub struct LineDraft {
     /// The menu item, for reporting.

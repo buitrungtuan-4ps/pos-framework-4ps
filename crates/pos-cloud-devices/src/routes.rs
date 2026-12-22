@@ -45,8 +45,10 @@ mod publish;
 mod revoke;
 mod terminals;
 
-pub use activation::{ActivationCell, activation_router, activation_router_in_cell};
-pub use claims::{CLAIM_PATH, claim_router};
+pub use activation::{
+    ActivationCell, activation_router, activation_router_in_cell, activation_router_issuing,
+};
+pub use claims::{CLAIM_PATH, claim_router, claim_router_issuing};
 pub use publish::device_publish_router;
 pub use revoke::device_revoke_router;
 
