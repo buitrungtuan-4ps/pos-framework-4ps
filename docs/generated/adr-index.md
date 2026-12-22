@@ -23,7 +23,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0277](../adr/0277-a-store-server-reports-its-disk-encryption-and-tpm-and-a-new-store-needs-both.md) A store server reports its disk encryption and TPM, and a new store needs both
 - [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
-- [ADR-0290](../adr/0290-the-edge-prices-a-tables-line-as-it-prices-every-other.md) The edge prices a table's line as it prices every other
 
 ## Citations of ADRs that do not exist
 
