@@ -1,6 +1,6 @@
 # ADR-0286 — POS Desktop hashes the store-LAN root itself, with `sha2`
 
-**Status** Proposed: waits on the owner's review (Q5, crypto and TLS) · **Owner** @maintainers-edge ·
+**Status** Accepted 2026-12-22 under the owner's review and approval (Q5) · **Owner** @maintainers-edge ·
 **Date** 2026-12-21 · ISO plan A7 · Extends
 [ADR-0281](0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md) decision 8 · Relates to
 [ADR-0147](0147-pos-station-is-a-tauri-shell-over-the-edge.md), [`AGENTS.md`](../../AGENTS.md) §2
