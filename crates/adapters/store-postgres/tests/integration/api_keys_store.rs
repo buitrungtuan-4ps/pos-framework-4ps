@@ -139,3 +139,47 @@ fn insert_fetch_list_and_revoke_round_trip() {
         assert!(row.revoked, "the key now reads revoked");
     });
 }
+
+/// Cutting an expiry brings it forward, never back, and skips a revoked key (ADR-0287 decision 4).
+#[test]
+fn cut_expiry_only_ever_shortens_a_live_key() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let keys = store.api_keys();
+        let scopes = vec!["place_orders".to_owned()];
+        for id in ["KEY0000000000000000000003", "KEY0000000000000000000004"] {
+            keys.insert(&new_key(id, None, &scopes, Some("Acme"), &[]))
+                .await
+                .expect("insert");
+        }
+        assert!(
+            keys.cut_expiry("KEY0000000000000000000003", 5_000)
+                .await
+                .expect("cut")
+        );
+        assert!(
+            keys.cut_expiry("KEY0000000000000000000003", 9_000)
+                .await
+                .expect("cut later")
+        );
+        let cut = keys
+            .fetch("KEY0000000000000000000003")
+            .await
+            .expect("fetch")
+            .expect("present");
+        assert_eq!(cut.expires_at_ms, Some(5_000), "a later cut never extends");
+
+        assert!(
+            keys.revoke("KEY0000000000000000000004")
+                .await
+                .expect("revoke")
+        );
+        assert!(
+            !keys
+                .cut_expiry("KEY0000000000000000000004", 1_000)
+                .await
+                .expect("cut revoked"),
+            "a revoked key is not cut"
+        );
+    });
+}

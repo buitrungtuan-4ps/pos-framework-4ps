@@ -474,6 +474,12 @@ impl ApiKeyAdminStore for PostgresApiKeys {
             .await
             .map_err(|error| ApiKeyStoreError::new(error.to_string()))
     }
+
+    async fn cut_expiry(&self, id: ApiKeyId, until: Timestamp) -> Result<bool, ApiKeyStoreError> {
+        PostgresApiKeys::cut_expiry(self, &id.to_string(), until.as_milliseconds_since_epoch())
+            .await
+            .map_err(|error| ApiKeyStoreError::new(error.to_string()))
+    }
 }
 
 impl ApiKeyStore for PostgresApiKeys {

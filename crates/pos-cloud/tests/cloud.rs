@@ -439,6 +439,17 @@ impl ApiKeyAdminStore for FakeKeys {
             _ => Ok(false),
         }
     }
+
+    async fn cut_expiry(&self, id: ApiKeyId, until: Timestamp) -> Result<bool, ApiKeyStoreError> {
+        let mut rows = self.rows.lock().expect("lock");
+        match rows.get_mut(&id) {
+            Some(key) if !key.revoked => {
+                key.expires_at = Some(key.expires_at.map_or(until, |at| at.min(until)));
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
 }
 
 /// Issues a key for `tenant_id` with `scopes` into `keys`, and returns the one-time token to present.

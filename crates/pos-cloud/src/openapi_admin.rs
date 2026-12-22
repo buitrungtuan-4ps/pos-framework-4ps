@@ -89,6 +89,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin::admin_create_api_key,
         crate::http::admin::admin_list_api_keys,
         crate::http::admin::admin_revoke_api_key,
+        crate::http::admin::admin_rotate_api_key,
         crate::http::integrations::admin_register_webhook,
         crate::http::integrations::admin_list_webhooks,
         crate::http::integrations::admin_delete_webhook,

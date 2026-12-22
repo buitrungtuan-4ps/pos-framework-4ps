@@ -609,6 +609,19 @@ pub trait ApiKeyAdminStore {
     ///
     /// [`ApiKeyStoreError`] if the store could not be written.
     fn revoke(&self, id: ApiKeyId) -> impl Future<Output = Result<bool, ApiKeyStoreError>> + Send;
+
+    /// Brings the expiry of the live key `id` forward to `until`, keeping an earlier expiry if it
+    /// already has one — how a rotated key's overlap ends (ADR-0287 decision 4). Never extends a
+    /// key. Returns whether a live key was found.
+    ///
+    /// # Errors
+    ///
+    /// [`ApiKeyStoreError`] if the store could not be written.
+    fn cut_expiry(
+        &self,
+        id: ApiKeyId,
+        until: Timestamp,
+    ) -> impl Future<Output = Result<bool, ApiKeyStoreError>> + Send;
 }
 
 /// A key's metadata for a listing — everything but the secret and its hash, which never leave the
