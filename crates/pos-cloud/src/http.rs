@@ -467,6 +467,8 @@ pub struct CloudApp<S, R, K, C, A, T, W> {
     /// Where a rollback writes back the setting values it restored, so a later settings publish
     /// keeps them (ADR-0246 decision 1). `None` restores the tree alone.
     rollback_settings: Option<Arc<dyn RollbackSettings>>,
+    /// The hosts a webhook may be registered for (ADR-0287 decision 5); empty admits any.
+    webhook_hosts: crate::webhook::AllowedHosts,
 }
 
 impl<S, R, K, C, A, T, W> fmt::Debug for CloudApp<S, R, K, C, A, T, W> {
@@ -508,6 +510,7 @@ where
             audit: Arc::clone(&self.audit),
             qr_switch_since: self.qr_switch_since,
             rollback_settings: self.rollback_settings.clone(),
+            webhook_hosts: self.webhook_hosts.clone(),
         }
     }
 }
@@ -554,6 +557,7 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
             audit: Arc::new(NoopAuditRecorder),
             qr_switch_since: None,
             rollback_settings: None,
+            webhook_hosts: crate::webhook::AllowedHosts::default(),
         }
     }
 
@@ -678,6 +682,13 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
     #[must_use]
     pub const fn with_trusted_proxy_hops(mut self, hops: usize) -> Self {
         self.trusted_proxy_hops = hops;
+        self
+    }
+
+    /// Sets the webhook host allow-list registration is held to (ADR-0287 decision 5).
+    #[must_use]
+    pub fn with_webhook_allowed_hosts(mut self, hosts: crate::webhook::AllowedHosts) -> Self {
+        self.webhook_hosts = hosts;
         self
     }
 
