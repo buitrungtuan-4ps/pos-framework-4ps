@@ -94,12 +94,12 @@ fn hash_of(pin: &str) -> String {
 /// The store's published menu, so a relayed takeaway order is priced from what the store knows
 /// rather than from what the caller claimed (ADR-0063).
 fn catalog() -> MenuCatalog {
-    MenuCatalog::new().with(MenuEntry::new(
-        MenuItemId::new(Ulid::from_u128(ITEM)),
-        DisplayName::new("Margherita"),
-        vnd(UNIT_PRICE),
-        EdgeSession::standard_tax_class(),
-    ))
+    let (id, name) = (|n| MenuItemId::new(Ulid::from_u128(n)), DisplayName::new);
+    let class = EdgeSession::standard_tax_class();
+    // With a free modifier, which a table line's choice needs on the menu the edge prices (ADR-0290).
+    let free = MenuEntry::new(id(ITEM + 1), name("No onion"), vnd(0), class);
+    let pizza = MenuEntry::new(id(ITEM), name("Margherita"), vnd(UNIT_PRICE), class);
+    MenuCatalog::new().with(pizza).with(free)
 }
 
 /// A tax table charging 10% on the standard class, so the totals below are the store's own figures.
@@ -204,6 +204,7 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
     let config = pos_edge::EdgeConfig {
         // Port 0 is never bound here — `compose` does not touch the socket, which is the point.
         bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+        https_bind: SocketAddr::from(([127, 0, 0, 1], 0)),
         store_id: store_id(),
         advertised_ip: None,
         // In-store, so no public origin: this box's devices are on its LAN (ADR-0111).
@@ -215,8 +216,7 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
         nats: None,
         // Not set, as on a store whose window is the console's to publish (ADR-0160 decision 6).
         sign_in_idle_timeout_minutes: None,
-        // No fonts: this suite exercises the domain, and printing is an effect it does not compose.
-        // A store that does load them still prints ASCII the same way (ADR-0102).
+        // No fonts: printing is an effect this suite does not compose (ADR-0102).
         font_directories: Vec::new(),
         // Not set, as on a store whose size is the console's to publish (ADR-0160 decision 6).
         font_size_dots: None,

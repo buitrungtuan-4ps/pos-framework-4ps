@@ -543,6 +543,28 @@ test("an area dragged onto another is saved inside it", async ({ browser }) => {
   await context.close();
 });
 
+// HTTPS on the store LAN (ADR-0281): Devices leads with the store-LAN root, the fingerprint a till's
+// "Trust this store" step asks the person to compare, and lists each store's `store_lan_tls` mode
+// and its devices still on HTTP; Keys lists the root as K21. The run's cloud has activated no store
+// server with a key, so there is no root yet and the card says so rather than drawing an empty
+// fingerprint, and the fixture store reads `OFF` with no counts reported.
+test("Devices shows the store-LAN root and each store's HTTPS standing, and Keys lists K21", async ({
+  browser,
+}) => {
+  const { context, page } = await openConsole(browser);
+  await openNavGroupFor(page, "devices");
+  await page.locator('[data-nav="devices"]').first().click();
+  const card = page.locator("section, div").filter({ hasText: /HTTPS on the store network|HTTPS trên mạng cửa hàng/ }).last();
+  await expect(card.getByText(/No store network certificate yet|Chưa có chứng chỉ mạng cửa hàng/)).toBeVisible();
+  await expect(page.locator('[data-testid="store-lan-http"]').first()).toHaveText(/Not reported|Chưa báo cáo/);
+
+  await openNavGroupFor(page, "keys");
+  await page.locator('[data-nav="keys"]').first().click();
+  await expect(page.getByText("K21", { exact: true })).toBeVisible();
+  await expect(page.getByText("store_lan_root", { exact: true })).toBeVisible();
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

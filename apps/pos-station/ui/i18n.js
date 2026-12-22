@@ -30,6 +30,18 @@ const STRINGS = {
     "connect.code_hint": "Six digits. Leave it empty if you pasted the pairing link.",
     "connect.submit": "Connect",
     "connect.working": "Connecting…",
+    "connect.trust.title": "Trust this store",
+    "connect.trust.lead":
+      "This store's server encrypts its connection. This computer will trust the store's certificate, so it can check it is talking to your store server.",
+    "connect.trust.compare":
+      "Compare this fingerprint with POS Console → Devices. Trust it only if every character matches. On Windows, then confirm the certificate in the window Windows shows.",
+    "connect.trust.required": "This store accepts encrypted connections only.",
+    "connect.trust.accept": "The fingerprints match: trust this store",
+    "connect.trust.later": "Not now",
+    "connect.error.root_mismatch":
+      "The store's certificate did not check out, so nothing was trusted and this computer is not paired. Do not continue; tell whoever looks after your stores' IT.",
+    "connect.error.trust_refused":
+      "The certificate was not added. If Windows asked, choose Yes; otherwise see the POS Desktop guide.",
     "connect.notice.pairing_lost": "The store no longer accepts this computer. Enter a new pairing code.",
     "connect.error.address_empty": "Enter the POS Store Server's address.",
     "connect.error.address_scheme": "The address must start with http:// or https://, or have no prefix at all.",
@@ -104,6 +116,18 @@ const STRINGS = {
     "connect.code_hint": "Sáu chữ số. Để trống nếu bạn đã dán link ghép nối.",
     "connect.submit": "Kết nối",
     "connect.working": "Đang kết nối…",
+    "connect.trust.title": "Tin cậy cửa hàng này",
+    "connect.trust.lead":
+      "Máy chủ cửa hàng mã hóa kết nối. Máy tính này sẽ tin cậy chứng chỉ của cửa hàng để kiểm tra được rằng nó đang kết nối đúng máy chủ của cửa hàng.",
+    "connect.trust.compare":
+      "So sánh dấu vân tay này với POS Console → Thiết bị. Chỉ tin cậy khi mọi ký tự đều khớp. Trên Windows, sau đó xác nhận chứng chỉ trong cửa sổ Windows hiện ra.",
+    "connect.trust.required": "Cửa hàng này chỉ chấp nhận kết nối được mã hóa.",
+    "connect.trust.accept": "Dấu vân tay khớp: tin cậy cửa hàng này",
+    "connect.trust.later": "Để sau",
+    "connect.error.root_mismatch":
+      "Chứng chỉ của cửa hàng không hợp lệ, nên chưa tin cậy gì và máy tính này chưa được ghép nối. Đừng tiếp tục; hãy báo người phụ trách IT của cửa hàng.",
+    "connect.error.trust_refused":
+      "Chứng chỉ chưa được thêm. Nếu Windows hỏi, hãy chọn Yes; nếu không, xem hướng dẫn POS Desktop.",
     "connect.notice.pairing_lost": "Cửa hàng không còn chấp nhận máy tính này. Hãy nhập mã ghép nối mới.",
     "connect.error.address_empty": "Hãy nhập địa chỉ máy chủ cửa hàng.",
     "connect.error.address_scheme": "Địa chỉ phải bắt đầu bằng http:// hoặc https://, hoặc không có tiền tố nào.",

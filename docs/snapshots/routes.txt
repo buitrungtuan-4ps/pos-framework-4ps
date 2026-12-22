@@ -22,6 +22,7 @@ GET /api/orders/open
 GET /api/orders/{id}/check
 GET /api/orders/{id}/recipient
 GET /api/package
+GET /api/pair/ca
 GET /api/pair/devices
 GET /api/pair/this_device
 GET /api/print/agent

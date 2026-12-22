@@ -104,6 +104,33 @@ pub const CLOUD_TOML_KEYS: &[KeySpec] = &[
     },
 ];
 
+/// The deployment's store-LAN root (ADR-0281 decision 1): not in `cloud.toml` but in the database,
+/// its private key sealed under the environment key. `pos-cloud keys bundle --store-lan-root` puts
+/// it in the key bundle. Rotating it (ADR-0281 decision 7) is not built yet; a store's intermediate
+/// rotates by re-activating its store server.
+pub const STORE_LAN_ROOT: KeySpec = KeySpec {
+    register_id: "K21",
+    field: "store_lan_root",
+    hand_over: HandOver::Bundle,
+    rotation_days: None,
+    rotation: "on need, from the Keys screen once root rotation is built (ADR-0281 decision 7)",
+    command: None,
+};
+
+/// The line `pos-cloud keys status` prints for the store-LAN root, which it does not read: the root
+/// is in the database, and `status` needs none.
+#[must_use]
+pub fn render_store_lan_root() -> String {
+    format!(
+        "{:<4} {:<23} {:<20} {:<26} on need: {}\n",
+        STORE_LAN_ROOT.register_id,
+        STORE_LAN_ROOT.field,
+        "(in the database)",
+        "key bundle (--store-lan-root)",
+        STORE_LAN_ROOT.rotation,
+    )
+}
+
 /// One key's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyStatus {

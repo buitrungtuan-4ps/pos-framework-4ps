@@ -1,0 +1,17 @@
+-- Copyright (c) 2026 Pizza 4P's. All rights reserved.
+-- Proprietary and confidential. Internal use only. See LICENSE.
+--
+-- 0114 — a display category may have a parent
+-- ([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+--
+--   * `parent_display_category_id` — the display category this one sits under, in the same tenant,
+--                                    or null for a top-level one (a tab on the till).
+--
+-- Nullable, and the null is the whole compatibility story: every display category today is at the
+-- top, and a tenant whose categories are all at the top compiles exactly the layout it compiled
+-- before. A soft reference, not a foreign key, like every catalog parent. The rules that keep it a
+-- tree (no cycle, at most four levels) are checked by the route before the write, because a check
+-- constraint cannot see other rows; the compiler skips anything that breaks them anyway.
+--
+-- Forward-only and additive, applied idempotently on every boot (ADR-0017).
+ALTER TABLE catalog_display_categories ADD COLUMN IF NOT EXISTS parent_display_category_id text;
