@@ -835,6 +835,23 @@ The token is **not** in the config file, deliberately: it is a credential, and t
 the state where whoever is diagnosing a printer will read it. Same split the edge makes for
 `POS_EDGE_SYNC_KEY`.
 
+**A store on HTTPS** ([ADR-0281](../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+Once the store's `store_lan_tls` node is `OFFERED` or `REQUIRED`, pin the store-LAN root at pairing,
+while `edge_url` is still the store server's HTTP address. Read the root's fingerprint off POS
+Console → Devices and run, with the same configuration and token as the service:
+
+```bash
+sudo -u pos-print-agent env POS_PRINT_AGENT_CONFIG=/etc/pos-print-agent/print-agent.toml \
+  POS_PRINT_AGENT_TOKEN="$TOKEN" /usr/local/bin/pos_print_agent --pin-store-root "3F2A 9C01 …"
+```
+
+The agent downloads the root from `/api/pair/ca?format=der`, hashes it itself and keeps it only if
+it matches what you typed (the short form or the full SHA-256). It logs `store_root_path` and
+`store_root_sha256`: add both to the configuration and set `edge_url` to
+`https://<store server>:8443`, then restart the service. From then on the agent trusts that root
+alone, over TLS 1.3, and refuses to start if the file no longer hashes to the fingerprint. An agent
+under POS Desktop will not need this: the app pins the root for it (its own pull request).
+
 The unit puts the agent in the `lp` group and allows the three character-device classes a printer
 uses. A network printer needs none of that; a `/dev/usb/lp0` one needs all of it.
 
