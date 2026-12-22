@@ -6388,6 +6388,13 @@
             },
             "description": "Buttons placed directly under the category — a flat category has only these."
           },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "description": "The categories below this one, to any depth the cloud allows (ADR-0288). Left off when there\nare none. A sub-category the cloud mirrored from a child for older tills is not repeated in\n`subcategories`."
+          },
           "display_category_id": {
             "$ref": "#/components/schemas/DisplayCategoryId"
           },

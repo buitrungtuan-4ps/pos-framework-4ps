@@ -2779,7 +2779,7 @@
         "summary": "A super-admin creates a display category; the id is minted here and returned once.",
         "operationId": "admin_create_display_category",
         "requestBody": {
-          "description": "`tenant_id` and the category's `name`, as the till's layout shows it",
+          "description": "`tenant_id` and the category's `name`, as the till's layout shows it, and optionally `parent_display_category_id`, the category it sits under",
           "content": {
             "application/json": {
               "schema": {
@@ -2801,7 +2801,7 @@
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID",
+            "description": "tenant_id or parent_display_category_id is not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -2822,6 +2822,16 @@
           },
           "403": {
             "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -2877,7 +2887,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, and the category's `name` and `status` (`active` or `archived`) as they should now stand",
+          "description": "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
           "content": {
             "application/json": {
               "schema": {
@@ -2940,6 +2950,16 @@
           },
           "412": {
             "description": "The display category changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -4930,6 +4950,16 @@
               }
             }
           },
+          "422": {
+            "description": "The parent would make the inheritance chain hold more than eight menus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The catalog store or the entropy source is unavailable",
             "content": {
@@ -5049,7 +5079,7 @@
             }
           },
           "422": {
-            "description": "The parent would make the inheritance chain loop",
+            "description": "The parent would make the inheritance chain loop, or hold more than eight menus",
             "content": {
               "application/json": {
                 "schema": {
@@ -29720,6 +29750,7 @@
           "display_category_id",
           "tenant_id",
           "name",
+          "parent_display_category_id",
           "status"
         ],
         "properties": {
@@ -29730,6 +29761,17 @@
           "name": {
             "type": "string",
             "description": "The name a screen shows as a tab or section."
+          },
+          "parent_display_category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayCategoryId",
+                "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -30912,6 +30954,13 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
           },
           "tenant_id": {
             "type": "string"
@@ -40372,6 +40421,13 @@
           "name": {
             "type": "string"
           },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
+          },
           "status": {
             "type": "string"
           },
@@ -41210,6 +41266,7 @@
               "display_category_id",
               "tenant_id",
               "name",
+              "parent_display_category_id",
               "status"
             ],
             "properties": {
@@ -41220,6 +41277,17 @@
               "name": {
                 "type": "string",
                 "description": "The name a screen shows as a tab or section."
+              },
+              "parent_display_category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DisplayCategoryId",
+                    "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",
