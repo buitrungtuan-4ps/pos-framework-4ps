@@ -23,6 +23,7 @@
 //! ([ADR-0013](../../../docs/adr/0013-async-strategy.md)). The edge maps a [`RepriceError`] to a
 //! `PortError`; this module never names one.
 
+use pos_proto::ids::ModifierGroupId;
 use pos_proto::locale::TaxRateTable;
 use pos_proto::menu::MenuCatalog;
 use pos_proto::money::{Money, MoneyError, Ratio, Rounding};
@@ -241,6 +242,67 @@ pub fn reprice_line(
     })
 }
 
+/// Why a line's chosen modifiers break the rules its item's groups set
+/// ([ADR-0127](../../../docs/adr/0127-modifier-groups-reach-the-edge.md) decision 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ModifierSelectionError {
+    /// Too few or too many choices from this group.
+    GroupRuleBroken(ModifierGroupId),
+    /// A modifier that none of the item's groups offers.
+    NotOffered(MenuItemId),
+}
+
+impl core::fmt::Display for ModifierSelectionError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::GroupRuleBroken(id) => {
+                write!(formatter, "the choices break modifier group {id}'s rule")
+            }
+            Self::NotOffered(id) => write!(formatter, "no group of the item offers modifier {id}"),
+        }
+    }
+}
+
+impl core::error::Error for ModifierSelectionError {}
+
+/// Whether `modifiers` satisfy every group the item `menu_item_id` attaches in `catalog`: each
+/// group's `min_select..=max_select`, and every modifier offered by one of them.
+///
+/// One rule for every way a line arrives — a till, a table, a counter, a QR guest, a marketplace or
+/// the partner API — so a required choice cannot be skipped by whichever path forgot to ask.
+///
+/// **An item that attaches no group is unconfigured, not empty-handed**: its modifiers are accepted
+/// as they were before groups existed, and pricing still refuses one the store does not sell.
+///
+/// # Errors
+///
+/// [`ModifierSelectionError`] naming the first group whose rule is broken, or the first modifier no
+/// group offers.
+pub fn check_modifier_selection(
+    catalog: &MenuCatalog,
+    menu_item_id: MenuItemId,
+    modifiers: &[MenuItemId],
+) -> Result<(), ModifierSelectionError> {
+    let groups = catalog.groups_for(menu_item_id);
+    if groups.is_empty() {
+        return Ok(());
+    }
+    if let Some(group) = groups.iter().find(|group| !group.satisfied_by(modifiers)) {
+        return Err(ModifierSelectionError::GroupRuleBroken(
+            group.modifier_group_id,
+        ));
+    }
+    match modifiers.iter().find(|chosen| {
+        !groups
+            .iter()
+            .any(|group| group.member_menu_item_ids.contains(chosen))
+    }) {
+        Some(stray) => Err(ModifierSelectionError::NotOffered(*stray)),
+        None => Ok(()),
+    }
+}
+
 /// Prices a vendor's line at the source its connection chose
 /// ([ADR-0248](../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
 /// decision 1), from `line` as [`reprice_line`] priced it at the store's menu.
@@ -290,9 +352,13 @@ pub fn price_at_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{RepriceError, RequestedLine, WeighError, price_at_source, reprice_line};
+    use super::{
+        ModifierSelectionError, RepriceError, RequestedLine, WeighError, check_modifier_selection,
+        price_at_source, reprice_line,
+    };
+    use pos_proto::ids::ModifierGroupId;
     use pos_proto::locale::{TaxRate, TaxRateTable};
-    use pos_proto::menu::{MenuCatalog, MenuEntry};
+    use pos_proto::menu::{MenuCatalog, MenuEntry, MenuModifierGroup};
     use pos_proto::money::{CurrencyCode, Money};
     use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, Ulid};
 
@@ -644,5 +710,82 @@ mod tests {
         )
         .expect("prices");
         assert_eq!(priced.line_total, vnd(75_000), "half of 150,000");
+    }
+
+    /// The Margherita (500) attaching one required, single-choice "Size" group (9) of 30 cm (601)
+    /// and 40 cm (602), with the 20,000₫ cheese (600) offered by no group.
+    fn sized_catalog() -> MenuCatalog {
+        let size = ModifierGroupId::new(Ulid::from_u128(9));
+        let mut catalog = MenuCatalog::new();
+        for (n, name) in [(601, "30 cm"), (602, "40 cm")] {
+            catalog = catalog.with(MenuEntry::new(
+                item(n),
+                DisplayName::new(name),
+                vnd(0),
+                food(),
+            ));
+        }
+        catalog
+            .with(
+                MenuEntry::new(
+                    item(500),
+                    DisplayName::new("Margherita"),
+                    vnd(150_000),
+                    food(),
+                )
+                .with_modifier_groups(vec![size]),
+            )
+            .with(MenuEntry::new(
+                item(600),
+                DisplayName::new("Extra cheese"),
+                vnd(20_000),
+                food(),
+            ))
+            .with_modifier_group(MenuModifierGroup {
+                modifier_group_id: size,
+                display_name: DisplayName::new("Size"),
+                display_name_translations: std::collections::BTreeMap::new(),
+                min_select: 1,
+                max_select: 1,
+                member_menu_item_ids: vec![item(601), item(602)],
+            })
+    }
+
+    #[test]
+    fn a_required_group_left_empty_is_refused() {
+        let size = ModifierGroupId::new(Ulid::from_u128(9));
+        assert_eq!(
+            check_modifier_selection(&sized_catalog(), item(500), &[]),
+            Err(ModifierSelectionError::GroupRuleBroken(size))
+        );
+    }
+
+    #[test]
+    fn two_choices_in_a_single_choice_group_are_refused() {
+        let size = ModifierGroupId::new(Ulid::from_u128(9));
+        assert_eq!(
+            check_modifier_selection(&sized_catalog(), item(500), &[item(601), item(602)]),
+            Err(ModifierSelectionError::GroupRuleBroken(size))
+        );
+    }
+
+    #[test]
+    fn a_modifier_no_group_offers_is_refused() {
+        assert_eq!(
+            check_modifier_selection(&sized_catalog(), item(500), &[item(601), item(600)]),
+            Err(ModifierSelectionError::NotOffered(item(600)))
+        );
+    }
+
+    #[test]
+    fn a_selection_inside_the_rules_passes_and_an_item_with_no_group_takes_any() {
+        assert_eq!(
+            check_modifier_selection(&sized_catalog(), item(500), &[item(602)]),
+            Ok(())
+        );
+        assert_eq!(
+            check_modifier_selection(&catalog(), item(500), &[item(600)]),
+            Ok(())
+        );
     }
 }
