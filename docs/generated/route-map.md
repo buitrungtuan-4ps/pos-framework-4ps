@@ -334,7 +334,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PATCH | `/admin/kitchen/stations/{station_id}` | `admin_update_station` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/stations.rs`](../../crates/pos-cloud-floor/src/routes/stations.rs) |
 | GET | `/admin/locales` | `admin_list_locales` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/countries.rs`](../../crates/pos-cloud/src/http/countries.rs) |
 | POST | `/admin/login` | `admin_login` | public: an email, password and TOTP code (ADR-0034) | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
-| POST | `/admin/logout` | `admin_logout` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| POST | `/admin/logout` | `admin_logout` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
 | GET | `/admin/media` | `admin_list_media` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
 | POST | `/admin/media` | `admin_upload_media` | `session_cookie` | `console.media.manage` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
 | DELETE | `/admin/media/{media_id}` | `admin_delete_media` | `session_cookie` | `console.media.manage` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
@@ -359,17 +359,17 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PUT | `/admin/reason-codes/{reason_code_id}` | `admin_update_reason_code` | `session_cookie` | `console.reason_codes.manage` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | DELETE | `/admin/reason-codes/{reason_code_id}` | `admin_delete_reason_code` | `session_cookie` | `console.reason_codes.manage` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
-| GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
-| POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/roles` | `admin_create_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | GET | `/admin/roles/{role_id}` | `admin_get_role` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | PATCH | `/admin/roles/{role_id}` | `admin_update_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
-| GET | `/admin/session` | `admin_session` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
-| GET | `/admin/sessions` | `admin_list_sessions` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
-| POST | `/admin/sessions/revoke-others` | `admin_revoke_other_sessions` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
-| DELETE | `/admin/sessions/{id}` | `admin_revoke_session` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| GET | `/admin/session` | `admin_session` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| GET | `/admin/sessions` | `admin_list_sessions` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| POST | `/admin/sessions/revoke-others` | `admin_revoke_other_sessions` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| DELETE | `/admin/sessions/{id}` | `admin_revoke_session` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
 | GET | `/admin/settings` | `admin_list_settings` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/settings/catalogue.rs`](../../crates/pos-cloud/src/http/settings/catalogue.rs) |
 | PUT | `/admin/settings` | `admin_put_setting` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/values.rs`](../../crates/pos-cloud/src/http/settings/values.rs) |
 | DELETE | `/admin/settings` | `admin_clear_setting` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/values.rs`](../../crates/pos-cloud/src/http/settings/values.rs) |
@@ -428,7 +428,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/tenants` | `admin_list_tenants` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
 | POST | `/admin/tenants` | `admin_create_tenant` | `session_cookie` | `console.orgs.manage` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
 | PATCH | `/admin/tenants/{tenant_id}` | `admin_update_tenant` | `session_cookie` | `console.orgs.manage` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
-| POST | `/admin/totp` | `admin_reenrol_totp` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/totp` | `admin_reenrol_totp` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | GET | `/admin/translations` | `get_translations` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
 | PUT | `/admin/translations` | `put_translations` | `session_cookie` | `console.translations.manage` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
 | GET | `/admin/translations/export` | `export_translations` | `session_cookie` | `console.translations.manage` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
@@ -438,7 +438,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/webhooks` | `admin_register_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
 | DELETE | `/admin/webhooks/{id}` | `admin_delete_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
 | POST | `/admin/webhooks/{id}/enable` | `admin_enable_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
-| GET | `/admin/whoami` | `admin_whoami` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| GET | `/admin/whoami` | `admin_whoami` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
 
 ## A store box on its cloud (`/sync`, `/activate`, `/claim`)
 

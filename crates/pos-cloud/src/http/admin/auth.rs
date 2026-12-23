@@ -226,6 +226,7 @@ where
     post,
     path = "/admin/logout",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 204, description = "Signed out, and idempotent: a request with no session, or \
                                       one whose store is unreachable, still clears the client \
@@ -263,6 +264,7 @@ where
     get,
     path = "/admin/session",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 204, description = "The session is live. The guard every other /admin route \
                                       stands behind, exposed as an \"am I signed in?\" check"),
@@ -302,6 +304,7 @@ where
     get,
     path = "/admin/whoami",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 200, body = pos_cloud_api::auth::admin::AdminUser, description = "The acting administrator — id, email, role, status — never a \
                                       password hash or a TOTP secret. Role gating in a console is \

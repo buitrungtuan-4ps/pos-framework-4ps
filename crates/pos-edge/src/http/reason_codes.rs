@@ -66,6 +66,7 @@ pub(crate) struct ReasonCodesResponse {
     get,
     path = "/api/reason-codes",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published reason codes a refusal or void offers"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),

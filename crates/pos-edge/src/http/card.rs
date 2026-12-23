@@ -150,6 +150,7 @@ where
     get,
     path = "/api/bills/{id}/card",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the card payment state of a bill being paid at this till"))),
     params(("id" = String, Path, description = "The bill's id, a ULID")),
     responses(
         (status = 200, body = ParkedCardResponse, description = "The card attempt this bill is parked on"),
