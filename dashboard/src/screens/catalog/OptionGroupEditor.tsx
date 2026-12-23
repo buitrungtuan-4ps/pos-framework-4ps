@@ -90,13 +90,17 @@ function PriceResult(props: { quoted: OptionPreviewView | undefined; itemName: s
                 when={quoted().price}
                 fallback={<span class="text-ink-muted">{t("optionGroups.notSoldOnChannel")}</span>}
               >
-                {(price) =>
-                  t("preview.onItem", {
-                    price: `${price().amount_minor < 0 ? "−" : "+"} ${money({ ...price(), amount_minor: Math.abs(price().amount_minor) })}`,
-                    line: money(quoted().line.unit_price),
-                    item: props.itemName,
-                  })
-                }
+                {/* An expression, not a string returned once: the callback runs once, and a new
+                    quote must redraw the figures. */}
+                {(price) => (
+                  <>
+                    {t("preview.onItem", {
+                      price: `${price().amount_minor < 0 ? "−" : "+"} ${money({ ...price(), amount_minor: Math.abs(price().amount_minor) })}`,
+                      line: money(quoted().line.unit_price),
+                      item: props.itemName,
+                    })}
+                  </>
+                )}
               </Show>
             }
           >
