@@ -378,6 +378,9 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         note_present: false,
         weight_source: None,
         modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     };
     let mut json = serde_json::to_value(&line).expect("serialise");
     let removed = json
@@ -422,6 +425,9 @@ fn a_lines_choices_stay_off_the_wire_while_empty_and_round_trip_when_present() {
         note_present: false,
         weight_source: None,
         modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     };
     let bare = serde_json::to_value(&line).expect("serialise");
     assert!(

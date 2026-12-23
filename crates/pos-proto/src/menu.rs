@@ -837,6 +837,8 @@ impl MenuBook {
 
 mod choice;
 pub use choice::ModifierChoice;
+mod combo;
+pub use combo::{ComboComponentShare, LineTaxPart};
 
 #[cfg(test)]
 mod tests;

@@ -64,8 +64,12 @@ pub enum ComboError {
     ExtrasOutOfRange,
     /// A discount below zero, or more than the shares it is split over.
     DiscountOutOfRange,
-    /// No component at that index.
+    /// No component at that index, or a component the book does not carry.
     UnknownComponent,
+    /// A component its slot publishes no allocation weight for.
+    NoWeight,
+    /// A component's tax class has no rate on the order's channel.
+    MissingRate,
     /// An amount does not fit, or amounts in two currencies were combined.
     Money(MoneyError),
 }
@@ -87,6 +91,12 @@ impl core::fmt::Display for ComboError {
                 f.write_str("a combo's discount is below zero or above its total")
             }
             Self::UnknownComponent => f.write_str("the combo line has no such component"),
+            Self::NoWeight => {
+                f.write_str("a combo component has no allocation weight on this menu")
+            }
+            Self::MissingRate => {
+                f.write_str("a combo component's tax class has no rate on this channel")
+            }
             Self::Money(error) => write!(f, "{error}"),
         }
     }

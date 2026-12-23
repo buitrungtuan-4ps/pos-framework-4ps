@@ -226,6 +226,8 @@ no_pii!(
     events::DenominationCount,
     events::CustomFieldValue,
     menu::ModifierChoice,
+    menu::ComboComponentShare,
+    menu::LineTaxPart,
 );
 
 impl<T: NoPii> sealed::Sealed for Option<T> {}
