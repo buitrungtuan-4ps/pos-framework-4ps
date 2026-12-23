@@ -1,166 +1,173 @@
-// The Modifiers sub-screen (ADR-0082, Track F3): modifier groups — a min/max selection rule with
-// member modifiers, attached to items (ADR-0066 entities 4/5) — on the F2 CRUD kit. Behaviour is
-// preserved from the monolith: a group is created with its rule, its member items, and the items it
-// attaches to; afterwards the group can be renamed or archived/restored, and the rule/members re-ship
-// untouched on those edits, exactly as the monolith's `setGroupFields` did. Rendered as a searchable
-// `DataTable` (rule and counts as columns) with create and rename in a `Drawer`.
+// The Modifiers sub-screen (ADR-0082, Track F3; ADR-0291): option groups. A group is a rule (how
+// many a guest must and may pick), its options and the items it is attached to; since ADR-0291 each
+// option carries its own price mode, preselection and quantity limit, and each attached item may set
+// its own minimum, maximum and per-option overrides — so one "Size" group serves every pizza and no
+// item or group is copied to vary a price.
+//
+// The list is a searchable `DataTable`; one drawer creates and edits a group (`OptionGroupEditor`),
+// showing what each option comes to on a preview menu and channel. A second card puts the groups on
+// one item in the order the till shows them, by dragging. Archive and restore keep the group's rows:
+// they send none of its ADR-0291 fields, which the cloud reads as "keep".
 
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../../api/client";
-import type { ModifierGroup } from "../../api/schemas";
+import type { MenuPlacement, ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { tenantId } from "../../state/session";
-import {
-  Banner,
-  Button,
-  Card,
-  MultiComboboxField,
-  NumberField,
-  TextField,
-} from "../../components/ui";
+import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
+import {
+  draftFromGroup,
+  draftGap,
+  fieldsFromDraft,
+  type GroupDraft,
+  newGroupDraft,
+  pricesOn,
+} from "../../lib/option-groups";
+import { GroupOrder } from "./GroupOrder";
+import { OptionGroupEditor } from "./OptionGroupEditor";
 import { errorMessage, isStale, StatusCell } from "./shared";
 
 export function CatalogModifiers() {
-  // Groups and the item master as one state, not two. A group's members are item ids, so a table
-  // drawn from groups that arrived without items shows ULIDs where product names belong — worse
-  // than no table. One read means the screen is either able to name everything or says why not.
+  // Groups, the item master and the menus as one state. A group's options are item ids, so a table
+  // drawn from groups that arrived without items shows ULIDs where product names belong.
   const catalogue = createAdminResource(
     async (tenant) => {
-      const [groups, items] = await Promise.all([
+      const [groups, items, menus] = await Promise.all([
         api.listModifierGroups(tenant),
         api.listItems(tenant),
+        api.listMenus(tenant),
       ]);
-      return { groups, items };
+      return { groups, items, menus: menus.filter((menu) => menu.status === "active") };
     },
     { scope: "tenant" },
   );
   const groups = () => catalogue.value()?.groups ?? null;
   const items = () => catalogue.value()?.items ?? [];
+  const menus = () => catalogue.value()?.menus ?? [];
 
-  // Optimization: Memoize item options for MultiComboboxField controls to avoid re-mapping items() array on every render.
-  // Placed below `items()` accessor definition to prevent TDZ runtime failures.
-  const itemOptions = createMemo(() =>
+  const editorItems = createMemo(() =>
     items().map((item) => ({
-      value: item.menu_item_id,
-      label: item.name,
+      menuItemId: item.menu_item_id,
+      name: item.name,
       keywords: Object.values(item.name_translations),
     })),
   );
 
+  // The preview: what each option comes to on one menu and channel. The compiled menu is the record.
+  const [previewMenu, setPreviewMenu] = createSignal("");
+  const [previewChannel, setPreviewChannel] = createSignal<string>("SALES_CHANNEL_DINE_IN");
+  const [placements, setPlacements] = createSignal<MenuPlacement[]>([]);
+  createEffect(
+    on(menus, (loaded) => {
+      if (previewMenu() === "" && loaded[0] !== undefined) {
+        setPreviewMenu(loaded[0].menu_id);
+      }
+    }),
+  );
+  createEffect(
+    on(previewMenu, (menu) => {
+      if (menu === "") {
+        setPlacements([]);
+        return;
+      }
+      api
+        .listPlacements(tenantId(), menu)
+        .then(setPlacements)
+        .catch(() => setPlacements([]));
+    }),
+  );
+  const preview = createMemo(() => pricesOn(placements(), previewChannel()));
+
   // Write-in-flight only; the read's refusal is `failureOf` below.
   const [busy, setBusy] = createSignal(false);
+  // The drawer: `null` closed, `{ group: null }` a new group, else the group being edited.
+  const [open, setOpen] = createSignal<{ group: ModifierGroup | null } | null>(null);
+  const [draft, setDraft] = createSignal<GroupDraft>(newGroupDraft());
+  // The last group saved, named above the table until the next save: a group changes nothing at a
+  // store until its menu is applied, and the line says so.
+  const [lastSaved, setLastSaved] = createSignal<string | null>(null);
 
-  // Create drawer — a group's full shape is authored here.
-  const [creating, setCreating] = createSignal(false);
-  const [newName, setNewName] = createSignal("");
-  const [newMin, setNewMin] = createSignal<number | null>(0);
-  const [newMax, setNewMax] = createSignal<number | null>(1);
-  const [newMembers, setNewMembers] = createSignal<string[]>([]);
-  const [newAttached, setNewAttached] = createSignal<string[]>([]);
-
-  // Edit drawer — rename only; the rule, members and attachments re-ship unchanged (monolith parity).
-  const [editing, setEditing] = createSignal<ModifierGroup | null>(null);
-  const [draftName, setDraftName] = createSignal("");
-
-  const openCreate = () => {
-    setNewName("");
-    setNewMin(0);
-    setNewMax(1);
-    setNewMembers([]);
-    setNewAttached([]);
-    setCreating(true);
+  const openCreateGroup = () => {
+    setDraft(newGroupDraft());
+    setOpen({ group: null });
+  };
+  const openEditGroup = (group: ModifierGroup) => {
+    setDraft(draftFromGroup(group));
+    setOpen({ group });
   };
 
-  const createGroup = async () => {
-    const name = newName().trim();
-    if (!name) {
-      toast.error(t("catalog.nameRequired"));
+  const saveGroup = async () => {
+    const current = draft();
+    const gap = draftGap(current);
+    if (gap !== null) {
+      toast.error("index" in gap ? t(gap.key, { row: gap.index + 1 }) : t(gap.key));
       return;
     }
-    const min = newMin() ?? 0;
-    const max = newMax() ?? 0;
-    if (!Number.isInteger(min) || min < 0 || !Number.isInteger(max) || max < min) {
-      toast.error(t("catalog.groupRuleInvalid"));
+    const target = open();
+    if (target === null) {
       return;
     }
+    const fields = fieldsFromDraft(current);
     setBusy(true);
     try {
-      await api.createModifierGroup(tenantId(), {
-        name,
-        minSelect: min,
-        maxSelect: max,
-        memberItemIds: newMembers(),
-        attachedItemIds: newAttached(),
-      });
-      toast.ok(t("catalog.modifierGroupCreated"));
-      setCreating(false);
+      if (target.group === null) {
+        await api.createModifierGroup(tenantId(), fields);
+        toast.ok(t("catalog.modifierGroupCreated"));
+      } else {
+        await api.updateModifierGroup(
+          target.group.modifier_group_id,
+          tenantId(),
+          { ...fields, status: target.group.status },
+          target.group.etag,
+        );
+        toast.ok(t("catalog.modifierGroupSaved"));
+      }
+      setLastSaved(fields.name);
+      setOpen(null);
       await catalogue.refetch();
-    } catch (caught) {
-      toast.error(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const applyGroup = async (
-    group: ModifierGroup,
-    fields: { name?: string; status?: "active" | "archived" },
-  ): Promise<boolean> => {
-    const name = (fields.name ?? group.name).trim();
-    if (!name) {
-      toast.error(t("catalog.nameRequired"));
-      return false;
-    }
-    setBusy(true);
-    try {
-      await api.updateModifierGroup(group.modifier_group_id, tenantId(), {
-        name,
-        minSelect: group.min_select,
-        maxSelect: group.max_select,
-        memberItemIds: group.member_item_ids,
-        attachedItemIds: group.attached_item_ids,
-        status: fields.status ?? group.status,
-      }, group.etag);
-      await catalogue.refetch();
-      return true;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await catalogue.refetch();
       }
-      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const openEdit = (group: ModifierGroup) => {
-    setEditing(group);
-    setDraftName(group.name);
-  };
-
-  const saveEdit = async () => {
-    const group = editing();
-    if (!group) {
-      return;
-    }
-    const ok = await applyGroup(group, { name: draftName() });
-    if (ok) {
-      toast.ok(t("catalog.modifierGroupSaved"));
-      setEditing(null);
-    }
-  };
-
   const toggleArchive = async (group: ModifierGroup) => {
     const archiving = group.status !== "archived";
-    const ok = await applyGroup(group, { status: archiving ? "archived" : "active" });
-    if (ok) {
+    setBusy(true);
+    try {
+      // The rule and lists re-ship as they are; the ADR-0291 fields are left out, so they are kept.
+      await api.updateModifierGroup(
+        group.modifier_group_id,
+        tenantId(),
+        {
+          name: group.name,
+          minSelect: group.min_select,
+          maxSelect: group.max_select,
+          memberItemIds: group.member_item_ids,
+          attachedItemIds: group.attached_item_ids,
+          status: archiving ? "archived" : "active",
+        },
+        group.etag,
+      );
       toast.ok(archiving ? t("catalog.modifierGroupArchived") : t("catalog.modifierGroupRestored"));
+      await catalogue.refetch();
+    } catch (caught) {
+      toast.error(errorMessage(caught));
+      if (isStale(caught)) {
+        await catalogue.refetch();
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -207,13 +214,20 @@ export function CatalogModifiers() {
         title={t("catalog.modifierGroups")}
         actions={
           <div class="flex flex-wrap gap-2">
-            <Button disabled={busy()} onClick={openCreate}>
+            <Button disabled={busy()} onClick={openCreateGroup}>
               {t("action.create")}
             </Button>
           </div>
         }
       >
-        <p class="mb-3 text-sm text-ink-muted">{t("catalog.modifierGroupsHint")}</p>
+        <p class="mb-3 text-sm text-ink-muted">{t("optionGroups.hint")}</p>
+        <Show when={lastSaved()}>
+          {(name) => (
+            <p class="mb-3 text-sm text-ink" role="status" data-outcome="option-group-saved">
+              {t("optionGroups.savedApplyHint", { name: name() })}
+            </p>
+          )}
+        </Show>
         <Show
           when={groups()}
           fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
@@ -228,11 +242,16 @@ export function CatalogModifiers() {
               actionsHeader={t("common.actions")}
               actions={(row) => (
                 <div class="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={busy()} onClick={() => openEdit(row)}>
+                  <Button
+                    variant="secondary"
+                    disabled={busy()}
+                    data-step="openEditGroup"
+                    onClick={() => openEditGroup(row)}
+                  >
                     {t("action.edit")}
                   </Button>
                   <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
+                    variant={row.status === "archived" ? "secondary" : "danger-ghost"}
                     disabled={busy()}
                     onClick={() => void toggleArchive(row)}
                   >
@@ -245,81 +264,55 @@ export function CatalogModifiers() {
         </Show>
       </Card>
 
+      <GroupOrder
+        groups={groups() ?? []}
+        items={editorItems()}
+        busy={busy()}
+        setBusy={setBusy}
+        refetch={() => catalogue.refetch()}
+      />
+
       <Drawer
-        open={creating()}
-        title={t("catalog.createGroup")}
+        open={open() !== null}
+        title={open()?.group?.name ?? t("catalog.createGroup")}
         closeLabel={t("action.close")}
-        onClose={() => setCreating(false)}
+        onClose={() => setOpen(null)}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreating(false)}>
+            <Button variant="secondary" onClick={() => setOpen(null)}>
               {t("action.cancel")}
             </Button>
-            <Button disabled={busy()} onClick={() => void createGroup()}>
-              {t("action.create")}
+            <Button disabled={busy()} data-step="saveGroup" onClick={() => void saveGroup()}>
+              {open()?.group === null ? t("action.create") : t("action.save")}
             </Button>
           </>
         }
       >
         <div class="flex flex-col gap-4">
-          <TextField
-            label={t("catalog.name")}
-            value={newName()}
-            onInput={setNewName}
-            placeholder={t("catalog.groupNamePlaceholder")}
-          />
-          <div class="grid grid-cols-2 gap-4">
-            <NumberField
-              label={t("catalog.groupMin")}
-              value={newMin()}
-              onChange={setNewMin}
-              min={0}
+          <div class="grid grid-cols-2 gap-4 rounded-token border border-line p-2">
+            <SelectField
+              label={t("optionGroups.previewMenu")}
+              value={previewMenu()}
+              options={menus().map((menu) => ({ value: menu.menu_id, label: menu.name }))}
+              onChange={setPreviewMenu}
+              placeholder={menus().length === 0 ? t("optionGroups.previewNoMenu") : undefined}
             />
-            <NumberField
-              label={t("catalog.groupMax")}
-              value={newMax()}
-              onChange={setNewMax}
-              min={0}
+            <SelectField
+              label={t("optionGroups.previewChannel")}
+              value={previewChannel()}
+              options={SALES_CHANNELS.map((channel) => ({ value: channel, label: channelLabel(channel) }))}
+              onChange={setPreviewChannel}
             />
+            <p class="col-span-2 text-xs text-ink-muted">{t("optionGroups.previewHint")}</p>
           </div>
-          <MultiComboboxField
-            label={t("catalog.groupMembers")}
-            values={newMembers()}
-            options={itemOptions()}
-            onChange={setNewMembers}
-            searchLabel={t("catalog.searchItems")}
-            emptyLabel={t("picker.noMatch")}
-            removeLabel={t("picker.remove")}
-          />
-          <MultiComboboxField
-            label={t("catalog.groupAttached")}
-            values={newAttached()}
-            options={itemOptions()}
-            onChange={setNewAttached}
-            searchLabel={t("catalog.searchItems")}
-            emptyLabel={t("picker.noMatch")}
-            removeLabel={t("picker.remove")}
+          <OptionGroupEditor
+            draft={draft()}
+            onChange={setDraft}
+            items={editorItems()}
+            previewPrices={preview().prices}
+            currency={preview().currency ?? "VND"}
           />
         </div>
-      </Drawer>
-
-      <Drawer
-        open={editing() !== null}
-        title={editing()?.name ?? t("action.edit")}
-        closeLabel={t("action.close")}
-        onClose={() => setEditing(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setEditing(null)}>
-              {t("action.cancel")}
-            </Button>
-            <Button disabled={busy()} onClick={() => void saveEdit()}>
-              {t("action.save")}
-            </Button>
-          </>
-        }
-      >
-        <TextField label={t("catalog.name")} value={draftName()} onInput={setDraftName} />
       </Drawer>
     </div>
   );
