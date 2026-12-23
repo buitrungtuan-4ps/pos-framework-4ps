@@ -113,6 +113,7 @@ impl TemplatePrint {
         let mut lines = lines.into_owned();
         for line in &mut lines {
             line.modifier_display_names.clear();
+            line.modifier_choices.clear();
         }
         Cow::Owned(lines)
     }
