@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/r
 import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
+import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
@@ -486,7 +487,7 @@ export function Order() {
       when={item.sold_out === true}
       fallback={
         <span class="tabular-nums text-ink-muted">
-          {item.available ? formatAmount(item.unit_price) : t("order.unavailable")}
+          {item.available ? formatAmount(item.unit_price) : <UnavailableWords item={item} />}
         </span>
       }
     >
