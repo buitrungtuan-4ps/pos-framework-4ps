@@ -46,6 +46,7 @@ beyond those is marked **to confirm by legal**. The line prices in the cases are
 | R22 | The pack seeds no variable-measure (GS1 20–29) label layout | ADR-0228 decision 2 | covered by case 9; GS1 Vietnam's layout is to confirm by legal |
 | R23 | A weight typed by hand is forbidden; only a scale or its label sets a weight sold by it | `forbidden_settings`; ADR-0228 decision 3, ADR-0223 | covered by case 10; whether a certified scale is required is to confirm by legal |
 | R24 | No invoice is issued later than the end of its sale's calendar day: the cloud refuses a delay of a day or more and the edge clamps every schedule to that limit | `einvoice::ISSUE_LIMIT`, `einvoice_issue_limit`; ADR-0229 decision 2 | covered by `tests/issue_schedule.rs`; the limit is the conservative reading and is to confirm by legal |
+| R25 | A combo's price is split across its components by their standalone prices, each taxed at its own class; the combo prints as one goods row with its components | ADR-0291 decision 6 | proposed; whether the e-invoice needs one row per component, and whether proportional allocation is the accepted method, is to confirm by legal |
 
 ## Findings: what the current model cannot express
 
