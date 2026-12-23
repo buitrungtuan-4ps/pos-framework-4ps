@@ -1,0 +1,46 @@
+name: browser-deps
+description: >
+  Install the shared libraries a headless Chromium needs on a bare runner, as
+  `playwright install-deps chromium` lists them, without letting a slow apt
+  mirror hold the job until its limit. Run after `pnpm install` in `directory`.
+
+# Why this is more than one `playwright install-deps` line. On 2026-12-23 two
+# perf-gate runs (51279174681, 51321102720) died at the 12-minute limit of that
+# step: apt was fetching ~22.7 MB of fonts and dbus upgrades from the runner's
+# mirror at 20–30 kB/s, one package every two to five minutes. The same step's
+# median over 297 recent runs was 17 s. Three changes, none of which changes
+# what is installed:
+#
+# 1. The .deb files an earlier run fetched are restored from the Actions cache,
+#    keyed by the runner image, so apt usually has nothing to download.
+# 2. The download runs on its own, with apt told to fetch only, under a timeout
+#    and up to three attempts. Killing a fetch-only apt is safe: dpkg is never
+#    started, the locks are released with the process, and the next attempt
+#    resumes the partial files. After the first stalled attempt the runner's
+#    second mirror is tried first. A failed fetch is retried by apt itself and a
+#    connection that sends nothing for 30 s is dropped.
+# 3. Only then does the real install run, from files already on disk.
+
+inputs:
+  directory:
+    description: The package whose pinned Playwright lists the libraries (`ui` or `dashboard`).
+    default: ui
+
+runs:
+  using: composite
+  steps:
+    - name: the runner image
+      id: image
+      shell: bash
+      run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/browser-debs
+        key: browser-debs-${{ steps.image.outputs.version }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.directory)) }}
+        restore-keys: |
+          browser-debs-${{ steps.image.outputs.version }}-
+          browser-debs-
+    - name: install the browser's system libraries
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
