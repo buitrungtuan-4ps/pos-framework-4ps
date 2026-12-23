@@ -302,7 +302,7 @@ function explained(caught: unknown, clearing: boolean): unknown {
   } else if (caught.status === 409) {
     key = "settings.refused.archived";
   }
-  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details);
+  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details, true);
 }
 
 /** A neutral notice: a fact the operator should know, not a failure. */

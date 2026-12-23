@@ -4,6 +4,7 @@
 import { ApiError, requestJson } from "./client";
 import type { components } from "./generated/admin";
 import { t, type MessageKey } from "../i18n";
+import { reasonWords } from "../lib/api-words";
 
 /** The quote request: the menu, the store whose tax table applies, the channel and the line. */
 export type QuoteLineRequest = components["schemas"]["QuoteLineRequest"];
@@ -35,8 +36,7 @@ export function quoteRefusal(caught: unknown): string | null {
   if (!(caught instanceof ApiError) || caught.status !== 422) {
     return null;
   }
-  const key = caught.details.map((detail) => REFUSAL[detail.reason]).find((found) => found !== undefined);
-  return key === undefined ? null : t(key);
+  return reasonWords(caught, REFUSAL);
 }
 
 /** A `POST /admin/catalog/quote/drafts` body: unsaved group or rule, and the items to price. */
