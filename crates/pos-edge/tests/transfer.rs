@@ -313,6 +313,7 @@ async fn a_guest_order(edge: &Edge<FakeStore>, at: TableId) -> OrderId {
         modifier_menu_item_ids: Vec::new(),
         modifier_display_names: Vec::new(),
         repriced: false,
+        modifier_choices: Vec::new(),
     };
     edge.open_inbound_order(
         server().device_id,

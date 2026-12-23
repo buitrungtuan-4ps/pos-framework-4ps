@@ -3084,7 +3084,7 @@
           }
         ],
         "requestBody": {
-          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
+          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
           "content": {
             "application/json": {
               "schema": {
@@ -5426,7 +5426,7 @@
           }
         ],
         "requestBody": {
-          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
+          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
           "content": {
             "application/json": {
               "schema": {
@@ -6617,6 +6617,34 @@
           "total_due": {
             "$ref": "#/components/schemas/Money",
             "description": "What the guest owes — the figure the bill will settle against."
+          }
+        }
+      },
+      "ChoiceRequest": {
+        "type": "object",
+        "description": "One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from\nits own menu.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
           }
         }
       },
@@ -7934,6 +7962,13 @@
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
           },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree, each under the item or the option it is chosen for\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Optional: a device that sends none, or does not know the field, adds a line\nfrom `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may\nbe left empty, or must list the same items."
+          },
           "modifier_menu_item_ids": {
             "type": "array",
             "items": {
@@ -9082,6 +9117,13 @@
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them."
           },
           "modifier_menu_item_ids": {
             "type": "array",

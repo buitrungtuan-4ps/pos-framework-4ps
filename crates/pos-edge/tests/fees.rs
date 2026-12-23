@@ -359,6 +359,7 @@ fn a_bill_freezes_the_fees_of_its_orders_channel() {
             modifier_menu_item_ids: Vec::new(),
             modifier_display_names: Vec::new(),
             repriced: false,
+            modifier_choices: Vec::new(),
         };
         let order = edge
             .open_inbound_order(
