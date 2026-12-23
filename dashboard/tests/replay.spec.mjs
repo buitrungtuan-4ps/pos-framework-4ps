@@ -329,6 +329,15 @@ const PRECONDITIONS = {
     });
     sizeGroupId = group.modifier_group_id;
   },
+  // The menu's channels start with typed prices only, whichever walk of this flow ran before, so
+  // the rule the flow adds is take-away's (the first free channel after dine-in).
+  "Make a channel's prices follow dine-in plus an amount": async () => {
+    const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+    const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+    for (const rule of rules) {
+      await cloud.call("DELETE", `${path}/${rule.sales_channel}?tenant_id=${fixtures.tenant.tenant_id}`);
+    }
+  },
   // A partner's key to rotate (ADR-0287).
   "Rotate a partner's API key": async () => {
     await cloud.call("POST", "/admin/api-keys", {
@@ -425,6 +434,29 @@ test("an option priced in the editor is stored on the link", async ({ browser })
   expect(size[0].assignments).toEqual([
     expect.objectContaining({ menu_item_id: calzone.menu_item_id }),
   ]);
+  await context.close();
+});
+
+// A channel price rule saved in the console is stored as typed (ADR-0292): the declared flow ends on
+// the saved line, and this reads the rule back — take-away following dine-in plus the 150 000 the
+// harness typed — then removes it, so the shared menu is left as the flows after it expect.
+test("a channel price rule saved in the console is stored as typed", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Make a channel's prices follow"));
+  expect(declared, "the channel-price flow is declared").toBeDefined();
+  const { context, page } = await openConsole(browser);
+  await walk(page, declared);
+  await expect(page.locator('[data-outcome="price-rule-saved"]').first()).toBeVisible();
+  const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+  const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+  expect(rules).toEqual([
+    expect.objectContaining({
+      sales_channel: "SALES_CHANNEL_TAKEAWAY",
+      base_sales_channel: "SALES_CHANNEL_DINE_IN",
+      adjust_mode: "PRICE_ADJUST_MODE_PLUS_AMOUNT",
+      amount: 150_000,
+    }),
+  ]);
+  await cloud.call("DELETE", `${path}/SALES_CHANNEL_TAKEAWAY?tenant_id=${fixtures.tenant.tenant_id}`);
   await context.close();
 });
 
