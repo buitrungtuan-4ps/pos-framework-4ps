@@ -3257,6 +3257,7 @@
   "designer.action.sales_line_add": "Thêm món",
   "designer.action.sales_line_set_quantity": "Đổi số lượng",
   "designer.action.sales_line_void": "Hủy món",
+  "designer.action.sales_line_void_component": "Hủy một món trong combo",
   "designer.action.sales_line_fire": "Gửi món xuống bếp",
   "designer.action.sales_line_remove": "Xóa món chưa gửi bếp",
   "designer.action.sales_order_fire": "Gửi đơn xuống bếp",

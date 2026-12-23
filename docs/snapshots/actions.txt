@@ -515,6 +515,19 @@ sales.line.void	refusal=APPROVAL_REQUIRED
 sales.line.void	refusal=VOID_REASON_NOT_VALID
 sales.line.void	route=POST /api/lines/{id}/void
 sales.line.void	since=0.14.1
+sales.line.void_component
+sales.line.void_component	effect=ACTION_EFFECT_EDGE_WRITE
+sales.line.void_component	frequency=ACTION_FREQUENCY_RARE
+sales.line.void_component	param=component_index:ACTION_PARAM_KIND_COUNT:required
+sales.line.void_component	param=order_line_id:ACTION_PARAM_KIND_ID:required
+sales.line.void_component	param=reason_code_id:ACTION_PARAM_KIND_ID:required
+sales.line.void_component	permission=sales.line.add
+sales.line.void_component	permission=sales.line.void_fired
+sales.line.void_component	refusal=APPROVAL_REQUIRED
+sales.line.void_component	refusal=COMBO_COMPONENT_VOID_REFUSED
+sales.line.void_component	refusal=VOID_REASON_NOT_VALID
+sales.line.void_component	route=POST /api/lines/{id}/components/void
+sales.line.void_component	since=0.14.1
 sales.line.weigh
 sales.line.weigh	effect=ACTION_EFFECT_EDGE_WRITE
 sales.line.weigh	frequency=ACTION_FREQUENCY_COMMON

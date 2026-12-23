@@ -108,6 +108,7 @@ impl EdgeSession {
             tax_rounding: TaxRounding::HalfUp,
             tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
             combo_tax_mode: pos_proto::locale::ComboTaxMode::AllocateByStandalonePrice,
+            combo_component_void: pos_proto::locale::ComboComponentVoid::Refuse,
             // A year, matching `LocalePack::default` — chosen rather than left unbounded, because
             // "forever until somebody publishes a locale" is the wrong default for personal data.
             retention_days: 365,

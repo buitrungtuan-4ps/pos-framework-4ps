@@ -22,9 +22,9 @@ use crate::envelope::{DecodeError, EventEnvelope, EventPayload, RawPayload};
 use crate::fees::FrozenFee;
 use crate::ids::{
     BillId, CampaignId, ConfigVersionId, CourseId, CustomRecordId, DeviceId, EmployeeId, FeeId,
-    IngredientId, MenuItemId, ObjectTypeId, OrderId, OrderLineId, PackageVersionId, PaymentId,
-    QrSessionId, ReasonCodeId, ShiftId, ShipmentId, StationId, StockLedgerEntryId, SubjectId,
-    SupplierId, TableId, TaxClassId, VendorId, VoucherId,
+    IngredientId, MenuItemId, ModifierGroupId, ObjectTypeId, OrderId, OrderLineId,
+    PackageVersionId, PaymentId, QrSessionId, ReasonCodeId, ShiftId, ShipmentId, StationId,
+    StockLedgerEntryId, SubjectId, SupplierId, TableId, TaxClassId, VendorId, VoucherId,
 };
 use crate::money::{Money, Ratio};
 use crate::package::DataObject;
@@ -54,10 +54,7 @@ event_catalogue! {
         /// ([ADR-0192](../../../docs/adr/0192-a-flow-is-a-graph-of-steps-the-edge-re-checks.md)
         /// decision 5). The order's flows and guards are evaluated under it until it closes, so
         /// a version published meanwhile does not change an order's rules half-way.
-        ///
-        /// Absent while the store runs its release's default package, and on every order opened
-        /// before this field. `#[serde(default)]` and left off the wire while absent, so those
-        /// orders replay and their bytes stay the same.
+        /// Absent, and off the wire, while the store runs its release's default package.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         package_version_id: Option<PackageVersionId>,
         /// The vendor a delivery order came through, an opaque id
@@ -153,11 +150,8 @@ event_catalogue! {
         /// before this field replays with none, and its receipt prints no modifiers.
         #[serde(default)]
         modifier_display_names: Vec<DisplayName>,
-        /// Whether a guest note was written.
-        ///
-        /// The note's **text** deliberately never enters the log — see `crate::text`.
-        /// A note is where a name and a health condition get typed, and an immutable
-        /// log could never erase them.
+        /// Whether a guest note was written. Its **text** never enters the log (`crate::text`): a
+        /// note is where a name and a health condition get typed, and a log could never erase them.
         note_present: bool,
         /// Where a weighed line's weight (its `quantity`, net grams) came from (ADR-0223), if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,6 +209,26 @@ event_catalogue! {
         ///
         /// Decides whether this recorded waste rather than returning stock, and whether
         /// a void ticket printed at the station.
+        was_fired: bool,
+    },
+    /// One component of a combo line was voided and the line repriced without it (ADR-0295
+    /// decision 9): its total moves by `amount_delta`, and no other share is re-allocated.
+    SalesOrderLineComponentVoided => "sales.order_line.component_voided", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The combo line.
+        order_line_id: OrderLineId,
+        /// The component's item.
+        menu_item_id: MenuItemId,
+        /// The slot it was chosen in.
+        modifier_group_id: Option<ModifierGroupId>,
+        /// How many of it, per combo.
+        quantity: u16,
+        /// What the line's total changes by: the component's current share, negated.
+        amount_delta: Money,
+        /// The mandatory reason, from the cloud-managed list.
+        reason_code_id: ReasonCodeId,
+        /// Whether the kitchen had already started, so a void ticket prints at its station.
         was_fired: bool,
     },
     /// A line never sent to the kitchen was taken off, with no reason; not a void (ADR-0263).
@@ -339,21 +353,9 @@ event_catalogue! {
         /// The order lines this bill covers
         /// ([ADR-0128](../../../docs/adr/0128-a-bill-splits-and-merges.md) decisions 1 and 9).
         ///
-        /// A bill covers *lines*, not an order — which is what makes a split a partition of
-        /// something. Recorded here rather than only in the projection because otherwise the log
-        /// says which bills a split produced and never which lines went into which, so the property
-        /// the split event states about itself cannot be checked from the store's own log, and a
-        /// store replaying after a restart could not rebuild which bill owed what.
-        ///
-        /// On `opened` rather than on `split`, because a bill covers lines from the moment it
-        /// exists — a bill born by splitting and a bill born by opening a table are the same kind of
-        /// thing, and putting the partition on the split event would make the same fact true in two
-        /// places. A merge needs no new field: the target's set is its own plus every absorbed
-        /// bill's, and both are already in the log.
-        ///
-        /// `#[serde(default)]` so a bill opened before this field existed still replays — as a bill
-        /// covering no lines it names, which the projection reads as "every unvoided line on the
-        /// order", exactly what such a bill meant when it was written.
+        /// A bill covers *lines*, not an order, which makes a split a partition the store's own log
+        /// can check and a replay can rebuild. A merge's set is the target's plus every absorbed
+        /// bill's. A bill that names none covers every unvoided line on the order.
         #[serde(default)]
         order_line_ids: Vec<OrderLineId>,
         /// The fee rules in force for the bill when it opened, frozen
@@ -361,10 +363,8 @@ event_catalogue! {
         /// of every fault, and applying on the bill's channel. The bill is computed from these
         /// until it settles, so a publish during the meal does not change what its pre-bill showed.
         ///
-        /// Each rule carries what the bill is computed from, its code, and its own name as
-        /// published, frozen as a line's is (ADR-0129), and never a translation. Left out when
-        /// empty, and absent reads as empty: a bill opened before this field existed, or with no
-        /// rule in force, has no fees.
+        /// Each rule carries what the bill is computed from, its code and its published name,
+        /// frozen as a line's is (ADR-0129). Left out when empty: a bill with no rule has no fees.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fee_rules: Vec<FrozenFee>,
     },

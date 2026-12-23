@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use pos_core::inventory::StockMovement;
-use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, StationId};
+use pos_proto::ids::{MenuItemId, ModifierGroupId, OrderId, OrderLineId, StationId};
 // Only the `#[cfg(test)]` stock read names it; the fold itself works in `StockMovement`s.
 #[cfg(test)]
 use pos_proto::ids::IngredientId;
@@ -387,6 +387,24 @@ impl Projection {
         if let Some(record) = self.lines.get_mut(&order_line_id) {
             record.quantity = quantity;
             record.line_total = line_total;
+        }
+    }
+
+    /// Takes a voided component off a combo line (ADR-0295 decision 9): the first component of
+    /// that item in that slot.
+    pub(in crate::app) fn void_component(
+        &mut self,
+        order_line_id: OrderLineId,
+        component: (MenuItemId, Option<ModifierGroupId>),
+        amount_delta: Money,
+    ) {
+        if let Some(record) = self.lines.get_mut(&order_line_id) {
+            let found = record.component_shares.iter().position(|share| {
+                share.menu_item_id == component.0 && share.modifier_group_id == component.1
+            });
+            if let Some(index) = found {
+                record.void_component(index, amount_delta);
+            }
         }
     }
 

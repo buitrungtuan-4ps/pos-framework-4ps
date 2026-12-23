@@ -64,6 +64,7 @@ POST /api/custom-records/{id}/values
 POST /api/drawer/open
 POST /api/gateway/calls
 POST /api/kds/bump
+POST /api/lines/{id}/components/void
 POST /api/lines/{id}/fire
 POST /api/lines/{id}/price
 POST /api/lines/{id}/quantity

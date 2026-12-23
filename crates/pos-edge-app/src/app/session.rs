@@ -125,6 +125,9 @@ pub struct EdgeSession {
     /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
     /// decision 3), allocation by standalone price wherever the node does not say otherwise.
     pub combo_tax_mode: pos_proto::locale::ComboTaxMode,
+    /// What voiding one component of a combo does, before a combo's own override: the `locale`
+    /// node's `combo_component_void` (ADR-0295 decision 9), refused wherever it does not say.
+    pub combo_component_void: pos_proto::locale::ComboComponentVoid,
     /// How long the store keeps a personal record before the retention sweep scrubs it, in days —
     /// the `default_retention_days` a `LocalePack` has carried since
     /// [ADR-0027](../../../../docs/adr/0027-country-modules.md) and which, until
