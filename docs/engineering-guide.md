@@ -167,6 +167,11 @@ CI enforces the mechanical part: a pull request that changes `crates/**`, `ui/**
 
 Only the last layer needs a human. **Property-based tests target the data-correctness laws** in [pos-spec.md](pos-spec.md) §14 — business date, line snapshots, split rounding, exclusive settlement — because those are the invariants where a subtle break costs money.
 
+**Debug builds optimise the password hasher.** `Cargo.toml` builds `argon2` and `blake2` at
+`opt-level = 3` in the dev and test profiles. Every sign-in hashes or verifies with production
+Argon2id parameters, and unoptimised that dominated any test that signs someone in: the cloud's
+in-process suite went from 270 s to 9 s on four cores. Results and parameters do not change.
+
 There is deliberately **no repository-wide coverage gate**: percentage targets are easy to game, especially by generated tests. The real safety net is contract tests plus the simulator. The single exception, enabled once more than three people work here, is that `pos-core` coverage must not decrease.
 
 ## 8. Architecture decision records
