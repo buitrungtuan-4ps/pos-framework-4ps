@@ -47,20 +47,20 @@ impl core::fmt::Display for ModifierSelectionError {
 impl core::error::Error for ModifierSelectionError {}
 
 /// One group as it stands on one item: its counts and its options, the item's overrides applied.
-struct GroupOnItem<'a> {
-    group: &'a MenuModifierGroup,
+pub(super) struct GroupOnItem<'a> {
+    pub(super) group: &'a MenuModifierGroup,
     min_select: u16,
     max_select: u16,
     overrides: &'a [MenuOption],
 }
 
 impl GroupOnItem<'_> {
-    fn offers(&self, id: MenuItemId) -> bool {
+    pub(super) fn offers(&self, id: MenuItemId) -> bool {
         self.group.member_menu_item_ids.contains(&id)
     }
 
     /// The option as it stands on this item, or `None` for a group authored before options.
-    fn option(&self, id: MenuItemId) -> Option<&MenuOption> {
+    pub(super) fn option(&self, id: MenuItemId) -> Option<&MenuOption> {
         self.overrides
             .iter()
             .chain(self.group.options.iter())
@@ -69,7 +69,10 @@ impl GroupOnItem<'_> {
 }
 
 /// The groups `menu_item_id` attaches, in its order, each with the item's own rule.
-fn groups_on_item(catalog: &MenuCatalog, menu_item_id: MenuItemId) -> Vec<GroupOnItem<'_>> {
+pub(super) fn groups_on_item(
+    catalog: &MenuCatalog,
+    menu_item_id: MenuItemId,
+) -> Vec<GroupOnItem<'_>> {
     let assignments = catalog
         .get(menu_item_id)
         .map(|entry| entry.modifier_assignments.as_slice())
