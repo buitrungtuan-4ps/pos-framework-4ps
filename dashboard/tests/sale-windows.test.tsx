@@ -10,13 +10,13 @@ import {
   describeSaleWindows,
   forSaleLabel,
   MOST_SALE_WINDOWS,
-  minutesToTime,
   newSaleWindow,
   saleWindowDrafts,
   saleWindowsFrom,
-  timeToMinutes,
 } from "../src/lib/sale-windows";
 import { PlacementEditor } from "../src/screens/catalog/PlacementEditor";
+import { weekdayNames } from "../src/lib/weekdays";
+import { minutesToTime, timeToMinutes } from "../../packages/shared/time/weekly-windows";
 
 const createPlacement = vi.fn();
 const toastError = vi.fn();
@@ -86,6 +86,13 @@ describe("sale windows as the editor holds them", () => {
         { days: 0b000_0101, start_minute: 600, end_minute: 660 },
       ]),
     ).toBe("Mon–Fri 06:00–10:30; Every day 18:00–22:00; Mon, Wed 10:00–11:00");
+  });
+
+  it("names the days from the catalogue, the glossary's T2…CN in Vietnamese, as Campaigns does", () => {
+    setLocale("vi");
+    expect(weekdayNames()).toEqual(["T2", "T3", "T4", "T5", "T6", "T7", "CN"]);
+    expect(describeSaleWindows([{ days: WEEKDAYS, start_minute: 360, end_minute: 630 }])).toBe("T2–T6 06:00–10:30");
+    setLocale("en");
   });
 
   it("says in the placements table whether an item is for sale, and when", () => {

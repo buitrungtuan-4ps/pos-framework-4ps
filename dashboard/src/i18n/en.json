@@ -309,13 +309,6 @@
   "campaigns.currency": "Currency",
   "campaigns.currencyInvalid": "The currency must be a three-letter code, for example VND.",
   "campaigns.currencyPlaceholder": "VND",
-  "campaigns.day.fri": "Fri",
-  "campaigns.day.mon": "Mon",
-  "campaigns.day.sat": "Sat",
-  "campaigns.day.sun": "Sun",
-  "campaigns.day.thu": "Thu",
-  "campaigns.day.tue": "Tue",
-  "campaigns.day.wed": "Wed",
   "campaigns.daysRequired": "Choose at least one day for the window.",
   "campaigns.deleteMessage": "This removes the campaign from authoring. Publish again to update the stores that hold it.",
   "campaigns.deleteTitle": "Delete campaign",
@@ -4003,5 +3996,12 @@
   "settings.value.COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE": "Split by standalone price",
   "settings.value.COMBO_TAX_MODE_COMBO_ITEM_RATE": "Combo's own rate",
   "settings.value.COMBO_COMPONENT_VOID_REFUSE": "Refuse (void the whole combo)",
-  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Take its share off the combo"
+  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Take its share off the combo",
+  "weekday.mon": "Mon",
+  "weekday.tue": "Tue",
+  "weekday.wed": "Wed",
+  "weekday.thu": "Thu",
+  "weekday.fri": "Fri",
+  "weekday.sat": "Sat",
+  "weekday.sun": "Sun"
 }

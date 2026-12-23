@@ -5,12 +5,8 @@ import { For, Index, Show } from "solid-js";
 
 import { t } from "../../i18n";
 import { Button, CheckboxField, TextField } from "../../components/ui";
-import {
-  MOST_SALE_WINDOWS,
-  newSaleWindow,
-  type SaleWindowDraft,
-  weekdayNames,
-} from "../../lib/sale-windows";
+import { MOST_SALE_WINDOWS, newSaleWindow, type SaleWindowDraft } from "../../lib/sale-windows";
+import { weekdayNames } from "../../lib/weekdays";
 
 export function SaleWindows(props: {
   windows: readonly SaleWindowDraft[];

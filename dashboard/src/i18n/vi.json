@@ -309,13 +309,6 @@
   "campaigns.currency": "Đơn vị tiền",
   "campaigns.currencyInvalid": "Đơn vị tiền phải là mã ba chữ cái, ví dụ VND.",
   "campaigns.currencyPlaceholder": "VND",
-  "campaigns.day.fri": "T6",
-  "campaigns.day.mon": "T2",
-  "campaigns.day.sat": "T7",
-  "campaigns.day.sun": "CN",
-  "campaigns.day.thu": "T5",
-  "campaigns.day.tue": "T3",
-  "campaigns.day.wed": "T4",
   "campaigns.daysRequired": "Chọn ít nhất một ngày cho khung giờ.",
   "campaigns.deleteMessage": "Thao tác này gỡ khuyến mãi khỏi phần soạn. Áp dụng lại để cập nhật các cửa hàng đang giữ nó.",
   "campaigns.deleteTitle": "Xóa khuyến mãi",
@@ -4003,5 +3996,12 @@
   "settings.value.COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE": "Chia theo giá bán lẻ",
   "settings.value.COMBO_TAX_MODE_COMBO_ITEM_RATE": "Thuế suất của combo",
   "settings.value.COMBO_COMPONENT_VOID_REFUSE": "Từ chối (hủy cả combo)",
-  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Trừ phần của món khỏi combo"
+  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Trừ phần của món khỏi combo",
+  "weekday.mon": "T2",
+  "weekday.tue": "T3",
+  "weekday.wed": "T4",
+  "weekday.thu": "T5",
+  "weekday.fri": "T6",
+  "weekday.sat": "T7",
+  "weekday.sun": "CN"
 }
