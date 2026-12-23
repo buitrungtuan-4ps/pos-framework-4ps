@@ -7,7 +7,7 @@
 use pos_core::billing::BillTotals;
 use pos_proto::fees::PublishedFees;
 use pos_proto::ids::MenuItemId;
-use pos_proto::menu::{MenuCatalog, MenuEntry};
+use pos_proto::menu::{MenuCatalog, MenuEntry, ModifierChoice};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::printing::{PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
 use pos_proto::store_profile::StoreProfile;
@@ -66,6 +66,7 @@ fn in_english(columns: usize) -> SecondLanguage {
             SecondNames {
                 item: Some(DisplayName::new("Beef pho")),
                 modifiers: vec![Some(DisplayName::new("Extra egg"))],
+                choices: Vec::new(),
             },
             // The iced tea has no English name, so nothing prints under it.
             SecondNames::default(),
@@ -234,6 +235,7 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
             SecondNames {
                 item: Some(DisplayName::new("Beef pho")),
                 modifiers: vec![Some(DisplayName::new("Egg"))],
+                choices: Vec::new(),
             },
             SecondNames::default(),
         ]
@@ -257,11 +259,13 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
             SecondNames {
                 item: Some(DisplayName::new("Phở bò")),
                 modifiers: vec![Some(DisplayName::new("Thêm trứng"))],
+                choices: Vec::new(),
             },
             // Rung up as "Trà đá" and printed as that, so it prints once.
             SecondNames {
                 item: None,
                 modifiers: Vec::new(),
+                choices: Vec::new(),
             },
         ]
     );
@@ -280,4 +284,56 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
         ..session
     };
     assert_eq!(second(&none, &VIETNAMESE, true, &lines), None);
+}
+
+#[test]
+fn a_bilingual_receipt_names_each_nested_option_in_both_languages_at_its_depth() {
+    // ADR-0291 decision 10: the egg chosen under the pho, and its kind under the egg.
+    let (mut lines, totals) = a_bilingual_bill();
+    let vnd = |minor| Money::new(CurrencyCode::VND, minor);
+    let choice = |n, name: &str, parent_index| ModifierChoice {
+        menu_item_id: MenuItemId::new(Ulid::from_u128(n)),
+        modifier_group_id: None,
+        quantity: 1,
+        parent_index,
+        unit_price: vnd(0),
+        display_name: DisplayName::new(name),
+    };
+    lines[0].modifier_choices = vec![
+        choice(3, "Thêm trứng", None),
+        choice(4, "Trứng lòng đào", Some(0)),
+    ];
+    let mut second = in_english(48);
+    if let Some(row) = second.rows.first_mut() {
+        row.choices = vec![
+            Some(DisplayName::new("Extra egg")),
+            Some(DisplayName::new("Soft-boiled")),
+        ];
+    }
+    let document = receipt_document(
+        &StoreProfile::default(),
+        &style(0),
+        &VIETNAMESE,
+        7,
+        &lines,
+        &totals,
+        None,
+        Some(&second),
+    );
+    let printed = lines_of(&document);
+    let at = printed
+        .iter()
+        .position(|line| *line == "  + Thêm trứng")
+        .expect("the egg prints");
+    assert_eq!(
+        printed.get(at..at + 4),
+        Some(
+            &[
+                "  + Thêm trứng",
+                "    Extra egg",
+                "    + Trứng lòng đào",
+                "      Soft-boiled",
+            ][..]
+        )
+    );
 }
