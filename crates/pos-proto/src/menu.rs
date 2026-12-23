@@ -31,11 +31,22 @@ use crate::campaign::PublishedSchedule;
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use crate::item_codes::ItemCodes;
+use crate::locale::{ComboComponentVoid, ComboTaxMode};
 use crate::money::Money;
 use crate::text::DisplayName;
 use crate::ulid::Ulid;
 use crate::wire_enum;
 use crate::wire_enum::{Open, is_absent};
+
+wire_enum! {
+    /// What an item is ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 6). `Unspecified` is a standard item, which every item was before.
+    ItemKind, prefix = "ITEM_KIND";
+    /// A combo: its groups are its slots, its price is the combo price, and its line's price is
+    /// split over the chosen components by standalone price
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+    Combo = "COMBO",
+}
 
 wire_enum! {
     /// How an option in a group is priced
@@ -165,6 +176,18 @@ pub struct MenuEntry {
     /// it refuses an 86'd item. Left out of the document while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub availability: Vec<PublishedSchedule>,
+    /// Whether the item is a combo (ADR-0291 decision 6). Left out of the document for a standard
+    /// item.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub kind: Open<ItemKind>,
+    /// This combo's own tax mode, above the store's `locale.combo_tax_mode` (ADR-0295 decision
+    /// 3). Absent (`UNSPECIFIED`) for no override and on every item that is not a combo.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_tax_mode: Open<ComboTaxMode>,
+    /// This combo's own rule for voiding one component, above the store's
+    /// `locale.combo_component_void` (ADR-0295 decision 9). Absent for no override.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_component_void: Open<ComboComponentVoid>,
 }
 
 /// Whether a flag holds its default `true`, so it is left out of the document.
@@ -233,6 +256,22 @@ pub struct MenuModifierAssignment {
     /// Options as they stand on this item, replacing the group's option of the same item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub option_overrides: Vec<MenuOption>,
+    /// On a combo's slot, what one of each option weighs when the combo's price is split
+    /// (ADR-0295 decision 4): its item's standalone price on this channel, or its authored
+    /// `allocation_price`. The edge multiplies it by the quantity chosen. Empty on any other item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allocation_weights: Vec<MenuAllocationWeight>,
+}
+
+/// What one option of a combo's slot weighs when the combo's price is split (ADR-0295 decision 4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuAllocationWeight {
+    /// The option's item.
+    pub menu_item_id: MenuItemId,
+    /// One of it, in the channel's currency; above zero.
+    pub allocation_weight: Money,
 }
 
 /// The default for [`MenuEntry::available`] when a document omits it: an item on the menu is for sale.
@@ -262,6 +301,9 @@ impl MenuEntry {
             standalone: true,
             modifier_assignments: Vec::new(),
             availability: Vec::new(),
+            kind: Open::default(),
+            combo_tax_mode: Open::default(),
+            combo_component_void: Open::default(),
         }
     }
 
@@ -795,6 +837,8 @@ impl MenuBook {
 
 mod choice;
 pub use choice::ModifierChoice;
+mod combo;
+pub use combo::{ComboComponentShare, LineTaxPart};
 
 #[cfg(test)]
 mod tests;

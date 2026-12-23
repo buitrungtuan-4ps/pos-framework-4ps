@@ -2245,13 +2245,8 @@ export const api = {
     availability?: SaleWindow[],
   ) =>
     requestVoid("POST", `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements`, {
-      tenant_id: tenantId,
-      menu_id: menuId,
-      menu_item_id: menuItemId,
-      menu_section_id: menuSectionId,
-      prices,
-      available,
-      ...(availability ? { availability } : {}),
+      tenant_id: tenantId, menu_id: menuId, menu_item_id: menuItemId, menu_section_id: menuSectionId,
+      prices, available, ...(availability ? { availability } : {}),
     }),
   // Reprice, re-section, 86 or re-time an item already on the menu, at the version it was read at.
   // `availability` left out keeps the stored sale windows; `[]` clears them (ADR-0292 decision 3).
@@ -2269,13 +2264,7 @@ export const api = {
       "PUT",
       `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements/${encodeURIComponent(menuItemId)}`,
       etag,
-      {
-        tenant_id: tenantId,
-        menu_section_id: menuSectionId,
-        prices,
-        available,
-        ...(availability ? { availability } : {}),
-      },
+      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available, ...(availability ? { availability } : {}) },
     ),
   deletePlacement: (tenantId: string, menuId: string, menuItemId: string) =>
     requestVoid(

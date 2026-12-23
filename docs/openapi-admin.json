@@ -19272,7 +19272,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/media": {
@@ -21581,7 +21582,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       },
       "post": {
         "tags": [
@@ -21626,7 +21628,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/role-presets": {
@@ -22129,7 +22132,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions": {
@@ -22178,7 +22182,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/revoke-others": {
@@ -22217,7 +22222,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/{id}": {
@@ -22287,7 +22293,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/settings": {
@@ -23019,6 +23026,56 @@
         },
         "security": [],
         "x-public-reason": "the enrolment token from the server's environment, used once"
+      }
+    },
+    "/admin/standard-roles": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "The standard role set, read-only ([`crate::standard_roles`]): what each grants, and what it is\nbuilt on, so the console can show HQ the standard set beside the tenant's own roles.",
+        "operationId": "admin_list_standard_roles",
+        "responses": {
+          "200": {
+            "description": "The ten standard roles, the same in every deployment (ADR-0294): each with its token, label key, default scope, the console role and store preset it is built on, and the permission ids it grants, read from the two catalogues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StandardRoleView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
       }
     },
     "/admin/store-groups": {
@@ -28163,7 +28220,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/translations": {
@@ -29018,7 +29076,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     }
   },
@@ -30471,6 +30530,10 @@
             "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
           },
           {
+            "$ref": "#/components/schemas/ItemCombo",
+            "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+          },
+          {
             "type": "object",
             "required": [
               "menu_item_id",
@@ -31702,6 +31765,20 @@
               }
             ]
           },
+          "combo_component_void": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
+          "combo_tax_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
           "course_id": {
             "type": [
               "string",
@@ -31727,6 +31804,13 @@
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries."
           },
           "name": {
             "type": "string"
@@ -34590,6 +34674,11 @@
           "menu_item_id"
         ],
         "properties": {
+          "allocation_price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What one of it weighs when a combo's price is split, in minor units, above zero: used\nonly where its item has no standalone price on the channel\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)\ndecision 4)."
+          },
           "max_quantity": {
             "type": "integer",
             "format": "int32",
@@ -35020,6 +35109,24 @@
             "format": "int32",
             "description": "The grams a scale's reading loses for the item's container, for an item sold by weight.",
             "minimum": 0
+          }
+        }
+      },
+      "ItemCombo": {
+        "type": "object",
+        "description": "An item's kind and, for a combo, its overrides of the store's `locale` settings. Every field\nabsent is a standard item, which every item was before.",
+        "properties": {
+          "combo_component_void": {
+            "$ref": "#/components/schemas/OpenComboComponentVoid_ComboComponentVoid",
+            "description": "The combo's own rule for voiding one component, above `locale.combo_component_void`;\nabsent for none."
+          },
+          "combo_tax_mode": {
+            "$ref": "#/components/schemas/OpenComboTaxMode_ComboTaxMode",
+            "description": "The combo's own tax mode, above every scope's `locale.combo_tax_mode`; absent for none."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OpenItemKind_ItemKind",
+            "description": "`ITEM_KIND_COMBO` for a combo, whose option groups are its slots; absent for a standard\nitem."
           }
         }
       },
@@ -35507,6 +35614,10 @@
                     {
                       "$ref": "#/components/schemas/ItemCodes",
                       "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ItemCombo",
+                      "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
                     },
                     {
                       "type": "object",
@@ -36249,6 +36360,14 @@
           }
         }
       },
+      "OpenComboComponentVoid_ComboComponentVoid": {
+        "type": "string",
+        "description": "A `ComboComponentVoid` token: COMBO_COMPONENT_VOID_UNSPECIFIED, COMBO_COMPONENT_VOID_REFUSE, COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenComboTaxMode_ComboTaxMode": {
+        "type": "string",
+        "description": "A `ComboTaxMode` token: COMBO_TAX_MODE_UNSPECIFIED, COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE, COMBO_TAX_MODE_COMBO_ITEM_RATE, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenCustomFieldType_CustomFieldType": {
         "type": "string",
         "description": "A `CustomFieldType` token: CUSTOM_FIELD_TYPE_UNSPECIFIED, CUSTOM_FIELD_TYPE_INT, CUSTOM_FIELD_TYPE_BOOL, CUSTOM_FIELD_TYPE_CHOICE, CUSTOM_FIELD_TYPE_DATE, CUSTOM_FIELD_TYPE_QUANTITY, CUSTOM_FIELD_TYPE_TEXT, or one a newer build sent, which is kept as it arrived"
@@ -36280,6 +36399,10 @@
       "OpenGroupPricingMode_GroupPricingMode": {
         "type": "string",
         "description": "A `GroupPricingMode` token: GROUP_PRICING_MODE_UNSPECIFIED, GROUP_PRICING_MODE_SUM, GROUP_PRICING_MODE_MAX, GROUP_PRICING_MODE_AVERAGE_ROUND_UP, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenItemKind_ItemKind": {
+        "type": "string",
+        "description": "A `ItemKind` token: ITEM_KIND_UNSPECIFIED, ITEM_KIND_COMBO, or one a newer build sent, which is kept as it arrived"
       },
       "OpenKitchenRelease_KitchenRelease": {
         "type": "string",
@@ -40563,6 +40686,61 @@
           }
         }
       },
+      "StandardRoleView": {
+        "type": "object",
+        "description": "One standard role as `GET /admin/standard-roles` lists it (ADR-0294 decision 1).",
+        "required": [
+          "token",
+          "label_key",
+          "default_scope",
+          "console_permissions",
+          "store_permissions",
+          "store_permissions_with_approval"
+        ],
+        "properties": {
+          "console_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The console permission ids it grants."
+          },
+          "console_role": {
+            "type": "string",
+            "description": "The console role it is built on, absent for a role that works only at a store."
+          },
+          "default_scope": {
+            "type": "string",
+            "description": "The scope it is granted at unless HQ says otherwise, `GRANT_SCOPE_*`."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The translation key of its label, `people.standardRole.<name>`."
+          },
+          "preset_key": {
+            "type": "string",
+            "description": "The key of the starting role template each tenant holds it as (`people.startingRole.<key>`),\nabsent for a role that works only in the console."
+          },
+          "store_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The store permission ids it grants directly."
+          },
+          "store_permissions_with_approval": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The store permission ids it grants only with another person's approval (ADR-0158 decision 4)."
+          },
+          "token": {
+            "type": "string",
+            "description": "`STANDARD_ROLE_*`."
+          }
+        }
+      },
       "Station": {
         "type": "object",
         "description": "A kitchen station as the console reads it: a station on one store's line, with an optional backup\n(the printer failover) and a catch-all `is_default` flag.",
@@ -41923,6 +42101,20 @@
               }
             ]
           },
+          "combo_component_void": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
+          "combo_tax_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
           "course_id": {
             "type": [
               "string",
@@ -41948,6 +42140,13 @@
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries."
           },
           "name": {
             "type": "string"
@@ -42807,6 +43006,10 @@
               {
                 "$ref": "#/components/schemas/ItemCodes",
                 "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+              },
+              {
+                "$ref": "#/components/schemas/ItemCombo",
+                "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
               },
               {
                 "type": "object",

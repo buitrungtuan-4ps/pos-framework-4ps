@@ -638,6 +638,7 @@ fn option_links_round_trip_and_an_older_book_loads_with_defaults() {
         min_select: 2,
         max_select: 2,
         option_overrides: Vec::new(),
+        allocation_weights: Vec::new(),
     }];
     let catalog = MenuCatalog::new().with(entry).with_modifier_group(group);
     let json = serde_json::to_string(&catalog).expect("serialise");

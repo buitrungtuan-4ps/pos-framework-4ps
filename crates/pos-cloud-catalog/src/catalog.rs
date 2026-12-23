@@ -227,6 +227,11 @@ pub struct CatalogItem {
     /// item has none. The compiler carries them onto the [`pos_proto::MenuEntry`].
     #[serde(flatten)]
     pub codes: ItemCodes,
+    /// Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,
+    /// `combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a
+    /// standard item. The compiler carries them onto the [`pos_proto::MenuEntry`].
+    #[serde(flatten)]
+    pub combo: ItemCombo,
 }
 
 /// A menu — a named set of placements that may **inherit** from a parent menu.
@@ -385,6 +390,8 @@ pub fn availability_violations(windows: &[PublishedSchedule]) -> Vec<String> {
 /// than merely imported so every caller that says `catalog::ModifierGroupId` keeps saying it.
 pub use pos_proto::ids::ModifierGroupId;
 
+mod combo;
+pub use combo::ItemCombo;
 mod display;
 pub use display::{DisplayCategory, DisplaySubcategory};
 mod options;

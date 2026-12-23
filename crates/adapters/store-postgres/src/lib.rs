@@ -51,6 +51,7 @@ mod liveness_disk;
 mod liveness_store_lan;
 mod liveness_wake;
 mod media;
+mod migrations;
 mod operational;
 mod order_queue;
 mod ota;
@@ -93,7 +94,7 @@ pub use catalog::{
     CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
     CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
     CatalogModifierGroupWrite, CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow,
-    CatalogTaxonomyRow, ItemOrder, PostgresCatalog,
+    CatalogTaxonomyRow, ComboColumns, ItemOrder, PostgresCatalog,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};

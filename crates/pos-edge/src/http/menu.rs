@@ -512,6 +512,7 @@ pub(crate) struct MenuQuery {
     get,
     path = "/api/menu",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published menu every till sells from"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
         ("channel" = Option<String>, Query, description = "A sales channel's wire token. Absent means the store's own channel"),
@@ -939,6 +940,7 @@ mod tests {
                 price: Money::new(CurrencyCode::VND, 70_000),
                 ..option
             }],
+            allocation_weights: Vec::new(),
         }];
         let item = serde_json::to_value(MenuItemResponse::from_entry(
             &pizza,

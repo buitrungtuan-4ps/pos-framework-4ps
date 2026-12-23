@@ -37,7 +37,7 @@ use pos_proto::time::{BusinessDate, Timestamp};
 
 use crate::app::{Edge, ShiftX, StoreX, XFigures};
 use crate::http::shifts::{printed_at, till_scope};
-use crate::http::{ERROR_REASON_HEADER, bad_request, error_response, parse_ulid};
+use crate::http::{bad_request, error_response, parse_ulid, permission_refusal};
 use crate::printing::{PrintOutcome, Printers, XPaper};
 
 /// What one delivery app's in-app payments applied (ADR-0259 decision 5).
@@ -267,13 +267,13 @@ pub(crate) struct PrintXResponse {
 }
 
 /// `403 PERMISSION_DENIED` for somebody who may not read an X.
+/// It names `reports.shift.read_x`, the narrower of the two that admit it (ADR-0294 decision 4).
 fn not_a_reader() -> Response {
-    (
+    permission_refusal(
         StatusCode::FORBIDDEN,
-        [(ERROR_REASON_HEADER, "PERMISSION_DENIED")],
-        "reading an X needs reports.takings.view or reports.shift.read_x",
+        "reading an X needs reports.takings.view or reports.shift.read_x".to_owned(),
+        Permission::ReadShiftX.meta().id,
     )
-        .into_response()
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -461,12 +461,11 @@ where
         .staff
         .grants(actor.employee_id, Permission::ReadShiftX)
     {
-        return (
+        return permission_refusal(
             StatusCode::FORBIDDEN,
-            [(ERROR_REASON_HEADER, "PERMISSION_DENIED")],
-            "printing a handover slip again needs reports.shift.read_x",
-        )
-            .into_response();
+            "printing a handover slip again needs reports.shift.read_x".to_owned(),
+            Permission::ReadShiftX.meta().id,
+        );
     }
     let slip = match edge.handover_slip_of(shift_id) {
         Ok(slip) => slip,

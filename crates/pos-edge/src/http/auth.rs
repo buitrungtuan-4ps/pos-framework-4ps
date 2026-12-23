@@ -362,6 +362,7 @@ fn permission_ids(set: PermissionSet) -> Vec<&'static str> {
     post,
     path = "/api/session/sign-in",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("signing in, gated by the badge code and PIN"))),
     request_body(
         content = SignInRequest, description = "`code`, the badge code a person types, and `pin`. Both are secrets and are never logged",
         content_type = "application/json",
@@ -468,6 +469,7 @@ where
     post,
     path = "/api/session/sign-out",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("signing out of one's own session"))),
     responses(
         (status = 204, description = "Signed out, or nobody was signed in"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
@@ -497,6 +499,7 @@ where
     get,
     path = "/api/session",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("who is signed in on this device"))),
     responses(
         (status = 200, body = SessionState, description = "Whether anyone is signed in on this device and who; the box's lease \
                                       standing; whether anyone can sign in; the person's permissions, held \
