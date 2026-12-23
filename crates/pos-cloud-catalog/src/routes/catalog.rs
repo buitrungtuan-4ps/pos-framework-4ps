@@ -58,6 +58,7 @@ mod layout_buttons;
 mod menus;
 mod modifier_group_fields;
 mod modifier_groups;
+pub mod option_gate;
 mod placements;
 mod publish;
 mod requests;

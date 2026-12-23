@@ -35,6 +35,8 @@ use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
 use crate::reason_codes::ReasonCodeStore;
 use crate::registry::RegistryStore;
 use crate::tax::TaxRateStore;
+use pos_cloud_catalog::routes::catalog::option_gate::menu_nodes_refusal;
+use pos_cloud_config::package_pin::StoreReleases;
 
 /// The `tax` node: the tenant's authored rate table (ADR-0074).
 struct TaxBatchNode<Tax> {
@@ -185,32 +187,42 @@ use crate::config_tree::prerequisites_for;
 ///
 /// Its write brings each member's `fees` node along, composed on the member's tree, as the
 /// single-store route does: the fee rules and the registry are what that is resolved from.
-struct MenuBatchNode<Cat, Fee, Reg> {
+struct MenuBatchNode<Cat, Fee, Reg, Rel> {
     catalog: Cat,
+    /// The release each member last reported: a menu that uses option links skips a member whose
+    /// edge cannot read them (ADR-0291 decision 12).
+    releases: Rel,
     fee_rules: Fee,
     registry: Reg,
 }
 
 /// [`MenuBatchNode`]'s plan: one book for every member, and the tenant's fee rules each member's
 /// `fees` node is composed from, on its own tree, when its write lands.
-struct MenuBatchPlan {
+struct MenuBatchPlan<Rel> {
     nodes: Vec<(String, serde_json::Value)>,
+    tenant_id: TenantId,
+    releases: Rel,
     summary: serde_json::Value,
     /// `None` when the rules, the registry or the catalog did not answer: the menu still goes out,
     /// and each member's report says its fees did not.
     fees: Option<TenantFeeRules>,
 }
 
-impl BatchNodePlan for MenuBatchPlan {
+impl<Rel: StoreReleases + Send + Sync> BatchNodePlan for MenuBatchPlan<Rel> {
     fn summary(&self) -> serde_json::Value {
         self.summary.clone()
     }
 
     fn compile_for(
         &self,
-        _store_id: StoreId,
+        store_id: StoreId,
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>> {
-        Box::pin(core::future::ready(Ok(self.nodes.clone())))
+        Box::pin(async move {
+            match menu_nodes_refusal(&self.releases, self.tenant_id, store_id, &self.nodes).await {
+                Some(refusal) => Err(refusal),
+                None => Ok(self.nodes.clone()),
+            }
+        })
     }
 
     fn compose_on(
@@ -236,11 +248,12 @@ struct MenuBatchArguments {
     menu_id: String,
 }
 
-impl<Cat, Fee, Reg> BatchNode for MenuBatchNode<Cat, Fee, Reg>
+impl<Cat, Fee, Reg, Rel> BatchNode for MenuBatchNode<Cat, Fee, Reg, Rel>
 where
     Cat: CatalogStore + Send + Sync + 'static,
     Fee: FeeRuleStore + Send + Sync + 'static,
     Reg: RegistryStore + Send + Sync + 'static,
+    Rel: StoreReleases + Clone + Send + Sync + 'static,
 {
     fn key(&self) -> &'static str {
         "menu"
@@ -271,6 +284,8 @@ where
                     .await;
             Ok(Box::new(MenuBatchPlan {
                 nodes,
+                tenant_id,
+                releases: self.releases.clone(),
                 summary: serde_json::json!({ "menu_id": menu_id.to_string() }),
                 fees,
             }) as Box<dyn BatchNodePlan + 'a>)
@@ -405,8 +420,8 @@ where
               bundling them would move the same list one line up and hide which store `main.rs` \
               hands to which node"
 )]
-pub fn batch_nodes<Cat, Tax, Camp, Inv, R, P, F, Fee, Reg>(
-    catalog: Cat,
+pub fn batch_nodes<Cat, Tax, Camp, Inv, R, P, F, Fee, Reg, Rel>(
+    (catalog, releases): (Cat, Rel),
     tax_rates: Tax,
     campaigns: Camp,
     inventory: Inv,
@@ -426,10 +441,12 @@ where
     F: AreaStore + TableStore + StationStore + RoutingRuleStore + Send + Sync + 'static,
     Fee: FeeRuleStore + Send + Sync + 'static,
     Reg: RegistryStore + Send + Sync + 'static,
+    Rel: StoreReleases + Clone + Send + Sync + 'static,
 {
     vec![
         Arc::new(MenuBatchNode {
             catalog,
+            releases,
             fee_rules,
             registry,
         }),
