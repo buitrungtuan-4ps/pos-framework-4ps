@@ -9,6 +9,9 @@
 //! API-key tables) is proven by `store-postgres`'s own integration suite.
 
 mod assignment_contract;
+#[path = "cloud/registry_apps.rs"]
+mod registry_apps;
+use registry_apps::{registry_app_over, starting_settings_over};
 mod confirmed_values;
 mod employee_contract;
 // Each business area's route tests, in a directory beside this file.
@@ -254,7 +257,6 @@ use pos_cloud::relay::{
     OrderQueueId, OrderQueueStore, OrderRecord, OrderRelay, OrderStatus, PendingOrder,
     QueuedOrderPayload, StoreOutcome, orders_sync_router_with_cap,
 };
-use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_groups::{
     BatchResult, ConfigBatch, ConfigBatchId, StoreGroup, StoreGroupId, StoreGroupStore,
     StoreGroupStoreError,
@@ -5722,21 +5724,16 @@ fn registry_app_over_people(
     people: FakePeople,
     audit: Arc<dyn AuditRecorder>,
 ) -> axum::Router {
-    let app = app_all(
-        Cloud::new(FakeStore::new()),
-        FakeRollups::default(),
-        FakeKeys::default(),
-        admin.clone(),
-        FakeConfigTrees::default(),
-        FakeWebhooks::default(),
-    );
-    http::router(app).merge(http::registry_router(
-        registry,
+    let config_trees = FakeConfigTrees::default();
+    let starting_settings = starting_settings_over(&registry, &config_trees);
+    registry_app_over(
         admin,
-        clock(),
+        registry,
+        people,
+        config_trees,
         audit,
-        Arc::new(RoleSeeder::new(people)),
-    ))
+        starting_settings,
+    )
 }
 
 // --- Fleet liveness read model (ADR-0068 slice 3) ----------------------------------------------

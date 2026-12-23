@@ -26,6 +26,7 @@ use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::registry::RegistryStore;
 use crate::starting_roles::StartingRoles;
+use crate::starting_settings::StartingSettings;
 
 mod brands;
 mod devices;
@@ -62,6 +63,10 @@ struct RegistryState<Rg, A, C> {
     /// Gives a tenant created here its six starting roles
     /// ([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md)).
     starting_roles: Arc<dyn StartingRoles>,
+    /// Gives a store created here the new-store values
+    /// ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)
+    /// decision 1).
+    starting_settings: Arc<dyn StartingSettings>,
 }
 
 /// Builds the org-registry sub-router ([ADR-0065](../../../docs/adr/0065-cloud-org-registry.md)).
@@ -71,13 +76,15 @@ struct RegistryState<Rg, A, C> {
 /// listings, the request body for a create. Device routes nest under their store, so they never
 /// collide with the `/admin/devices/proposals` onboarding queue ([`device_router`](crate::http::device_router)). A tenant created
 /// here is given its six starting roles through `starting_roles`
-/// ([`crate::starting_roles`]).
+/// ([`crate::starting_roles`]), and a store created here its new-store values through
+/// `starting_settings` ([`crate::starting_settings`]).
 pub fn registry_router<Rg, A, C>(
     registry: Rg,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
     starting_roles: Arc<dyn StartingRoles>,
+    starting_settings: Arc<dyn StartingSettings>,
 ) -> Router
 where
     Rg: RegistryStore + Clone + Send + Sync + 'static,
@@ -128,6 +135,7 @@ where
             clock,
             audit,
             starting_roles,
+            starting_settings,
         })
 }
 

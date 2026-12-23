@@ -74,6 +74,7 @@ import type {
   CreateTerminalResponse,
   CreatedAssignment,
   CreatedId,
+  CreatedStore,
   DailyRevenue,
   DailyRollup,
   Device,
@@ -1294,8 +1295,10 @@ export const api = {
     }),
   listStores: (tenantId: string) =>
     requestJson<Store[]>("GET", `/admin/stores?${tenantQuery(tenantId)}`),
+  // The answer carries `new_store_values` when the cloud gave the store the owner's new-store values
+  // itself (ADR-0266 decision 1); without it, the caller applies them with `applySettingPresets`.
   createStore: (tenantId: string, name: string, brandId?: string) =>
-    requestJson<Store>("POST", "/admin/stores", {
+    requestJson<CreatedStore>("POST", "/admin/stores", {
       tenant_id: tenantId,
       name,
       ...(brandId === undefined ? {} : { brand_id: brandId }),
