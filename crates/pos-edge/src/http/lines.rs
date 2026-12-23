@@ -637,6 +637,75 @@ where
     )
 }
 
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct VoidComponentRequest {
+    /// Which component, counted from 0 in the order the line's `component_shares` list them.
+    component_index: u16,
+    reason_code_id: ReasonCodeId,
+    /// The approving manager's badge code, when one is needed.
+    #[serde(default)]
+    approver_code: Option<String>,
+    /// The approving manager's PIN. Never logged and never stored.
+    #[serde(default)]
+    approver_pin: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/api/lines/{id}/components/void",
+    security(("till_session" = [])),
+    extensions(("x-permission" = json!(["sales.line.add", "sales.line.void_fired"]))),
+    params(
+        ("id" = String, Path, description = "The combo line's id, a ULID"),
+    ),
+    request_body(
+        content = VoidComponentRequest, description = "`component_index`, then what a line void takes: \
+                       `reason_code_id` and, where the void needs a manager, `approver_code` and \
+                       `approver_pin`, which are never logged",
+        content_type = "application/json",
+    ),
+    responses(
+        (status = 200, body = LineResponse, description = "The combo line, repriced without the component; \
+                                      the last component voids the line"),
+        (status = 400, description = "The id is not a ULID"),
+        (status = 401, description = "This device is not paired"),
+        (status = 403, description = "Nobody is signed in, or the needed manager approval was missing or refused"),
+        (status = 404, description = "The edge holds no such line"),
+        (status = 409, description = "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such \
+                                      component, or the rule is to void the whole combo), a reason \
+                                      that is not a void reason, or what voiding the line would refuse"),
+        (status = 503, description = "The store is unavailable, and nothing was recorded"),
+        (status = 500, description = "The edge could not apply the command"),
+    ),
+    tag = "orders",
+))]
+/// `POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off
+/// the line (ADR-0295 decision 9).
+pub(crate) async fn void_combo_component<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+    Json(request): Json<VoidComponentRequest>,
+) -> Response
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
+        return bad_request("an order line id is a ULID");
+    };
+    let approval = request
+        .approver_code
+        .zip(request.approver_pin)
+        .map(|(code, pin)| Approval { code, pin });
+    let component = usize::from(request.component_index);
+    let reason = request.reason_code_id;
+    respond(
+        edge.void_combo_component(actor, order_line_id, component, reason, approval.as_ref())
+            .await,
+    )
+}
+
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = "/api/lines/{id}/remove",

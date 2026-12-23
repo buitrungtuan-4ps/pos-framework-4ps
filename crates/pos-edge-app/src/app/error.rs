@@ -34,6 +34,13 @@ pub enum AppError {
     /// A command named a line the edge does not know.
     #[error("no such order line")]
     UnknownLine,
+    /// One component of a combo cannot be voided: the line is not a combo, has no such
+    /// component, or the store or the combo sets `COMBO_COMPONENT_VOID_REFUSE`, so the line is
+    /// voided whole and rung again
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 9).
+    #[error("this combo's components cannot be voided one by one")]
+    ComponentVoidRefused,
     /// A payment applied more than the bill still owes
     /// ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md) decision
     /// 2): what is over is change on that tender, never on another.

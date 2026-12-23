@@ -200,6 +200,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::AddLine, Permission::VoidFiredLine]),
     ),
     (
+        "POST /api/lines/{id}/components/void",
+        RouteGate::Person(&[Permission::AddLine, Permission::VoidFiredLine]),
+    ),
+    (
         "POST /api/menu/{id}/restore",
         RouteGate::Person(&[Permission::MarkItemUnavailable]),
     ),

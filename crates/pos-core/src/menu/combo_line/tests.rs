@@ -10,7 +10,7 @@ use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::wire_enum::Open;
 use pos_proto::{DisplayName, MenuEntry, MenuItemId, Quantity, SalesChannel, TaxClassId, Ulid};
 
-use super::{ComboPricing, combo_line};
+use super::{ComboPricing, combo_line, without_component};
 use crate::menu::ComboError;
 
 fn vnd(minor: i64) -> Money {
@@ -180,4 +180,32 @@ fn a_standard_item_is_no_combo_and_a_component_without_a_weight_is_refused() {
         combo_line(&combo, &stray, one, vnd(75_000), pricing(&menu, &rates)),
         Err(ComboError::NoWeight)
     );
+}
+
+#[test]
+fn voiding_a_component_drops_it_and_what_was_chosen_under_it() {
+    // Pizza (cheese under it), Coca (ice under it): void the Coca, component 1.
+    let mut coca = choice(701, Some(911), None, 0);
+    coca.quantity = 2;
+    let choices = [
+        choice(500, Some(910), None, 0),
+        choice(830, None, Some(0), 20_000),
+        coca,
+        choice(903, None, Some(2), 0),
+    ];
+    let (kept, flat) = without_component(&choices, 1).expect("a component");
+    let ids: Vec<_> = kept
+        .iter()
+        .map(|c| (c.menu_item_id, c.parent_index))
+        .collect();
+    assert_eq!(ids, vec![(item(500), None), (item(830), Some(0))]);
+    // Flat list: pizza, cheese, coca x2, ice x2 (once per coca).
+    assert_eq!(flat, vec![true, true, false, false, false, false]);
+    let (kept, _) = without_component(&choices, 0).expect("a component");
+    let ids: Vec<_> = kept
+        .iter()
+        .map(|c| (c.menu_item_id, c.parent_index))
+        .collect();
+    assert_eq!(ids, vec![(item(701), None), (item(903), Some(0))]);
+    assert!(without_component(&choices, 2).is_none());
 }

@@ -1883,6 +1883,79 @@
         ]
       }
     },
+    "/api/lines/{id}/components/void": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off\nthe line (ADR-0295 decision 9).",
+        "operationId": "void_combo_component",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The combo line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`component_index`, then what a line void takes: `reason_code_id` and, where the void needs a manager, `approver_code` and `approver_pin`, which are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidComponentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The combo line, repriced without the component; the last component voids the line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in, or the needed manager approval was missing or refused"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such component, or the rule is to void the whole combo), a reason that is not a void reason, or what voiding the line would refuse"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": [
+          "sales.line.add",
+          "sales.line.void_fired"
+        ]
+      }
+    },
     "/api/lines/{id}/fire": {
       "post": {
         "tags": [
@@ -11727,6 +11800,38 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "VoidComponentRequest": {
+        "type": "object",
+        "required": [
+          "component_index",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's badge code, when one is needed."
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's PIN. Never logged and never stored."
+          },
+          "component_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which component, counted from 0 in the order the line's `component_shares` list them.",
+            "minimum": 0
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
           }
         }
       },

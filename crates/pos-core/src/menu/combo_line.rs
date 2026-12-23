@@ -133,6 +133,47 @@ pub fn combo_line(
     }))
 }
 
+/// A combo line's choices without its `component`-th component (its top-level choice, counted
+/// from 0) and everything chosen under it, each kept choice's parent renumbered; and, for each
+/// place in the line's flat `modifier_menu_item_ids` (each choice once per unit, as
+/// [`super::expand_choices`] lists them), whether it stays. `None` when there is no such component.
+#[must_use]
+pub fn without_component(
+    choices: &[ModifierChoice],
+    component: usize,
+) -> Option<(Vec<ModifierChoice>, Vec<bool>)> {
+    let target = choices
+        .iter()
+        .enumerate()
+        .filter(|(_, choice)| choice.parent_index.is_none())
+        .nth(component)
+        .map(|(index, _)| index)?;
+    let mut removed: Vec<bool> = Vec::with_capacity(choices.len());
+    let mut units: Vec<usize> = Vec::with_capacity(choices.len());
+    let mut renumbered: Vec<Option<u16>> = Vec::with_capacity(choices.len());
+    let mut kept = Vec::new();
+    let mut flat_kept = Vec::new();
+    for (index, choice) in choices.iter().enumerate() {
+        let parent = choice.parent_index.map(usize::from);
+        let gone =
+            index == target || parent.is_some_and(|p| removed.get(p).copied().unwrap_or(true));
+        let parent_units = parent.map_or(1, |p| units.get(p).copied().unwrap_or(1));
+        let own = parent_units.saturating_mul(usize::from(choice.quantity));
+        flat_kept.extend(core::iter::repeat_n(!gone, own));
+        removed.push(gone);
+        units.push(own);
+        if gone {
+            renumbered.push(None);
+            continue;
+        }
+        renumbered.push(u16::try_from(kept.len()).ok());
+        let mut moved = choice.clone();
+        moved.parent_index = parent.and_then(|p| renumbered.get(p).copied().flatten());
+        kept.push(moved);
+    }
+    Some((kept, flat_kept))
+}
+
 /// What each choice and everything under it charges per one of the line's item: its quantity ×
 /// (its own price + what its children charge), in minor units. A child always follows its parent,
 /// so one pass from the end sums every subtree.

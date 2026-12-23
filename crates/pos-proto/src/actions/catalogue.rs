@@ -244,6 +244,25 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "sales.line.void_component",
+        effect: EdgeWrite,
+        frequency: Rare,
+        params: &[
+            required("order_line_id", Id),
+            required("component_index", Count),
+            required("reason_code_id", Id),
+        ],
+        routes: &["POST /api/lines/{id}/components/void"],
+        permissions: &["sales.line.add", "sales.line.void_fired"],
+        refusals: &[
+            "COMBO_COMPONENT_VOID_REFUSED",
+            "VOID_REASON_NOT_VALID",
+            "APPROVAL_REQUIRED",
+        ],
+        summary: "Take one dish off a combo, its share off the price (ADR-0295)",
+        ..BASE
+    },
+    Action {
         action_id: "sales.line.fire",
         effect: EdgeWrite,
         frequency: Rare,

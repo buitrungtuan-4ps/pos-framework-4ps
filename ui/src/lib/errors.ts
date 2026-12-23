@@ -66,6 +66,8 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // A handover naming a shift other than the one just closed on this drawer (ADR-0187).
   NOT_THE_SHIFT_HANDED_OVER: "error.not_the_shift_handed_over",
   MODIFIER_SELECTION_INVALID: "error.modifier_selection_invalid",
+  // One dish of a combo voided where the rule is to void the whole combo (ADR-0295 decision 9).
+  COMBO_COMPONENT_VOID_REFUSED: "error.combo_component_void_refused",
   CHANNEL_NOT_ACCEPTED: "error.channel_not_accepted",
   // A type or source the store has since retired (ADR-0260).
   ORDER_TYPE_NOT_OFFERED: "error.order_type_not_offered",

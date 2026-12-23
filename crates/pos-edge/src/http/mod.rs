@@ -613,6 +613,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         },
         AppError::NoOpenOrder => "NO_OPEN_ORDER",
         AppError::UnknownLine => "UNKNOWN_LINE",
+        AppError::ComponentVoidRefused => "COMBO_COMPONENT_VOID_REFUSED",
         AppError::PaymentExceedsRemaining => "PAYMENT_EXCEEDS_REMAINING",
         AppError::PartPaymentsOff => "PART_PAYMENTS_OFF",
         AppError::BillPartPaid => "BILL_PART_PAID",
@@ -739,6 +740,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::AssigneeRequired
         | AppError::NotTheShiftHandedOver
         | AppError::ModifierSelectionInvalid
+        | AppError::ComponentVoidRefused
         | AppError::ChannelNotAccepted
         | AppError::EInvoiceSymbolMissing
         | AppError::ItemNotSellable
