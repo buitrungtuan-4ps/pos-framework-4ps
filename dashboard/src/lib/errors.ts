@@ -20,16 +20,19 @@
 // their own keys in that house style rather than a shared one.
 
 import { ApiError } from "../api/client";
+import { apiWords } from "./api-words";
 
 /**
- * The server's own message for a caught failure, or a stringified fallback.
+ * A caught failure in the operator's language, with the server's own text on a second line where it
+ * adds to it (`./api-words`): the reason's sentence or the status's, else the server's text alone.
  *
- * The fallback exists because a rejected promise is not always an `ApiError`: a dropped connection
- * or a parse failure arrives as something else, and a screen that assumed otherwise would render
+ * Never `undefined`: a rejected promise is not always an `ApiError` — a dropped connection or a
+ * parse failure arrives as something else — and a screen that assumed otherwise would render
  * `undefined` at the operator.
  */
 export function apiMessage(caught: unknown): string {
-  return caught instanceof ApiError ? caught.message : String(caught);
+  const words = apiWords(caught);
+  return words.detail === null ? words.primary : `${words.primary}\n${words.detail}`;
 }
 
 /**
@@ -72,6 +75,6 @@ export async function withStaleReload<T>(
       throw caught;
     }
     await reload();
-    throw new ApiError(412, prose, "FAILED_PRECONDITION");
+    throw new ApiError(412, prose, "FAILED_PRECONDITION", [], true);
   }
 }

@@ -17,6 +17,7 @@ use crate::catalog::{
 };
 use crate::registry::EntityStatus;
 
+mod combos;
 mod options;
 mod price_rules;
 mod tree;
@@ -50,6 +51,7 @@ fn item(id: u128, name: &str) -> CatalogItem {
         image_ref: None,
         status: EntityStatus::Active,
         codes: pos_proto::item_codes::ItemCodes::default(),
+        combo: crate::catalog::ItemCombo::default(),
     }
 }
 

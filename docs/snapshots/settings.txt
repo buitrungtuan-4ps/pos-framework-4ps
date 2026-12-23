@@ -225,6 +225,26 @@ kiosk.abandon_seconds	scope=SETTING_SCOPE_STORE_GROUP
 kiosk.abandon_seconds	scope=SETTING_SCOPE_TENANT
 kiosk.abandon_seconds	since=0.14.1
 kiosk.abandon_seconds	unit=SETTING_UNIT_SECONDS
+locale.combo_component_void
+locale.combo_component_void	default=COMBO_COMPONENT_VOID_REFUSE
+locale.combo_component_void	kind=SETTING_KIND_CHOICE
+locale.combo_component_void	scope=SETTING_SCOPE_BRAND
+locale.combo_component_void	scope=SETTING_SCOPE_STORE
+locale.combo_component_void	scope=SETTING_SCOPE_STORE_GROUP
+locale.combo_component_void	scope=SETTING_SCOPE_TENANT
+locale.combo_component_void	since=0.14.1
+locale.combo_component_void	value=COMBO_COMPONENT_VOID_REFUSE
+locale.combo_component_void	value=COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT
+locale.combo_tax_mode
+locale.combo_tax_mode	default=COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE
+locale.combo_tax_mode	kind=SETTING_KIND_CHOICE
+locale.combo_tax_mode	scope=SETTING_SCOPE_BRAND
+locale.combo_tax_mode	scope=SETTING_SCOPE_STORE
+locale.combo_tax_mode	scope=SETTING_SCOPE_STORE_GROUP
+locale.combo_tax_mode	scope=SETTING_SCOPE_TENANT
+locale.combo_tax_mode	since=0.14.1
+locale.combo_tax_mode	value=COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE
+locale.combo_tax_mode	value=COMBO_TAX_MODE_COMBO_ITEM_RATE
 locale.tax_rounding
 locale.tax_rounding	default=TAX_ROUNDING_HALF_UP
 locale.tax_rounding	kind=SETTING_KIND_CHOICE

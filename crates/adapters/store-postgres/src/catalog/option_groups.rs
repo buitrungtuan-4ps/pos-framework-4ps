@@ -29,6 +29,9 @@ pub struct CatalogGroupOptionRow {
     pub max_quantity: i32,
     /// Its place in the group.
     pub sort: i32,
+    /// What one of it weighs when a combo's price is split, minor units, or `None` (ADR-0295
+    /// decision 4).
+    pub allocation_price: Option<i64>,
 }
 
 /// One item a modifier group is attached to, with that item's overrides (ADR-0291).
@@ -74,7 +77,7 @@ impl PostgresCatalog {
         let options = connection
             .query(
                 "SELECT modifier_group_id, menu_item_id, price_mode, price_amount, price_bps, \
-                 preselected, max_quantity, sort FROM catalog_modifier_group_options \
+                 preselected, max_quantity, sort, allocation_price FROM catalog_modifier_group_options \
                  WHERE tenant_id = $1 ORDER BY modifier_group_id, sort, menu_item_id",
                 &[&tenant_id],
             )
@@ -101,6 +104,7 @@ impl PostgresCatalog {
                     preselected: row.get(5),
                     max_quantity: row.get(6),
                     sort: row.get(7),
+                    allocation_price: row.get(8),
                 })
                 .collect(),
             assignments
@@ -142,8 +146,8 @@ pub(super) async fn replace_group_links(
             .execute(
                 "INSERT INTO catalog_modifier_group_options \
                  (tenant_id, modifier_group_id, menu_item_id, price_mode, price_amount, price_bps, \
-                  preselected, max_quantity, sort) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                  preselected, max_quantity, sort, allocation_price) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
                 &[
                     &tenant_id,
                     &modifier_group_id,
@@ -154,6 +158,7 @@ pub(super) async fn replace_group_links(
                     &option.preselected,
                     &option.max_quantity,
                     &option.sort,
+                    &option.allocation_price,
                 ],
             )
             .await

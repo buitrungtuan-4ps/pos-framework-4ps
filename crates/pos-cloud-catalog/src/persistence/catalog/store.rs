@@ -50,7 +50,7 @@ impl CatalogStore for PostgresCatalog {
             (category.as_deref(), subcategory.as_deref()),
             course.as_deref(),
             image_ref.as_deref(),
-            &codes,
+            (&codes, item.combo.columns()),
         )
         .await
         .map(Version::new)
@@ -123,7 +123,7 @@ impl CatalogStore for PostgresCatalog {
             course.as_deref(),
             image_ref.as_deref(),
             item.status.as_str(),
-            &codes,
+            (&codes, item.combo.columns()),
             expected.as_str(),
         )
         .await

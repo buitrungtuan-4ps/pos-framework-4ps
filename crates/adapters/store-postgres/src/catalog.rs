@@ -58,6 +58,12 @@ pub struct CatalogItemRow {
     /// The item's barcodes, PLU and open price as a JSON object, the `codes` jsonb column verbatim;
     /// `{}` when it has none ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)).
     pub codes: String,
+    /// An `ITEM_KIND_*` token; `ITEM_KIND_UNSPECIFIED` for a standard item (ADR-0291 decision 6).
+    pub kind: String,
+    /// A combo's own `COMBO_TAX_MODE_*`, or `None` (ADR-0295 decision 3).
+    pub combo_tax_mode: Option<String>,
+    /// A combo's own `COMBO_COMPONENT_VOID_*`, or `None` (ADR-0295 decision 9).
+    pub combo_component_void: Option<String>,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -250,10 +256,14 @@ pub struct CatalogCourseRow {
     pub version: String,
 }
 
+/// A combo's `catalog_items` columns: `kind`, `combo_tax_mode` and `combo_component_void`
+/// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+pub type ComboColumns<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+
 /// The columns both item reads return, in a stable order matching [`catalog_item_row`].
 const CATALOG_ITEM_COLUMNS: &str = "menu_item_id, tenant_id, name, name_translations::text, \
      tax_class_id, item_category_id, item_subcategory_id, course_id, image_ref, status, \
-     xmin::text, codes::text";
+     xmin::text, codes::text, kind, combo_tax_mode, combo_component_void";
 
 /// A field the item master can be ordered by, as store-postgres knows it.
 ///
@@ -337,15 +347,17 @@ impl PostgresCatalog {
         (item_category_id, item_subcategory_id): (Option<&str>, Option<&str>),
         course_id: Option<&str>,
         image_ref: Option<&str>,
-        codes: &str,
+        (codes, combo): (&str, ComboColumns<'_>),
     ) -> Result<String, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_one(
                 "INSERT INTO catalog_items \
                  (menu_item_id, tenant_id, name, name_translations, tax_class_id, item_category_id, \
-                 item_subcategory_id, course_id, image_ref, codes) \
-                 VALUES ($1, $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9, $10::text::jsonb) \
+                 item_subcategory_id, course_id, image_ref, codes, kind, combo_tax_mode, \
+                 combo_component_void) \
+                 VALUES ($1, $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9, $10::text::jsonb, $11, \
+                 $12, $13) \
                  RETURNING xmin::text",
                 &[
                     &menu_item_id,
@@ -358,6 +370,9 @@ impl PostgresCatalog {
                     &course_id,
                     &image_ref,
                     &codes,
+                    &combo.0,
+                    &combo.1,
+                    &combo.2,
                 ],
             )
             .await
@@ -461,7 +476,7 @@ impl PostgresCatalog {
         course_id: Option<&str>,
         image_ref: Option<&str>,
         status: &str,
-        codes: &str,
+        (codes, combo): (&str, ComboColumns<'_>),
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
@@ -470,7 +485,7 @@ impl PostgresCatalog {
                 "UPDATE catalog_items SET name = $3, name_translations = $4::text::jsonb, \
                  tax_class_id = $5, item_category_id = $6, item_subcategory_id = $7, \
                  course_id = $8, image_ref = $9, status = $10, codes = $12::text::jsonb, \
-                 updated_at = now() \
+                 kind = $13, combo_tax_mode = $14, combo_component_void = $15, updated_at = now() \
                  WHERE tenant_id = $1 AND menu_item_id = $2 \
                  AND xmin::text = $11 RETURNING xmin::text",
                 &[
@@ -486,6 +501,9 @@ impl PostgresCatalog {
                     &status,
                     &expected,
                     &codes,
+                    &combo.0,
+                    &combo.1,
+                    &combo.2,
                 ],
             )
             .await
@@ -1728,7 +1746,7 @@ impl PostgresCatalog {
 /// Reads one catalog item out of a query result.
 ///
 /// Shared by the whole-set and paged reads so their column order cannot drift: the paged query
-/// appends an eleventh column and this reads the first ten, so a column added at the *front* of
+/// appends the count after them and this reads the item's columns, so a column added at the *front* of
 /// either breaks both together rather than silently mismatching one.
 fn catalog_item_row(row: &tokio_postgres::Row) -> CatalogItemRow {
     CatalogItemRow {
@@ -1744,6 +1762,9 @@ fn catalog_item_row(row: &tokio_postgres::Row) -> CatalogItemRow {
         status: row.get(9),
         version: row.get(10),
         codes: row.get(11),
+        kind: row.get(12),
+        combo_tax_mode: row.get(13),
+        combo_component_void: row.get(14),
     }
 }
 

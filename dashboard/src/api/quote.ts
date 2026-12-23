@@ -4,6 +4,7 @@
 import { ApiError, requestJson } from "./client";
 import type { components } from "./generated/admin";
 import { t, type MessageKey } from "../i18n";
+import { reasonWords } from "../lib/api-words";
 
 /** The quote request: the menu, the store whose tax table applies, the channel and the line. */
 export type QuoteLineRequest = components["schemas"]["QuoteLineRequest"];
@@ -23,6 +24,7 @@ const REFUSAL: Readonly<Record<string, MessageKey>> = {
   TAX_RATE_NOT_CONFIGURED: "quote.refused.TAX_RATE_NOT_CONFIGURED",
   OPEN_PRICE: "quote.refused.OPEN_PRICE",
   INVALID_CHOICES: "quote.refused.INVALID_CHOICES",
+  NOT_OFFERED: "quote.refused.NOT_OFFERED",
 };
 
 /**
@@ -34,6 +36,33 @@ export function quoteRefusal(caught: unknown): string | null {
   if (!(caught instanceof ApiError) || caught.status !== 422) {
     return null;
   }
-  const key = caught.details.map((detail) => REFUSAL[detail.reason]).find((found) => found !== undefined);
-  return key === undefined ? null : t(key);
+  return reasonWords(caught, REFUSAL);
+}
+
+/** A `POST /admin/catalog/quote/drafts` body: unsaved group or rule, and the items to price. */
+export type QuoteDraftsRequest = components["schemas"]["QuoteDraftsRequest"];
+/** Each item priced, in request order. */
+export type DraftsQuoteView = components["schemas"]["DraftsQuoteView"];
+/** One item's prices under the draft. */
+export type ItemPreviewView = components["schemas"]["ItemPreviewView"];
+/** One option of the draft group on one item. */
+export type OptionPreviewView = components["schemas"]["OptionPreviewView"];
+
+/** The most items one drafts quote prices. */
+export const MOST_DRAFT_ITEMS = 200;
+
+/**
+ * `POST /admin/catalog/quote/drafts` (#1650): the menu priced through `pos-core` as it would be
+ * with the draft group or price rule saved. Nothing is written.
+ */
+export const quoteDrafts = (body: QuoteDraftsRequest) =>
+  requestJson<DraftsQuoteView>("POST", "/admin/catalog/quote/drafts", body);
+
+/** Why a previewed line would be refused, in the operator's words; `null` when it would not be. */
+export function refusalReasonWords(reason: string | undefined): string | null {
+  if (reason === undefined) {
+    return null;
+  }
+  const key = REFUSAL[reason];
+  return key === undefined ? reason : t(key);
 }

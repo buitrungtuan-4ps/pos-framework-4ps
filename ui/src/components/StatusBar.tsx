@@ -131,18 +131,27 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
 // pushing the work down on every screen. What does not fit of the destinations scrolls sideways,
 // as the kitchen board's station tabs do, and the screen being shown is scrolled into view. Answers
 // the ref for the destinations' `nav`.
+//
+// The bar's other items (the link and cloud notices, the shift) change width as their reads come
+// in, which narrows or widens the destinations; the shown one is scrolled into view again then too,
+// or a notice arriving after the screen was shown left it part hidden.
 function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   let held: HTMLElement | undefined;
-  createEffect(() => {
-    void path();
-    // After the new screen is painted: scrolling reads the layout, and inside the tap it made the
-    // screen switch's frame lay the page out twice (ADR-0208).
+  // After the new screen is painted: scrolling reads the layout, and inside the tap it made the
+  // screen switch's frame lay the page out twice (ADR-0208).
+  const scrollShown = () =>
     void afterPaint().then(() =>
       held?.querySelector("a.text-ink")?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
+  createEffect(() => {
+    void path();
+    scrollShown();
   });
+  const resized = typeof ResizeObserver === "function" ? new ResizeObserver(scrollShown) : undefined;
+  onCleanup(() => resized?.disconnect());
   return (nav) => {
     held = nav;
+    resized?.observe(nav);
   };
 }
 
