@@ -19,7 +19,7 @@ use super::settings_nodes::{
 };
 use crate::campaigns::CampaignStore;
 use crate::catalog::{CatalogStore, MenuId};
-use crate::config_tree::ConfigTreeState;
+use crate::config_tree::{ConfigTreeState, ConfigTreeStore};
 use crate::fees::FeeRuleStore;
 use crate::floorplan::{AreaStore, RoutingRuleStore, StationStore, TableStore};
 use crate::http::campaigns::campaigns_nodes;
@@ -28,7 +28,7 @@ use crate::http::config_nodes::tax_nodes;
 use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
-use crate::http::people::permissions_nodes;
+use crate::http::people::{permissions_nodes, store_country};
 use crate::http::reason_codes::reason_code_nodes;
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
@@ -294,19 +294,24 @@ where
 }
 
 /// The `permissions` node: each member's own roster, compiled per store (ADR-0070).
-struct PermissionsBatchNode<P> {
+struct PermissionsBatchNode<P, Cfg> {
     people: P,
+    /// Where each store's published country is read, which a country grant reaches it by
+    /// (ADR-0296 decision 6).
+    config_trees: Cfg,
 }
 
 /// [`PermissionsBatchNode`]'s plan — it holds no compiled document, because there is not one.
-struct PermissionsBatchPlan<'a, P> {
+struct PermissionsBatchPlan<'a, P, Cfg> {
     people: &'a P,
+    config_trees: &'a Cfg,
     tenant_id: TenantId,
 }
 
-impl<P> BatchNodePlan for PermissionsBatchPlan<'_, P>
+impl<P, Cfg> BatchNodePlan for PermissionsBatchPlan<'_, P, Cfg>
 where
     P: EmployeeStore + RoleTemplateStore + AssignmentStore + Send + Sync,
+    Cfg: ConfigTreeStore + Send + Sync,
 {
     fn summary(&self) -> serde_json::Value {
         serde_json::json!({ "compiled": "per-store" })
@@ -317,16 +322,18 @@ where
         store_id: StoreId,
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>> {
         Box::pin(async move {
-            permissions_nodes(self.people, self.tenant_id, store_id)
+            let country = store_country(self.config_trees, self.tenant_id, store_id).await?;
+            permissions_nodes(self.people, self.tenant_id, store_id, country)
                 .await
                 .map(|(nodes, _staff)| nodes)
         })
     }
 }
 
-impl<P> BatchNode for PermissionsBatchNode<P>
+impl<P, Cfg> BatchNode for PermissionsBatchNode<P, Cfg>
 where
     P: EmployeeStore + RoleTemplateStore + AssignmentStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
 {
     fn key(&self) -> &'static str {
         "permissions"
@@ -343,6 +350,7 @@ where
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(core::future::ready(Ok(Box::new(PermissionsBatchPlan {
             people: &self.people,
+            config_trees: &self.config_trees,
             tenant_id,
         })
             as Box<dyn BatchNodePlan + 'a>)))
@@ -420,13 +428,13 @@ where
               bundling them would move the same list one line up and hide which store `main.rs` \
               hands to which node"
 )]
-pub fn batch_nodes<Cat, Tax, Camp, Inv, R, P, F, Fee, Reg, Rel>(
+pub fn batch_nodes<Cat, Tax, Camp, Inv, R, P, Cfg, F, Fee, Reg, Rel>(
     (catalog, releases): (Cat, Rel),
     tax_rates: Tax,
     campaigns: Camp,
     inventory: Inv,
     reason_codes: R,
-    people: P,
+    (people, config_trees): (P, Cfg),
     floor: F,
     fee_rules: Fee,
     registry: Reg,
@@ -438,6 +446,7 @@ where
     Inv: InventoryStore + Send + Sync + 'static,
     R: ReasonCodeStore + Send + Sync + 'static,
     P: EmployeeStore + RoleTemplateStore + AssignmentStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
     F: AreaStore + TableStore + StationStore + RoutingRuleStore + Send + Sync + 'static,
     Fee: FeeRuleStore + Send + Sync + 'static,
     Reg: RegistryStore + Send + Sync + 'static,
@@ -454,7 +463,10 @@ where
         Arc::new(CampaignsBatchNode { campaigns }),
         Arc::new(InventoryBatchNode { inventory }),
         Arc::new(ReasonCodesBatchNode { reason_codes }),
-        Arc::new(PermissionsBatchNode { people }),
+        Arc::new(PermissionsBatchNode {
+            people,
+            config_trees,
+        }),
         Arc::new(FloorBatchNode { floor }),
         Arc::new(CapabilitiesBatchNode),
         Arc::new(ChannelsBatchNode),

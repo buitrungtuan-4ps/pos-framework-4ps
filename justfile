@@ -13,7 +13,7 @@ default: preflight
 # The gate. Ordered so the cheapest failure surfaces first: a contributor with a
 # naming mistake should not wait for a full clippy pass to hear about it.
 # ---------------------------------------------------------------------------
-preflight: fmt-check lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files api-types hand-types repo-map i18n clippy clippy-backbone test deny
+preflight: fmt-check lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes permissions-declared codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files api-types hand-types repo-map i18n clippy clippy-backbone test deny
     @echo "preflight ok — ready for a pull request"
 
 fmt:
@@ -199,6 +199,11 @@ print-agent-deps:
 # agreement, so a renamed or missing per-mode file is caught here and not on someone's box.
 tls-modes:
     cargo run -q -p xtask -- tls-modes
+
+# Every route declares who may call it: a permission, a key scope, `self`, a public reason, or any
+# signed-in person with a reason (ADR-0294 decision 3).
+permissions-declared:
+    cargo run -q -p xtask -- permissions-declared
 
 # CODEOWNERS against AGENTS.md §6 (ADR-0284). Add `-- --github <owner/repo>` by hand for the
 # read-only branch-protection report; it never edits anything.

@@ -49,6 +49,8 @@ import {
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
+import { WEEKDAY_KEYS } from "../lib/weekdays";
+import { daysOf, maskOf, minutesToTime, timeToMinutes } from "../../../packages/shared/time/weekly-windows";
 import type { ScheduledPublish } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
@@ -62,40 +64,8 @@ const KIND_LABEL: Record<CampaignKind, MessageKey> = {
 };
 
 
-/** Weekday labels, Monday first — index i is bit i of the schedule's 7-bit day mask. */
-const WEEKDAYS: readonly MessageKey[] = [
-  "campaigns.day.mon",
-  "campaigns.day.tue",
-  "campaigns.day.wed",
-  "campaigns.day.thu",
-  "campaigns.day.fri",
-  "campaigns.day.sat",
-  "campaigns.day.sun",
-];
-
 /** The largest voucher batch the server mints in one call. */
 const MAX_VOUCHER_BATCH = 10_000;
-
-/** Minutes-of-day as an `<input type="time">` value (`930` → `"15:30"`). */
-function minutesToTime(total: number): string {
-  const hours = Math.floor(total / 60);
-  const minutes = total % 60;
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
-/** An `HH:MM` value as minutes of day, or `null` when malformed or out of range. */
-function timeToMinutes(text: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!match) {
-    return null;
-  }
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) {
-    return null;
-  }
-  return hours * 60 + minutes;
-}
 
 /** A one-line summary of what a campaign takes off, for the list. */
 function describeAction(action: CampaignAction): string {
@@ -238,9 +208,7 @@ export function Campaigns() {
     setFChannels(conditions.channels ? [...conditions.channels] : []);
     const schedule = conditions.schedule;
     setFScheduleOn(Boolean(schedule));
-    setFDays(
-      Array.from({ length: 7 }, (_, i) => (schedule ? ((schedule.days >> i) & 1) === 1 : false)),
-    );
+    setFDays(daysOf(schedule?.days ?? 0));
     setFStart(schedule ? minutesToTime(schedule.start_minute) : "00:00");
     setFEnd(schedule ? minutesToTime(schedule.end_minute) : "00:00");
     setFQuota(campaign.quota_remaining === undefined ? "" : String(campaign.quota_remaining));
@@ -304,7 +272,7 @@ export function Campaigns() {
         setError(t("campaigns.timeInvalid"));
         return null;
       }
-      const days = fDays().reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 0);
+      const days = maskOf(fDays());
       if (days === 0) {
         setError(t("campaigns.daysRequired"));
         return null;
@@ -802,7 +770,7 @@ export function Campaigns() {
                 <Show when={fScheduleOn()}>
                   <div class="mt-2 flex flex-col gap-3">
                     <div class="flex flex-wrap gap-3">
-                      <For each={WEEKDAYS}>
+                      <For each={WEEKDAY_KEYS}>
                         {(dayKey, index) => (
                           <CheckboxField
                             label={t(dayKey)}
