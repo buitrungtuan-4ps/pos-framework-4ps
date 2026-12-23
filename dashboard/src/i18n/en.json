@@ -3969,5 +3969,19 @@
   "preview.pricing": "Pricing…",
   "preview.attachFirst": "Attach the group to an item to see what each option comes to.",
   "preview.onItem": "{price} · {line} on {item}",
-  "preview.firstItems": "Showing the first {count} items."
+  "preview.firstItems": "Showing the first {count} items.",
+  "saleWindows.title": "Sold at these times",
+  "saleWindows.hint": "Leave empty to sell whenever the menu is open. Times are the store's local time; an end before the start runs past midnight.",
+  "saleWindows.number": "Time window {number}",
+  "saleWindows.start": "From",
+  "saleWindows.end": "Until",
+  "saleWindows.add": "Add a time window",
+  "saleWindows.remove": "Remove this window",
+  "saleWindows.atMost": "An item takes at most {count} windows.",
+  "saleWindows.everyDay": "Every day",
+  "saleWindows.window": "{days} {start}–{end}",
+  "saleWindows.daysRequired": "Time window {number}: choose at least one day.",
+  "saleWindows.timeInvalid": "Time window {number}: enter a start and an end time.",
+  "saleWindows.sameMinute": "Time window {number}: the start and end cannot be the same time.",
+  "catalog.availableAt": "Yes, {windows}"
 }

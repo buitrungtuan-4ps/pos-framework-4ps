@@ -50,6 +50,7 @@ import type { AdminMethod, AdminUrlFor } from "./paths";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
 import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
+import type { SaleWindow } from "../lib/sale-windows";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -2241,6 +2242,7 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
+    availability?: SaleWindow[],
   ) =>
     requestVoid("POST", `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements`, {
       tenant_id: tenantId,
@@ -2249,8 +2251,10 @@ export const api = {
       menu_section_id: menuSectionId,
       prices,
       available,
+      ...(availability ? { availability } : {}),
     }),
-  // Reprice, re-section or 86 an item already on the menu, at the version it was read at.
+  // Reprice, re-section, 86 or re-time an item already on the menu, at the version it was read at.
+  // `availability` left out keeps the stored sale windows; `[]` clears them (ADR-0292 decision 3).
   updatePlacement: (
     tenantId: string,
     menuId: string,
@@ -2259,12 +2263,19 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
+    availability?: SaleWindow[],
   ) =>
     requestVoidIfMatch(
       "PUT",
       `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements/${encodeURIComponent(menuItemId)}`,
       etag,
-      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available },
+      {
+        tenant_id: tenantId,
+        menu_section_id: menuSectionId,
+        prices,
+        available,
+        ...(availability ? { availability } : {}),
+      },
     ),
   deletePlacement: (tenantId: string, menuId: string, menuItemId: string) =>
     requestVoid(

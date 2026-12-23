@@ -3969,5 +3969,19 @@
   "preview.pricing": "Đang tính giá…",
   "preview.attachFirst": "Hãy gắn nhóm vào một món để xem giá của từng lựa chọn.",
   "preview.onItem": "{price} · {line} trên {item}",
-  "preview.firstItems": "Đang hiển thị {count} món đầu tiên."
+  "preview.firstItems": "Đang hiển thị {count} món đầu tiên.",
+  "saleWindows.title": "Bán vào các khung giờ",
+  "saleWindows.hint": "Để trống nếu bán suốt thời gian thực đơn mở. Giờ tính theo giờ địa phương của cửa hàng; giờ kết thúc sớm hơn giờ bắt đầu nghĩa là kéo qua nửa đêm.",
+  "saleWindows.number": "Khung giờ {number}",
+  "saleWindows.start": "Từ",
+  "saleWindows.end": "Đến",
+  "saleWindows.add": "Thêm khung giờ",
+  "saleWindows.remove": "Xóa khung giờ này",
+  "saleWindows.atMost": "Mỗi món có tối đa {count} khung giờ.",
+  "saleWindows.everyDay": "Mỗi ngày",
+  "saleWindows.window": "{days} {start}–{end}",
+  "saleWindows.daysRequired": "Khung giờ {number}: hãy chọn ít nhất một ngày.",
+  "saleWindows.timeInvalid": "Khung giờ {number}: hãy nhập giờ bắt đầu và giờ kết thúc.",
+  "saleWindows.sameMinute": "Khung giờ {number}: giờ bắt đầu và giờ kết thúc không được trùng nhau.",
+  "catalog.availableAt": "Có, {windows}"
 }
