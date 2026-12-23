@@ -9255,6 +9255,42 @@ test("a delivery order keeps its recipient on the store, and reads it back", asy
   }
 });
 
+// A recipient typed while the store's read of it is still on its way stays as typed: the read that
+// answers afterwards used to empty the fields, so a cashier quick on the keys saved blanks.
+test("a recipient typed before the store's read answers is kept", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    let release = () => {};
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/orders/*/recipient", async (route) => {
+      if (route.request().method() === "GET") await held;
+      await route.continue();
+    });
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await page.locator("#recipient-name").fill("Fake Recipient 9");
+    await page.locator("#recipient-phone").fill("0900 000 000");
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().endsWith("/recipient"),
+    );
+    release();
+    await answered;
+    await expect(page.locator("#recipient-name")).toHaveValue("Fake Recipient 9");
+    const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/recipient"));
+    await page.locator('[data-step="saveRecipient"]').click();
+    expect((await posted).postDataJSON()).toEqual({ name: "Fake Recipient 9", phone: "0900 000 000", address: "" });
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A delivery order on the counter list and its pay screen says what it is, "Delivery · No. 1", and
 // the pay screen's way back names the screen it returns to (UX Phase 4): it read "← Counter orders"
 // above a bare "No. 1", which called a delivery order a counter order.

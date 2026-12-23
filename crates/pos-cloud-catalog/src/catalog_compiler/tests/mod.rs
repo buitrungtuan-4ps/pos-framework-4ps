@@ -17,6 +17,7 @@ use crate::catalog::{
 };
 use crate::registry::EntityStatus;
 
+mod options;
 mod tree;
 
 fn tenant() -> TenantId {
