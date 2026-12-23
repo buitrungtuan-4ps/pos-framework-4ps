@@ -9,6 +9,9 @@
 //! API-key tables) is proven by `store-postgres`'s own integration suite.
 
 mod assignment_contract;
+#[path = "cloud/registry_apps.rs"]
+mod registry_apps;
+use registry_apps::{registry_app_over, starting_settings_over};
 mod confirmed_values;
 mod employee_contract;
 // Each business area's route tests, in a directory beside this file.
@@ -254,7 +257,6 @@ use pos_cloud::relay::{
     OrderQueueId, OrderQueueStore, OrderRecord, OrderRelay, OrderStatus, PendingOrder,
     QueuedOrderPayload, StoreOutcome, orders_sync_router_with_cap,
 };
-use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_groups::{
     BatchResult, ConfigBatch, ConfigBatchId, StoreGroup, StoreGroupId, StoreGroupStore,
     StoreGroupStoreError,
@@ -5732,56 +5734,6 @@ fn registry_app_over_people(
         audit,
         starting_settings,
     )
-}
-
-/// The new-store values over in-memory settings, `registry` and `config_trees` (ADR-0266
-/// decision 1).
-fn starting_settings_over(
-    registry: &FakeRegistry,
-    config_trees: &FakeConfigTrees,
-) -> Arc<dyn pos_cloud::starting_settings::StartingSettings> {
-    http::starting_settings(
-        &pos_cloud::countries::registry(),
-        pos_cloud_config::package_pin::WithPackages::new(
-            FakeSettings::default(),
-            pos_cloud_config::packages::InMemoryPackages::new(),
-            pos_cloud_config::package_pin::InMemoryReleases::new(),
-        ),
-        registry.clone(),
-        FakeStoreGroups::default(),
-        config_trees.clone(),
-        provisioned_admin(),
-        clock(),
-        Arc::new(NoopAuditRecorder),
-    )
-}
-
-/// As [`registry_app_over_people`], with the config trees the test reads and the new-store values a
-/// created store is given (ADR-0266 decision 1).
-fn registry_app_over(
-    admin: FakeAdmin,
-    registry: FakeRegistry,
-    people: FakePeople,
-    config_trees: FakeConfigTrees,
-    audit: Arc<dyn AuditRecorder>,
-    starting_settings: Arc<dyn pos_cloud::starting_settings::StartingSettings>,
-) -> axum::Router {
-    let app = app_all(
-        Cloud::new(FakeStore::new()),
-        FakeRollups::default(),
-        FakeKeys::default(),
-        admin.clone(),
-        config_trees,
-        FakeWebhooks::default(),
-    );
-    http::router(app).merge(http::registry_router(
-        registry,
-        admin,
-        clock(),
-        audit,
-        Arc::new(RoleSeeder::new(people)),
-        starting_settings,
-    ))
 }
 
 // --- Fleet liveness read model (ADR-0068 slice 3) ----------------------------------------------
