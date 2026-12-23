@@ -55,6 +55,19 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// How a channel's price is derived from its base channel's
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 1). `Unspecified` reads as [`None`](Self::None).
+    PriceAdjustMode, prefix = "PRICE_ADJUST_MODE";
+    /// The base price itself.
+    None = "NONE",
+    /// The base price plus an amount, which may be negative.
+    PlusAmount = "PLUS_AMOUNT",
+    /// The base price plus a share of it, in basis points.
+    PlusPercent = "PLUS_PERCENT",
+}
+
+wire_enum! {
     /// How a group's choices add up to the line's price (ADR-0291 decision 7). `Unspecified` reads
     /// as [`Sum`](Self::Sum).
     GroupPricingMode, prefix = "GROUP_PRICING_MODE";
@@ -435,21 +448,6 @@ impl MenuModifierGroup {
         self.display_name_translations
             .get(locale)
             .unwrap_or(&self.display_name)
-    }
-
-    /// Whether `chosen` satisfies this group's rule, counting only members of it.
-    ///
-    /// The count is of *this group's* members among the whole selection, so one call per attached
-    /// group answers the whole question and a modifier belonging to no attached group is left for
-    /// the caller to refuse separately — two different mistakes, two different refusals.
-    #[must_use]
-    pub fn satisfied_by(&self, chosen: &[MenuItemId]) -> bool {
-        let count = chosen
-            .iter()
-            .filter(|id| self.member_menu_item_ids.contains(id))
-            .count();
-        let count = u16::try_from(count).unwrap_or(u16::MAX);
-        count >= self.min_select && count <= self.max_select
     }
 }
 

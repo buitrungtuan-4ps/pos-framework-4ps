@@ -144,7 +144,10 @@ fn menu_release_app(
         registry.clone(),
         config_trees,
         http::batch_nodes(
-            catalog,
+            (
+                catalog,
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),

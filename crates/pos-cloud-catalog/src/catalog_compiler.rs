@@ -42,11 +42,12 @@ use pos_proto::{
 
 use crate::catalog::{
     CatalogItem, Course, DisplayCategory, DisplaySubcategory, LayoutButton, Menu, MenuId,
-    MenuPlacement, ModifierGroup,
+    MenuPlacement, MenuPriceRule, ModifierGroup,
 };
 use crate::registry::EntityStatus;
 
 mod options;
+mod price_rules;
 
 /// A refusal to compile a menu — a configuration error the operator must fix, distinct from a store
 /// failure. Each names exactly what is wrong so a publish can report it.
@@ -83,6 +84,15 @@ pub enum CompileError {
         modifier_group_id: ModifierGroupId,
         /// The option's item.
         menu_item_id: MenuItemId,
+    },
+    /// A channel price rule would price an item beyond 64 bits or below zero
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)).
+    #[error("the {sales_channel} price rule cannot price item {menu_item_id}")]
+    DerivedPrice {
+        /// The item.
+        menu_item_id: MenuItemId,
+        /// The derived channel's wire token.
+        sales_channel: String,
     },
 }
 
@@ -220,6 +230,26 @@ pub fn compile_menu(
     courses: &[Course],
     root: MenuId,
 ) -> Result<MenuBook, CompileError> {
+    compile_menu_with_rules(items, menus, placements, (groups, courses), &[], root)
+}
+
+/// [`compile_menu`], with the tenant's channel price `rules`
+/// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)):
+/// a placement with no typed price on a channel a rule derives takes the rule's price from its
+/// typed base-channel price. The most specific menu's rule for a channel wins along the chain.
+///
+/// # Errors
+///
+/// As [`compile_menu`], and [`CompileError::DerivedPrice`] when a derived price does not fit or
+/// would be below zero.
+pub fn compile_menu_with_rules(
+    items: &[CatalogItem],
+    menus: &[Menu],
+    placements: &[MenuPlacement],
+    (groups, courses): (&[ModifierGroup], &[Course]),
+    rules: &[MenuPriceRule],
+    root: MenuId,
+) -> Result<MenuBook, CompileError> {
     let item_by_id: BTreeMap<MenuItemId, &CatalogItem> =
         items.iter().map(|item| (item.menu_item_id, item)).collect();
     let menu_by_id: BTreeMap<MenuId, &Menu> =
@@ -235,6 +265,11 @@ pub fn compile_menu(
 
     let chain = menu_chain(&menu_by_id, root)?;
     let resolved = resolve_placements(&chain, placements);
+    let derived = price_rules::with_derived_prices(&chain, &resolved, rules)?;
+    let resolved: BTreeMap<MenuItemId, &MenuPlacement> = derived
+        .iter()
+        .map(|(id, placement)| (*id, placement))
+        .collect();
     let by_channel = entries_by_channel(&resolved, &item_by_id, &groups_by_item, &course_by_id)?;
     // The book names the menu it came from, so the console can tell which menu a store runs and
     // preview it (ADR-0267).

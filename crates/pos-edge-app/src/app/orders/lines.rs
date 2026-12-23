@@ -29,26 +29,6 @@ impl<S: EventStore> Edge<S> {
         self.lock_projection().line(order_line_id).map(|r| r.state)
     }
 
-    /// Whether a line's chosen modifiers satisfy every group its item attaches (ADR-0127).
-    ///
-    /// Two different mistakes, checked separately because they send an operator to two different
-    /// places: a **group's rule broken** (no size chosen on a pizza that needs one, three toppings
-    /// where two is the maximum), and a **modifier that belongs to no attached group** — a device
-    /// sending an arbitrary item id as a modifier, which would otherwise be charged for and made.
-    ///
-    /// The rule itself is `pos_core::menu::check_modifier_selection`, which the inbound path
-    /// (QR, marketplace, partner API) runs too.
-    fn check_modifiers(menu: &MenuCatalog, draft: &LineDraft) -> Result<(), AppError> {
-        // An item that attaches no group is left alone there, which is what keeps a store that
-        // publishes no groups working as it did.
-        pos_core::menu::check_modifier_selection(
-            menu,
-            draft.menu_item_id,
-            &draft.modifier_menu_item_ids,
-        )
-        .map_err(|_refused| AppError::ModifierSelectionInvalid)
-    }
-
     /// The names `menu` gives a line's modifiers, index-aligned with `ids`
     /// ([ADR-0144](../../../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)) — or none
     /// at all if the book cannot name every one.
@@ -140,7 +120,12 @@ impl<S: EventStore> Edge<S> {
         if let Some(entry) = session.menu.get(draft.menu_item_id) {
             check_source(entry.codes.sold_by_weight(), None).map_err(AppError::Weighing)?;
         }
-        Self::check_modifiers(&session.menu, &draft)?;
+        pos_core::menu::check_modifier_selection(
+            &session.menu,
+            draft.menu_item_id,
+            &draft.modifier_menu_item_ids,
+        )
+        .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         // The edge prices the line from the session's book, whatever the device sent (ADR-0290).
         let draft = super::open_price::priced_table_line(&session, draft)?;
         // The device sends the modifiers' ids, never their names, so the names come from the
@@ -260,7 +245,12 @@ impl<S: EventStore> Edge<S> {
             modifier_menu_item_ids: priced.modifier_menu_item_ids,
             note_present: choice.note_present,
         };
-        Self::check_modifiers(menu, &draft)?;
+        pos_core::menu::check_modifier_selection(
+            menu,
+            draft.menu_item_id,
+            &draft.modifier_menu_item_ids,
+        )
+        .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         let names = priced.modifier_display_names;
         self.append_line(&ctx, order_id, draft, names, note, choice.weight_source)
             .await

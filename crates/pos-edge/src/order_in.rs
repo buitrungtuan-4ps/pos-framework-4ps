@@ -445,6 +445,14 @@ fn port_error_from_reprice(error: &RepriceError) -> PortError {
         RepriceError::Money(_) => {
             PortError::internal(PortName::OrderIn, "the order line could not be priced")
         }
+        RepriceError::NotSoldAlone(id) => PortError::invalid_argument(
+            PortName::OrderIn,
+            format!("menu item {id} is sold only as an option"),
+        ),
+        RepriceError::BelowZero => PortError::invalid_argument(
+            PortName::OrderIn,
+            "the options would price the line below zero",
+        ),
         // `RepriceError` is non-exhaustive; a variant this build has not learned is a server fault.
         _ => PortError::internal(PortName::OrderIn, "the order line could not be priced"),
     }
