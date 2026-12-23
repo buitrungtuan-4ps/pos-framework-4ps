@@ -49,7 +49,7 @@ import type {
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
-import { type GroupWriteFields, optionLinkBody } from "../lib/option-groups";
+import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -2302,15 +2302,7 @@ export const api = {
     tenantId: string,
     fields: GroupWriteFields,
   ) =>
-    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", {
-      tenant_id: tenantId,
-      name: fields.name,
-      min_select: fields.minSelect,
-      max_select: fields.maxSelect,
-      member_item_ids: fields.memberItemIds,
-      attached_item_ids: fields.attachedItemIds,
-      ...optionLinkBody(fields),
-    }),
+    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", modifierGroupBody(tenantId, fields)),
   updateModifierGroup: (
     modifierGroupId: string,
     tenantId: string,
@@ -2321,16 +2313,7 @@ export const api = {
       "PATCH",
       `/admin/catalog/modifier-groups/${encodeURIComponent(modifierGroupId)}`,
       etag,
-      {
-        tenant_id: tenantId,
-        name: fields.name,
-        min_select: fields.minSelect,
-        max_select: fields.maxSelect,
-        member_item_ids: fields.memberItemIds,
-        attached_item_ids: fields.attachedItemIds,
-        status: fields.status,
-        ...optionLinkBody(fields),
-      },
+      { ...modifierGroupBody(tenantId, fields), status: fields.status },
     ),
 
   // --- presentation tier (ADR-0066): display taxonomy + per-channel layout buttons ---

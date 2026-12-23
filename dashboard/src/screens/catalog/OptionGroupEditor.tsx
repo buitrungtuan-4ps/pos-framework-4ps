@@ -25,6 +25,7 @@ import {
   TextField,
 } from "../../components/ui";
 import { ReorderList } from "../../components/kit";
+import { type DraftsQuoteView, type OptionPreviewView, refusalReasonWords } from "../../api/quote";
 import { t } from "../../i18n";
 import { formatMinor } from "../../lib/format";
 import { exponentFor, formatAmount, parseAmount } from "../../state/money";
@@ -34,7 +35,6 @@ import {
   overrideOf,
   replaceRow,
   withOverride,
-  effectivePricing,
   GROUP_PRICING_MODE_LABEL,
   GROUP_PRICING_MODES,
   type GroupDraft,
@@ -47,7 +47,6 @@ import {
   OPTION_PRICE_MODES,
   type OptionDraft,
   type OptionPriceMode,
-  optionPrice,
   type OverrideDraft,
   percentFromBps,
   priceFigure,
@@ -67,29 +66,43 @@ export interface OptionGroupEditorProps {
   readonly draft: GroupDraft;
   readonly onChange: (draft: GroupDraft) => void;
   readonly items: readonly EditorItem[];
-  /** Each item's price on the preview menu and channel, minor units; absent = not sold there. */
-  readonly previewPrices: ReadonlyMap<string, number>;
-  /** The currency the preview prices and typed amounts are in. */
+  /** The currency typed amounts are in. */
   readonly currency: string;
+  /**
+   * What the draft comes to on each item it is attached to, priced by POS Cloud through `pos-core`
+   * (`POST /admin/catalog/quote/drafts`); `null` while there is none to show.
+   */
+  readonly preview: DraftsQuoteView | null;
 }
 
-/** The price an option comes to, as the row shows it. */
-function PriceResult(props: { pricing: PricingDraft; itemMinor: number | null; currency: string }) {
-  const price = () => optionPrice(props.pricing, props.itemMinor);
+/** What one option comes to on one item, as POS Cloud priced it, or nothing before it has. */
+function PriceResult(props: { quoted: OptionPreviewView | undefined; itemName: string }) {
+  const money = (value: { currency_code: string; amount_minor: number } | undefined) =>
+    value === undefined ? "—" : formatAmount(value);
   return (
     <span class="text-sm tabular-nums" data-preview="option-price">
-      <Show
-        when={price() !== null}
-        fallback={<span class="text-ink-muted">{t("optionGroups.notSoldOnChannel")}</span>}
-      >
-        <Show
-          when={(price() ?? 0) >= 0}
-          fallback={<span class="text-danger">{t("optionGroups.belowZero")}</span>}
-        >
-          {t("optionGroups.comesTo", {
-            price: formatAmount({ currency_code: props.currency, amount_minor: price() ?? 0 }),
-          })}
-        </Show>
+      <Show when={props.quoted}>
+        {(quoted) => (
+          <Show
+            when={refusalReasonWords(quoted().line.refusal_reason)}
+            fallback={
+              <Show
+                when={quoted().price}
+                fallback={<span class="text-ink-muted">{t("optionGroups.notSoldOnChannel")}</span>}
+              >
+                {(price) =>
+                  t("preview.onItem", {
+                    price: `${price().amount_minor < 0 ? "−" : "+"} ${money({ ...price(), amount_minor: Math.abs(price().amount_minor) })}`,
+                    line: money(quoted().line.unit_price),
+                    item: props.itemName,
+                  })
+                }
+              </Show>
+            }
+          >
+            {(why) => <span class="text-danger">{why()}</span>}
+          </Show>
+        )}
       </Show>
     </span>
   );
@@ -270,7 +283,8 @@ function GroupRuleFields(props: { draft: GroupDraft; set: (patch: Partial<GroupD
 function OptionRow(props: {
   option: OptionDraft;
   name: string;
-  itemMinor: number | null;
+  quoted: OptionPreviewView | undefined;
+  quotedOn: string;
   currency: string;
   update: (patch: Partial<OptionDraft>) => void;
   remove: () => void;
@@ -279,7 +293,7 @@ function OptionRow(props: {
     <div class="flex flex-col gap-2 py-1" data-option-row={props.option.menuItemId}>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="font-medium text-ink">{props.name}</span>
-        <PriceResult pricing={props.option} itemMinor={props.itemMinor} currency={props.currency} />
+        <PriceResult quoted={props.quoted} itemName={props.quotedOn} />
       </div>
       <ModePicker
         label={t("optionGroups.priceMode")}
@@ -319,7 +333,8 @@ function OverrideRow(props: {
   option: OptionDraft;
   over: OverrideDraft;
   name: string;
-  itemMinor: number | null;
+  quoted: OptionPreviewView | undefined;
+  itemName: string;
   currency: string;
   update: (patch: Partial<OverrideDraft>) => void;
 }) {
@@ -327,11 +342,7 @@ function OverrideRow(props: {
     <div class="flex flex-col gap-2 border-t border-line pt-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-sm text-ink">{props.name}</span>
-        <PriceResult
-          pricing={effectivePricing(props.option, props.over)}
-          itemMinor={props.itemMinor}
-          currency={props.currency}
-        />
+        <PriceResult quoted={props.quoted} itemName={props.itemName} />
       </div>
       <ModePicker
         label={t("optionGroups.priceMode")}
@@ -367,7 +378,7 @@ function AssignmentRow(props: {
   assignment: AssignmentDraft;
   draft: GroupDraft;
   nameOf: (id: string) => string;
-  itemMinor: (id: string) => number | null;
+  quotedOption: (itemId: string, optionId: string) => OptionPreviewView | undefined;
   currency: string;
   update: (assignment: AssignmentDraft) => void;
   remove: () => void;
@@ -411,7 +422,8 @@ function AssignmentRow(props: {
                   option={option}
                   over={overrideOf(props.assignment, option.menuItemId)}
                   name={props.nameOf(option.menuItemId)}
-                  itemMinor={props.itemMinor(option.menuItemId)}
+                  quoted={props.quotedOption(props.assignment.menuItemId, option.menuItemId)}
+                  itemName={props.nameOf(props.assignment.menuItemId)}
                   currency={props.currency}
                   update={(patch) => props.update(withOverride(props.assignment, option.menuItemId, patch))}
                 />
@@ -438,7 +450,12 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
     props.items
       .filter((item) => !taken.includes(item.menuItemId))
       .map((item) => ({ value: item.menuItemId, label: item.name, keywords: [...item.keywords] }));
-  const itemMinor = (id: string) => props.previewPrices.get(id) ?? null;
+  // Each option's price is shown on the first item the group is on; each item's own on its row.
+  const quotedOption = (itemId: string, optionId: string) =>
+    props.preview?.items
+      .find((item) => item.menu_item_id === itemId)
+      ?.options.find((option) => option.menu_item_id === optionId);
+  const firstItem = () => props.draft.assignments[0]?.menuItemId ?? "";
   const set = (patch: Partial<GroupDraft>) => props.onChange({ ...props.draft, ...patch });
   const options = () => props.draft.options;
   const assignments = () => props.draft.assignments;
@@ -463,7 +480,8 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
                 <OptionRow
                   option={option()}
                   name={nameOf()(id)}
-                  itemMinor={itemMinor(id)}
+                  quoted={quotedOption(firstItem(), id)}
+                  quotedOn={nameOf()(firstItem())}
                   currency={props.currency}
                   update={(patch) => set({ options: replaceRow(options(), id, patch) })}
                   remove={() => set({ options: options().filter((row) => row.menuItemId !== id) })}
@@ -493,7 +511,7 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
                   assignment={assignment()}
                   draft={props.draft}
                   nameOf={nameOf()}
-                  itemMinor={itemMinor}
+                  quotedOption={quotedOption}
                   currency={props.currency}
                   update={(next) => set({ assignments: replaceRow(assignments(), id, next) })}
                   remove={() => set({ assignments: assignments().filter((row) => row.menuItemId !== id) })}

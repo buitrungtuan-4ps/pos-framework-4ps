@@ -12,7 +12,9 @@ import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 
 import { api } from "../../api/client";
 import { deletePriceRule, listPriceRules, type MenuPriceRule, putPriceRule } from "../../api/price-rules";
-import type { MenuPlacement } from "../../api/schemas";
+import { MOST_DRAFT_ITEMS, type QuoteDraftsRequest, refusalReasonWords } from "../../api/quote";
+import { createDraftQuote } from "../../lib/draft-quote";
+import type { MenuPlacement, Money } from "../../api/schemas";
 import { Banner, Button, Card, MoneyField, SelectField, TextField } from "../../components/ui";
 import { ConfirmDialog, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
@@ -35,7 +37,7 @@ import {
 } from "../../lib/price-rules";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { exponentFor, formatAmount, parseAmount } from "../../state/money";
-import { tenantId } from "../../state/session";
+import { storeId, tenantId } from "../../state/session";
 import { errorMessage } from "./shared";
 
 /** "Dine-in + 15 %, rounded to 1,000 VND", the way the list and the drawer name a rule. */
@@ -59,14 +61,21 @@ export function ruleSentence(rule: RuleDraft, currency: string): string {
 }
 
 /** The preview table: each item's base price and what the channel charges, and why. */
-function Preview(props: { rows: readonly PreviewRow[]; nameOf: (id: string) => string; currency: string }) {
-  const money = (minor: number | null, currency: string | null) =>
-    minor === null ? "—" : formatAmount({ currency_code: currency ?? props.currency, amount_minor: minor });
-  const why: Record<PreviewRow["source"], Parameters<typeof t>[0]> = {
-    derived: "priceRules.source.derived",
-    typed: "priceRules.source.typed",
-    noBase: "priceRules.source.noBase",
-    belowZero: "priceRules.source.belowZero",
+function Preview(props: { rows: readonly PreviewRow[]; nameOf: (id: string) => string }) {
+  const money = (value: Money | null) => (value === null ? "—" : formatAmount(value));
+  const why = (row: PreviewRow): string => {
+    switch (row.source) {
+      case "typed":
+        return t("priceRules.source.typed");
+      case "noBase":
+        return t("priceRules.source.noBase");
+      case "refused":
+        return refusalReasonWords(row.reason) ?? "";
+      case "pending":
+        return "";
+      default:
+        return t("priceRules.source.derived");
+    }
   };
   return (
     <Show when={props.rows.length > 0} fallback={<p class="text-sm text-ink-muted">{t("priceRules.previewEmpty")}</p>}>
@@ -84,9 +93,9 @@ function Preview(props: { rows: readonly PreviewRow[]; nameOf: (id: string) => s
             {(row) => (
               <tr class="border-t border-line" data-preview-row={row.menuItemId}>
                 <td class="py-1">{props.nameOf(row.menuItemId)}</td>
-                <td class="py-1 text-end tabular-nums">{money(row.base, row.currency)}</td>
-                <td class="py-1 text-end tabular-nums font-medium">{money(row.result, row.currency)}</td>
-                <td class="py-1 text-ink-muted">{t(why[row.source])}</td>
+                <td class="py-1 text-end tabular-nums">{money(row.base)}</td>
+                <td class="py-1 text-end tabular-nums font-medium">{money(row.result)}</td>
+                <td class="py-1 text-ink-muted">{why(row)}</td>
               </tr>
             )}
           </For>
@@ -228,11 +237,34 @@ function RuleList(props: {
 function RuleEditor(props: {
   open: { draft: RuleDraft; isNew: boolean };
   channels: readonly string[];
+  menuId: string;
   placements: readonly MenuPlacement[];
   currency: string;
   nameOf: (id: string) => string;
   update: (open: { draft: RuleDraft; isNew: boolean }) => void;
 }) {
+  // Every item's price on the channel with the draft rule saved, priced by POS Cloud through
+  // `pos-core` as the operator types (#1650); the store at the top of the console supplies the tax.
+  const shown = () => props.placements.slice(0, MOST_DRAFT_ITEMS);
+  const quote = createDraftQuote(() =>
+    storeId() === "" || props.menuId === "" || shown().length === 0
+      ? null
+      : {
+          tenant_id: tenantId(),
+          store_id: storeId(),
+          menu_id: props.menuId,
+          sales_channel: props.open.draft.channel as QuoteDraftsRequest["sales_channel"],
+          menu_item_ids: shown().map((placement) => placement.menu_item_id),
+          draft_price_rule: {
+            sales_channel: props.open.draft.channel,
+            rule: { tenant_id: tenantId(), ...bodyFromDraft(props.open.draft) },
+          },
+        },
+  );
+  const note = () =>
+    storeId() === ""
+      ? t("preview.chooseStore")
+      : (quote.error() ?? (quote.pricing() ? t("preview.pricing") : t("priceRules.previewHint")));
   return (
     <div class="flex flex-col gap-4">
       <RuleFields
@@ -243,8 +275,13 @@ function RuleEditor(props: {
         set={(patch) => props.update({ ...props.open, draft: { ...props.open.draft, ...patch } })}
       />
       <p class="text-sm font-medium text-ink">{ruleSentence(props.open.draft, props.currency)}</p>
-      <p class="text-xs text-ink-muted">{t("priceRules.previewHint")}</p>
-      <Preview rows={previewRows(props.placements, props.open.draft)} nameOf={props.nameOf} currency={props.currency} />
+      <p class="whitespace-pre-line text-xs text-ink-muted" data-preview="note">
+        {note()}
+      </p>
+      <Show when={props.placements.length > MOST_DRAFT_ITEMS}>
+        <p class="text-xs text-ink-muted">{t("preview.firstItems", { count: MOST_DRAFT_ITEMS })}</p>
+      </Show>
+      <Preview rows={previewRows(shown(), props.open.draft, quote.view())} nameOf={props.nameOf} />
     </div>
   );
 }
@@ -409,6 +446,7 @@ export function PriceRules() {
             <RuleEditor
               open={open()}
               channels={open().isNew ? free() : [open().draft.channel]}
+              menuId={menuId()}
               placements={placements()}
               currency={currency()}
               nameOf={nameOf}
