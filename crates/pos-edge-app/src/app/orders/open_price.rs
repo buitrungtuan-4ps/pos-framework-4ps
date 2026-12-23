@@ -10,34 +10,53 @@
 //! decision 4): the device's unit price less its modifiers', which must lie within the item's
 //! bounds with `sales.line.add` alone. Any other price is a price override (ADR-0219).
 
-use pos_core::menu::{RequestedLine, reprice_line};
+use pos_core::menu::{RequestedChoice, RequestedLine, price_choices, reprice_line};
+use pos_proto::menu::ModifierChoice;
+use pos_proto::money::Money;
 
 use crate::app::{AppError, EdgeSession, LineDraft};
 
 /// `draft` priced by the edge from the session's book: the unit price, the line total, the item's
-/// name, its tax class and the rate for that class on the session's channel. An open-price item's
-/// typed price is the device's unit price less its modifiers', and must lie within the item's
-/// bounds.
+/// name, its tax class and the rate for that class on the session's channel, with `choices`, the
+/// options asked for as a tree, as the line records them (ADR-0291 decision 10). An open-price
+/// item's typed price is the device's unit price less its modifiers', and must lie within the
+/// item's bounds.
 ///
 /// # Errors
 ///
 /// [`AppError::Domain`] with `PRICE_OUT_OF_RANGE` for a typed price outside the bounds, or with
-/// `TAX_RATE_NOT_CONFIGURED`, and [`AppError::ItemNotSellable`] for an item or modifier the book
-/// cannot price: the repricing's own refusals.
+/// `TAX_RATE_NOT_CONFIGURED`, [`AppError::ItemNotSellable`] for an item or modifier the book
+/// cannot price, and [`AppError::ModifierSelectionInvalid`] for choices that break a group's rule
+/// or that a store with no menu cannot price: the repricing's own refusals.
 pub(in crate::app) fn priced_table_line(
     session: &EdgeSession,
     mut draft: LineDraft,
-) -> Result<LineDraft, AppError> {
+    choices: &[RequestedChoice],
+) -> Result<(LineDraft, Vec<ModifierChoice>), AppError> {
     // A store that has synced no menu has nothing to price from, and its till shows nothing to sell
-    // (it reads the same menu). The line is recorded as sent, as before ADR-0290 (decision 6).
+    // (it reads the same menu). The line is recorded as sent, as before ADR-0290 (decision 6); but
+    // choices name groups, which only a menu holds.
     if session.menu.is_empty() {
-        return Ok(draft);
+        if !choices.is_empty() {
+            return Err(AppError::ModifierSelectionInvalid);
+        }
+        return Ok((draft, Vec::new()));
     }
     let open = session
         .menu
         .get(draft.menu_item_id)
         .is_some_and(|entry| entry.codes.open_price.is_some());
-    let typed_unit_price = if open {
+    let typed_unit_price = if open && !choices.is_empty() {
+        let zero = Money::zero(draft.unit_price.currency_code);
+        let options = price_choices(&session.menu, draft.menu_item_id, choices, zero)
+            .map_err(AppError::from_reprice)?;
+        Some(
+            draft
+                .unit_price
+                .checked_sub(options.total)
+                .map_err(|error| AppError::Domain(error.into()))?,
+        )
+    } else if open {
         let mut typed = draft.unit_price;
         for modifier in draft
             .modifier_menu_item_ids
@@ -59,6 +78,7 @@ pub(in crate::app) fn priced_table_line(
         quoted_unit_price: None,
         typed_unit_price,
         weight_source: None,
+        modifier_choices: choices.to_vec(),
     };
     let priced = reprice_line(
         &session.menu,
@@ -72,5 +92,6 @@ pub(in crate::app) fn priced_table_line(
     draft.line_total = priced.line_total;
     draft.tax_class_id = priced.tax_class_id;
     draft.tax_rate = priced.tax_rate;
-    Ok(draft)
+    draft.modifier_menu_item_ids = priced.modifier_menu_item_ids;
+    Ok((draft, priced.modifier_choices))
 }

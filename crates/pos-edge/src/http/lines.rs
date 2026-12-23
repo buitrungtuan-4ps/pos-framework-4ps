@@ -25,6 +25,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
+use pos_core::menu::RequestedChoice;
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{
@@ -70,6 +71,48 @@ pub(crate) struct LineRequest {
     /// The guest's note for the kitchen: at most 200 characters, one line (ADR-0157).
     #[serde(default)]
     note: Option<String>,
+    /// The options chosen as a tree, each under the item or the option it is chosen for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Optional: a device that sends none, or does not know the field, adds a line
+    /// from `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may
+    /// be left empty, or must list the same items.
+    #[serde(default)]
+    modifier_choices: Vec<ChoiceRequest>,
+}
+
+/// One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from
+/// its own menu.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct ChoiceRequest {
+    /// The option's item.
+    menu_item_id: MenuItemId,
+    /// How many, per one of what it is chosen for; 1 when absent.
+    #[serde(default = "one")]
+    quantity: u16,
+    /// The index, in the same list, of the earlier choice it is chosen for; absent for the line's
+    /// own item.
+    #[serde(default)]
+    parent_index: Option<u16>,
+}
+
+const fn one() -> u16 {
+    1
+}
+
+impl From<ChoiceRequest> for RequestedChoice {
+    fn from(request: ChoiceRequest) -> Self {
+        Self {
+            menu_item_id: request.menu_item_id,
+            quantity: request.quantity,
+            parent_index: request.parent_index,
+        }
+    }
+}
+
+/// A request's choices, as the edge takes them.
+pub(crate) fn requested_choices(choices: &[ChoiceRequest]) -> Vec<RequestedChoice> {
+    choices.iter().copied().map(RequestedChoice::from).collect()
 }
 
 impl From<LineRequest> for LineDraft {
@@ -146,7 +189,7 @@ impl From<LineView> for LineResponse {
         content = LineRequest, description = "The line as the till captured it from the menu it holds: `menu_item_id`, \
                        `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, \
                        `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, \
-                       `modifier_menu_item_ids` and `note`. The edge prices the line from its own \
+                       `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own \
                        menu and tax table (ADR-0290): the amounts, name and rate sent are not \
                        trusted, except an open-price item's typed `unit_price` within its bounds",
         content_type = "application/json",
@@ -184,8 +227,9 @@ where
         Ok(note) => note,
         Err(refused) => return bad_request(refused.message()),
     };
+    let choices = requested_choices(&request.modifier_choices);
     respond(
-        edge.add_noted_line(actor, table_id, request.into(), note)
+        edge.add_chosen_line(actor, table_id, request.into(), &choices, note)
             .await,
     )
 }
@@ -632,4 +676,41 @@ where
         return bad_request("an order line id is a ULID");
     };
     respond(edge.remove_line(actor, order_line_id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LineRequest, requested_choices};
+
+    const LINE: &str = r#"{
+        "menu_item_id": "01JQ0000000000000000000011",
+        "display_name": "Set lunch",
+        "quantity": {"milli": 1000},
+        "unit_price": {"currency_code": "VND", "amount_minor": 200000},
+        "line_total": {"currency_code": "VND", "amount_minor": 200000},
+        "tax_class_id": "01JQ0000000000000000000012",
+        "tax_rate": {"numerator": 800, "denominator": 10000}
+    }"#;
+
+    /// An older till sends no choices, and its line reads as it always did (ADR-0291 decision 10).
+    #[test]
+    fn a_line_without_choices_still_reads_and_one_with_them_defaults_each_quantity_to_one() {
+        let older: LineRequest = serde_json::from_str(LINE).expect("an older till's line reads");
+        assert!(older.modifier_choices.is_empty());
+
+        let mut newer: serde_json::Value = serde_json::from_str(LINE).expect("json");
+        newer["modifier_choices"] = serde_json::json!([
+            {"menu_item_id": "01JQ0000000000000000000013"},
+            {"menu_item_id": "01JQ0000000000000000000014", "quantity": 2, "parent_index": 0},
+        ]);
+        let newer: LineRequest = serde_json::from_value(newer).expect("a newer till's line reads");
+        let choices = requested_choices(&newer.modifier_choices);
+        assert_eq!(
+            choices
+                .iter()
+                .map(|choice| (choice.quantity, choice.parent_index))
+                .collect::<Vec<_>>(),
+            [(1, None), (2, Some(0))]
+        );
+    }
 }

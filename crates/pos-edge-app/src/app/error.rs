@@ -362,6 +362,8 @@ impl AppError {
             }),
             RepriceError::Money(error) => Self::Domain(DomainError::Money(error)),
             RepriceError::Weighing(error) => Self::Weighing(error),
+            // Options as a tree that cannot stand or break a group's rule (ADR-0291 decision 11).
+            RepriceError::Choices(_) => Self::ModifierSelectionInvalid,
             RepriceError::OpenPriceOutOfRange { maximum_minor } => {
                 Self::Domain(DomainError::PriceOutOfRange {
                     ceiling_minor: maximum_minor,

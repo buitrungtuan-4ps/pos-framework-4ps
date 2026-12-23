@@ -680,6 +680,7 @@ pub fn sample_bill(
                     quoted_unit_price: None,
                     typed_unit_price: None,
                     weight_source: None,
+                    modifier_choices: Vec::new(),
                 },
             )
         })
