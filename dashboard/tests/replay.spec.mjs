@@ -250,6 +250,14 @@ const AFTER_STEP = {
     if (index === 1) {
       // The new release's first field is its name.
       await page.getByRole("textbox", { name: /^(Tên|Name)\b/ }).first().fill("Thực đơn mới (replay)");
+    } else if (index === 4) {
+      // The menu step took the picker's first row, and which menu that is depends on what other
+      // tests have created: the quote replay's own menu carries option links that this store's
+      // release cannot take, and the publish gate (#1628) rightly refuses it. The flow publishes
+      // the seeded menu, so choose that one by name; the tap count is the same.
+      await page.locator('[data-step="setMenuId"]').first().click();
+      await page.locator('[role="listbox"] [role="option"]', { hasText: fixtures.menu.name }).first().click();
+      await page.locator('[role="listbox"]').waitFor({ state: "hidden" });
     }
   },
   "Provision a new store and get its installer": async (page, index) => {
