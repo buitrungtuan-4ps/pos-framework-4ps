@@ -47,6 +47,9 @@ pub struct SecondLanguage {
 pub(super) struct SecondNames {
     pub(super) item: Option<DisplayName>,
     pub(super) modifiers: Vec<Option<DisplayName>>,
+    /// The second language's name of each option in the line's tree, index-aligned with its
+    /// `modifier_choices` (ADR-0291 decision 10).
+    pub(super) choices: Vec<Option<DisplayName>>,
 }
 
 impl SecondLanguage {
@@ -103,6 +106,20 @@ impl SecondLanguage {
                         unless_shown(
                             name_in(row.modifier_menu_item_ids.get(index).copied(), modifier),
                             shown.modifier_display_names.get(index),
+                        )
+                    })
+                    .collect(),
+                choices: row
+                    .modifier_choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, choice)| {
+                        unless_shown(
+                            name_in(Some(choice.menu_item_id), &choice.display_name),
+                            shown
+                                .modifier_choices
+                                .get(index)
+                                .map(|shown| &shown.display_name),
                         )
                     })
                     .collect(),
