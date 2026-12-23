@@ -26,8 +26,6 @@
 //! fixture that took one would stop proving that the published-config path works, which is the whole
 //! value of running the example.
 
-use std::collections::BTreeMap;
-
 use pos_core::permission::Permission;
 use pos_proto::SalesChannel;
 use pos_proto::ids::{
@@ -492,22 +490,18 @@ fn demo_catalog(salad: i64) -> MenuCatalog {
         // One required group and one optional, because the pair is what makes the rule visible: a
         // pizza cannot be sold without a size, and can be sold without cheese. A demo with only the
         // optional one would ship a picker no contributor and no browser gate ever had to satisfy.
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(700),
-            display_name: DisplayName::new("Size"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 1,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(201), menu_item(202)],
-        })
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(701),
-            display_name: DisplayName::new("Extras"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 0,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(210)],
-        })
+        .with_modifier_group(MenuModifierGroup::new(
+            group(700),
+            DisplayName::new("Size"),
+            (1, 1),
+            vec![menu_item(201), menu_item(202)],
+        ))
+        .with_modifier_group(MenuModifierGroup::new(
+            group(701),
+            DisplayName::new("Extras"),
+            (0, 1),
+            vec![menu_item(210)],
+        ))
         // Out of sequence on purpose, and with a gap between the positions: the compiler emits these
         // sorted and the till must render them in the order given, so a fixture authored in service
         // order would let a till that re-sorted — or one that ignored `sort` entirely — pass.

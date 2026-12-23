@@ -20,6 +20,12 @@ use pos_ports::PortError;
 
 use crate::store::{RowUpdate, pool_unavailable, unavailable, window_total};
 
+mod option_groups;
+use option_groups::replace_group_links;
+pub use option_groups::{
+    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite,
+};
+
 mod display;
 
 /// An item as listed — the product master.
@@ -139,6 +145,14 @@ pub struct CatalogModifierGroupRow {
     pub attached_item_ids_json: String,
     /// `active` or `archived`.
     pub status: String,
+    /// The group's pricing mode, a `GROUP_PRICING_MODE_*` token (ADR-0291).
+    pub pricing_mode: String,
+    /// Each choice is 1/N of one item.
+    pub split: bool,
+    /// Printed for the kitchen only.
+    pub kitchen_only: bool,
+    /// The per-locale names, as the JSON text stored in the `jsonb` column.
+    pub name_translations_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -1088,42 +1102,50 @@ impl PostgresCatalog {
 
     // --- modifier groups (tenant-scoped) ---
 
-    /// Inserts a modifier group. `member_item_ids_json` / `attached_item_ids_json` are JSON arrays of
-    /// ULID strings, cast into `jsonb` columns.
+    /// Inserts a modifier group with its options and assignments, in one transaction.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the insert fails.
     pub async fn insert_modifier_group(
         &self,
-        modifier_group_id: &str,
-        tenant_id: &str,
-        name: &str,
-        min_select: i32,
-        max_select: i32,
-        member_item_ids_json: &str,
-        attached_item_ids_json: &str,
+        write: CatalogModifierGroupWrite<'_>,
     ) -> Result<String, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let row = connection
+        let group = write.group;
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let row = transaction
             .query_one(
                 "INSERT INTO catalog_modifier_groups \
                  (modifier_group_id, tenant_id, name, min_select, max_select, member_item_ids, \
-                  attached_item_ids) \
-                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb) \
+                  attached_item_ids, pricing_mode, split, kitchen_only, name_translations) \
+                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, $8, $9, $10, \
+                         $11::text::jsonb) \
                  RETURNING xmin::text",
                 &[
-                    &modifier_group_id,
-                    &tenant_id,
-                    &name,
-                    &min_select,
-                    &max_select,
-                    &member_item_ids_json,
-                    &attached_item_ids_json,
+                    &group.modifier_group_id,
+                    &group.tenant_id,
+                    &group.name,
+                    &group.min_select,
+                    &group.max_select,
+                    &group.member_item_ids_json,
+                    &group.attached_item_ids_json,
+                    &group.pricing_mode,
+                    &group.split,
+                    &group.kitchen_only,
+                    &group.name_translations_json,
                 ],
             )
             .await
             .map_err(unavailable)?;
+        replace_group_links(
+            &transaction,
+            &group.tenant_id,
+            &group.modifier_group_id,
+            &write,
+        )
+        .await?;
+        transaction.commit().await.map_err(unavailable)?;
         Ok(row.get(0))
     }
 
@@ -1239,7 +1261,8 @@ impl PostgresCatalog {
         let rows = connection
             .query(
                 "SELECT modifier_group_id, tenant_id, name, min_select, max_select, \
-                 member_item_ids::text, attached_item_ids::text, status, xmin::text \
+                 member_item_ids::text, attached_item_ids::text, status, xmin::text, \
+                 pricing_mode, split, kitchen_only, name_translations::text \
                  FROM catalog_modifier_groups WHERE tenant_id = $1 ORDER BY created_at DESC",
                 &[&tenant_id],
             )
@@ -1257,62 +1280,69 @@ impl PostgresCatalog {
                 attached_item_ids_json: row.get(6),
                 status: row.get(7),
                 version: row.get(8),
+                pricing_mode: row.get(9),
+                split: row.get(10),
+                kitchen_only: row.get(11),
+                name_translations_json: row.get(12),
             })
             .collect())
     }
 
-    /// Renames a modifier group, sets its selection rule, members, attachments and status. Returns
-    /// whether a row changed.
+    /// Sets every authored column of a modifier group and replaces its options and assignments,
+    /// in one transaction. Applies only at `expected`.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "an update sets each authored column explicitly; a params struct would only move \
-                  the list into the seam that calls this"
-    )]
     pub async fn set_modifier_group(
         &self,
-        tenant_id: &str,
-        modifier_group_id: &str,
-        name: &str,
-        min_select: i32,
-        max_select: i32,
-        member_item_ids_json: &str,
-        attached_item_ids_json: &str,
-        status: &str,
+        write: CatalogModifierGroupWrite<'_>,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let updated = connection
+        let group = write.group;
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let updated = transaction
             .query_opt(
                 "UPDATE catalog_modifier_groups SET name = $3, min_select = $4, max_select = $5, \
                  member_item_ids = $6::text::jsonb, attached_item_ids = $7::text::jsonb, \
-                 status = $8, updated_at = now() \
+                 status = $8, pricing_mode = $9, split = $10, kitchen_only = $11, \
+                 name_translations = $12::text::jsonb, updated_at = now() \
                  WHERE tenant_id = $1 AND modifier_group_id = $2 \
-                 AND xmin::text = $9 RETURNING xmin::text",
+                 AND xmin::text = $13 RETURNING xmin::text",
                 &[
-                    &tenant_id,
-                    &modifier_group_id,
-                    &name,
-                    &min_select,
-                    &max_select,
-                    &member_item_ids_json,
-                    &attached_item_ids_json,
-                    &status,
+                    &group.tenant_id,
+                    &group.modifier_group_id,
+                    &group.name,
+                    &group.min_select,
+                    &group.max_select,
+                    &group.member_item_ids_json,
+                    &group.attached_item_ids_json,
+                    &group.status,
+                    &group.pricing_mode,
+                    &group.split,
+                    &group.kitchen_only,
+                    &group.name_translations_json,
                     &expected,
                 ],
             )
             .await
             .map_err(unavailable)?;
         if let Some(row) = updated {
+            replace_group_links(
+                &transaction,
+                &group.tenant_id,
+                &group.modifier_group_id,
+                &write,
+            )
+            .await?;
+            transaction.commit().await.map_err(unavailable)?;
             return Ok(RowUpdate::Updated(row.get(0)));
         }
-        let present = connection
+        let present = transaction
             .query_opt(
                 "SELECT 1 FROM catalog_modifier_groups WHERE tenant_id = $1 AND modifier_group_id = $2",
-                &[&tenant_id, &modifier_group_id],
+                &[&group.tenant_id, &group.modifier_group_id],
             )
             .await
             .map_err(unavailable)?;

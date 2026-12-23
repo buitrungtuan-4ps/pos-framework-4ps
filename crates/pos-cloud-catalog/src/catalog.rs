@@ -32,6 +32,7 @@ use pos_proto::ids::{
     CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, TaxClassId, TenantId,
 };
 use pos_proto::item_codes::ItemCodes;
+use pos_proto::menu::GroupPricingMode;
 use pos_proto::money::Money;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -345,6 +346,9 @@ pub use pos_proto::ids::ModifierGroupId;
 
 mod display;
 pub use display::{DisplayCategory, DisplaySubcategory};
+mod options;
+pub use options::{GroupAssignment, GroupOption, OptionOverride};
+pub mod option_rules;
 
 /// A modifier group — a set of modifier choices with a min/max selection rule, attached to items
 /// (ADR-0066 entities 4 and 5).
@@ -378,6 +382,21 @@ pub struct ModifierGroup {
     pub attached_item_ids: Vec<MenuItemId>,
     /// Active or archived.
     pub status: EntityStatus,
+    /// How the group's choices add up to the line's price (ADR-0291 decision 7).
+    pub pricing_mode: Open<GroupPricingMode>,
+    /// Each choice is 1/N of one item: half-and-half (ADR-0291 decision 7).
+    pub split: bool,
+    /// Preset notes: printed for the kitchen, not for the guest (ADR-0291 decision 8).
+    pub kitchen_only: bool,
+    /// The group's name per locale, as an item carries its own.
+    pub name_translations: BTreeMap<String, String>,
+    /// The options with what belongs to each link (ADR-0291 decision 2), in authored order. Empty
+    /// for a group authored before them, which [`ModifierGroup::effective_options`] reads from
+    /// [`member_item_ids`](Self::member_item_ids).
+    pub options: Vec<GroupOption>,
+    /// The items the group is attached to, with each item's overrides (ADR-0291 decision 4). Empty
+    /// for a group authored before them, read from [`attached_item_ids`](Self::attached_item_ids).
+    pub assignments: Vec<GroupAssignment>,
 }
 
 /// A course — the **service** taxonomy, when a dish goes out

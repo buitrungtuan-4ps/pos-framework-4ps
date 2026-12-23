@@ -3,7 +3,12 @@
 
 //! The `CatalogStore` impl for the `store-postgres` catalog tables.
 
-use store_postgres::{ItemOrder, PostgresCatalog};
+use std::collections::BTreeMap;
+
+use store_postgres::{
+    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite, ItemOrder,
+    PostgresCatalog,
+};
 
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{MenuItemId, TenantId};
@@ -23,7 +28,7 @@ use super::{
     catalog_display_subcategory_record, catalog_item_record, catalog_layout_button_record,
     catalog_menu_record, catalog_menu_section_record, catalog_modifier_group_record,
     catalog_placement_record, catalog_subcategory_record, catalog_tax_class_record,
-    item_id_list_json,
+    group_link_rows, modifier_group_row,
 };
 
 impl CatalogStore for PostgresCatalog {
@@ -423,15 +428,13 @@ impl CatalogStore for PostgresCatalog {
         &self,
         group: &ModifierGroup,
     ) -> Result<Version, CatalogStoreError> {
-        self.insert_modifier_group(
-            &group.modifier_group_id.to_string(),
-            &group.tenant_id.to_string(),
-            &group.name,
-            i32::from(group.min_select),
-            i32::from(group.max_select),
-            &item_id_list_json(&group.member_item_ids)?,
-            &item_id_list_json(&group.attached_item_ids)?,
-        )
+        let row = modifier_group_row(group)?;
+        let (options, assignments) = group_link_rows(group)?;
+        self.insert_modifier_group(CatalogModifierGroupWrite {
+            group: &row,
+            options: &options,
+            assignments: &assignments,
+        })
         .await
         .map(Version::new)
         .map_err(|error| CatalogStoreError::new(error.to_string()))
@@ -441,12 +444,40 @@ impl CatalogStore for PostgresCatalog {
         &self,
         tenant_id: TenantId,
     ) -> Result<Vec<Versioned<ModifierGroup>>, CatalogStoreError> {
+        let tenant = tenant_id.to_string();
         let rows = self
-            .fetch_modifier_groups(&tenant_id.to_string())
+            .fetch_modifier_groups(&tenant)
             .await
             .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        let (options, assignments) = self
+            .fetch_modifier_group_links(&tenant)
+            .await
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        let mut options_by_group: BTreeMap<String, Vec<CatalogGroupOptionRow>> = BTreeMap::new();
+        for option in options {
+            options_by_group
+                .entry(option.modifier_group_id.clone())
+                .or_default()
+                .push(option);
+        }
+        let mut assignments_by_group: BTreeMap<String, Vec<CatalogGroupAssignmentRow>> =
+            BTreeMap::new();
+        for assignment in assignments {
+            assignments_by_group
+                .entry(assignment.modifier_group_id.clone())
+                .or_default()
+                .push(assignment);
+        }
         rows.into_iter()
-            .map(catalog_modifier_group_record)
+            .map(|row| {
+                let options = options_by_group
+                    .remove(&row.modifier_group_id)
+                    .unwrap_or_default();
+                let assignments = assignments_by_group
+                    .remove(&row.modifier_group_id)
+                    .unwrap_or_default();
+                catalog_modifier_group_record(row, &options, &assignments)
+            })
             .collect()
     }
 
@@ -455,15 +486,14 @@ impl CatalogStore for PostgresCatalog {
         group: &ModifierGroup,
         expected: &Version,
     ) -> Result<UpdateOutcome, CatalogStoreError> {
+        let row = modifier_group_row(group)?;
+        let (options, assignments) = group_link_rows(group)?;
         self.set_modifier_group(
-            &group.tenant_id.to_string(),
-            &group.modifier_group_id.to_string(),
-            &group.name,
-            i32::from(group.min_select),
-            i32::from(group.max_select),
-            &item_id_list_json(&group.member_item_ids)?,
-            &item_id_list_json(&group.attached_item_ids)?,
-            group.status.as_str(),
+            CatalogModifierGroupWrite {
+                group: &row,
+                options: &options,
+                assignments: &assignments,
+            },
             expected.as_str(),
         )
         .await

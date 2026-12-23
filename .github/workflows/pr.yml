@@ -603,6 +603,14 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # The two transports are measured on two runners at once (ADR-0281 decision 6 asks both to
+    # hold): each was about 100 s of a 200 s gate run one after the other, on the pull request's
+    # critical path. A runner measures one transport alone, so neither run shares a CPU with the
+    # other; the budget, the throttle and the sample counts are unchanged.
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [http, https]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/rust-setup
@@ -644,12 +652,13 @@ jobs:
         working-directory: ui
         env:
           POS_EDGE_BIN: ${{ github.workspace }}/target/release/minimal-edge
+          POS_PERF_TRANSPORT: ${{ matrix.transport }}
         run: node perf/gate.mjs
       - name: keep the figures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: perf-gate
+          name: perf-gate-${{ matrix.transport }}
           path: ui/test-results/perf-gate-*.json
           retention-days: 30
 
