@@ -29,6 +29,8 @@ mod archives;
 mod audit;
 #[path = "cloud/capabilities.rs"]
 mod capabilities;
+#[path = "cloud/catalog_availability.rs"]
+mod catalog_availability;
 #[path = "cloud/catalog_item_codes.rs"]
 mod catalog_item_codes;
 #[path = "cloud/catalog_items.rs"]

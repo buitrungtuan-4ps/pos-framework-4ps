@@ -41,7 +41,7 @@ pub(super) fn catalog_publish_app(
 }
 
 /// [`catalog_publish_app`], where the stores have reported the releases in `releases`.
-fn catalog_publish_app_releasing(
+pub(super) fn catalog_publish_app_releasing(
     admin: FakeAdmin,
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
