@@ -5,7 +5,12 @@
 
 use serde::Deserialize;
 
-use crate::catalog::ChannelPrice;
+use std::collections::BTreeMap;
+
+use pos_proto::menu::GroupPricingMode;
+use pos_proto::wire_enum::Open;
+
+use crate::catalog::{ChannelPrice, GroupAssignment, GroupOption};
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub(super) struct CreateItemRequest {
@@ -14,7 +19,7 @@ pub(super) struct CreateItemRequest {
     /// Per-locale names keyed by locale code (ADR-0074). Optional and additive; `name` is the
     /// always-present fallback.
     #[serde(default)]
-    pub(super) name_translations: std::collections::BTreeMap<String, String>,
+    pub(super) name_translations: BTreeMap<String, String>,
     pub(super) tax_class_id: String,
     #[serde(default)]
     pub(super) item_category_id: Option<String>,
@@ -40,7 +45,7 @@ pub(super) struct UpdateItemRequest {
     /// Per-locale names keyed by locale code (ADR-0074). Optional and additive; `name` is the
     /// always-present fallback.
     #[serde(default)]
-    pub(super) name_translations: std::collections::BTreeMap<String, String>,
+    pub(super) name_translations: BTreeMap<String, String>,
     pub(super) tax_class_id: String,
     #[serde(default)]
     pub(super) item_category_id: Option<String>,
@@ -64,9 +69,7 @@ pub(super) struct UpdateItemRequest {
 /// so a blank row a form left behind never becomes a `""` translation the edge would show in place of
 /// the default name (ADR-0074).
 #[must_use]
-pub fn clean_name_translations(
-    raw: std::collections::BTreeMap<String, String>,
-) -> std::collections::BTreeMap<String, String> {
+pub fn clean_name_translations(raw: BTreeMap<String, String>) -> BTreeMap<String, String> {
     raw.into_iter()
         .filter_map(|(locale, name)| {
             let locale = locale.trim().to_owned();
@@ -217,6 +220,30 @@ pub(super) struct CreateModifierGroupRequest {
     pub(super) member_item_ids: Vec<String>,
     #[serde(default)]
     pub(super) attached_item_ids: Vec<String>,
+    /// How the group's choices add up (ADR-0291); absent keeps what the group had.
+    #[serde(default)]
+    #[schema(nullable = false, value_type = Option<String>)]
+    pub(super) pricing_mode: Option<Open<GroupPricingMode>>,
+    /// Each choice is 1/N of one item (half-and-half).
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) split: Option<bool>,
+    /// Preset notes, printed for the kitchen only.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) kitchen_only: Option<bool>,
+    /// The group's name per locale.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) name_translations: Option<BTreeMap<String, String>>,
+    /// The options, replacing `member_item_ids` when present.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) options: Option<Vec<GroupOption>>,
+    /// The item attachments with their overrides, replacing `attached_item_ids` when present.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) assignments: Option<Vec<GroupAssignment>>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -231,6 +258,30 @@ pub(super) struct UpdateModifierGroupRequest {
     pub(super) member_item_ids: Vec<String>,
     #[serde(default)]
     pub(super) attached_item_ids: Vec<String>,
+    /// How the group's choices add up (ADR-0291); absent keeps what the group had.
+    #[serde(default)]
+    #[schema(nullable = false, value_type = Option<String>)]
+    pub(super) pricing_mode: Option<Open<GroupPricingMode>>,
+    /// Each choice is 1/N of one item (half-and-half).
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) split: Option<bool>,
+    /// Preset notes, printed for the kitchen only.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) kitchen_only: Option<bool>,
+    /// The group's name per locale.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) name_translations: Option<BTreeMap<String, String>>,
+    /// The options, replacing `member_item_ids` when present.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) options: Option<Vec<GroupOption>>,
+    /// The item attachments with their overrides, replacing `attached_item_ids` when present.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) assignments: Option<Vec<GroupAssignment>>,
     pub(super) status: String,
 }
 
@@ -301,4 +352,32 @@ pub(super) struct SetPlacementRequest {
     pub(super) menu_section_id: Option<String>,
     pub(super) prices: Vec<ChannelPrice>,
     pub(super) available: bool,
+}
+
+/// The ADR-0291 fields of a create or an update, as one value.
+macro_rules! link_fields_of {
+    ($request:expr) => {
+        super::modifier_group_fields::LinkFields {
+            pricing_mode: $request.pricing_mode,
+            split: $request.split,
+            kitchen_only: $request.kitchen_only,
+            name_translations: $request.name_translations,
+            options: $request.options,
+            assignments: $request.assignments,
+        }
+    };
+}
+
+impl CreateModifierGroupRequest {
+    /// Its ADR-0291 fields.
+    pub(super) fn link_fields(self) -> super::modifier_group_fields::LinkFields {
+        link_fields_of!(self)
+    }
+}
+
+impl UpdateModifierGroupRequest {
+    /// Its ADR-0291 fields.
+    pub(super) fn link_fields(self) -> super::modifier_group_fields::LinkFields {
+        link_fields_of!(self)
+    }
 }

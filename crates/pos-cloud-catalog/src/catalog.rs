@@ -348,6 +348,7 @@ mod display;
 pub use display::{DisplayCategory, DisplaySubcategory};
 mod options;
 pub use options::{GroupAssignment, GroupOption, OptionOverride};
+pub mod option_rules;
 
 /// A modifier group — a set of modifier choices with a min/max selection rule, attached to items
 /// (ADR-0066 entities 4 and 5).
