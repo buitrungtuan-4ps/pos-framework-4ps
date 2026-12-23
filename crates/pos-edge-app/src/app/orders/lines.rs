@@ -36,38 +36,17 @@ impl<S: EventStore> Edge<S> {
     /// where two is the maximum), and a **modifier that belongs to no attached group** — a device
     /// sending an arbitrary item id as a modifier, which would otherwise be charged for and made.
     ///
-    /// A store that has published no groups reaches the empty loop and the empty difference, so
-    /// every line on it costs one lookup that finds nothing. That is the common case today and it
-    /// stays free.
+    /// The rule itself is `pos_core::menu::check_modifier_selection`, which the inbound path
+    /// (QR, marketplace, partner API) runs too.
     fn check_modifiers(menu: &MenuCatalog, draft: &LineDraft) -> Result<(), AppError> {
-        let groups = menu.groups_for(draft.menu_item_id);
-        // **An item that attaches no group is unconfigured, not empty-handed.** `add_line` has
-        // accepted `modifier_menu_item_ids` since long before groups existed, and every store is
-        // publishing none today — so enforcing "a modifier must be offered by a group" here would
-        // refuse lines that work now, on every store, until the console got round to attaching one.
-        // The edge checks what has been published and nothing else; the pos-edge suite caught this
-        // by failing `a_fired_line_consumes_its_modifier_recipe_as_well_as_the_base`, which prices
-        // a modifier on a catalogue with no groups in it at all.
-        if groups.is_empty() {
-            return Ok(());
-        }
-        for group in &groups {
-            if !group.satisfied_by(&draft.modifier_menu_item_ids) {
-                return Err(AppError::ModifierSelectionInvalid);
-            }
-        }
-        // Once an item *does* attach groups, every modifier on it must come from one of them.
-        // Without this a line could name any item id at all — a device's typo, or worse — and the
-        // kitchen would be told to add it and the guest charged for it.
-        let offered = |chosen: &MenuItemId| {
-            groups
-                .iter()
-                .any(|group| group.member_menu_item_ids.contains(chosen))
-        };
-        if !draft.modifier_menu_item_ids.iter().all(offered) {
-            return Err(AppError::ModifierSelectionInvalid);
-        }
-        Ok(())
+        // An item that attaches no group is left alone there, which is what keeps a store that
+        // publishes no groups working as it did.
+        pos_core::menu::check_modifier_selection(
+            menu,
+            draft.menu_item_id,
+            &draft.modifier_menu_item_ids,
+        )
+        .map_err(|_refused| AppError::ModifierSelectionInvalid)
     }
 
     /// The names `menu` gives a line's modifiers, index-aligned with `ids`

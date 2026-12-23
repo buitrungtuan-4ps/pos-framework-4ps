@@ -33,7 +33,38 @@ use crate::item_codes::ItemCodes;
 use crate::money::Money;
 use crate::text::DisplayName;
 use crate::ulid::Ulid;
+use crate::wire_enum;
 use crate::wire_enum::Open;
+
+wire_enum! {
+    /// How an option in a group is priced
+    /// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 3). `Unspecified` reads as [`Inherit`](Self::Inherit), or as [`Free`](Self::Free)
+    /// under a combo.
+    OptionPriceMode, prefix = "OPTION_PRICE_MODE";
+    /// The option's master item's price on the channel.
+    Inherit = "INHERIT",
+    /// Its own amount.
+    Fixed = "FIXED",
+    /// The master item's price plus an amount, which may be negative.
+    ItemPlusAmount = "ITEM_PLUS_AMOUNT",
+    /// The master item's price plus a share of it, in basis points.
+    ItemPlusPercent = "ITEM_PLUS_PERCENT",
+    /// Nothing.
+    Free = "FREE",
+}
+
+wire_enum! {
+    /// How a group's choices add up to the line's price (ADR-0291 decision 7). `Unspecified` reads
+    /// as [`Sum`](Self::Sum).
+    GroupPricingMode, prefix = "GROUP_PRICING_MODE";
+    /// Every choice's price, added.
+    Sum = "SUM",
+    /// The dearest choice's price: a half-and-half pizza at its dearer half.
+    Max = "MAX",
+    /// The mean of the choices' prices, rounded up to the minor unit.
+    AverageRoundUp = "AVERAGE_ROUND_UP",
+}
 
 /// One sellable item in the store's catalog: what it is called, what it costs, and how it is taxed.
 ///

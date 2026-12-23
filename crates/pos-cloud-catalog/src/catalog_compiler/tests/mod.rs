@@ -352,16 +352,15 @@ fn group(
     members: &[u128],
     attached: &[u128],
 ) -> ModifierGroup {
-    ModifierGroup {
-        modifier_group_id: modifier_group_id(id),
-        tenant_id: tenant(),
-        name: name.to_owned(),
-        min_select,
-        max_select,
-        member_item_ids: members.iter().copied().map(item_id).collect(),
-        attached_item_ids: attached.iter().copied().map(item_id).collect(),
-        status: EntityStatus::Active,
-    }
+    ModifierGroup::legacy(
+        modifier_group_id(id),
+        tenant(),
+        name.to_owned(),
+        (min_select, max_select),
+        members.iter().copied().map(item_id).collect(),
+        attached.iter().copied().map(item_id).collect(),
+        EntityStatus::Active,
+    )
 }
 
 /// Two pizzas, both sizes, all four priced dine-in. Enough authoring for every test below to vary
