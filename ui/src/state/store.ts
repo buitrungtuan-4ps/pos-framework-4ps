@@ -11,6 +11,7 @@ import { editWrite } from "./edge-write";
 import { load, reload } from "./engine";
 import { ownOverride } from "./drawer-access";
 import { recordAllGuests, recordGuests } from "./flows";
+import { type ChoiceRow, choiceRows, type LineChoice, parseChoices } from "./line-choices";
 import { keptShift, shiftInfo } from "./shift-info";
 import { afterLastVoid, closeBill, forgetLine, forgetLines, settleBill, voidBillClosed } from "./closing";
 import { applyPayFirst } from "./pay-first";
@@ -65,6 +66,10 @@ export interface OrderLine {
   // — so a line read "Margherita" whether the server picked 25cm or 30cm, on the order screen and on
   // the kitchen board alike. The price was right and the caption said nothing.
   modifierMenuItemIds: string[];
+  // The same choices as a tree (ADR-0291), when the line carries one: each with its group, its
+  // quantity and the choice it was made for (`./line-choices`). Absent on a line from an edge or a
+  // device older than the tree, which `modifierMenuItemIds` still describes.
+  modifierChoices?: LineChoice[];
   // When the line went to the kitchen, as the edge recorded it. Absent while it is still on the pad.
   //
   // The edge takes it from the firing event's own envelope, so a kitchen board that reloads
@@ -472,7 +477,14 @@ export function applyFloor(response: FloorResponse): void {
         lateAfterSeconds: station.late_after_seconds ?? DEFAULT_LATE_AFTER_SECONDS,
       }));
     }),
-  );
+  );  // Each seated table's guest count, or that it was seated without one (in `seated_times`, absent
+  // from `guest_counts`): the live read lists only orders with lines, so a till that reloads or
+  // resyncs over a table seated with nothing ordered learns its count here, as one that heard the
+  // seat did (`./flows.ts`). An edge too old to send the counts leaves what the till knows.
+  if (response.seated_times !== undefined && response.guest_counts !== undefined) {
+    const counts = response.guest_counts;
+    recordAllGuests(Object.keys(response.seated_times).map((table) => [table, counts[table]] as const));
+  }
 }
 
 // ---- reading ----------------------------------------------------------------
@@ -991,6 +1003,7 @@ function readLine(payload: Record<string, unknown>): OrderLine | null {
     // Absent on every line written before the field existed, and on every device that sends none.
     // An absent list is no modifiers, which is what the edge means by it too.
     modifierMenuItemIds: Array.isArray(chosen) ? chosen.filter(isString) : [],
+    modifierChoices: parseChoices(payload["modifier_choices"]),
     // The course the adding device stamped, folded here for the reason the seat is: this is what a
     // *second* till has instead of the add it did not make, and without it that till's course
     // controls would not know which of its lines are starters.
@@ -1025,6 +1038,20 @@ export function modifierNames(line: OrderLine): string[] {
         .find((item) => item.menu_item_id === id)
     )?.display_name;
   return line.modifierMenuItemIds.map((id) => named(id) ?? id);
+}
+
+// The rows a line's options read as, nested and with halves and kitchen notes marked
+// (`./line-choices`), against the live price book and the published groups.
+export function lineChoiceRows(line: OrderLine): ChoiceRow[] {
+  const named = (id: string) =>
+    (
+      state.menu.find((item) => item.menu_item_id === id) ??
+      Object.values(state.walkInMenu)
+        .flat()
+        .find((item) => item.menu_item_id === id)
+    )?.display_name;
+  const groups = [...state.modifierGroups, ...Object.values(state.walkInModifierGroups).flat()];
+  return choiceRows(line.modifierChoices, line.modifierMenuItemIds, named, groups);
 }
 
 // Replaces the queue numbers the boards show (`./queue-numbers`).
@@ -1074,7 +1101,7 @@ export function firedLines(): KitchenLine[] {
       orderId: line.orderId,
       name: line.name,
       tableLabel: orderTableLabel(line.orderId),
-      modifiers: modifierNames(line),
+      modifiers: lineChoiceRows(line).map((row) => row.text),
       firedTime: line.firedTime,
     }));
 }
@@ -1664,6 +1691,7 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             // `?? []` for an edge that predates the field, not for one that sends an empty list:
             // both mean the line carries no modifiers, and the till draws the same row either way.
             modifierMenuItemIds: line.modifier_menu_item_ids ?? [],
+            modifierChoices: parseChoices(line.modifier_choices),
             seat: line.seat,
             // `?? undefined` because the wire omits it rather than sending null, and an absent
             // course is a line on none — the state every line is in until a store authors one.

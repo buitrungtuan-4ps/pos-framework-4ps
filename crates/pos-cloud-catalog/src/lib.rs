@@ -34,6 +34,7 @@ pub mod import;
 pub mod media;
 pub mod menu_faults;
 mod persistence;
+pub mod quote;
 pub mod routes;
 pub mod tax;
 pub mod translations;

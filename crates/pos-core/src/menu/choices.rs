@@ -12,6 +12,7 @@
 //! to the price by each group's pricing mode. A nested choice's addition is per one of its parent,
 //! so it counts as many times as its parent does.
 
+use pos_proto::ids::ModifierGroupId;
 use pos_proto::menu::MenuCatalog;
 use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
@@ -234,6 +235,40 @@ pub fn price_choices(
     })
 }
 
+/// An option as one item offers it: the group that offers it there and the price of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OfferedOption {
+    /// The group on the item that offers it.
+    pub modifier_group_id: ModifierGroupId,
+    /// The price of one there: the option as published on that item, with the item's own
+    /// overrides; a member with no option row costs its own item's price.
+    pub price: Money,
+}
+
+/// How `owner` offers `option`: the first of its groups, in its order, that offers it, and the
+/// price of one there. `None` when no group on `owner` offers it, or when a member with no option
+/// row is not on the menu to take its price from.
+///
+/// This is the price a line records for the choice ([`price_choices`]), so a preview that shows
+/// "Large = 46,000" and the line the store prices agree.
+#[must_use]
+pub fn offered_option(
+    catalog: &MenuCatalog,
+    owner: MenuItemId,
+    option: MenuItemId,
+) -> Option<OfferedOption> {
+    let groups = groups_on_item(catalog, owner);
+    let group = groups.iter().find(|group| group.offers(option))?;
+    let price = match group.option(option) {
+        Some(published) => published.price,
+        None => catalog.get(option)?.unit_price,
+    };
+    Some(OfferedOption {
+        modifier_group_id: group.group.modifier_group_id,
+        price,
+    })
+}
+
 /// Each choice as the line records it: the group that offers it on the item or option it is chosen
 /// for, its published price there (its own item's price for a member with no option row), and its
 /// name. An unknown or 86'd option refuses the line.
@@ -254,18 +289,13 @@ fn recorded_choices(
             .parent_index
             .and_then(|index| choices.get(usize::from(index)))
             .map_or(menu_item_id, |parent| parent.menu_item_id);
-        let groups = groups_on_item(catalog, owner);
-        let on_item = groups
-            .iter()
-            .find(|group| group.offers(choice.menu_item_id));
+        let offered = offered_option(catalog, owner, choice.menu_item_id);
         recorded.push(ModifierChoice {
             menu_item_id: choice.menu_item_id,
-            modifier_group_id: on_item.map(|group| group.group.modifier_group_id),
+            modifier_group_id: offered.map(|option| option.modifier_group_id),
             quantity: choice.quantity,
             parent_index: choice.parent_index,
-            unit_price: on_item
-                .and_then(|group| group.option(choice.menu_item_id))
-                .map_or(entry.unit_price, |option| option.price),
+            unit_price: offered.map_or(entry.unit_price, |option| option.price),
             display_name: entry.display_name.clone(),
         });
     }
@@ -459,6 +489,34 @@ mod tests {
         let unit_prices: Vec<_> = priced.choices.iter().map(|c| c.unit_price).collect();
         assert_eq!(unit_prices, [vnd(10_000), vnd(3_000), vnd(7_000)]);
         assert_eq!(priced.modifier_display_names.len(), 5);
+    }
+
+    #[test]
+    fn an_option_is_offered_at_the_price_a_line_records_for_it() {
+        let menu = catalog();
+        let offered = |owner, option| super::offered_option(&menu, item(owner), item(option));
+        // An option row's price, a member with no row at its own item's price, nested under an
+        // option, and nothing where no group offers it.
+        assert_eq!(
+            offered(500, 810).map(|option| (option.modifier_group_id, option.price)),
+            Some((group(710), vnd(10_000)))
+        );
+        assert_eq!(
+            offered(500, 812).map(|option| option.price),
+            Some(vnd(7_000))
+        );
+        assert_eq!(
+            offered(810, 820).map(|option| option.price),
+            Some(vnd(3_000))
+        );
+        assert_eq!(offered(500, 820), None);
+        assert_eq!(offered(811, 820), None);
+        let priced =
+            price_choices(&menu, item(500), &[choice(811, 1, None)], vnd(0)).expect("priced");
+        assert_eq!(
+            priced.choices.first().map(|choice| choice.unit_price),
+            offered(500, 811).map(|option| option.price)
+        );
     }
 
     #[test]

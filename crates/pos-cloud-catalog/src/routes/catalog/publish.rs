@@ -38,6 +38,7 @@ use crate::routes::fees::{FeePublishOutcome, FeePublishResult, TenantFeeRules, f
 use crate::routes::publish_config_nodes_with;
 use crate::version::records;
 use pos_cloud_config::package_pin::StoreReleases;
+use pos_proto::MenuBook;
 
 // --- Catalog publish (`/admin/catalog/publish`, ADR-0066) ---------------------------------------
 
@@ -68,6 +69,9 @@ struct CatalogPublishState<Cat, F, Rg, Cfg, A, C, R> {
 /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md)): a fee rule naming a category is
 /// compiled into the items the category holds, so the publish that adds an item to a store is the
 /// one that brings its fees along. That is what the fee rules and the registry are for.
+///
+/// `POST /admin/catalog/quote` rides along: it compiles the menu as a publish does and prices one
+/// line on it with the store's tax table, writing nothing.
 pub fn catalog_publish_router<Cat, F, Rg, Cfg, A, C, R>(
     (catalog, releases): (Cat, R),
     fees: F,
@@ -92,15 +96,23 @@ where
             post(admin_publish_menu::<Cat, F, Rg, Cfg, A, C, R>),
         )
         .with_state(CatalogPublishState {
-            catalog,
+            catalog: catalog.clone(),
             releases,
             fees,
             registry,
+            config_trees: config_trees.clone(),
+            admin: admin.clone(),
+            clock: clock.clone(),
+            audit,
+        })
+        // A line quoted on the menu as authored (ADR-0292 decision 4): it compiles as a publish
+        // does and reads the store's tree, so it rides with the publish.
+        .merge(super::quote::quote_router(
+            catalog,
             config_trees,
             admin,
             clock,
-            audit,
-        })
+        ))
 }
 
 /// A super-admin selects the (tenant, store, menu) to compile and publish.
@@ -116,6 +128,99 @@ struct PublishMenuRequest {
     store_id: String,
     /// The menu to compile — its inheritance chain and placements (a ULID).
     menu_id: String,
+}
+
+/// A tenant's authoring records a menu compiles from: everything [`compile_menu_with_rules`] reads.
+///
+/// The compiler takes the authoring records themselves; the version each was read at is a writer's
+/// concern (ADR-0094) and would only be noise in a compiled book. A preview swaps one group or one
+/// price rule for a draft before compiling, so a draft is priced exactly as it would publish.
+pub(super) struct MenuInputs {
+    pub(super) items: Vec<CatalogItem>,
+    pub(super) menus: Vec<Menu>,
+    pub(super) placements: Vec<crate::catalog::MenuPlacement>,
+    pub(super) groups: Vec<ModifierGroup>,
+    pub(super) courses: Vec<Course>,
+    pub(super) rules: Vec<crate::catalog::MenuPriceRule>,
+}
+
+impl MenuInputs {
+    /// Reads the tenant's authoring model. Placements are gathered across every menu; the compiler
+    /// filters to the requested menu's inheritance chain, so extra rows are harmless.
+    ///
+    /// # Errors
+    ///
+    /// The response to answer with when the catalog store fails.
+    pub(super) async fn load<Cat: CatalogStore>(
+        catalog: &Cat,
+        tenant_id: TenantId,
+    ) -> Result<Self, Response> {
+        let items: Vec<CatalogItem> = match catalog.list_items(tenant_id).await {
+            Ok(items) => items.into_iter().map(|item| item.record).collect(),
+            Err(error) => return Err(catalog_error_response(&error)),
+        };
+        let menus: Vec<Menu> = match catalog.list_menus(tenant_id).await {
+            Ok(menus) => menus.into_iter().map(|menu| menu.record).collect(),
+            Err(error) => return Err(catalog_error_response(&error)),
+        };
+        let mut placements = Vec::new();
+        for menu in &menus {
+            match catalog.list_placements(tenant_id, menu.menu_id).await {
+                Ok(rows) => placements.extend(records(rows)),
+                Err(error) => return Err(catalog_error_response(&error)),
+            }
+        }
+        // Modifier groups are tenant-wide, not per menu (ADR-0066 entity 5): one "Size" group is
+        // pinned to items, and the compiler keeps only the ones this menu's channels can offer
+        // (ADR-0127).
+        let groups: Vec<ModifierGroup> = match catalog.list_modifier_groups(tenant_id).await {
+            Ok(rows) => rows.into_iter().map(|row| row.record).collect(),
+            Err(error) => return Err(catalog_error_response(&error)),
+        };
+        // Courses are tenant-wide too (ADR-0130): the item declares which one it goes out on, and
+        // the compiler publishes only the courses this menu's channels actually serve.
+        let courses: Vec<Course> = match catalog.list_courses(tenant_id).await {
+            Ok(rows) => rows.into_iter().map(|row| row.record).collect(),
+            Err(error) => return Err(catalog_error_response(&error)),
+        };
+        // A channel's prices may follow a base channel's (ADR-0292): the rules are tenant-wide rows
+        // keyed by menu, and the compiler applies the most specific one along the chain.
+        let rules = match catalog.list_price_rules(tenant_id).await {
+            Ok(rules) => rules,
+            Err(error) => return Err(catalog_error_response(&error)),
+        };
+        Ok(Self {
+            items,
+            menus,
+            placements,
+            groups,
+            courses,
+            rules,
+        })
+    }
+
+    /// Compiles `menu_id`'s price book. A refusal here is a configuration error the operator must
+    /// fix, not a store failure — which is why a batch treats it as refusing the *batch* and not
+    /// one member.
+    ///
+    /// # Errors
+    ///
+    /// `422` naming why the menu does not compile.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the Err is an axum Response by design — it is the refusal the caller returns"
+    )]
+    pub(super) fn compile(&self, menu_id: MenuId) -> Result<MenuBook, Response> {
+        compile_menu_with_rules(
+            &self.items,
+            &self.menus,
+            &self.placements,
+            (&self.groups, &self.courses),
+            &self.rules,
+            menu_id,
+        )
+        .map_err(|error| api_error(ErrorStatus::Unprocessable, error.to_string()))
+    }
 }
 
 /// Compiles a tenant's catalog into the `menu` and `layout` nodes one publish writes.
@@ -136,58 +241,9 @@ pub async fn menu_nodes<Cat>(
 where
     Cat: CatalogStore,
 {
-    // Load the tenant's authoring model. Placements are gathered across every menu; the compiler
-    // filters to the requested menu's inheritance chain, so extra rows are harmless.
-    // The compiler takes the authoring records themselves; the version each was read at is a
-    // writer's concern (ADR-0094) and would only be noise in a compiled book.
-    let items: Vec<CatalogItem> = match catalog.list_items(tenant_id).await {
-        Ok(items) => items.into_iter().map(|item| item.record).collect(),
-        Err(error) => return Err(catalog_error_response(&error)),
-    };
-    let menus: Vec<Menu> = match catalog.list_menus(tenant_id).await {
-        Ok(menus) => menus.into_iter().map(|menu| menu.record).collect(),
-        Err(error) => return Err(catalog_error_response(&error)),
-    };
-    let mut placements = Vec::new();
-    for menu in &menus {
-        match catalog.list_placements(tenant_id, menu.menu_id).await {
-            Ok(rows) => placements.extend(records(rows)),
-            Err(error) => return Err(catalog_error_response(&error)),
-        }
-    }
-    // Modifier groups are tenant-wide, not per menu (ADR-0066 entity 5): one "Size" group is pinned to
-    // items, and the compiler keeps only the ones this menu's channels can offer (ADR-0127).
-    let groups: Vec<ModifierGroup> = match catalog.list_modifier_groups(tenant_id).await {
-        Ok(rows) => rows.into_iter().map(|row| row.record).collect(),
-        Err(error) => return Err(catalog_error_response(&error)),
-    };
-
-    // Courses are tenant-wide too (ADR-0130): the item declares which one it goes out on, and the
-    // compiler publishes only the courses this menu's channels actually serve, in service order.
-    let courses: Vec<Course> = match catalog.list_courses(tenant_id).await {
-        Ok(rows) => rows.into_iter().map(|row| row.record).collect(),
-        Err(error) => return Err(catalog_error_response(&error)),
-    };
-
-    // Compile the price book. A refusal here is a configuration error the operator must fix, not a
-    // store failure — which is why a batch treats it as refusing the *batch* and not one member.
-    // A channel's prices may follow a base channel's (ADR-0292): the rules are tenant-wide rows keyed
-    // by menu, and the compiler applies the most specific one along the chain.
-    let rules = match catalog.list_price_rules(tenant_id).await {
-        Ok(rules) => rules,
-        Err(error) => return Err(catalog_error_response(&error)),
-    };
-    let book = match compile_menu_with_rules(
-        &items,
-        &menus,
-        &placements,
-        (&groups, &courses),
-        &rules,
-        menu_id,
-    ) {
-        Ok(book) => book,
-        Err(error) => return Err(api_error(ErrorStatus::Unprocessable, error.to_string())),
-    };
+    let book = MenuInputs::load(catalog, tenant_id)
+        .await?
+        .compile(menu_id)?;
     let Ok(book_value) = serde_json::to_value(&book) else {
         tracing::error!("could not serialise a compiled menu book");
         return Err(service_unavailable("catalog"));

@@ -32,7 +32,7 @@ use crate::{
 /// ([ADR-0122](../../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md) §7, finding **F7**):
 /// without them a test would have to seed the tree behind the routes to reach the path it is
 /// testing, which is exactly the shortcut that let the rule be built and never exercised end to end.
-fn catalog_publish_app(
+pub(super) fn catalog_publish_app(
     admin: FakeAdmin,
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
@@ -41,7 +41,7 @@ fn catalog_publish_app(
 }
 
 /// [`catalog_publish_app`], where the stores have reported the releases in `releases`.
-fn catalog_publish_app_releasing(
+pub(super) fn catalog_publish_app_releasing(
     admin: FakeAdmin,
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
@@ -141,7 +141,7 @@ fn dine_in_rated() -> FakeTaxRates {
 /// *is* the thing ADR-0122 §7 imposes on whoever sets a shop up: tax table, then locale, then the
 /// menu. A tax table with no rows still counts — the rule is about a store having been told what
 /// its taxes are, and "none" is an answer a tenant may legitimately give.
-async fn publish_menu_prerequisites(
+pub(super) async fn publish_menu_prerequisites(
     router: &axum::Router,
     cookie: &str,
     tenant: &str,

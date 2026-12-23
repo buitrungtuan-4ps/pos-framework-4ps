@@ -165,6 +165,10 @@ pub struct FiredLine {
     pub quantity: Quantity,
     /// The modifiers chosen, in the order they were added.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The same choices as a tree, each with its group, quantity and the choice it was made for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a line added without one, which `modifier_menu_item_ids` describes.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whether a guest note was written for the line, so a ticket whose note the edge no longer
     /// holds says one was lost rather than printing nothing (ADR-0157).
     pub note_present: bool,

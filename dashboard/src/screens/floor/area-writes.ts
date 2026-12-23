@@ -30,7 +30,7 @@ export function refusalMessage(reason: TreeRefusal): string {
 export function inOperatorWords(caught: unknown): unknown {
   const reason = caught instanceof ApiError ? treeRefusal(caught.details) : null;
   return reason && caught instanceof ApiError
-    ? new ApiError(caught.status, refusalMessage(reason), caught.canonical, caught.details)
+    ? new ApiError(caught.status, refusalMessage(reason), caught.canonical, caught.details, true)
     : caught;
 }
 

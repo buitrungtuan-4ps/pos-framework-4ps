@@ -29,6 +29,8 @@ mod archives;
 mod audit;
 #[path = "cloud/capabilities.rs"]
 mod capabilities;
+#[path = "cloud/catalog_availability.rs"]
+mod catalog_availability;
 #[path = "cloud/catalog_item_codes.rs"]
 mod catalog_item_codes;
 #[path = "cloud/catalog_items.rs"]
@@ -41,6 +43,8 @@ mod catalog_option_groups;
 mod catalog_price_rules;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
+#[path = "cloud/catalog_quote.rs"]
+mod catalog_quote;
 #[path = "cloud/catalog_taxonomy.rs"]
 mod catalog_taxonomy;
 #[path = "cloud/cell_standing.rs"]

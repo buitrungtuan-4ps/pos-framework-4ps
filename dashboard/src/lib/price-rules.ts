@@ -3,17 +3,15 @@
 //
 // - **The form a rule is edited in**, and the `PUT` body it saves as: only the figure its mode
 //   takes, so the cloud never sees a stray field.
-// - **The derived prices, as a preview.** `deriveChannelPrice` is the arithmetic of
-//   `pos_core::menu::derive_channel_price` — the adjustment (a share rounded half away from zero to
-//   the minor unit), then half up to the rounding step — in integer minor units, pinned by the same
-//   cases its tests pin. A price typed on a placement for the channel wins over the rule, as the
-//   compiler has it. The published menu is the record; when the cloud offers a quote that runs
-//   `pos-core`, this preview reads it instead.
+// - **The derived prices** are not reckoned here: POS Cloud prices the draft rule through `pos-core`
+//   (`POST /admin/catalog/quote/drafts`, `./draft-quote.ts`); `previewRows` only lays its answer out
+//   beside the placements' typed prices, which say which price was typed for the channel and wins.
 //
 // Nothing here is personal data: channel tokens, catalog ids and figures.
 
 import type { MenuPriceRule, PriceRuleBody } from "../api/price-rules";
-import type { MenuPlacement } from "../api/schemas";
+import type { DraftsQuoteView } from "../api/quote";
+import type { MenuPlacement, Money } from "../api/schemas";
 import type { MessageKey } from "../i18n";
 
 /** The adjustments a rule can make, in the order the form offers them. */
@@ -117,81 +115,47 @@ export function ruleGap(draft: RuleDraft, others: readonly MenuPriceRule[]): Rul
   return null;
 }
 
-/** `minor × bps / 10 000`, rounded half away from zero, as `pos_core` rounds a share. */
-function shareOf(minor: number, bps: number): number {
-  const product = BigInt(minor) * BigInt(bps);
-  const quotient = product / 10_000n;
-  const remainder = product % 10_000n;
-  const magnitude = remainder < 0n ? -remainder : remainder;
-  const sign = remainder < 0n ? -1n : remainder > 0n ? 1n : 0n;
-  return Number(magnitude * 2n >= 10_000n ? quotient + sign : quotient);
-}
-
-/** `value` rounded half up to a multiple of `step`; unchanged for a step of zero or less. */
-function roundToStep(value: number, step: number): number {
-  if (step <= 0) {
-    return value;
-  }
-  const remainder = ((value % step) + step) % step;
-  const down = value - remainder;
-  return remainder * 2 >= step ? down + step : down;
-}
-
-/**
- * The price `baseMinor` becomes under `draft`, in minor units, or `null` when it would be below
- * zero (a channel never sells at a negative price).
- */
-export function deriveChannelPrice(baseMinor: number, draft: Pick<RuleDraft, "mode" | "amount" | "bps" | "step">): number | null {
-  const adjusted =
-    draft.mode === "PRICE_ADJUST_MODE_PLUS_AMOUNT"
-      ? baseMinor + (draft.amount ?? 0)
-      : draft.mode === "PRICE_ADJUST_MODE_PLUS_PERCENT"
-        ? baseMinor + shareOf(baseMinor, draft.bps ?? 0)
-        : baseMinor;
-  const stepped = roundToStep(adjusted, draft.step ?? 0);
-  return stepped < 0 ? null : stepped;
-}
-
 /** One item's row in the preview. */
 export interface PreviewRow {
   readonly menuItemId: string;
   /** The base channel's typed price, or `null` when the item has none there. */
-  readonly base: number | null;
-  /** What the channel charges: the typed price when there is one, else the derived one. */
-  readonly result: number | null;
-  /** Why: a typed price on the channel wins, a missing base sells nothing, a negative is refused. */
-  readonly source: "derived" | "typed" | "noBase" | "belowZero";
-  readonly currency: string | null;
+  readonly base: Money | null;
+  /** What the channel charges under the draft, as POS Cloud priced it; `null` before it has, or none. */
+  readonly result: Money | null;
+  /** Why: a typed price on the channel wins, the rule derived it, no base sells nothing, or a refusal. */
+  readonly source: "derived" | "typed" | "noBase" | "refused" | "pending";
+  /** The refusal's reason, for `refused`. */
+  readonly reason?: string;
 }
 
 const typedOn = (placement: MenuPlacement, channel: string) =>
   placement.prices.find((price) => price.sales_channel === channel)?.unit_price ?? null;
 
-/** Each placement's price on the draft's channel, and where it comes from. */
-export function previewRows(placements: readonly MenuPlacement[], draft: RuleDraft): PreviewRow[] {
+/**
+ * Each placement's row, from the drafts quote POS Cloud priced through `pos-core` (#1650) — the
+ * console reckons no price itself — and the placement's typed prices, which say whether a price
+ * was typed for the channel (and so wins) and what the base is.
+ */
+export function previewRows(
+  placements: readonly MenuPlacement[],
+  draft: RuleDraft,
+  view: DraftsQuoteView | null,
+): PreviewRow[] {
   return placements.map((placement) => {
     const base = typedOn(placement, draft.base);
-    const own = typedOn(placement, draft.channel);
-    if (own !== null) {
-      return {
-        menuItemId: placement.menu_item_id,
-        base: base?.amount_minor ?? null,
-        result: own.amount_minor,
-        source: "typed",
-        currency: own.currency_code,
-      };
+    const quoted = view?.items.find((item) => item.menu_item_id === placement.menu_item_id);
+    const row = { menuItemId: placement.menu_item_id, base };
+    if (quoted === undefined) {
+      return { ...row, result: null, source: "pending" };
     }
-    if (base === null) {
-      return { menuItemId: placement.menu_item_id, base: null, result: null, source: "noBase", currency: null };
+    const result = quoted.base_unit_price ?? null;
+    if (quoted.line.refusal_reason !== undefined && result === null) {
+      return { ...row, result, source: "refused", reason: quoted.line.refusal_reason };
     }
-    const derived = deriveChannelPrice(base.amount_minor, draft);
-    return {
-      menuItemId: placement.menu_item_id,
-      base: base.amount_minor,
-      result: derived,
-      source: derived === null ? "belowZero" : "derived",
-      currency: base.currency_code,
-    };
+    if (result === null) {
+      return { ...row, result, source: "noBase" };
+    }
+    return { ...row, result, source: typedOn(placement, draft.channel) === null ? "derived" : "typed" };
   });
 }
 

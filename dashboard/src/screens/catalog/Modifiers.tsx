@@ -12,10 +12,10 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../../api/client";
-import type { MenuPlacement, ModifierGroup } from "../../api/schemas";
+import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
-import { tenantId } from "../../state/session";
+import { storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
@@ -26,11 +26,24 @@ import {
   fieldsFromDraft,
   type GroupDraft,
   newGroupDraft,
-  pricesOn,
+  modifierGroupBody,
 } from "../../lib/option-groups";
 import { GroupOrder } from "./GroupOrder";
 import { OptionGroupEditor } from "./OptionGroupEditor";
+import { MOST_DRAFT_ITEMS, type QuoteDraftsRequest } from "../../api/quote";
+import { createDraftQuote, type DraftQuote } from "../../lib/draft-quote";
 import { errorMessage, isStale, StatusCell } from "./shared";
+
+/** What the preview box says under its pickers: what is missing, that it is pricing, or a refusal. */
+function noteFor(store: boolean, attached: boolean, quote: DraftQuote): string {
+  if (!store) {
+    return t("preview.chooseStore");
+  }
+  if (!attached) {
+    return t("preview.attachFirst");
+  }
+  return quote.error() ?? (quote.pricing() ? t("preview.pricing") : t("optionGroups.previewHint"));
+}
 
 export function CatalogModifiers() {
   // Groups, the item master and the menus as one state. A group's options are item ids, so a table
@@ -61,7 +74,6 @@ export function CatalogModifiers() {
   // The preview: what each option comes to on one menu and channel. The compiled menu is the record.
   const [previewMenu, setPreviewMenu] = createSignal("");
   const [previewChannel, setPreviewChannel] = createSignal<string>("SALES_CHANNEL_DINE_IN");
-  const [placements, setPlacements] = createSignal<MenuPlacement[]>([]);
   createEffect(
     on(menus, (loaded) => {
       if (previewMenu() === "" && loaded[0] !== undefined) {
@@ -69,25 +81,33 @@ export function CatalogModifiers() {
       }
     }),
   );
-  createEffect(
-    on(previewMenu, (menu) => {
-      if (menu === "") {
-        setPlacements([]);
-        return;
-      }
-      api
-        .listPlacements(tenantId(), menu)
-        .then(setPlacements)
-        .catch(() => setPlacements([]));
-    }),
-  );
-  const preview = createMemo(() => pricesOn(placements(), previewChannel()));
 
   // Write-in-flight only; the read's refusal is `failureOf` below.
   const [busy, setBusy] = createSignal(false);
   // The drawer: `null` closed, `{ group: null }` a new group, else the group being edited.
   const [open, setOpen] = createSignal<{ group: ModifierGroup | null } | null>(null);
   const [draft, setDraft] = createSignal<GroupDraft>(newGroupDraft());
+  // What the draft comes to on each item it is on, priced by POS Cloud through `pos-core` as the
+  // operator types (#1650): the store at the top of the console supplies the tax table.
+  const quote = createDraftQuote(() => {
+    const target = open();
+    const items = draft().assignments.map((row) => row.menuItemId).slice(0, MOST_DRAFT_ITEMS);
+    if (target === null || previewMenu() === "" || storeId() === "" || items.length === 0) {
+      return null;
+    }
+    return {
+      tenant_id: tenantId(),
+      store_id: storeId(),
+      menu_id: previewMenu(),
+      sales_channel: previewChannel() as QuoteDraftsRequest["sales_channel"],
+      menu_item_ids: items,
+      draft_modifier_group: {
+        ...(target.group === null ? {} : { modifier_group_id: target.group.modifier_group_id }),
+        group: modifierGroupBody(tenantId(), fieldsFromDraft(draft())) as never,
+      },
+    };
+  });
+  const previewNote = () => noteFor(storeId() !== "", draft().assignments.length > 0, quote);
   // The last group saved, named above the table until the next save: a group changes nothing at a
   // store until its menu is applied, and the line says so.
   const [lastSaved, setLastSaved] = createSignal<string | null>(null);
@@ -303,14 +323,16 @@ export function CatalogModifiers() {
               options={SALES_CHANNELS.map((channel) => ({ value: channel, label: channelLabel(channel) }))}
               onChange={setPreviewChannel}
             />
-            <p class="col-span-2 text-xs text-ink-muted">{t("optionGroups.previewHint")}</p>
+            <p class="col-span-2 whitespace-pre-line text-xs text-ink-muted" data-preview="note">
+              {previewNote()}
+            </p>
           </div>
           <OptionGroupEditor
             draft={draft()}
             onChange={setDraft}
             items={editorItems()}
-            previewPrices={preview().prices}
-            currency={preview().currency ?? "VND"}
+            preview={quote.view()}
+            currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? "VND"}
           />
         </div>
       </Drawer>
