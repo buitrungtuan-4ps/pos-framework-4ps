@@ -134,16 +134,15 @@ where
     else {
         return catalog_entropy_unavailable();
     };
-    let record = ModifierGroup {
+    let record = ModifierGroup::legacy(
         modifier_group_id,
         tenant_id,
-        name: request.name,
-        min_select: request.min_select,
-        max_select: request.max_select,
+        request.name,
+        (request.min_select, request.max_select),
         member_item_ids,
         attached_item_ids,
-        status: EntityStatus::Active,
-    };
+        EntityStatus::Active,
+    );
     match state.catalog.create_modifier_group(&record).await {
         Ok(version) => {
             audit_action(
@@ -236,16 +235,15 @@ where
     let Some(status) = parse_entity_status(&request.status) else {
         return entity_status_refusal();
     };
-    let record = ModifierGroup {
+    let record = ModifierGroup::legacy(
         modifier_group_id,
         tenant_id,
-        name: request.name,
-        min_select: request.min_select,
-        max_select: request.max_select,
+        request.name,
+        (request.min_select, request.max_select),
         member_item_ids,
         attached_item_ids,
         status,
-    };
+    );
     let expected = match if_match(&headers) {
         Ok(expected) => expected,
         Err(refusal) => return refusal,
