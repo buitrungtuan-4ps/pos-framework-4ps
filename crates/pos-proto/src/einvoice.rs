@@ -75,6 +75,18 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// How a combo appears as goods rows on an e-invoice
+    /// ([ADR-0298](../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+    /// decision 2, `einvoice.combo_rows`). `Unspecified` reads as [`Self::OneRowWhenRatesMatch`].
+    EInvoiceComboRows, prefix = "EINVOICE_COMBO_ROWS";
+    /// One row at the combo's price while every taxed part has one rate, one row per rate
+    /// otherwise: the default (ADR-0295 decision 8).
+    OneRowWhenRatesMatch = "ONE_ROW_WHEN_RATES_MATCH",
+    /// One row per taxed part, summing to the combo's price.
+    RowPerComponent = "ROW_PER_COMPONENT",
+}
+
+wire_enum! {
     /// How a bill with an issued invoice is voided or refunded
     /// ([ADR-0245](../../../docs/adr/0245-an-invoiced-bill-is-corrected-by-the-route-the-store-chooses.md)
     /// decision 1). Every statement of law behind it is to be confirmed by legal or the accountant.
@@ -244,6 +256,10 @@ pub struct PublishedEInvoice {
     /// [`Self::symbol_allocation`].
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
     pub symbol_allocation: Open<EInvoiceSymbolAllocation>,
+    /// How a combo appears as goods rows (ADR-0298 decision 2). Read it through
+    /// [`Self::combo_rows`].
+    #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
+    pub combo_rows: Open<EInvoiceComboRows>,
     /// What the cloud issues when an invoiced bill is voided or refunded
     /// ([ADR-0245](../../../docs/adr/0245-an-invoiced-bill-is-corrected-by-the-route-the-store-chooses.md)
     /// decision 2). Read it through [`Self::correction_kind`].
@@ -344,6 +360,18 @@ impl PublishedEInvoice {
             EInvoiceSymbolAllocation::Automatic => EInvoiceSymbolAllocation::Automatic,
             EInvoiceSymbolAllocation::Unspecified | EInvoiceSymbolAllocation::Manual => {
                 EInvoiceSymbolAllocation::Manual
+            }
+        }
+    }
+
+    /// How a combo appears as goods rows: [`EInvoiceComboRows::RowPerComponent`] only when the
+    /// node says so, and [`EInvoiceComboRows::OneRowWhenRatesMatch`] otherwise.
+    #[must_use]
+    pub fn combo_rows(&self) -> EInvoiceComboRows {
+        match self.combo_rows.known() {
+            EInvoiceComboRows::RowPerComponent => EInvoiceComboRows::RowPerComponent,
+            EInvoiceComboRows::Unspecified | EInvoiceComboRows::OneRowWhenRatesMatch => {
+                EInvoiceComboRows::OneRowWhenRatesMatch
             }
         }
     }

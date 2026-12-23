@@ -143,13 +143,6 @@ where
             Ok(checked) => checked,
             Err(refusal) => return setting_refusal_response(&refusal),
         };
-    if let Err(refusal) = state
-        .receipt
-        .check(tenant_id, &request.setting_key, &request.value)
-        .await
-    {
-        return refusal;
-    }
     let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
@@ -237,6 +230,14 @@ where
         .list(tenant_id)
         .await
         .map_err(|error| settings_store_error_response(&error))?;
+    // A receipt template's keys and the sections its stores require (ADR-0207, ADR-0298).
+    let required = state
+        .receipt
+        .required_for(&held, (tenant_id, layout), (scope, scope_id));
+    state
+        .receipt
+        .check(tenant_id, setting_key, value, &required)
+        .await?;
     let slot = (setting_key, scope, scope_id);
     if let Some(refusal) = super::package_pin::package_write_refusal(
         state.settings.packages(),

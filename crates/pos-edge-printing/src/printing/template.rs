@@ -192,12 +192,16 @@ impl Printers {
         let fields = edge
             .printed_fields(&template.custom_field_ids, objects, personal)
             .await;
-        Some(TemplatePrint::of(
+        let mut print = TemplatePrint::of(
             template,
             &edge.label_grid(),
             self.receipt_labels_for(session, till),
             &fields,
-        ))
+        );
+        // The modifier rows print where the country requires them and the store has not made
+        // them optional (ADR-0298 decision 1), whatever the template says.
+        print.without_modifiers &= !edge.modifier_rows_required();
+        Some(print)
     }
 
     /// [`Self::template_for`] a settled bill's receipt (`reprinted_by` `None`) or its copy: a

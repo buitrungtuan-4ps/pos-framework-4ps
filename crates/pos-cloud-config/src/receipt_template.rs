@@ -12,16 +12,63 @@
 //!   country (ADR-0011), so the countries compiled into the cloud are the countries of the stores a
 //!   value can reach.
 
+use pos_proto::WireEnum;
 use pos_proto::locale::CountryCode;
-use pos_proto::receipt::{ReceiptSection, ReceiptTemplate, check_templates};
+use pos_proto::receipt::{ReceiptModifierRows, ReceiptSection, ReceiptTemplate, check_templates};
 
-use crate::settings::SettingRefusal;
+use crate::settings::{ResolvedSetting, SettingRefusal};
 
 /// The key of the setting these checks are for.
 pub const TEMPLATES_KEY: &str = "receipt.templates";
 
+/// The setting that edits the countries' required sections
+/// ([ADR-0298](../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+/// decision 1).
+pub const MODIFIER_ROWS_KEY: &str = "receipt.modifier_rows";
+
 /// A country and the optional sections its law requires.
 pub type RequiredSections = (CountryCode, Vec<ReceiptSection>);
+
+/// The `receipt.modifier_rows` one store resolves to, from `resolved`: absent, unspecified or
+/// unknown reads as [`ReceiptModifierRows::Required`], and so does `OPTIONAL` where a compiled-in
+/// country forbids it (`optional_forbidden`), since a forbidden value never applies.
+#[must_use]
+pub fn resolved_modifier_rows(
+    resolved: &[ResolvedSetting],
+    optional_forbidden: bool,
+) -> ReceiptModifierRows {
+    let optional = resolved
+        .iter()
+        .find(|setting| format!("{}.{}", setting.node, setting.field) == MODIFIER_ROWS_KEY)
+        .and_then(|setting| setting.value.as_str())
+        .is_some_and(|token| token == ReceiptModifierRows::Optional.as_wire());
+    if optional && !optional_forbidden {
+        ReceiptModifierRows::Optional
+    } else {
+        ReceiptModifierRows::Required
+    }
+}
+
+/// The countries' `required` sections as a write that reaches places resolving to `rows` must
+/// keep: the modifiers are waived only where every place resolves to `OPTIONAL`, so one place
+/// that still requires them keeps them required for the write. With no place, nothing is waived.
+#[must_use]
+pub fn required_where(
+    required: &[RequiredSections],
+    rows: impl IntoIterator<Item = ReceiptModifierRows>,
+) -> Vec<RequiredSections> {
+    let mut rows = rows.into_iter().peekable();
+    let waived = rows.peek().is_some() && rows.all(|rows| rows == ReceiptModifierRows::Optional);
+    let applied = if waived {
+        ReceiptModifierRows::Optional
+    } else {
+        ReceiptModifierRows::Required
+    };
+    required
+        .iter()
+        .map(|(country, sections)| (*country, applied.required_sections(sections)))
+        .collect()
+}
 
 /// The first refusal a `receipt.templates` value earns, or `None` when the cloud may write it.
 ///
@@ -114,6 +161,48 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    /// ADR-0298 decision 1: the modifiers are waived only where every place a write reaches
+    /// resolves to `OPTIONAL`; a forbidden `OPTIONAL` reads as `REQUIRED`.
+    #[test]
+    fn modifier_rows_waive_the_modifiers_only_where_every_place_is_optional() {
+        use pos_proto::receipt::ReceiptModifierRows::{Optional, Required};
+
+        use super::{required_where, resolved_modifier_rows};
+        use crate::settings::ResolvedSetting;
+        use pos_proto::settings::SettingScope;
+
+        let off = json!({ "base": { "sections": { "modifiers": false } } });
+        let optional = required_where(&vietnam(), [Optional, Optional]);
+        assert_eq!(refusal(&off, grid, &optional), None);
+        for mixed in [vec![Optional, Required], vec![Required], Vec::new()] {
+            let kept = required_where(&vietnam(), mixed.clone());
+            assert!(refusal(&off, grid, &kept).is_some(), "{mixed:?}");
+        }
+
+        let held = |token: &str| {
+            vec![ResolvedSetting {
+                node: "receipt",
+                field: "modifier_rows",
+                value: json!(token),
+                scope: SettingScope::Tenant,
+                scope_id: "T".to_owned(),
+            }]
+        };
+        assert_eq!(resolved_modifier_rows(&[], false), Required);
+        assert_eq!(
+            resolved_modifier_rows(&held("RECEIPT_MODIFIER_ROWS_OPTIONAL"), false),
+            Optional
+        );
+        assert_eq!(
+            resolved_modifier_rows(&held("RECEIPT_MODIFIER_ROWS_OPTIONAL"), true),
+            Required
+        );
+        assert_eq!(
+            resolved_modifier_rows(&held("RECEIPT_MODIFIER_ROWS_REQUIRED"), false),
+            Required
+        );
     }
 
     #[test]

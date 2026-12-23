@@ -180,6 +180,7 @@ impl<S: EventStore> Edge<S> {
             scale: Arc::new(super::orders::NoScale),
             card_terminal: None,
             manual_weight_forbidden: std::sync::atomic::AtomicBool::new(false),
+            modifier_rows_law: RwLock::new(None),
         })
     }
 
@@ -214,6 +215,28 @@ impl<S: EventStore> Edge<S> {
     pub fn forbid_manual_weight(&self) {
         self.manual_weight_forbidden
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Records that this binary's country requires a receipt's modifier rows (ADR-0298 decision
+    /// 1), and whether it forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` besides.
+    pub fn require_modifier_rows(&self, optional_forbidden: bool) {
+        if let Ok(mut held) = self.modifier_rows_law.write() {
+            *held = Some(optional_forbidden);
+        }
+    }
+
+    /// Whether a receipt prints its modifier rows whatever its template says: while the country
+    /// requires them, unless the store's `receipt.modifier_rows` is `OPTIONAL` and the country does
+    /// not forbid that value. The country's required list, as the setting edits it, is the one rule
+    /// the cloud's template check reads too.
+    #[must_use]
+    pub fn modifier_rows_required(&self) -> bool {
+        let law = self.modifier_rows_law.read().map_or(None, |held| *held);
+        law.is_some_and(|optional_forbidden| {
+            optional_forbidden
+                || self.session().receipt.modifier_rows()
+                    != pos_proto::receipt::ReceiptModifierRows::Optional
+        })
     }
 
     /// Holds every e-invoice schedule to `limit`, the latest this binary's country lets an invoice
