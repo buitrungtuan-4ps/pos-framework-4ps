@@ -18,6 +18,7 @@ use crate::catalog::{
 use crate::registry::EntityStatus;
 
 mod options;
+mod price_rules;
 mod tree;
 
 fn tenant() -> TenantId {
