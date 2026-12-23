@@ -21023,6 +21023,265 @@
         "x-permission": "console.packages.manage"
       }
     },
+    "/admin/people/grant-resolution": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Reads how the tenant's grants combine at a store (ADR-0296 decision 1).",
+        "operationId": "admin_get_grant_resolution",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant_resolution",
+            "in": "query",
+            "description": "The rule to preview, `GRANT_RESOLUTION_UNION` or `GRANT_RESOLUTION_MOST_SPECIFIC`; the\nother one than the tenant's when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's rule: `GRANT_RESOLUTION_UNION` until it switches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      },
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Switches how the tenant's grants combine (ADR-0296 decision 4): an explicit act that names the\npreview it was decided on, so nobody switches on a stale list.",
+        "operationId": "admin_set_grant_resolution",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGrantResolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Switched, audited `people.grant_resolution.set`, and every open store republished under the new rule; a switch to the rule the tenant runs writes and publishes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or grant_resolution is not a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PREVIEW_STALE: preview_digest is not the preview of this rule as the tenant's people stand now. Read the preview again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
+    "/admin/people/grant-resolution/preview": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "The readiness preview HQ reads before switching (ADR-0296 decision 4): every open store's roster\ncompiled under both rules, and each person who would hold less under the previewed one.",
+        "operationId": "admin_preview_grant_resolution",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant_resolution",
+            "in": "query",
+            "description": "The rule to preview, `GRANT_RESOLUTION_UNION` or `GRANT_RESOLUTION_MOST_SPECIFIC`; the\nother one than the tenant's when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everyone who would lose a permission, a permission with approval or ceiling, at which open store, under the previewed rule; writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or grant_resolution is not a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      }
+    },
     "/admin/people/permissions": {
       "get": {
         "tags": [
@@ -34992,6 +35251,137 @@
         "$ref": "#/components/schemas/Ulid",
         "description": "A grant's identifier, a ULID minted at creation."
       },
+      "GrantResolutionLoss": {
+        "type": "object",
+        "description": "One person at one store who would hold less under the previewed rule. Ids and the staff code,\nnever a name (ADR-0070).",
+        "required": [
+          "store_id",
+          "employee_id",
+          "employee_code",
+          "permissions_lost",
+          "permissions_with_approval_lost"
+        ],
+        "properties": {
+          "discount_ceiling_minor_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it would fall to; absent means no ceiling, every discount needing a manager."
+          },
+          "discount_ceiling_minor_before": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their discount ceiling now, when it would fall."
+          },
+          "employee_code": {
+            "type": "string",
+            "description": "Their staff code."
+          },
+          "employee_id": {
+            "type": "string",
+            "description": "The person."
+          },
+          "permissions_lost": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions they hold directly now and would not."
+          },
+          "permissions_with_approval_lost": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions they hold with approval now and would not hold at all."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store."
+          }
+        }
+      },
+      "GrantResolutionPreview": {
+        "type": "object",
+        "description": "The readiness preview: everyone who would lose something, and the digest a switch names.",
+        "required": [
+          "grant_resolution",
+          "target",
+          "losses",
+          "people_affected",
+          "stores_affected",
+          "truncated",
+          "preview_digest"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "What the tenant runs now."
+          },
+          "losses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantResolutionLoss"
+            },
+            "description": "Each person and store that would lose something, by store then staff code."
+          },
+          "people_affected": {
+            "type": "integer",
+            "description": "How many people would lose something somewhere.",
+            "minimum": 0
+          },
+          "preview_digest": {
+            "type": "string",
+            "description": "What `PUT /admin/people/grant-resolution` must name: it changes whenever the losses do."
+          },
+          "stores_affected": {
+            "type": "integer",
+            "description": "How many open stores would publish a narrower roster.",
+            "minimum": 0
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "The rule previewed."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether `losses` stopped at its limit."
+          }
+        }
+      },
+      "GrantResolutionSet": {
+        "type": "object",
+        "description": "What a switch answers: the rule now, and how publishing each open store went.",
+        "required": [
+          "grant_resolution",
+          "stores"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "How the tenant's grants combine now."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionsPublishResult"
+            },
+            "description": "One result per open store, each republished under the new rule."
+          }
+        }
+      },
+      "GrantResolutionView": {
+        "type": "object",
+        "description": "What the tenant runs.",
+        "required": [
+          "grant_resolution"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "How the tenant's grants combine at a store now."
+          }
+        }
+      },
       "GridPosition": {
         "type": "object",
         "description": "Where a button sits on a POS terminal's fixed grid: zero-based `column` and `row`.",
@@ -36779,6 +37169,10 @@
       "OpenFlowGuardScope_FlowGuardScope": {
         "type": "string",
         "description": "A `FlowGuardScope` token: FLOW_GUARD_SCOPE_UNSPECIFIED, FLOW_GUARD_SCOPE_ENTERED, FLOW_GUARD_SCOPE_CHANNELS, FLOW_GUARD_SCOPE_ALL_ORDERS, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenGrantResolution_GrantResolution": {
+        "type": "string",
+        "description": "A `GrantResolution` token: GRANT_RESOLUTION_UNSPECIFIED, GRANT_RESOLUTION_UNION, GRANT_RESOLUTION_MOST_SPECIFIC, or one a newer build sent, which is kept as it arrived"
       },
       "OpenGrantScopeKind_GrantScopeKind": {
         "type": "string",
@@ -40562,6 +40956,29 @@
           "tenant_id": {
             "type": "string",
             "description": "The tenant the terminal belongs to (a 26-character ULID)."
+          }
+        }
+      },
+      "SetGrantResolutionRequest": {
+        "type": "object",
+        "description": "`PUT /admin/people/grant-resolution`.",
+        "required": [
+          "tenant_id",
+          "grant_resolution",
+          "preview_digest"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "The rule to switch to."
+          },
+          "preview_digest": {
+            "type": "string",
+            "description": "The `preview_digest` of the preview of that rule, read just before."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant (a ULID)."
           }
         }
       },

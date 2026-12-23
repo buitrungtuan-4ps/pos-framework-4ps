@@ -18,7 +18,7 @@ use tower::ServiceExt;
 use crate::{
     FakeConfigTrees, FakePeople, FakeRegistry, admin_cookie, applied, delete_with_cookie,
     get_with_cookie, json_body, people_app, post_with_cookie, provisioned_admin, publish_report,
-    seed_a_cashier, seed_store, staff_at, store_id, tenant,
+    put_with_cookie, seed_a_cashier, seed_store, staff_at, store_id, tenant,
 };
 
 fn shop(n: u128) -> StoreId {
@@ -282,4 +282,120 @@ async fn a_grant_names_a_known_scope_with_the_id_it_needs() {
         let refused = post_grant(&router, &owner, &grant_body(bao, manager, kind, id)).await;
         assert_eq!(refused.status(), status, "{kind} {id:?}");
     }
+}
+
+async fn preview_of(router: &axum::Router, cookie: &str) -> serde_json::Value {
+    let response = router
+        .clone()
+        .oneshot(get_with_cookie(
+            &format!(
+                "/admin/people/grant-resolution/preview?tenant_id={}",
+                tenant().as_ulid()
+            ),
+            cookie,
+        ))
+        .await
+        .expect("route the preview");
+    assert_eq!(response.status(), StatusCode::OK);
+    json_body(response).await
+}
+
+async fn switch_to(
+    router: &axum::Router,
+    cookie: &str,
+    rule: &str,
+    digest: &str,
+) -> axum::response::Response {
+    router
+        .clone()
+        .oneshot(put_with_cookie(
+            "/admin/people/grant-resolution",
+            &serde_json::json!({
+                "tenant_id": tenant().as_ulid().to_string(),
+                "grant_resolution": rule,
+                "preview_digest": digest,
+            }),
+            cookie,
+        ))
+        .await
+        .expect("route the switch")
+}
+
+#[tokio::test]
+async fn the_preview_names_each_loss_and_the_switch_needs_its_digest() {
+    let people = FakePeople::default();
+    let (alice, _cashier) = seed_a_cashier(&people, store_id()).await;
+    let (_bao, manager) = seed_bao_and_manager(&people).await;
+    let (registry, config) = two_countries();
+    let router = people_app(
+        provisioned_admin(),
+        people,
+        registry,
+        config.clone(),
+        Arc::new(NoopAuditRecorder),
+    );
+    let owner = admin_cookie(&router).await;
+    let created = post_grant(
+        &router,
+        &owner,
+        &grant_body(alice, manager, "GRANT_SCOPE_TENANT", None),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    let preview = preview_of(&router, &owner).await;
+    assert_eq!(preview["grant_resolution"], "GRANT_RESOLUTION_UNION");
+    assert_eq!(preview["target"], "GRANT_RESOLUTION_MOST_SPECIFIC");
+    assert_eq!(preview["people_affected"], 1);
+    assert_eq!(
+        preview["stores_affected"], 1,
+        "shop 1 has only the tenant grant"
+    );
+    let loss = &preview["losses"][0];
+    assert_eq!(loss["store_id"], store_id().as_ulid().to_string());
+    assert_eq!(loss["employee_code"], "C01");
+    assert_eq!(
+        loss["permissions_lost"],
+        serde_json::json!(["sales.order.void"])
+    );
+    assert_eq!(loss["discount_ceiling_minor_before"], 50_000);
+    assert!(loss.get("discount_ceiling_minor_after").is_none());
+    let digest = preview["preview_digest"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
+
+    let stale = switch_to(&router, &owner, "GRANT_RESOLUTION_MOST_SPECIFIC", "0").await;
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        held_at(&config, store_id(), "C01")
+            .await
+            .map(|held| held.0.len()),
+        Some(2),
+        "a refused switch changes nothing"
+    );
+
+    let switched = switch_to(&router, &owner, "GRANT_RESOLUTION_MOST_SPECIFIC", &digest).await;
+    assert_eq!(switched.status(), StatusCode::OK);
+    assert_eq!(
+        publish_report(switched).await,
+        vec![applied(store_id()), applied(shop(1))]
+    );
+    assert_eq!(
+        held_at(&config, store_id(), "C01").await,
+        Some((vec!["billing.discount.apply".to_owned()], None)),
+        "the store's Cashier alone decides there now"
+    );
+    assert_eq!(
+        held_at(&config, shop(1), "C01").await,
+        Some((vec!["sales.order.void".to_owned()], Some(50_000))),
+        "elsewhere the tenant's Manager still reaches"
+    );
+
+    let back = preview_of(&router, &owner).await;
+    assert_eq!(back["target"], "GRANT_RESOLUTION_UNION");
+    assert_eq!(
+        back["people_affected"], 0,
+        "union never takes anything away"
+    );
 }
