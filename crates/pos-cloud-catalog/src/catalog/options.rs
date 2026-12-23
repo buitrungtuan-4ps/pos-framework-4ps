@@ -42,6 +42,13 @@ pub struct GroupOption {
     /// Its place in the group; ties by item id.
     #[serde(default)]
     pub sort: i32,
+    /// What one of it weighs when a combo's price is split, in minor units, above zero: used
+    /// only where its item has no standalone price on the channel
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub allocation_price: Option<i64>,
 }
 
 /// The default [`GroupOption::max_quantity`].
@@ -107,6 +114,7 @@ impl GroupOption {
             preselected: false,
             max_quantity: 1,
             sort,
+            allocation_price: None,
         }
     }
 }

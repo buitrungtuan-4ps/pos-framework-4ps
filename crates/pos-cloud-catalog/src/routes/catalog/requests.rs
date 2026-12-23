@@ -8,7 +8,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use pos_proto::campaign::PublishedSchedule;
-use pos_proto::menu::GroupPricingMode;
+use pos_proto::locale::{ComboComponentVoid, ComboTaxMode};
+use pos_proto::menu::{GroupPricingMode, ItemKind};
 use pos_proto::wire_enum::Open;
 
 use crate::catalog::{ChannelPrice, GroupAssignment, GroupOption};
@@ -37,6 +38,18 @@ pub(super) struct CreateItemRequest {
     /// item carries, so a console that predates them does not wipe them.
     #[serde(default)]
     pub(super) codes: Option<pos_proto::item_codes::ItemCodes>,
+    /// `ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) kind: Option<Open<ItemKind>>,
+    /// The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) combo_tax_mode: Option<Open<ComboTaxMode>>,
+    /// The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) combo_component_void: Option<Open<ComboComponentVoid>>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -63,6 +76,18 @@ pub(super) struct UpdateItemRequest {
     /// item carries, so a console that predates them does not wipe them.
     #[serde(default)]
     pub(super) codes: Option<pos_proto::item_codes::ItemCodes>,
+    /// `ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) kind: Option<Open<ItemKind>>,
+    /// The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) combo_tax_mode: Option<Open<ComboTaxMode>>,
+    /// The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub(super) combo_component_void: Option<Open<ComboComponentVoid>>,
     pub(super) status: String,
 }
 
@@ -394,3 +419,20 @@ impl UpdateModifierGroupRequest {
         link_fields_of!(self)
     }
 }
+
+/// The combo fields of an item write, as [`super::item_combo::checked_extras`] takes them.
+macro_rules! combo_fields {
+    ($request:ty) => {
+        impl $request {
+            pub(super) fn combo(&self) -> super::item_combo::ItemComboRequest {
+                super::item_combo::ItemComboRequest {
+                    kind: self.kind.clone(),
+                    combo_tax_mode: self.combo_tax_mode.clone(),
+                    combo_component_void: self.combo_component_void.clone(),
+                }
+            }
+        }
+    };
+}
+combo_fields!(CreateItemRequest);
+combo_fields!(UpdateItemRequest);
