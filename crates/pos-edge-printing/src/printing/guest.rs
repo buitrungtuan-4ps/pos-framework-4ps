@@ -146,14 +146,25 @@ fn guest_choices(menu: &MenuCatalog, choices: &[ModifierChoice]) -> Vec<Modifier
 /// The fraction a choice of a split group prints before its name: "½" for one of two, "1/N" for one
 /// of N, the count being the group's maximum on the item or option it was chosen for.
 fn portion(menu: &MenuCatalog, line: &ReceiptLine, choice: &ModifierChoice) -> Option<String> {
+    choice_portion(menu, line.menu_item_id, &line.modifier_choices, choice)
+}
+
+/// [`portion`] for a choice among `choices` on a line of `item`: the kitchen ticket reads the same
+/// fraction the receipt prints.
+pub(super) fn choice_portion(
+    menu: &MenuCatalog,
+    item: pos_proto::ids::MenuItemId,
+    choices: &[ModifierChoice],
+    choice: &ModifierChoice,
+) -> Option<String> {
     let group = group(menu, choice.modifier_group_id?)?;
     if !group.split {
         return None;
     }
     let owner = choice
         .parent_index
-        .and_then(|index| line.modifier_choices.get(usize::from(index)))
-        .map_or(line.menu_item_id, |parent| parent.menu_item_id);
+        .and_then(|index| choices.get(usize::from(index)))
+        .map_or(item, |parent| parent.menu_item_id);
     let count = menu
         .get(owner)
         .and_then(|entry| {
