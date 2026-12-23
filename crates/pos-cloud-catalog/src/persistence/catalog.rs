@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use store_postgres::{
     CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
     CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
-    CatalogPlacementRow, CatalogTaxClassRow, CatalogTaxonomyRow,
+    CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow, CatalogTaxonomyRow,
 };
 
 use pos_proto::display::GridPosition;
@@ -21,8 +21,8 @@ use pos_proto::wire_enum::Open;
 use crate::catalog::{
     CatalogItem, CatalogStoreError, ChannelPrice, Course, DisplayCategory, DisplaySubcategory,
     GroupAssignment, GroupOption, ItemCategory, ItemCategoryId, ItemSubcategory, ItemSubcategoryId,
-    LayoutButton, Menu, MenuId, MenuPlacement, MenuSection, MenuSectionId, ModifierGroup,
-    ModifierGroupId, TaxClass,
+    LayoutButton, Menu, MenuId, MenuPlacement, MenuPriceRule, MenuSection, MenuSectionId,
+    ModifierGroup, ModifierGroupId, TaxClass,
 };
 use crate::media::MediaId;
 use crate::registry::EntityStatus;
@@ -537,4 +537,19 @@ fn catalog_placement_record(
         },
         Version::new(row.version.clone()),
     ))
+}
+
+/// Converts a stored price rule into the domain [`MenuPriceRule`] (ADR-0292).
+fn price_rule_record(row: &CatalogPriceRuleRow) -> Result<MenuPriceRule, CatalogStoreError> {
+    Ok(MenuPriceRule {
+        tenant_id: parse_registry_tenant(&row.tenant_id)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+        menu_id: parse_catalog_menu_id(&row.menu_id)?,
+        sales_channel: Open::parse(&row.sales_channel),
+        base_sales_channel: Open::parse(&row.base_sales_channel),
+        adjust_mode: Open::parse(&row.adjust_mode),
+        amount: row.amount,
+        bps: row.bps,
+        rounding_step: row.rounding_step,
+    })
 }

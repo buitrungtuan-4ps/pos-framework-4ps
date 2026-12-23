@@ -21,10 +21,12 @@ use pos_ports::PortError;
 use crate::store::{RowUpdate, pool_unavailable, unavailable, window_total};
 
 mod option_groups;
+mod price_rules;
 use option_groups::replace_group_links;
 pub use option_groups::{
     CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite,
 };
+pub use price_rules::CatalogPriceRuleRow;
 
 mod display;
 
