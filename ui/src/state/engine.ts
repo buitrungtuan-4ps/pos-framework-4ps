@@ -321,6 +321,13 @@ export function storeReady(): boolean {
   );
 }
 
+// Whether the store's load has started and every required entry has loaded or been answered absent.
+// Unlike [`storeReady`] it is false before the load starts: the screen drawn then is replaced while
+// the load runs (`components/StoreData.tsx`), and anything typed into it with it.
+export function storeLoaded(): boolean {
+  return started() && storeReady();
+}
+
 // The required entries the till is still waiting for.
 export function waitingFor(): readonly string[] {
   return entries
