@@ -436,21 +436,6 @@ impl MenuModifierGroup {
             .get(locale)
             .unwrap_or(&self.display_name)
     }
-
-    /// Whether `chosen` satisfies this group's rule, counting only members of it.
-    ///
-    /// The count is of *this group's* members among the whole selection, so one call per attached
-    /// group answers the whole question and a modifier belonging to no attached group is left for
-    /// the caller to refuse separately — two different mistakes, two different refusals.
-    #[must_use]
-    pub fn satisfied_by(&self, chosen: &[MenuItemId]) -> bool {
-        let count = chosen
-            .iter()
-            .filter(|id| self.member_menu_item_ids.contains(id))
-            .count();
-        let count = u16::try_from(count).unwrap_or(u16::MAX);
-        count >= self.min_select && count <= self.max_select
-    }
 }
 
 /// A list of rows rather than a map, for the same reason [`crate::locale::TaxRateTable`] is — it

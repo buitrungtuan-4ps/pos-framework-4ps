@@ -298,36 +298,6 @@ fn required_is_the_minimum_and_not_a_second_flag() {
     assert!(!toppings_group().required(), "none of two is optional");
 }
 
-/// The rule counts **this group's** members among the whole selection, so one call per attached
-/// group answers the whole question — and a modifier belonging to no attached group is left for
-/// the caller to refuse separately, because those are two different mistakes.
-#[test]
-fn a_group_counts_only_its_own_members() {
-    let size = size_group();
-    assert!(size.satisfied_by(&[item(801)]), "exactly one size chosen");
-    assert!(
-        !size.satisfied_by(&[]),
-        "no size chosen, and one is required"
-    );
-    assert!(
-        !size.satisfied_by(&[item(801), item(802)]),
-        "two sizes is above the maximum"
-    );
-    // Toppings are not this group's business, so they neither satisfy nor break it.
-    assert!(
-        size.satisfied_by(&[item(801), item(810), item(811)]),
-        "one size plus two toppings still satisfies the size rule"
-    );
-}
-
-#[test]
-fn an_optional_group_is_satisfied_by_nothing_and_broken_by_too_much() {
-    let toppings = toppings_group();
-    assert!(toppings.satisfied_by(&[]));
-    assert!(toppings.satisfied_by(&[item(810), item(811)]));
-    assert!(!toppings.satisfied_by(&[item(810), item(811), item(812)]));
-}
-
 /// Attachment is inverted on the way down: the entry names the groups, so the till asks once
 /// per tap instead of scanning every group in the book looking for itself.
 #[test]
