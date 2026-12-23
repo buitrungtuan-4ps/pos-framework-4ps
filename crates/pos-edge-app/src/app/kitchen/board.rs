@@ -170,6 +170,7 @@ impl<S: EventStore> Edge<S> {
                         bumped,
                         fired_time: record.fired_time,
                         modifier_menu_item_ids: record.modifier_menu_item_ids,
+                        modifier_choices: record.modifier_choices,
                         seat: record.seat,
                         course_id: record.course_id,
                         station_id: record.station_id,

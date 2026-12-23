@@ -9,6 +9,7 @@ use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -104,6 +105,10 @@ pub(in crate::app) struct LineRecord {
     /// ([ADR-0144](../../../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)). Empty for
     /// a line recorded before the event carried them, and its receipt prints no modifiers.
     pub(in crate::app) modifier_display_names: Vec<DisplayName>,
+    /// The options as a tree, as the line recorded them
+    /// ([ADR-0291](../../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a line sent with a flat list only, and for every older line.
+    pub(in crate::app) modifier_choices: Vec<ModifierChoice>,
     /// When the line went to the kitchen, or `None` while it is still on the pad.
     ///
     /// Taken from the *envelope* of `sales.order_line.fired` rather than read off a clock here, so
@@ -150,6 +155,7 @@ impl From<SalesOrderLineAdded> for LineRecord {
             tax_class_id: event.tax_class_id,
             modifier_menu_item_ids: event.modifier_menu_item_ids,
             modifier_display_names: event.modifier_display_names,
+            modifier_choices: event.modifier_choices,
             // An added line has not been fired, so there is no time to record yet. The fold on
             // `sales.order_line.fired` fills it from that event's own envelope.
             fired_time: None,

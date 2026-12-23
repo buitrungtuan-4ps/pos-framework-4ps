@@ -138,6 +138,7 @@ impl<S: EventStore> Edge<S> {
                 line_total: line.line_total,
                 modifier_display_names: line.modifier_display_names.clone(),
                 modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
+                modifier_choices: line.modifier_choices.clone(),
             })
             .collect()
     }
