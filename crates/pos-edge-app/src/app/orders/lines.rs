@@ -356,7 +356,7 @@ impl<S: EventStore> Edge<S> {
         // A device that still sends only the flag keeps working; a note implies it.
         let note_present = draft.note_present || note.is_some();
 
-        let payload = SalesOrderLineAdded {
+        let mut payload = SalesOrderLineAdded {
             order_id,
             order_line_id,
             menu_item_id: draft.menu_item_id,
@@ -373,7 +373,18 @@ impl<S: EventStore> Edge<S> {
             note_present,
             weight_source: weight_source.map(Open::from),
             modifier_choices,
+            combo_tax_mode: Open::default(),
+            component_shares: Vec::new(),
+            tax_parts: Vec::new(),
         };
+        // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
+        let session = self.session();
+        let channel = self
+            .lock_projection()
+            .order_origin(order_id)
+            .and_then(|origin| origin.channel)
+            .unwrap_or(session.sales_channel);
+        super::combo::record_combo(&session, channel, &mut payload)?;
         let (envelope, mut message) = self.prepare(ctx, &payload)?;
         if let Some(note) = note {
             attach_note(&mut message, &note);

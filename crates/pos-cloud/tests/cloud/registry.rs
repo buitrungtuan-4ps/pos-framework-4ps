@@ -15,7 +15,9 @@ use pos_cloud::people::{
     NewRoleTemplate, RoleTemplate, RoleTemplateId, RoleTemplateStore, RoleTemplateUpdate,
 };
 use pos_cloud::registry::{EntityStatus, RegistryStore, TenantRecord};
-use pos_cloud::starting_roles::{seed_starting_roles, starting_role_grants, starting_role_name};
+use pos_cloud::starting_roles::{
+    AREA_PRESETS, preset_name, seed_starting_roles, starting_role_grants, starting_role_name,
+};
 use pos_cloud::starting_settings::{NewStoreValues, StartingSettings, StartingSettingsUnavailable};
 use pos_cloud::version::Versioned;
 use pos_core::permission::Role;
@@ -131,7 +133,23 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
     let tenant_id = create_tenant(&router, &cookie, &body).await;
 
     let roles = roles_of(&people, tenant_id).await;
-    assert_eq!(roles.len(), Role::ALL.len(), "one role per built-in role");
+    assert_eq!(
+        roles.len(),
+        Role::ALL.len() + AREA_PRESETS.len(),
+        "one role per built-in role, and the country and branch managers (ADR-0294)"
+    );
+    for (_, role, key) in AREA_PRESETS {
+        let name = preset_name(key, Some("vi")).expect("named in Vietnamese");
+        let seeded = roles
+            .iter()
+            .find(|seeded| seeded.record.name == name)
+            .unwrap_or_else(|| panic!("{key} is seeded as {name}"));
+        assert_eq!(
+            seeded.record.permissions,
+            starting_role_grants(role).0,
+            "{key}"
+        );
+    }
     for role in Role::ALL {
         let name = starting_role_name(*role, Some("vi"));
         let seeded = roles
@@ -164,9 +182,9 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
         .find(|entry| entry.action == "role.seed")
         .expect("the seeding is audited");
     let after = seed.after.as_ref().expect("an after");
-    assert_eq!(after["created"], 6);
+    assert_eq!(after["created"], 8);
     assert_eq!(after["kept"], 0);
-    assert_eq!(after["role_template_ids"].as_array().map(Vec::len), Some(6));
+    assert_eq!(after["role_template_ids"].as_array().map(Vec::len), Some(8));
     assert_eq!(seed.entity_id, tenant_id.to_string());
     let trail = serde_json::to_string(after).expect("serialise");
     assert!(
@@ -213,9 +231,9 @@ async fn seeding_a_tenant_again_writes_nothing_and_keeps_a_rename() {
         .await
         .expect("seed again");
     assert!(again.created.is_empty(), "nothing is written twice");
-    assert_eq!(again.kept.len(), 6);
+    assert_eq!(again.kept.len(), 8);
     let after = roles_of(&people, tenant_id).await;
-    assert_eq!(after.len(), 6);
+    assert_eq!(after.len(), 8);
     assert!(
         after
             .iter()
@@ -258,7 +276,7 @@ async fn a_tenant_created_without_a_language_names_its_roles_in_english() {
     }
     assert_eq!(
         roles_of(&people, first).await.len(),
-        6,
+        8,
         "the first tenant is untouched by the others"
     );
 }
@@ -447,7 +465,7 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         .expect("route role presets");
     assert_eq!(first.status(), StatusCode::OK);
     let first = json_body(first).await;
-    assert_eq!(first["created"].as_array().map(Vec::len), Some(5));
+    assert_eq!(first["created"].as_array().map(Vec::len), Some(7));
     assert_eq!(first["kept"].as_array().map(Vec::len), Some(0));
     assert_eq!(first["skipped"], serde_json::json!([cashier]));
     let names: Vec<String> = roles_of(&people, tenant_id)
@@ -457,8 +475,8 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         .collect();
     assert_eq!(
         names.len(),
-        6,
-        "five presets beside the hand-made role: {names:?}"
+        8,
+        "seven presets beside the hand-made role: {names:?}"
     );
     for role in [
         Role::Owner,
@@ -485,8 +503,8 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         serde_json::json!([]),
         "nothing is written twice"
     );
-    assert_eq!(again["kept"].as_array().map(Vec::len), Some(5));
-    assert_eq!(roles_of(&people, tenant_id).await.len(), 6);
+    assert_eq!(again["kept"].as_array().map(Vec::len), Some(7));
+    assert_eq!(roles_of(&people, tenant_id).await.len(), 8);
 
     let seeds: Vec<_> = audit
         .list(None, 10)
@@ -633,4 +651,42 @@ async fn a_store_is_still_created_when_its_new_store_values_cannot_be_written() 
     let stores = registry.list_stores(tenant_id).await.expect("list stores");
     assert_eq!(stores.len(), 1);
     assert_eq!(stores[0].record.store_id, store_id);
+}
+
+/// The standard role set reads as the ten ADR-0294 lists, each with what it is built on and what it
+/// grants, from the two catalogues.
+#[tokio::test]
+async fn the_standard_roles_list_the_ten_with_their_scopes_and_grants() {
+    let router = registry_app_over_people(
+        provisioned_admin(),
+        FakeRegistry::default(),
+        FakePeople::default(),
+        Arc::new(AuditSink::new(FakeAudit::default())),
+    );
+    let cookie = admin_cookie(&router).await;
+    let listed = router
+        .oneshot(get_with_cookie("/admin/standard-roles", &cookie))
+        .await
+        .expect("route standard roles");
+    assert_eq!(listed.status(), StatusCode::OK);
+    let listed = json_body(listed).await;
+    let roles = listed.as_array().expect("a list");
+    assert_eq!(roles.len(), 10);
+    let branch = roles
+        .iter()
+        .find(|role| role["token"] == "STANDARD_ROLE_BRANCH_MANAGER")
+        .expect("the branch manager");
+    assert_eq!(branch["default_scope"], "GRANT_SCOPE_STORE_GROUP");
+    assert_eq!(branch["console_role"], "ops");
+    assert_eq!(branch["preset_key"], "branch_manager");
+    assert_eq!(
+        branch["store_permissions"],
+        serde_json::json!(starting_role_grants(Role::Manager).0)
+    );
+    let cashier = roles
+        .iter()
+        .find(|role| role["token"] == "STANDARD_ROLE_STORE_CASHIER")
+        .expect("the cashier");
+    assert!(cashier.get("console_role").is_none(), "{cashier}");
+    assert_eq!(cashier["console_permissions"], serde_json::json!([]));
 }

@@ -32,6 +32,7 @@ use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, Wir
 
 mod choices;
 mod combo;
+mod combo_line;
 mod derived_price;
 mod option_price;
 mod selection;
@@ -43,6 +44,7 @@ pub use combo::{
     ComboComponent, ComboError, ComboTaxPart, ComponentVoid, MAX_COMBO_COMPONENTS,
     allocate_by_weight, combo_shares, combo_tax_parts, component_void, split_by_shares,
 };
+pub use combo_line::{ComboLine, ComboPricing, combo_line};
 pub use derived_price::{PriceDerivation, derive_channel_price};
 pub use option_price::{OptionPricing, option_price};
 pub use selection::{ModifierSelectionError, check_modifier_selection};

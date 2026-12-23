@@ -97,6 +97,7 @@ pub(crate) struct RefusedResponse {
     get,
     path = "/api/package",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published package the till runs"))),
     responses(
         (status = 200, body = PackageResponse, description = "The package version this store runs (null: the default package of its \
                                       release), and the last configuration refused for its package (null: the \

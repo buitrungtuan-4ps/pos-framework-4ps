@@ -37,6 +37,7 @@ pub(crate) struct IntegrationResponse {
     get,
     path = "/api/integrations",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("which integrations the store has, published configuration"))),
     responses(
         (status = 200, body = Vec<IntegrationResponse>, description = "The vendor connections that serve this store, most specific first: each \
                                       one's family, provider and name. No setting is returned"),
