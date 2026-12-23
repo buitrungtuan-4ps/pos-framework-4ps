@@ -290,6 +290,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/floor/tables` | `admin_create_table` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
 | GET | `/admin/floor/tables/{table_id}` | `admin_get_table` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
 | PATCH | `/admin/floor/tables/{table_id}` | `admin_update_table` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
+| GET | `/admin/grants` | `admin_list_grants` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
+| POST | `/admin/grants` | `admin_create_grant` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
+| DELETE | `/admin/grants/{grant_id}` | `admin_revoke_grant` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
 | GET | `/admin/health/tasks` | `admin_task_health` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/health.rs`](../../crates/pos-cloud/src/http/health.rs) |
 | GET | `/admin/hq/rollups` | `admin_hq_rollups` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/cell/hq.rs`](../../crates/pos-cloud/src/cell/hq.rs) |
 | GET | `/admin/integrations/connections` | `admin_list_connections` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/connections.rs`](../../crates/pos-cloud/src/http/integrations/connections.rs) |

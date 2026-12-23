@@ -106,6 +106,8 @@ mod floor_tree;
 mod gateway_calls;
 #[path = "cloud/gateway_endpoints.rs"]
 mod gateway_endpoints;
+#[path = "cloud/grants_fake.rs"]
+mod grants_fake;
 #[path = "cloud/hq_rollups.rs"]
 mod hq_rollups;
 #[path = "cloud/integration_health.rs"]
@@ -136,6 +138,8 @@ mod packages;
 mod people;
 #[path = "cloud/people_enforced.rs"]
 mod people_enforced;
+#[path = "cloud/people_grants.rs"]
+mod people_grants;
 #[path = "cloud/people_pins.rs"]
 mod people_pins;
 mod people_republish_contract;
@@ -8518,6 +8522,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
 struct FakeAssignments {
     rows: Arc<Mutex<Vec<Assignment>>>,
     groups: FakeStoreGroups,
+    grants: grants_fake::FakeGrants,
 }
 
 impl FakeAssignments {
@@ -8743,6 +8748,7 @@ async fn the_in_memory_assignment_store_holds_the_contract() {
         ..FakeAssignments::default()
     };
     assignment_contract::holds(&assignments, &groups, 0).await;
+    assignment_contract::grants_hold(&assignments, &groups, 0).await;
 }
 
 /// The in-memory employee store holds the seam's rule for staff codes, the one `PostgresPeople` is
@@ -10595,7 +10601,7 @@ fn store_group_app_with_fees(
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                people.clone(),
+                (people.clone(), config_trees.clone()),
                 FakeFloor::default(),
                 fee_rules.clone(),
                 registry.clone(),
@@ -10606,7 +10612,7 @@ fn store_group_app_with_fees(
             audit,
         ))
         .merge(http::config_preview_router(
-            config_trees,
+            config_trees.clone(),
             http::batch_nodes(
                 (
                     catalog,
@@ -10616,7 +10622,7 @@ fn store_group_app_with_fees(
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                FakePeople::default(),
+                (FakePeople::default(), config_trees),
                 FakeFloor::default(),
                 fee_rules,
                 registry,
@@ -10712,7 +10718,7 @@ fn people_preview_app(
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            people,
+            (people, config.clone()),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             FakeRegistry::default(),
@@ -10941,7 +10947,7 @@ fn config_release_app(
         scheduled,
         groups,
         registry.clone(),
-        config_trees,
+        config_trees.clone(),
         http::batch_nodes(
             (
                 FakeCatalog::default(),
@@ -10951,7 +10957,7 @@ fn config_release_app(
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            FakePeople::default(),
+            (FakePeople::default(), config_trees),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             registry,

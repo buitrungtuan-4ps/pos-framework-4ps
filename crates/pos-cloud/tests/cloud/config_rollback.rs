@@ -142,7 +142,7 @@ fn menu_release_app(
         scheduled,
         FakeStoreGroups::default(),
         registry.clone(),
-        config_trees,
+        config_trees.clone(),
         http::batch_nodes(
             (
                 catalog,
@@ -152,7 +152,7 @@ fn menu_release_app(
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            FakePeople::default(),
+            (FakePeople::default(), config_trees),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             registry,

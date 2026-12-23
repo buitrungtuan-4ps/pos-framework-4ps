@@ -44,6 +44,7 @@ mod fleet;
 mod floor;
 mod gateway_calls;
 mod gateway_endpoints;
+mod grants;
 mod integration_runs;
 mod inventory;
 mod liveness_devices;
@@ -119,6 +120,7 @@ pub use floor::{
 };
 pub use gateway_calls::{GatewayCallRow, PostgresGatewayCalls};
 pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
+pub use grants::GrantRow;
 pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
 pub use liveness_store_lan::StoreLanDeviceRow;

@@ -748,7 +748,7 @@ pub struct NewAssignment {
 /// A person holds at most one assignment per store, one per group and one tenant-wide; the scopes
 /// do not exclude each other, so a person may hold a store's assignment and a tenant-wide one at
 /// the same store, and the compiler gives them the union.
-pub trait AssignmentStore {
+pub trait AssignmentStore: crate::grants::GrantStore {
     /// Assigns an employee with a role, at the assignment's scope.
     ///
     /// # Errors

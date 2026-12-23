@@ -245,7 +245,7 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                FakePeople::default(),
+                (FakePeople::default(), config_trees.clone()),
                 FakeFloor::default(),
                 rules.clone(),
                 registry.clone(),

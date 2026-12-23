@@ -322,9 +322,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0115_api_key_partner"),
     // Option groups carry their rules on the link ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)).
     migration!("0116_catalog_option_groups"),
-    // A channel's prices derive from one base ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)).
+    // A channel's prices derive from one base, and 0119 a placement's availability windows ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)).
     migration!("0117_catalog_menu_price_rules"),
-    // A placement's availability windows, dayparts ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md) decision 3).
+    migration!("0118_grants"), // Scoped grants (ADR-0296).
     migration!("0119_catalog_placement_availability"),
 ];
 

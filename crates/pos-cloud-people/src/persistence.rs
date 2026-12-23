@@ -7,16 +7,19 @@
 //! type only in the trait's crate, so the glue lives here; all SQL stays in the adapter.
 
 use store_postgres::{
-    AssignmentRow, EmployeeOrder, EmployeeRow, PeopleRepublishRow, PostgresPeople,
+    AssignmentRow, EmployeeOrder, EmployeeRow, GrantRow, PeopleRepublishRow, PostgresPeople,
     PostgresPeopleRepublishes, RoleTemplateRow,
 };
 
 use pos_ports::PortError;
 use pos_proto::ErrorStatus;
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
+use pos_proto::wire_enum::{Open, WireEnum as _};
 
+use crate::grants::{Grant, GrantId, GrantResolution, GrantScopeKind, GrantStore, NewGrant};
 use crate::paging::{Page, PageRequest};
 use crate::people::{
     Assignment, AssignmentId, AssignmentScope, AssignmentStore, AssignmentStoreError, Employee,
@@ -478,6 +481,134 @@ impl AssignmentStore for PostgresPeople {
             .await
             .map_err(|error| AssignmentStoreError::new(error.to_string()))
     }
+}
+
+impl GrantStore for PostgresPeople {
+    async fn grant(&self, grant: &NewGrant) -> Result<(), AssignmentStoreError> {
+        let row = GrantRow {
+            grant_id: grant.grant_id.to_string(),
+            tenant_id: grant.tenant_id.to_string(),
+            employee_id: grant.employee_id.to_string(),
+            role_template_id: grant.role_template_id.to_string(),
+            scope_kind: grant.scope.kind().as_wire()["GRANT_SCOPE_".len()..].to_owned(),
+            scope_id: grant.scope.scope_id(),
+            created_by: grant.created_by.clone(),
+        };
+        self.insert_grant(&row).await.map_err(|error| {
+            if error.status() == ErrorStatus::AlreadyExists {
+                AssignmentStoreError::AlreadyAssigned(error.message().to_owned())
+            } else {
+                AssignmentStoreError::new(error.to_string())
+            }
+        })
+    }
+
+    async fn list_grants(
+        &self,
+        tenant: TenantId,
+        employee_id: Option<EmployeeId>,
+    ) -> Result<Vec<Grant>, AssignmentStoreError> {
+        let employee = employee_id.map(|id| id.to_string());
+        grant_records(
+            self.fetch_grants(&tenant.to_string(), employee.as_deref())
+                .await,
+        )
+    }
+
+    async fn list_grants_for_store(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        country: Option<CountryCode>,
+    ) -> Result<Vec<Grant>, AssignmentStoreError> {
+        grant_records(
+            self.fetch_grants_for_store(
+                &tenant.to_string(),
+                &store_id.to_string(),
+                country.as_ref().map(CountryCode::as_str),
+            )
+            .await,
+        )
+    }
+
+    async fn get_grant(
+        &self,
+        tenant: TenantId,
+        grant_id: GrantId,
+    ) -> Result<Option<Grant>, AssignmentStoreError> {
+        let row = self
+            .fetch_grant(&tenant.to_string(), &grant_id.to_string())
+            .await
+            .map_err(|error| AssignmentStoreError::new(error.to_string()))?;
+        row.as_ref().map(grant_record).transpose()
+    }
+
+    async fn revoke_grant(
+        &self,
+        tenant: TenantId,
+        grant_id: GrantId,
+        revoked_by: &str,
+    ) -> Result<bool, AssignmentStoreError> {
+        self.set_grant_revoked(&tenant.to_string(), &grant_id.to_string(), revoked_by)
+            .await
+            .map_err(|error| AssignmentStoreError::new(error.to_string()))
+    }
+
+    async fn grant_resolution(
+        &self,
+        tenant: TenantId,
+    ) -> Result<GrantResolution, AssignmentStoreError> {
+        let stored = self
+            .fetch_grant_resolution(&tenant.to_string())
+            .await
+            .map_err(|error| AssignmentStoreError::new(error.to_string()))?;
+        Ok(GrantResolution::from_stored(stored.as_deref()))
+    }
+
+    async fn set_grant_resolution(
+        &self,
+        tenant: TenantId,
+        resolution: GrantResolution,
+        updated_by: &str,
+    ) -> Result<(), AssignmentStoreError> {
+        PostgresPeople::set_grant_resolution(
+            self,
+            &tenant.to_string(),
+            resolution.stored(),
+            updated_by,
+        )
+        .await
+        .map_err(|error| AssignmentStoreError::new(error.to_string()))
+    }
+}
+
+/// Converts a stored grant row into the domain [`Grant`]. The scope is kept as stored: a kind this
+/// build cannot read is listed and reaches no store.
+fn grant_record(row: &GrantRow) -> Result<Grant, AssignmentStoreError> {
+    let scope_kind = GrantScopeKind::from_wire(&format!("GRANT_SCOPE_{}", row.scope_kind))
+        .unwrap_or(GrantScopeKind::Unspecified);
+    Ok(Grant {
+        grant_id: GrantId::new(parse_assignment_ulid(&row.grant_id, "grant")?),
+        tenant_id: TenantId::new(parse_assignment_ulid(&row.tenant_id, "tenant")?),
+        employee_id: EmployeeId::new(parse_assignment_ulid(&row.employee_id, "employee")?),
+        role_template_id: RoleTemplateId::new(parse_assignment_ulid(
+            &row.role_template_id,
+            "role-template",
+        )?),
+        scope_kind: Open::from_known(scope_kind),
+        scope_id: row.scope_id.clone(),
+        created_by: row.created_by.clone(),
+    })
+}
+
+/// Converts a list of stored grant rows, failing on the first that does not parse.
+fn grant_records(
+    rows: Result<Vec<GrantRow>, PortError>,
+) -> Result<Vec<Grant>, AssignmentStoreError> {
+    rows.map_err(|error| AssignmentStoreError::new(error.to_string()))?
+        .iter()
+        .map(grant_record)
+        .collect()
 }
 
 /// Rehydrates a queued store, failing loudly on an id or a time this cloud wrote that no longer

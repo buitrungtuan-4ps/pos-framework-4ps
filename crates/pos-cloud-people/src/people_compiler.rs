@@ -18,11 +18,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_proto::ids::StoreId;
+use pos_core::grant_scope::{ScopedGrant, StoreReach, effective_roles};
+use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::people::{PublishedPermissions, PublishedStaffMember};
 
-use crate::people::{Assignment, Employee, RoleTemplate};
+use crate::grants::{GrantResolution, StoreGrantScope};
+use crate::people::{Assignment, Employee, EmployeeId, RoleTemplate, RoleTemplateId};
 use crate::registry::EntityStatus;
+use crate::store_groups::StoreGroupId;
 
 /// What one person holds at the store, gathered over every assignment they have there before
 /// anything is emitted.
@@ -72,6 +76,115 @@ pub fn compile_permissions(
     assignments: &[Assignment],
     pins: &BTreeMap<String, Option<String>>,
 ) -> PublishedPermissions {
+    let held = assignments
+        .iter()
+        .map(|assignment| (assignment.employee_id, assignment.role_template_id));
+    compile_held(store_id, employees, roles, held, pins)
+}
+
+/// What a store is, for resolving whose grants count there.
+#[derive(Debug, Clone, Copy)]
+pub struct StoreFacts {
+    /// Its tenant.
+    pub tenant_id: TenantId,
+    /// The store.
+    pub store_id: StoreId,
+    /// The country its published locale names, if any (ADR-0296 decision 6).
+    pub country: Option<CountryCode>,
+}
+
+/// A role a person holds at the store, and the scope it reaches the store from: an assignment read
+/// as a grant, or a grant (ADR-0296 decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldRole {
+    /// Who holds it.
+    pub employee_id: EmployeeId,
+    /// The role.
+    pub role_template_id: RoleTemplateId,
+    /// The scope it is held at.
+    pub scope: StoreGrantScope,
+}
+
+/// Compiles a store's roster from every role its people hold there, combined by the tenant's
+/// [`GrantResolution`] ([ADR-0296](../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md)).
+///
+/// `held` is every assignment and grant that **reaches** the store, as the stores list them. Under
+/// [`GrantResolution::Union`] each counts, which is exactly [`compile_permissions`] over the
+/// assignments (ADR-0158 decision 3). Under [`GrantResolution::MostSpecific`] each person keeps
+/// only the roles at the most specific scope among theirs, by
+/// [`effective_roles`](pos_core::grant_scope::effective_roles) (ADR-0294 decision 2). A grant whose
+/// role is archived still counts for how specific a person's grants are, and grants nothing, so
+/// archiving a narrow role never widens anyone. Everyone holding something here is on the roster
+/// under either rule.
+#[must_use]
+pub fn compile_roster(
+    store: StoreFacts,
+    resolution: GrantResolution,
+    employees: &[Employee],
+    roles: &[RoleTemplate],
+    held: &[HeldRole],
+    pins: &BTreeMap<String, Option<String>>,
+) -> PublishedPermissions {
+    let pairs = resolve_held(store, resolution, held);
+    compile_held(store.store_id, employees, roles, pairs, pins)
+}
+
+/// The (person, role) pairs that count at the store under `resolution`, in `held`'s order.
+fn resolve_held(
+    store: StoreFacts,
+    resolution: GrantResolution,
+    held: &[HeldRole],
+) -> Vec<(EmployeeId, RoleTemplateId)> {
+    let pairs = held
+        .iter()
+        .map(|role| (role.employee_id, role.role_template_id));
+    if resolution != GrantResolution::MostSpecific {
+        return pairs.collect();
+    }
+    // Every group named here reaches the store: the stores list only grants that do.
+    let store_groups: Vec<StoreGroupId> = held
+        .iter()
+        .filter_map(|role| match role.scope {
+            StoreGrantScope::StoreGroup(group) => Some(group),
+            _ => None,
+        })
+        .collect();
+    let reach = StoreReach {
+        tenant_id: store.tenant_id,
+        country: store.country,
+        store_groups: &store_groups,
+        store_id: store.store_id,
+    };
+    let mut by_person: BTreeMap<EmployeeId, Vec<ScopedGrant<RoleTemplateId, StoreGroupId>>> =
+        BTreeMap::new();
+    for role in held {
+        by_person
+            .entry(role.employee_id)
+            .or_default()
+            .push(ScopedGrant {
+                role: role.role_template_id,
+                scope: role.scope.in_core(store.tenant_id),
+            });
+    }
+    by_person
+        .into_iter()
+        .flat_map(|(employee_id, grants)| {
+            effective_roles(&grants, &reach)
+                .into_iter()
+                .map(move |role| (employee_id, role))
+        })
+        .collect()
+}
+
+/// The shared body of [`compile_permissions`] and [`compile_roster`]: one entry per person over the
+/// (person, role) pairs that count.
+fn compile_held(
+    store_id: StoreId,
+    employees: &[Employee],
+    roles: &[RoleTemplate],
+    pairs: impl IntoIterator<Item = (EmployeeId, RoleTemplateId)>,
+    pins: &BTreeMap<String, Option<String>>,
+) -> PublishedPermissions {
     let employee_by_id: BTreeMap<String, &Employee> = employees
         .iter()
         .map(|employee| (employee.employee_id.to_string(), employee))
@@ -85,8 +198,8 @@ pub fn compile_permissions(
         .collect();
 
     let mut held: BTreeMap<String, Held<'_>> = BTreeMap::new();
-    for assignment in assignments {
-        let employee_id = assignment.employee_id.to_string();
+    for (held_employee, held_role) in pairs {
+        let employee_id = held_employee.to_string();
         let Some(&employee) = employee_by_id.get(&employee_id) else {
             continue;
         };
@@ -100,7 +213,7 @@ pub fn compile_permissions(
             discount_ceiling_minor: None,
             role_ids: BTreeSet::new(),
         });
-        if let Some(role) = active_role_by_id.get(&assignment.role_template_id.to_string()) {
+        if let Some(role) = active_role_by_id.get(&held_role.to_string()) {
             person.permissions.extend(role.permissions.iter().cloned());
             person
                 .permissions_with_approval
@@ -157,6 +270,9 @@ pub fn compile_permissions(
         staff,
     }
 }
+
+#[cfg(test)]
+mod roster_tests;
 
 #[cfg(test)]
 mod tests {
