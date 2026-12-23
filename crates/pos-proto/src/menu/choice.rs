@@ -36,11 +36,13 @@ pub struct ModifierChoice {
     /// The group it was chosen from, on the item or option it was chosen for. Absent for a modifier
     /// of an item with no groups, which is accepted as before groups existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub modifier_group_id: Option<ModifierGroupId>,
     /// How many, per one of what it was chosen for, at least one.
     pub quantity: u16,
     /// The index, in the same list, of the choice it was chosen for. Absent for the line's own item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub parent_index: Option<u16>,
     /// The price of one, as the option was published on this item and channel.
     pub unit_price: Money,

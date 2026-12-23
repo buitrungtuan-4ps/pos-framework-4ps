@@ -8098,6 +8098,13 @@
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
           },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "The options as a tree, each under the item or the option it was chosen for (`parent_index`),\nwith its group, quantity, published price and the name it had when the line was added\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Omitted when empty: a line sent with the flat list only, or recorded before."
+          },
           "modifier_menu_item_ids": {
             "type": "array",
             "items": {
@@ -8595,6 +8602,46 @@
             "type": "integer",
             "format": "int64",
             "description": "When the code expires, Unix ms. Returned rather than a duration so a till can show a\ncountdown without assuming this box's `CODE_TTL`, which is a constant a fork may change."
+          }
+        }
+      },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
           }
         }
       },
