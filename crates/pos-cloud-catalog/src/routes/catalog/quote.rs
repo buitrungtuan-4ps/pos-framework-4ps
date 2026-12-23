@@ -43,11 +43,11 @@ const MOST_QUOTE_UNITS: i64 = 999;
 /// The collaborators a quote needs: the catalog it compiles, the store's tree it reads the tax table
 /// from, and the admin and clock of the session guard.
 #[derive(Clone)]
-struct QuoteState<Cat, Cfg, A, C> {
-    catalog: Cat,
-    config_trees: Cfg,
-    admin: A,
-    clock: C,
+pub(super) struct QuoteState<Cat, Cfg, A, C> {
+    pub(super) catalog: Cat,
+    pub(super) config_trees: Cfg,
+    pub(super) admin: A,
+    pub(super) clock: C,
 }
 
 /// Builds the quote sub-router. It writes nothing, so it records no audit entry.
@@ -67,6 +67,10 @@ where
         .route(
             "/admin/catalog/quote",
             post(admin_quote_line::<Cat, Cfg, A, C>),
+        )
+        .route(
+            "/admin/catalog/quote/drafts",
+            post(super::quote_drafts::admin_quote_drafts::<Cat, Cfg, A, C>),
         )
         .with_state(QuoteState {
             catalog,
@@ -272,19 +276,7 @@ fn read_quote_request(request: &QuoteLineRequest) -> Result<QuoteRequest, Respon
         ("menu_id", &request.menu_id),
         ("menu_item_id", &request.menu_item_id),
     ])?;
-    let channel = match &request.sales_channel {
-        None => SalesChannel::DineIn,
-        Some(channel) if channel.is_unspecified() => {
-            return Err(enum_refusal(
-                "sales_channel",
-                SalesChannel::ALL
-                    .iter()
-                    .filter(|channel| **channel != SalesChannel::Unspecified)
-                    .map(|channel| channel.as_wire()),
-            ));
-        }
-        Some(channel) => channel.known(),
-    };
+    let channel = read_channel(request.sales_channel.as_ref())?;
     let out_of_range = || {
         FieldRefusal::new(
             "a quoted line has from 1 to 999 units",
@@ -328,9 +320,29 @@ fn read_quote_request(request: &QuoteLineRequest) -> Result<QuoteRequest, Respon
     })
 }
 
-/// The `422` for a line the store could not price, naming what it lacks or why it refuses it.
-fn quote_refusal(error: &SampleBillError) -> Response {
-    let (field, reason) = match error {
+/// The channel a quote is for: dine-in when absent, refused when unspecified.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it is the refusal the caller returns"
+)]
+pub(super) fn read_channel(channel: Option<&Open<SalesChannel>>) -> Result<SalesChannel, Response> {
+    match channel {
+        None => Ok(SalesChannel::DineIn),
+        Some(channel) if channel.is_unspecified() => Err(enum_refusal(
+            "sales_channel",
+            SalesChannel::ALL
+                .iter()
+                .filter(|channel| **channel != SalesChannel::Unspecified)
+                .map(|channel| channel.as_wire()),
+        )),
+        Some(channel) => Ok(channel.known()),
+    }
+}
+
+/// The field and the reason token a quote names for a line the store could not price: the reason
+/// the store would give.
+pub(super) const fn refusal_reason(error: &SampleBillError) -> (&'static str, &'static str) {
+    match error {
         SampleBillError::NotPublished(_) => ("store_id", "NOT_PUBLISHED"),
         SampleBillError::Line(RepriceError::UnknownItem(_)) => ("menu_item_id", "NOT_ON_MENU"),
         SampleBillError::Line(RepriceError::Unavailable(_)) => ("menu_item_id", "NOT_AVAILABLE"),
@@ -347,7 +359,12 @@ fn quote_refusal(error: &SampleBillError) -> Response {
         SampleBillError::Line(_) | SampleBillError::Assemble(_) => {
             ("menu_item_id", "INVALID_VALUE")
         }
-    };
+    }
+}
+
+/// The `422` for a line the store could not price, naming what it lacks or why it refuses it.
+pub(super) fn quote_refusal(error: &SampleBillError) -> Response {
+    let (field, reason) = refusal_reason(error);
     api_error_with_details(
         ErrorStatus::Unprocessable,
         error.to_string(),
