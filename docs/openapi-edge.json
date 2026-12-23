@@ -126,7 +126,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"
       }
     },
     "/api/bills/{id}/card": {
@@ -175,7 +176,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the card payment state of a bill being paid at this till"
       },
       "post": {
         "tags": [
@@ -360,7 +362,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/bills/{id}/check/print": {
@@ -1244,7 +1247,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "published field declarations, configuration every screen reads"
       },
       "post": {
         "tags": [
@@ -1350,7 +1354,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "records the store's screens list; a personal value stays masked by its own rule"
       },
       "post": {
         "tags": [
@@ -1453,7 +1458,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one record a screen opens; a personal value stays masked by its own rule"
       }
     },
     "/api/custom-records/{id}/slip": {
@@ -1675,7 +1681,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published floor plan and each table's live state, which every till draws"
       }
     },
     "/api/gateway/calls": {
@@ -1775,7 +1782,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "which integrations the store has, published configuration"
       }
     },
     "/api/kds/bump": {
@@ -1880,7 +1888,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published till layout"
       }
     },
     "/api/lines/{id}/fire": {
@@ -2262,7 +2271,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published locale and currency"
       }
     },
     "/api/menu": {
@@ -2323,7 +2333,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published menu every till sells from"
       }
     },
     "/api/menu/{id}/restore": {
@@ -2525,7 +2536,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "guest orders waiting for staff, which every till on the floor shows"
       }
     },
     "/api/orders/kitchen": {
@@ -2561,7 +2573,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the kitchen board's tickets"
       }
     },
     "/api/orders/live": {
@@ -2597,7 +2610,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open orders a till or a kitchen board rebuilds from"
       }
     },
     "/api/orders/open": {
@@ -2638,7 +2652,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the counter's list of orders to collect"
       }
     },
     "/api/orders/{id}/bill": {
@@ -2745,7 +2760,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/orders/{id}/check/print": {
@@ -3181,7 +3197,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "a delivery order's recipient, masked by its own rule (ADR-0215)"
       },
       "post": {
         "tags": [
@@ -3465,7 +3482,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published package the till runs"
       }
     },
     "/api/pair": {
@@ -3621,7 +3639,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the store's paired devices, which a till lists to pick a printer or a drawer"
       }
     },
     "/api/pair/revoke": {
@@ -3695,7 +3714,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "this device's own pairing"
       }
     },
     "/api/print/agent": {
@@ -3869,7 +3889,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print queue the print agent drains"
       }
     },
     "/api/print/jobs/{job_id}/ack": {
@@ -3911,7 +3932,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print agent confirms a job it printed"
       }
     },
     "/api/printers": {
@@ -3946,7 +3968,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published printers a till routes to"
       }
     },
     "/api/printers/{id}/test": {
@@ -4042,7 +4065,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published reason codes a refusal or void offers"
       }
     },
     "/api/reports/takings": {
@@ -4111,7 +4135,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the scale reading a till weighs with"
       }
     },
     "/api/session": {
@@ -4140,7 +4165,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "who is signed in on this device"
       }
     },
     "/api/session/kiosk": {
@@ -4175,7 +4201,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "a kiosk signs in as itself, gated by the device's pairing"
       }
     },
     "/api/session/sign-in": {
@@ -4218,7 +4245,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing in, gated by the badge code and PIN"
       }
     },
     "/api/session/sign-out": {
@@ -4240,7 +4268,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing out of one's own session"
       }
     },
     "/api/shifts": {
@@ -4275,7 +4304,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the shift list the drawer screens read; moves under reports.takings.view (ADR-0294 decision 3)"
       },
       "post": {
         "tags": [
@@ -4375,7 +4405,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open shift a till takes cash on; its totals move under reports.takings.view (ADR-0294 decision 3)"
       }
     },
     "/api/shifts/{id}/close": {
@@ -5080,7 +5111,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the sync state every till shows in its status bar"
       }
     },
     "/api/tables/{id}": {
@@ -5126,7 +5158,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one table's state, which every till draws"
       }
     },
     "/api/tables/{id}/bill": {
@@ -5231,7 +5264,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/tables/{id}/check/print": {
@@ -5703,7 +5737,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open bar tabs a till lists"
       }
     },
     "/api/tabs/{id}/label": {
@@ -5816,7 +5851,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published wording overrides"
       }
     },
     "/healthz": {
@@ -5900,7 +5936,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the live feed of committed events every device follows"
       }
     }
   },

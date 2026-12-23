@@ -63,6 +63,7 @@ pub(crate) struct FloorResponse {
     get,
     path = "/api/floor",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published floor plan and each table's live state, which every till draws"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),

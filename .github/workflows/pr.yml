@@ -146,6 +146,8 @@ jobs:
         run: cargo run -q -p xtask -- print-agent-deps
       - name: every accepted TLS_MODE has its Caddyfile and imports the shared block
         run: cargo run -q -p xtask -- tls-modes
+      - name: every route declares who may call it (ADR-0294)
+        run: cargo run -q -p xtask -- permissions-declared
       - name: nothing removed from a committed snapshot
         run: cargo run -q -p xtask -- snapshot --base origin/${{ github.base_ref || 'main' }}
       - name: migrations are additive-only
