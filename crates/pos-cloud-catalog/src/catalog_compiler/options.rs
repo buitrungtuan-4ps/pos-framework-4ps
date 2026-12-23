@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pos_core::menu::{OptionPricing, option_price};
 use pos_proto::ids::{CourseId, MenuItemId, ModifierGroupId};
-use pos_proto::menu::{GroupPricingMode, MenuModifierAssignment, MenuOption};
+use pos_proto::menu::{
+    GroupPricingMode, ItemKind, MenuAllocationWeight, MenuModifierAssignment, MenuOption,
+    OptionPriceMode,
+};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::text::DisplayName;
 use pos_proto::{MenuEntry, MenuModifierGroup};
@@ -162,7 +165,7 @@ pub(super) fn publishable_groups(
         .collect();
     for entry in entries.iter_mut() {
         entry.modifier_group_ids.retain(|id| carried.contains(id));
-        entry.modifier_assignments = assignments_for(entry, context, &priced, currency)?;
+        entry.modifier_assignments = assignments_for(entry, context, &priced, &offered_by_group)?;
     }
     Ok(published)
 }
@@ -222,64 +225,128 @@ fn proto_group(group: &ModifierGroup, offered: &[MenuOption]) -> MenuModifierGro
 }
 
 /// `entry`'s own rules for the groups it carries, where they differ from the group's, in the
-/// order its ids name them.
+/// order its ids name them. A combo carries one for every slot: under a combo an option whose price
+/// mode is unspecified is free (ADR-0291 decision 4), and each option the channel offers carries its
+/// allocation weight (ADR-0295 decision 4).
 fn assignments_for(
     entry: &MenuEntry,
     context: &GroupContext<'_>,
     priced: &BTreeMap<MenuItemId, Money>,
-    currency: CurrencyCode,
+    offered_by_group: &BTreeMap<ModifierGroupId, Vec<MenuOption>>,
 ) -> Result<Vec<MenuModifierAssignment>, CompileError> {
+    let combo = entry.kind.known() == ItemKind::Combo;
+    let currency = entry.unit_price.currency_code;
     let mut assignments = Vec::new();
     for group_id in &entry.modifier_group_ids {
         let Some(group) = context.group_by_id.get(group_id) else {
             continue;
         };
-        let Some(assignment) = group
+        let assignment = group
             .assignments
             .iter()
-            .find(|assignment| assignment.menu_item_id == entry.menu_item_id)
-        else {
-            continue;
-        };
-        if assignment.min_select.is_none()
-            && assignment.max_select.is_none()
-            && assignment.option_overrides.is_empty()
-        {
+            .find(|assignment| assignment.menu_item_id == entry.menu_item_id);
+        let overrides = assignment.map_or(&[][..], |found| found.option_overrides.as_slice());
+        let plain = assignment.is_none_or(|found| {
+            found.min_select.is_none() && found.max_select.is_none() && overrides.is_empty()
+        });
+        if plain && !combo {
             continue;
         }
         let mut option_overrides = Vec::new();
-        for overridden in &assignment.option_overrides {
-            let Some(option) = group
-                .effective_options()
-                .into_iter()
-                .find(|option| option.menu_item_id == overridden.menu_item_id)
-            else {
+        for option in group.effective_options() {
+            let overridden = overrides
+                .iter()
+                .find(|over| over.menu_item_id == option.menu_item_id);
+            let mut pricing = pricing_of(&option, overridden);
+            let free = combo && pricing.mode == OptionPriceMode::Unspecified;
+            if overridden.is_none() && !free {
                 continue;
-            };
-            let price = option_price(
-                pricing_of(&option, Some(overridden)),
-                priced.get(&option.menu_item_id).copied(),
-                currency,
-            )
-            .map_err(|_money| CompileError::OptionPrice {
-                modifier_group_id: group.modifier_group_id,
-                menu_item_id: option.menu_item_id,
-            })?;
+            }
+            if free {
+                pricing.mode = OptionPriceMode::Free;
+            }
+            let price = option_price(pricing, priced.get(&option.menu_item_id).copied(), currency)
+                .map_err(|_money| CompileError::OptionPrice {
+                    modifier_group_id: group.modifier_group_id,
+                    menu_item_id: option.menu_item_id,
+                })?;
             if let Some(price) = price {
                 option_overrides.push(MenuOption {
                     menu_item_id: option.menu_item_id,
                     price,
-                    preselected: overridden.preselected.unwrap_or(option.preselected),
+                    preselected: overridden
+                        .and_then(|over| over.preselected)
+                        .unwrap_or(option.preselected),
                     max_quantity: option.max_quantity,
                 });
             }
         }
+        let allocation_weights = if combo {
+            let offered = offered_by_group
+                .get(group_id)
+                .map_or(&[][..], Vec::as_slice);
+            allocation_weights(entry, group, offered, priced)?
+        } else {
+            Vec::new()
+        };
         assignments.push(MenuModifierAssignment {
             modifier_group_id: *group_id,
-            min_select: assignment.min_select.unwrap_or(group.min_select),
-            max_select: assignment.max_select.unwrap_or(group.max_select),
+            min_select: assignment
+                .and_then(|found| found.min_select)
+                .unwrap_or(group.min_select),
+            max_select: assignment
+                .and_then(|found| found.max_select)
+                .unwrap_or(group.max_select),
             option_overrides,
+            allocation_weights,
         });
     }
     Ok(assignments)
+}
+
+/// What one of each option the channel offers in a combo's slot weighs: its item's standalone price
+/// on the channel, else its authored `allocation_price` (ADR-0295 decision 4).
+///
+/// # Errors
+///
+/// [`CompileError::ComboWithoutWeight`] for an option with neither; the channel is filled in by
+/// the caller.
+fn allocation_weights(
+    combo: &MenuEntry,
+    group: &ModifierGroup,
+    offered: &[MenuOption],
+    priced: &BTreeMap<MenuItemId, Money>,
+) -> Result<Vec<MenuAllocationWeight>, CompileError> {
+    let currency = combo.unit_price.currency_code;
+    let authored: BTreeMap<MenuItemId, i64> = group
+        .effective_options()
+        .iter()
+        .filter_map(|option| Some((option.menu_item_id, option.allocation_price?)))
+        .collect();
+    offered
+        .iter()
+        .map(|option| {
+            let standalone = priced
+                .get(&option.menu_item_id)
+                .copied()
+                .filter(|price| price.amount_minor > 0);
+            let weight = standalone.or_else(|| {
+                authored
+                    .get(&option.menu_item_id)
+                    .filter(|amount| **amount > 0)
+                    .map(|amount| Money::new(currency, *amount))
+            });
+            weight
+                .map(|allocation_weight| MenuAllocationWeight {
+                    menu_item_id: option.menu_item_id,
+                    allocation_weight,
+                })
+                .ok_or_else(|| CompileError::ComboWithoutWeight {
+                    combo_id: combo.menu_item_id,
+                    modifier_group_id: group.modifier_group_id,
+                    menu_item_id: option.menu_item_id,
+                    sales_channel: String::new(),
+                })
+        })
+        .collect()
 }

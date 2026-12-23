@@ -3983,5 +3983,13 @@
   "saleWindows.daysRequired": "Time window {number}: choose at least one day.",
   "saleWindows.timeInvalid": "Time window {number}: enter a start and an end time.",
   "saleWindows.sameMinute": "Time window {number}: the start and end cannot be the same time.",
-  "catalog.availableAt": "Yes, {windows}"
+  "catalog.availableAt": "Yes, {windows}",
+  "settings.item.locale.combo_tax_mode.title": "Combo tax",
+  "settings.item.locale.combo_tax_mode.help": "What a combo's tax is worked out on. Split by standalone price divides the combo's price between its dishes in proportion to their prices on their own, and taxes each part at that dish's tax class. Combo's own rate taxes the whole combo at the combo item's tax class. A combo item can set its own choice, which wins. Cost and product mix always use the split by standalone price.",
+  "settings.item.locale.combo_component_void.title": "Voiding part of a combo",
+  "settings.item.locale.combo_component_void.help": "What happens when one dish of a combo is voided. Refuse: the whole combo is voided and rung again. Take its share off: the combo's price drops by that dish's share, the kitchen is told, and every other dish keeps its share. It needs the same reason and permission as voiding a line. A combo item can set its own choice, which wins.",
+  "settings.value.COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE": "Split by standalone price",
+  "settings.value.COMBO_TAX_MODE_COMBO_ITEM_RATE": "Combo's own rate",
+  "settings.value.COMBO_COMPONENT_VOID_REFUSE": "Refuse (void the whole combo)",
+  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Take its share off the combo"
 }

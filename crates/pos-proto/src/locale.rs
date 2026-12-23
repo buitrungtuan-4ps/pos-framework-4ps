@@ -870,6 +870,14 @@ pub struct LocaleSettings {
     /// off the wire while absent.
     #[serde(default, skip_serializing_if = "is_absent")]
     pub tax_rounding: Open<TaxRounding>,
+    /// What a combo line's tax is computed on (ADR-0295 decision 1). Read it through
+    /// [`LocaleSettings::combo_tax_mode`]. Left off the wire while absent.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_tax_mode: Open<ComboTaxMode>,
+    /// What voiding one component of a combo does (ADR-0295 decision 9). Read it through
+    /// [`LocaleSettings::combo_component_void`]. Left off the wire while absent.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_component_void: Open<ComboComponentVoid>,
 }
 
 impl LocaleSettings {
@@ -888,6 +896,20 @@ impl LocaleSettings {
             TaxRounding::Unspecified | TaxRounding::HalfUp => TaxRounding::HalfUp,
             TaxRounding::Down => TaxRounding::Down,
         }
+    }
+
+    /// The store's combo tax mode, before a combo's own override: an absent, unspecified or
+    /// unknown value reads as [`ComboTaxMode::AllocateByStandalonePrice`], the default.
+    #[must_use]
+    pub fn combo_tax_mode(&self) -> ComboTaxMode {
+        self.combo_tax_mode.known().effective()
+    }
+
+    /// The store's rule for voiding one component, before a combo's own override: an absent,
+    /// unspecified or unknown value reads as [`ComboComponentVoid::Refuse`], the default.
+    #[must_use]
+    pub fn combo_component_void(&self) -> ComboComponentVoid {
+        self.combo_component_void.known().effective()
     }
 }
 

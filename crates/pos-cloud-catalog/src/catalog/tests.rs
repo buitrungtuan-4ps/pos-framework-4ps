@@ -823,6 +823,7 @@ fn item(tenant_n: u128, id_n: u128, name: &str) -> CatalogItem {
         image_ref: None,
         status: EntityStatus::Active,
         codes: pos_proto::item_codes::ItemCodes::default(),
+        combo: crate::catalog::ItemCombo::default(),
     }
 }
 

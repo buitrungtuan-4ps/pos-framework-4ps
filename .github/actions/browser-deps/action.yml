@@ -25,15 +25,23 @@ inputs:
   directory:
     description: The package whose pinned Playwright lists the libraries (`ui` or `dashboard`).
     default: ui
+  mode:
+    description: >
+      `install` (the default) installs them in this step. `start` begins the same work in the
+      background and returns at once, so a job can build while apt fetches; a later step with
+      `finish` waits for it, prints its log and fails as it failed.
+    default: install
 
 runs:
   using: composite
   steps:
     - name: the runner image
+      if: inputs.mode != 'finish'
       id: image
       shell: bash
       run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.mode != 'finish'
       with:
         path: ~/.cache/browser-debs
         key: browser-debs-${{ steps.image.outputs.version }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.directory)) }}
@@ -41,6 +49,30 @@ runs:
           browser-debs-${{ steps.image.outputs.version }}-
           browser-debs-
     - name: install the browser's system libraries
+      if: inputs.mode == 'install'
       shell: bash
       working-directory: ${{ inputs.directory }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"
+    # The background process outlives this step (the runner ends it with the job), and writes its
+    # exit status beside its log for `finish` to read.
+    - name: start installing the browser's system libraries in the background
+      if: inputs.mode == 'start'
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        rm -f "$RUNNER_TEMP/browser-deps.status"
+        nohup bash -c 'bash "$1" > "$2.log" 2>&1; echo $? > "$2.status.tmp"; mv "$2.status.tmp" "$2.status"' _ \
+          "$GITHUB_ACTION_PATH/install.sh" "$RUNNER_TEMP/browser-deps" > /dev/null 2>&1 &
+        echo "started in the background (pid $!)"
+    - name: wait for the browser's system libraries
+      if: inputs.mode == 'finish'
+      shell: bash
+      run: |
+        waited=0
+        while [ ! -f "$RUNNER_TEMP/browser-deps.status" ]; do
+          sleep 2
+          waited=$((waited + 2))
+        done
+        echo "waited ${waited} s after the build"
+        cat "$RUNNER_TEMP/browser-deps.log"
+        exit "$(cat "$RUNNER_TEMP/browser-deps.status")"

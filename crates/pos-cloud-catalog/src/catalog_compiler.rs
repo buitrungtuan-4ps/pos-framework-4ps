@@ -94,6 +94,44 @@ pub enum CompileError {
         /// The derived channel's wire token.
         sales_channel: String,
     },
+    /// An option of a combo's slot has neither a standalone price on the channel nor an
+    /// authored `allocation_price`, so the combo's price cannot be split
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 4).
+    #[error(
+        "combo {combo_id} cannot split its price on {sales_channel}: option {menu_item_id} of slot \
+         {modifier_group_id} has no standalone price there and no allocation_price"
+    )]
+    ComboWithoutWeight {
+        /// The combo.
+        combo_id: MenuItemId,
+        /// The slot.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+        /// The channel's wire token.
+        sales_channel: String,
+    },
+}
+
+impl CompileError {
+    /// The same error, naming `channel` where it names one.
+    fn on_channel(self, channel: SalesChannel) -> Self {
+        match self {
+            Self::ComboWithoutWeight {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                ..
+            } => Self::ComboWithoutWeight {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                sales_channel: channel.as_wire().to_owned(),
+            },
+            other => other,
+        }
+    }
 }
 
 /// How many menus an inheritance chain may hold, the menu itself counting as one
@@ -420,7 +458,8 @@ fn menu_book(
 ) -> Result<MenuBook, CompileError> {
     let mut book = MenuBook::new();
     for (_wire, (channel, mut entries)) in by_channel {
-        let published = options::publishable_groups(&mut entries, context)?;
+        let published = options::publishable_groups(&mut entries, context)
+            .map_err(|error| error.on_channel(channel))?;
         let served = publishable_courses(&entries, context.course_by_id);
         let mut catalog = MenuCatalog::from_items(entries);
         for group in published {
@@ -504,6 +543,9 @@ fn compiled_entry(
         standalone: true,
         modifier_assignments: Vec::new(),
         availability: Vec::new(),
+        kind: item.combo.kind.clone(),
+        combo_tax_mode: item.combo.combo_tax_mode.clone(),
+        combo_component_void: item.combo.combo_component_void.clone(),
     }
 }
 
