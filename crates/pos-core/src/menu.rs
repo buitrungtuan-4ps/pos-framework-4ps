@@ -31,12 +31,17 @@ use pos_proto::weighing::WeightSource;
 use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, WireEnum};
 
 mod choices;
+mod combo;
 mod derived_price;
 mod option_price;
 mod selection;
 pub use choices::{
     ChoiceError, MAX_CHOICE_UNITS, MAX_CHOICES, MAX_OPTION_DEPTH, OfferedOption, PricedChoices,
     RequestedChoice, expand_choices, flat_list_agrees, offered_option, price_choices,
+};
+pub use combo::{
+    ComboComponent, ComboError, ComboTaxPart, ComponentVoid, MAX_COMBO_COMPONENTS,
+    allocate_by_weight, combo_shares, combo_tax_parts, component_void, split_by_shares,
 };
 pub use derived_price::{PriceDerivation, derive_channel_price};
 pub use option_price::{OptionPricing, option_price};
