@@ -1,7 +1,7 @@
 # ADR-0294 — One role catalogue, grants with a scope, and a refusal that names the missing permission
 
-**Status** Proposed 2026-12-23 under the owner's request of Phase 11 (2026-12-23); a permissions
-change, so a human reviewer approves it before merge (AGENTS.md §6) · **Owner**
+**Status** Accepted 2026-12-23 on the owner's written approval of the pull request (Phase 11, 2026-12-23); a permissions
+change, approved by a human before merge (AGENTS.md §6) · **Owner**
 @maintainers-security · **Date** 2026-12-23 · Extends [ADR-0067](0067-multi-admin-console-rbac.md),
 [ADR-0158](0158-the-till-enforces-each-persons-own-permissions.md),
 [ADR-0266](0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md) and
