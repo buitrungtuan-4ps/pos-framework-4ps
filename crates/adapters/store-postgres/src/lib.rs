@@ -92,8 +92,8 @@ pub use campaigns::{CampaignRow, PostgresCampaigns};
 pub use catalog::{
     CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
     CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
-    CatalogModifierGroupWrite, CatalogPlacementRow, CatalogTaxClassRow, CatalogTaxonomyRow,
-    ItemOrder, PostgresCatalog,
+    CatalogModifierGroupWrite, CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow,
+    CatalogTaxonomyRow, ItemOrder, PostgresCatalog,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};

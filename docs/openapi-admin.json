@@ -5629,6 +5629,311 @@
         "x-permission": "console.catalog.manage"
       }
     },
+    "/admin/catalog/menus/{menu_id}/price-rules": {
+      "get": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Lists a menu's channel price rules.",
+        "operationId": "admin_list_price_rules",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The menu's channel price rules, by channel (ADR-0292). A menu also follows the rules of the menus it inherits from, the most specific winning",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MenuPriceRule"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
+    "/admin/catalog/menus/{menu_id}/price-rules/{sales_channel}": {
+      "put": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Sets a menu's rule for one channel.",
+        "operationId": "admin_put_price_rule",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sales_channel",
+            "in": "path",
+            "description": "The channel it derives, a `SALES_CHANNEL_*` token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`tenant_id`, `base_sales_channel`, `adjust_mode` and its `amount` or `bps`, and `rounding_step`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutPriceRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set, replacing any rule the channel had on this menu. A price typed on a placement for the channel still wins. Audited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuPriceRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID or a channel is not a sales channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such menu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The base is the channel itself or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.catalog.manage"
+      },
+      "delete": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Removes a menu's rule for one channel.",
+        "operationId": "admin_delete_price_rule",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sales_channel",
+            "in": "path",
+            "description": "The channel, a `SALES_CHANNEL_*` token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed: the channel sells only what is typed for it again. Audited"
+          },
+          "400": {
+            "description": "An id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The menu has no rule for that channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.catalog.manage"
+      }
+    },
     "/admin/catalog/menus/{menu_id}/sections": {
       "get": {
         "tags": [
@@ -35183,6 +35488,54 @@
           }
         }
       },
+      "MenuPriceRule": {
+        "type": "object",
+        "description": "How one channel's prices follow a base channel's on one menu (and the menus that inherit it).",
+        "required": [
+          "tenant_id",
+          "menu_id",
+          "sales_channel",
+          "base_sales_channel",
+          "adjust_mode"
+        ],
+        "properties": {
+          "adjust_mode": {
+            "$ref": "#/components/schemas/OpenPriceAdjustMode_PriceAdjustMode",
+            "description": "The adjustment: `PRICE_ADJUST_MODE_NONE`, `_PLUS_AMOUNT` or `_PLUS_PERCENT`."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minor units, for `PLUS_AMOUNT` (may be negative)."
+          },
+          "base_sales_channel": {
+            "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel",
+            "description": "The channel whose typed prices it starts from."
+          },
+          "bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Basis points, for `PLUS_PERCENT`."
+          },
+          "menu_id": {
+            "$ref": "#/components/schemas/MenuId",
+            "description": "The menu it applies on."
+          },
+          "rounding_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The step a derived price rounds to, half up, in minor units; 0 for none."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel",
+            "description": "The channel whose prices it derives."
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owning tenant."
+          }
+        }
+      },
       "MenuSection": {
         "type": "object",
         "description": "A menu section — an authoring grouping within a menu (ADR-0066 entity 7), e.g. `Starters`, `Mains`,\n`Desserts` on a single menu.\n\nA section is where the operator organises a menu's placements for authoring and printing; a\n[`MenuPlacement`] carries an optional `menu_section_id` naming the section it sits under. Sections\nare **authoring-only**: the compiled `MenuBook` is a flat set of entries, so a section changes what\nthe operator sees while authoring, never what the edge is served. A [`ModifierGroup`] held the\nsame posture until [ADR-0127](../../../docs/adr/0127-modifier-groups-reach-the-edge.md) carried it\ndown; a section has not moved, because nothing at the till asks which section an item was under.",
@@ -35514,6 +35867,10 @@
             "description": "The least the price may be."
           }
         }
+      },
+      "OpenPriceAdjustMode_PriceAdjustMode": {
+        "type": "string",
+        "description": "A `PriceAdjustMode` token: PRICE_ADJUST_MODE_UNSPECIFIED, PRICE_ADJUST_MODE_NONE, PRICE_ADJUST_MODE_PLUS_AMOUNT, PRICE_ADJUST_MODE_PLUS_PERCENT, or one a newer build sent, which is kept as it arrived"
       },
       "OpenReactionTrigger_ReactionTrigger": {
         "type": "string",
@@ -37656,6 +38013,43 @@
           "vendor": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The vendor's operator-facing name (e.g. the marketplace brand). Reference/display only."
+          }
+        }
+      },
+      "PutPriceRuleRequest": {
+        "type": "object",
+        "description": "The body of a `PUT`: the rule for the channel in the path.",
+        "required": [
+          "tenant_id",
+          "base_sales_channel",
+          "adjust_mode"
+        ],
+        "properties": {
+          "adjust_mode": {
+            "type": "string",
+            "description": "`PRICE_ADJUST_MODE_NONE`, `_PLUS_AMOUNT` or `_PLUS_PERCENT`."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minor units, for `PLUS_AMOUNT`."
+          },
+          "base_sales_channel": {
+            "type": "string",
+            "description": "The channel whose typed prices it starts from, a `SALES_CHANNEL_*` token."
+          },
+          "bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Basis points, for `PLUS_PERCENT`, within ±100 000."
+          },
+          "rounding_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The step a derived price rounds to, half up, in minor units; 0 for none."
+          },
+          "tenant_id": {
+            "type": "string"
           }
         }
       },

@@ -55,6 +55,19 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// How a channel's price is derived from its base channel's
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 1). `Unspecified` reads as [`None`](Self::None).
+    PriceAdjustMode, prefix = "PRICE_ADJUST_MODE";
+    /// The base price itself.
+    None = "NONE",
+    /// The base price plus an amount, which may be negative.
+    PlusAmount = "PLUS_AMOUNT",
+    /// The base price plus a share of it, in basis points.
+    PlusPercent = "PLUS_PERCENT",
+}
+
+wire_enum! {
     /// How a group's choices add up to the line's price (ADR-0291 decision 7). `Unspecified` reads
     /// as [`Sum`](Self::Sum).
     GroupPricingMode, prefix = "GROUP_PRICING_MODE";
