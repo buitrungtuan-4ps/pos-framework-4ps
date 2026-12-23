@@ -5718,12 +5718,56 @@ fn registry_app_over_people(
     people: FakePeople,
     audit: Arc<dyn AuditRecorder>,
 ) -> axum::Router {
+    let config_trees = FakeConfigTrees::default();
+    let starting_settings = starting_settings_over(&registry, &config_trees);
+    registry_app_over(
+        admin,
+        registry,
+        people,
+        config_trees,
+        audit,
+        starting_settings,
+    )
+}
+
+/// The new-store values over in-memory settings, `registry` and `config_trees` (ADR-0266
+/// decision 1).
+fn starting_settings_over(
+    registry: &FakeRegistry,
+    config_trees: &FakeConfigTrees,
+) -> Arc<dyn pos_cloud::starting_settings::StartingSettings> {
+    http::starting_settings(
+        &pos_cloud::countries::registry(),
+        pos_cloud_config::package_pin::WithPackages::new(
+            FakeSettings::default(),
+            pos_cloud_config::packages::InMemoryPackages::new(),
+            pos_cloud_config::package_pin::InMemoryReleases::new(),
+        ),
+        registry.clone(),
+        FakeStoreGroups::default(),
+        config_trees.clone(),
+        provisioned_admin(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    )
+}
+
+/// As [`registry_app_over_people`], with the config trees the test reads and the new-store values a
+/// created store is given (ADR-0266 decision 1).
+fn registry_app_over(
+    admin: FakeAdmin,
+    registry: FakeRegistry,
+    people: FakePeople,
+    config_trees: FakeConfigTrees,
+    audit: Arc<dyn AuditRecorder>,
+    starting_settings: Arc<dyn pos_cloud::starting_settings::StartingSettings>,
+) -> axum::Router {
     let app = app_all(
         Cloud::new(FakeStore::new()),
         FakeRollups::default(),
         FakeKeys::default(),
         admin.clone(),
-        FakeConfigTrees::default(),
+        config_trees,
         FakeWebhooks::default(),
     );
     http::router(app).merge(http::registry_router(
@@ -5732,6 +5776,7 @@ fn registry_app_over_people(
         clock(),
         audit,
         Arc::new(RoleSeeder::new(people)),
+        starting_settings,
     ))
 }
 

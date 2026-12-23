@@ -23380,9 +23380,10 @@
           "registry"
         ],
         "summary": "A super-admin creates a store under a tenant, with an optional brand.",
+        "description": "The store is given the new-store values (ADR-0266 decision 1), `permissions.enforced = true`\namong them, so a store a script or a partner creates checks each person's permissions as one\nthe console creates does.",
         "operationId": "admin_create_store",
         "requestBody": {
-          "description": "The `tenant_id` the store belongs to, its `name`, and optionally the `brand_id` it trades under. A new store has no configuration until one is published to it",
+          "description": "The `tenant_id` the store belongs to, its `name`, and optionally the `brand_id` it trades under. The store is given the new-store values, as `POST /admin/settings/presets` gives them, so it starts checking each person's own permissions (ADR-0266)",
           "content": {
             "application/json": {
               "schema": {
@@ -23394,11 +23395,11 @@
         },
         "responses": {
           "201": {
-            "description": "Created, active, with the id minted here. The body is the record and the ETag carries its version",
+            "description": "Created, active, with the id minted here, and given the new-store values. The body is the record with `new_store_values` (the settings written and whether the store was republished), and the ETag carries its version. When the values could not be written the store is still created, without `new_store_values`; `POST /admin/settings/presets` gives them",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Versioned_StoreRecord"
+                  "$ref": "#/components/schemas/Versioned_CreatedStore"
                 }
               }
             }
@@ -31772,6 +31773,24 @@
           }
         }
       },
+      "CreatedStore": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoreRecord",
+            "description": "The store, flattened so the wire shape is a store's with one more field."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "new_store_values": {
+                "$ref": "#/components/schemas/NewStoreValues",
+                "description": "The new-store values the store was given (ADR-0266 decision 1); absent when they could not\nbe written, in which case `POST /admin/settings/presets` gives them."
+              }
+            }
+          }
+        ],
+        "description": "What creating a store answers: the store, and the new-store values it was given."
+      },
       "CurrencyCode": {
         "type": "string",
         "description": "An ISO 4217 currency code: three upper-case letters",
@@ -35186,6 +35205,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "NewStoreValues": {
+        "type": "object",
+        "description": "What a new store was given: the settings written at its own scope, and whether its publish\nreached its configuration. `POST /admin/stores` answers it as the created store's\n`new_store_values`.",
+        "required": [
+          "applied",
+          "published"
+        ],
+        "properties": {
+          "applied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The setting keys written, in the register's order."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "`false` when the settings were written but the store could not be republished; the next\nsettings publish to the store carries them."
+          }
+        }
       },
       "NodePreview": {
         "type": "object",
@@ -41800,6 +41840,46 @@
                 "description": "The owning tenant."
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "etag"
+            ],
+            "properties": {
+              "etag": {
+                "$ref": "#/components/schemas/Version",
+                "description": "The version [`record`](Self::record) was read at. Byte-identical to the `ETag` header\na single-resource read would carry, so a client never reformats it."
+              },
+              "updated_at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When the row was last written, in Unix milliseconds — `None` where the adapter does not\nproject it.\n\nEvery one of these tables has carried an `updated_at` since it was created; not one read\never returned it, so the console had no way to tell an operator whether what is on their\nscreen is newer than what the shop is running. The publish bar asked that question and had\nto answer it from a within-session signal, which forgets on reload (Wave 4 · PR-5b, F13).\n\n`Option` and skipped when absent, so this is additive twice over: the 80-odd existing\n[`new`](Self::new) call sites compile untouched, and a read that does not project the\ncolumn serialises exactly the bytes it did before."
+              }
+            }
+          }
+        ],
+        "description": "A record together with the version it was read at.\n\nSerialises as the record's own fields plus an `etag` — additive, so no existing field\nmoves or is renamed, and a list can carry a version per row where a header cannot.\n\nSerialize only. This shape is something the cloud *writes*; the console reads it in TypeScript,\nand no Rust caller parses one. Deriving `Deserialize` as well would pull in serde's flatten\nbuffer, whose `Content` enum carries `f32`/`f64` variants that `clippy.toml` bans outright —\na real cost (`docs/adr/0013`: money is never a float) for a capability nothing uses."
+      },
+      "Versioned_CreatedStore": {
+        "allOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreRecord",
+                "description": "The store, flattened so the wire shape is a store's with one more field."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "new_store_values": {
+                    "$ref": "#/components/schemas/NewStoreValues",
+                    "description": "The new-store values the store was given (ADR-0266 decision 1); absent when they could not\nbe written, in which case `POST /admin/settings/presets` gives them."
+                  }
+                }
+              }
+            ],
+            "description": "What creating a store answers: the store, and the new-store values it was given."
           },
           {
             "type": "object",

@@ -127,6 +127,7 @@ pub mod releases;
 pub mod retention;
 pub mod scheduling;
 pub mod starting_roles;
+pub mod starting_settings;
 pub mod store_lan_ca;
 mod till_names;
 pub mod vouchers;

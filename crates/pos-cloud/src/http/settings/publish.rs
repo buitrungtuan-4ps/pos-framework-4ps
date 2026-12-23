@@ -140,7 +140,7 @@ pub(super) enum SettingPublishOutcome {
 pub(super) struct SettingPublishResult {
     store_id: String,
     /// How it went.
-    outcome: SettingPublishOutcome,
+    pub(super) outcome: SettingPublishOutcome,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     config_version_id: Option<String>,

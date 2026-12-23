@@ -22,6 +22,7 @@ use crate::http::{
     parse_optional_ulid, version_mismatch, versioned_created, versioned_ok,
 };
 use crate::registry::{BrandId, EntityStatus, RegistryStore, StoreRecord};
+use crate::starting_settings::NewStoreValues;
 use crate::version::UpdateOutcome;
 use crate::version::Versioned;
 
@@ -82,13 +83,19 @@ where
     security(("session_cookie" = [])),
     request_body(
         content = CreateStoreRequest, description = "The `tenant_id` the store belongs to, its `name`, and optionally the \
-                       `brand_id` it trades under. A new store has no configuration until one is \
-                       published to it",
+                       `brand_id` it trades under. The store is given the new-store values, as \
+                       `POST /admin/settings/presets` gives them, so it starts checking each \
+                       person's own permissions (ADR-0266)",
         content_type = "application/json",
     ),
     responses(
-        (status = 201, body = Versioned<StoreRecord>, description = "Created, active, with the id minted here. The body is the \
-                                      record and the ETag carries its version"),
+        (status = 201, body = Versioned<CreatedStore>, description = "Created, active, with the id minted here, and given the \
+                                      new-store values. The body is the record with \
+                                      `new_store_values` (the settings written and whether the \
+                                      store was republished), and the ETag carries its version. \
+                                      When the values could not be written the store is still \
+                                      created, without `new_store_values`; \
+                                      `POST /admin/settings/presets` gives them"),
         (status = 400, description = "tenant_id or brand_id is not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.stores.manage", body = crate::openapi_admin::ErrorResponse),
@@ -97,6 +104,10 @@ where
     tag = "registry",
 )]
 /// A super-admin creates a store under a tenant, with an optional brand.
+///
+/// The store is given the new-store values (ADR-0266 decision 1), `permissions.enforced = true`
+/// among them, so a store a script or a partner creates checks each person's permissions as one
+/// the console creates does.
 pub(super) async fn admin_create_store<Rg, A, C>(
     State(state): State<RegistryState<Rg, A, C>>,
     headers: HeaderMap,
@@ -152,10 +163,50 @@ where
                 after,
             )
             .await;
-            versioned_created(record, &version)
+            let new_store_values = match state.starting_settings.give(tenant_id, store_id).await {
+                Ok(given) => {
+                    audit_action(
+                        &state.audit,
+                        &state.clock,
+                        &context,
+                        Some(tenant_id),
+                        "setting.presets.apply",
+                        "store",
+                        &store_id.to_string(),
+                        None,
+                        Some(serde_json::json!({ "settings": given.applied })),
+                    )
+                    .await;
+                    Some(given)
+                }
+                Err(error) => {
+                    tracing::error!(%error, %store_id, "a new store was created without its new-store values");
+                    None
+                }
+            };
+            versioned_created(
+                CreatedStore {
+                    store: record,
+                    new_store_values,
+                },
+                &version,
+            )
         }
         Err(error) => registry_error_response(&error),
     }
+}
+
+/// What creating a store answers: the store, and the new-store values it was given.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct CreatedStore {
+    /// The store, flattened so the wire shape is a store's with one more field.
+    #[serde(flatten)]
+    store: StoreRecord,
+    /// The new-store values the store was given (ADR-0266 decision 1); absent when they could not
+    /// be written, in which case `POST /admin/settings/presets` gives them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    new_store_values: Option<NewStoreValues>,
 }
 
 #[utoipa::path(

@@ -3,6 +3,8 @@
 
 //! `POST /admin/settings/presets`: a preset's values applied to a store.
 
+use core::future::Future;
+use core::pin::Pin;
 use std::collections::BTreeMap;
 
 use axum::extract::State;
@@ -19,7 +21,7 @@ use pos_proto::settings::SettingScope;
 use pos_proto::wire_enum::Open;
 use serde::Deserialize;
 
-use super::publish::SettingPublishResult;
+use super::publish::{SettingPublishOutcome, SettingPublishResult};
 use super::publish::{TenantLayout, publish_settings_to};
 use super::{SettingsState, settings_store_error_response};
 use crate::auth::admin::AdminStore;
@@ -29,6 +31,7 @@ use crate::http::locale_node::published_country;
 use crate::http::{Json, not_found};
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
+use crate::starting_settings::{NewStoreValues, StartingSettings, StartingSettingsUnavailable};
 use crate::store_groups::StoreGroupStore;
 use pos_cloud_config::package_pin::SettingsPackages;
 
@@ -86,9 +89,9 @@ pub(super) struct SettingsStoreRequest {
 
 /// What applying a preset answers: the settings it wrote, and how publishing to the store went.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
-struct PresetsApplied {
+pub(super) struct PresetsApplied {
     /// The setting keys the preset wrote.
-    applied: Vec<String>,
+    pub(super) applied: Vec<String>,
     /// One result per store the write reached.
     stores: Vec<SettingPublishResult>,
 }
@@ -160,22 +163,53 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
-        Ok(layout) => layout,
+    let given = match give_presets(&state, tenant_id, store_id).await {
+        Ok(given) => given,
         Err(refusal) => return refusal,
     };
+    let store_scope_id = store_id.to_string();
+    audit_action(
+        &state.audit,
+        &state.clock,
+        &context,
+        Some(tenant_id),
+        "setting.presets.apply",
+        "store",
+        &store_scope_id,
+        None,
+        Some(serde_json::json!({ "settings": given.applied })),
+    )
+    .await;
+    (StatusCode::OK, Json(given)).into_response()
+}
+
+/// Writes each new-store value `store_id` does not already set at its own scope, then republishes
+/// it: the work of `POST /admin/settings/presets`, shared with the store a
+/// `POST /admin/stores` creates ([`crate::starting_settings`]). Authorisation and the audit entry
+/// are the caller's.
+pub(super) async fn give_presets<St, Rg, Grp, Cfg, A, C>(
+    state: &SettingsState<St, Rg, Grp, Cfg, A, C>,
+    tenant_id: TenantId,
+    store_id: StoreId,
+) -> Result<PresetsApplied, Response>
+where
+    St: SettingsStore + SettingsPackages,
+    Rg: RegistryStore,
+    Grp: StoreGroupStore,
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+{
+    let layout = TenantLayout::load(&state.registry, &state.groups, tenant_id).await?;
     if layout.placement(store_id).is_none() {
-        return not_found("store");
+        return Err(not_found("store"));
     }
-    let country = match store_country(&state.config_trees, tenant_id, store_id).await {
-        Ok(country) => country,
-        Err(refusal) => return refusal,
-    };
+    let country = store_country(&state.config_trees, tenant_id, store_id).await?;
     let country_values = country.and_then(|country| state.country_values.get(&country));
-    let held = match state.settings.list(tenant_id).await {
-        Ok(values) => values,
-        Err(error) => return settings_store_error_response(&error),
-    };
+    let held = state
+        .settings
+        .list(tenant_id)
+        .await
+        .map_err(|error| settings_store_error_response(&error))?;
     let store_scope_id = store_id.to_string();
     let mut applied = Vec::new();
     for setting in pos_proto::settings::register() {
@@ -202,31 +236,52 @@ where
             pack_country_code,
         };
         if let Err(error) = state.settings.put(tenant_id, &value).await {
-            return settings_store_error_response(&error);
+            return Err(settings_store_error_response(&error));
         }
         applied.push(key);
     }
-    let results = publish_settings_to(&state, tenant_id, &layout, &[store_id]).await;
-    audit_action(
-        &state.audit,
-        &state.clock,
-        &context,
-        Some(tenant_id),
-        "setting.presets.apply",
-        "store",
-        &store_scope_id,
-        None,
-        Some(serde_json::json!({ "settings": applied })),
-    )
-    .await;
-    (
-        StatusCode::OK,
-        Json(PresetsApplied {
-            applied,
-            stores: results,
-        }),
-    )
-        .into_response()
+    let results = publish_settings_to(state, tenant_id, &layout, &[store_id]).await;
+    Ok(PresetsApplied {
+        applied,
+        stores: results,
+    })
+}
+
+/// [`StartingSettings`] over the settings routes' own stores: what `POST /admin/stores` gives the
+/// store it creates ([`give_presets`]).
+pub(super) struct PresetGiver<St, Rg, Grp, Cfg, A, C> {
+    pub(super) state: SettingsState<St, Rg, Grp, Cfg, A, C>,
+}
+
+impl<St, Rg, Grp, Cfg, A, C> StartingSettings for PresetGiver<St, Rg, Grp, Cfg, A, C>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync,
+    Rg: RegistryStore + Send + Sync,
+    Grp: StoreGroupStore + Send + Sync,
+    Cfg: ConfigTreeStore + Send + Sync,
+    A: Send + Sync,
+    C: ClockSource + Send + Sync,
+{
+    fn give<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<NewStoreValues, StartingSettingsUnavailable>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            give_presets(&self.state, tenant, store)
+                .await
+                .map(|given| NewStoreValues {
+                    published: given
+                        .stores
+                        .iter()
+                        .all(|store| store.outcome != SettingPublishOutcome::Failed),
+                    applied: given.applied,
+                })
+                .map_err(|_refusal| StartingSettingsUnavailable)
+        })
+    }
 }
 
 /// The country the store's published `locale` names, `None` when it names none, or the `503` to

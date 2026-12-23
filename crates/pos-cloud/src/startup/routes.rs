@@ -253,6 +253,18 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             // A tenant created here starts with six roles (ADR-0158), written into the same people
             // store the people routes edit.
             Arc::new(RoleSeeder::new(store.people())),
+            // A store created here starts with the new-store values (ADR-0266 decision 1), written
+            // and published through the same stores the settings routes use.
+            http::starting_settings(
+                &countries::registry(),
+                super::packages::settings_store(store),
+                store.registry(),
+                store.store_groups(),
+                store.config_trees(),
+                store.admin(),
+                SystemClock,
+                Arc::clone(audit),
+            ),
         ))
 }
 
