@@ -171,6 +171,15 @@ async function signIn(page, edge) {
  * against a blank board rather than against the flow. Clicking the link keeps the session, which is
  * also what the operator's tap does.
  */
+/**
+ * Waits until the till has loaded the store, after a reload or on a fresh page. The screen drawn
+ * before the store's load starts is replaced while the load runs (`StoreGate`), and anything typed
+ * into it goes with it: on a loaded machine a search typed straight after a reload was cleared.
+ */
+async function untilStoreLoaded(page) {
+  await expect(page.locator('main[data-store="loaded"]')).toHaveCount(1);
+}
+
 async function navigateTo(page, path) {
   await page.locator(`a[href="${path}"]`).first().click();
   await page.waitForURL((url) => url.pathname === path);
@@ -1987,6 +1996,7 @@ test("an item marked sold out on one till stops selling on every till, until it 
 
     const other = await context.newPage();
     await other.goto(`${edge.baseURL}/`);
+    await untilStoreLoaded(other);
     await expect(other.locator('[data-outcome="floor"]').first()).toBeVisible();
     await other.locator('[data-step="onCard"]').nth(1).click();
     await answerGuests(other);
@@ -2007,6 +2017,7 @@ test("an item marked sold out on one till stops selling on every till, until it 
 
     // The edge's fact, not the screen's: a reload still has it.
     await other.reload();
+    await untilStoreLoaded(other);
     await other.locator("#menu-search").fill("iced");
     await expect(other.locator('[data-step="onItem"]')).toBeDisabled();
 
@@ -5033,6 +5044,7 @@ test("a pay screen says when another till paid or voided its bill, and offers th
     // Voided on another till: the order is still on the table, so the way back is the order.
     const other = await context.newPage();
     await other.goto(payUrl);
+    await untilStoreLoaded(other);
     await other.locator('[data-step="askVoidBill"]').click();
     await other.locator("#void-bill-approver-code").fill(edge.staffCode);
     await other.locator("#void-bill-approver-pin").fill(edge.staffPin);
@@ -5617,6 +5629,7 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
 
     await opensOn("eatIn", "Eat in", "89,000₫", "97,900₫");
     await page.reload();
+    await untilStoreLoaded(page);
     await expect(answer).toHaveText("Eat in");
     await page.locator("#menu-search").fill("salad");
     await expect(page.locator('[data-step="onItem"]')).toContainText("89,000₫");

@@ -622,12 +622,15 @@ jobs:
       - name: install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
-      # As in `replay-shard`: apt through `browser-deps`, the browser download gets one retry.
-      - name: install the browser's system libraries
-        timeout-minutes: 12
+      # As in `replay-shard`: apt through `browser-deps`, the browser download gets one retry. Here
+      # apt runs in the background while the UI and the release store build (about three minutes),
+      # and the gate waits for it below: the builds do not need the libraries, and a slow mirror is
+      # then hidden behind them instead of added to this job, the one most often last in a run.
+      - name: start the browser's system libraries
         uses: ./.github/actions/browser-deps
         with:
           directory: ui
+          mode: start
       - name: install the browser
         working-directory: ui
         timeout-minutes: 10
@@ -651,6 +654,12 @@ jobs:
           export POS_EDGE_RELEASE_VERSION
           echo "stamping the example store as release $POS_EDGE_RELEASE_VERSION"
           cargo build -p minimal-edge --release --locked
+      # The limit the libraries had as a step of their own, counted from here, after the build.
+      - name: install the browser's system libraries
+        timeout-minutes: 12
+        uses: ./.github/actions/browser-deps
+        with:
+          mode: finish
       - name: the tap gate at 2x (ADR-0208)
         working-directory: ui
         env:

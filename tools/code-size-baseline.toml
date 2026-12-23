@@ -4,7 +4,6 @@
 
 [files]
 "crates/adapters/store-postgres/src/catalog.rs" = 1859
-"crates/adapters/store-postgres/src/store.rs" = 1151
 "crates/adapters/store-sqlite/src/store.rs" = 1184
 "crates/adapters/store-sqlite/src/writer.rs" = 2389
 "crates/pos-cloud-api/src/auth/admin.rs" = 3468

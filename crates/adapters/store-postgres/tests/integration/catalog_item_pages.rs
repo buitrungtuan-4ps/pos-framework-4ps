@@ -23,7 +23,7 @@ async fn stock(catalog: &PostgresCatalog, tenant: &str, count: u32) {
                 (None, None),
                 None,
                 None,
-                "{}",
+                ("{}", ("ITEM_KIND_UNSPECIFIED", None, None)),
             )
             .await
             .expect("insert an item");
@@ -58,7 +58,7 @@ fn an_items_per_locale_names_round_trip_through_a_create_and_an_update() {
                 (None, None),
                 None,
                 None,
-                r#"{"plu":"4011"}"#,
+                (r#"{"plu":"4011"}"#, ("ITEM_KIND_UNSPECIFIED", None, None)),
             )
             .await
             .expect("a create must reach the database, not fail at the driver");
@@ -87,7 +87,14 @@ fn an_items_per_locale_names_round_trip_through_a_create_and_an_update() {
                 None,
                 None,
                 "active",
-                "{}",
+                (
+                    "{}",
+                    (
+                        "ITEM_KIND_COMBO",
+                        Some("COMBO_TAX_MODE_COMBO_ITEM_RATE"),
+                        None,
+                    ),
+                ),
                 &version,
             )
             .await
@@ -104,6 +111,15 @@ fn an_items_per_locale_names_round_trip_through_a_create_and_an_update() {
         let row = stored.first().expect("the item");
         assert_eq!(row.name, "Margherita Classic");
         assert!(row.name_translations.contains("cổ điển"));
+        assert_eq!(
+            row.kind, "ITEM_KIND_COMBO",
+            "a combo's kind round-trips (ADR-0295)"
+        );
+        assert_eq!(
+            row.combo_tax_mode.as_deref(),
+            Some("COMBO_TAX_MODE_COMBO_ITEM_RATE")
+        );
+        assert_eq!(row.combo_component_void, None);
     });
 }
 
@@ -276,7 +292,7 @@ fn a_search_narrows_the_page_and_its_total_including_per_locale_names() {
                     (None, None),
                     None,
                     None,
-                    "{}",
+                    ("{}", ("ITEM_KIND_UNSPECIFIED", None, None)),
                 )
                 .await
                 .expect("insert an item");
@@ -344,7 +360,7 @@ fn every_offered_order_partitions_the_master_in_both_directions() {
                     (None, None),
                     None,
                     None,
-                    "{}",
+                    ("{}", ("ITEM_KIND_UNSPECIFIED", None, None)),
                 )
                 .await
                 .expect("insert an item");

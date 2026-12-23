@@ -629,6 +629,8 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             let locale: LocaleSettings = serde_json::from_value(document).ok()?;
             match field {
                 "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
+                "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
+                "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
                 _ => None,
             }
         }

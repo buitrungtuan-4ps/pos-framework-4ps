@@ -22,7 +22,7 @@ pub const OPTION_LINKS_MIN_EDGE_RELEASE: &str = "0.15.0";
 
 /// The keys a compiled book carries only when it uses option links: each is left out of the
 /// document at its default.
-const OPTION_LINK_KEYS: [&str; 7] = [
+const OPTION_LINK_KEYS: [&str; 11] = [
     "options",
     "pricing_mode",
     "split",
@@ -31,6 +31,13 @@ const OPTION_LINK_KEYS: [&str; 7] = [
     "modifier_assignments",
     // An entry's sale windows (ADR-0292 decision 3): an older edge would sell outside them.
     "availability",
+    // A combo (ADR-0295): an older edge would sell it at its price as one item, with no split, no
+    // per-component tax and no void rule. A store whose locale sets a non-default combo setting
+    // is held by the setting's own release gate (ADR-0160 decision 5).
+    "kind",
+    "combo_tax_mode",
+    "combo_component_void",
+    "allocation_weights",
 ];
 
 /// Whether the compiled `menu` node uses any option link.
@@ -65,8 +72,8 @@ pub async fn option_links_refusal<R: StoreReleases>(
     Some(api_error(
         ErrorStatus::FailedPrecondition,
         format!(
-            "store {store_id} runs {}, and this menu uses option prices and per-item rules that \
-             need release {OPTION_LINKS_MIN_EDGE_RELEASE} or later: update the store first",
+            "store {store_id} runs {}, and this menu uses option prices, per-item rules or combos \
+             that need release {OPTION_LINKS_MIN_EDGE_RELEASE} or later: update the store first",
             installed.as_deref().unwrap_or("an unreported release")
         ),
     ))
@@ -111,6 +118,13 @@ mod tests {
         assert!(
             uses_option_links(&windowed),
             "an older edge would sell outside the windows"
+        );
+        let combo = serde_json::json!({ "catalogs": [{ "catalog": { "items": [
+            { "menu_item_id": "x", "kind": "ITEM_KIND_COMBO" }
+        ] } }] });
+        assert!(
+            uses_option_links(&combo),
+            "an older edge would not split a combo"
         );
     }
 }

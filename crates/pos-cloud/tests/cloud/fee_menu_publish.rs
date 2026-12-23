@@ -100,6 +100,7 @@ fn add_pizza(catalog: &FakeCatalog, menu_id: MenuId, n: u128) {
             image_ref: None,
             status: EntityStatus::Active,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: pos_cloud_catalog::catalog::ItemCombo::default(),
         },
         Version::new("1"),
     ));
