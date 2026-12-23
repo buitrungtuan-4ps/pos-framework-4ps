@@ -3766,6 +3766,67 @@ test("a line is repriced before the bill opens, and another is comped on the bil
   }
 });
 
+// A read of what is open, landing while a line's price is being typed, leaves the keypad where it is.
+// The live read used to put a new object in place of every line, and the order screen, which lists
+// lines by object, rebuilt every row and closed the open keypad (CI job 158341596348, once the debug
+// edge answered faster). Here the read is made to land at that moment: the second line's own event is
+// held back, so the till reads what is open after waiting for it (`state/optimistic.ts`), and that
+// read is held until a digit has been typed.
+test("a live read that lands while a price is typed keeps the keypad open", async ({ page }) => {
+  const edge = await startEdge();
+  let holding = false;
+  await page.routeWebSocket(
+    (url) => url.pathname === "/ws",
+    (link) => {
+      const edgeSide = link.connectToServer();
+      edgeSide.onMessage((message) => {
+        if (holding && String(message).includes("sales.order_line.added")) {
+          return;
+        }
+        link.send(message);
+      });
+    },
+  );
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+
+    // The read the till makes for the held-back line is itself held until a digit is typed, so it
+    // lands with the keypad open, every time.
+    holding = true;
+    let release = () => {};
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    let asked = () => {};
+    const readAsked = new Promise((resolve) => {
+      asked = resolve;
+    });
+    await page.route("**/api/orders/live", async (route) => {
+      asked();
+      await released;
+      await route.continue();
+    });
+    await page.locator('[data-step="onItem"]').first().click();
+    await page.locator('[data-step="askReprice"]').first().click();
+    const keypad = page.locator('[data-step="repriceKeypad"]');
+    await keypad.getByRole("button", { name: "5", exact: true }).click();
+    await readAsked;
+    const liveRead = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/orders/live");
+    release();
+    await liveRead;
+
+    await expect(page.locator('[data-outcome="reprice-panel"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="reprice-typed"]')).toHaveText("5");
+    await keypad.getByRole("button", { name: "0", exact: true }).click();
+    await expect(page.locator('[data-outcome="reprice-typed"]')).toHaveText("50");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A table split by item charges each guest their own part, and waits for the last one (ADR-0128).
 //
 // The guest who only had a drink pays for the drink: the iced tea is split off, its part reads what
