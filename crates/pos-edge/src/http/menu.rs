@@ -940,6 +940,7 @@ mod tests {
                 price: Money::new(CurrencyCode::VND, 70_000),
                 ..option
             }],
+            allocation_weights: Vec::new(),
         }];
         let item = serde_json::to_value(MenuItemResponse::from_entry(
             &pizza,

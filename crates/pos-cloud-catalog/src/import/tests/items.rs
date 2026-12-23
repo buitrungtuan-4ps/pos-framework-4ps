@@ -40,6 +40,7 @@ fn stored() -> Vec<Versioned<CatalogItem>> {
             image_ref: None,
             status: EntityStatus::Active,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         },
         Version::new("v1"),
     )]
