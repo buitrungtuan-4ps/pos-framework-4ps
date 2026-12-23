@@ -15482,6 +15482,288 @@
         "x-permission": "console.floor.manage"
       }
     },
+    "/admin/grants": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Lists the tenant's active grants, or one employee's (ADR-0296). Assignments are listed by\n`GET /admin/assignments` as before; both count at a store.",
+        "operationId": "admin_list_grants",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose grants to list (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "description": "Only this employee's grants.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's active grants, oldest first: ids and scopes, never a name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Grant"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or employee_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Grants an employee a role at a scope (ADR-0296). Every id is checked before anything is\nwritten, as an assignment's are. Audited `grant.create` with ids only (ADR-0070), and published\nat once to every open store the grant reaches.",
+        "operationId": "admin_create_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Granted, and published at once to every open store the scope reaches (a country's: those whose published locale names it), each with its `outcome`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID; scope_kind is absent or not one of `GRANT_SCOPE_TENANT`, `_COUNTRY`, `_STORE_GROUP`, `_STORE`; or scope_id is missing, stray or malformed for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such employee, role, store or store group; the error names employee_id, role_template_id, store_id or store_group_id for the scope_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee, role, store or store group is archived, or the employee already holds that role there. Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups, the configuration or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
+    "/admin/grants/{grant_id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Revokes a grant: the row stays, stamped with who revoked it and when, and every store it reached\nis published at once. Audited `grant.revoke` with ids only.",
+        "operationId": "admin_revoke_grant",
+        "parameters": [
+          {
+            "name": "grant_id",
+            "in": "path",
+            "description": "The grant's 26-character ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant that owns the grant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked, and every open store the grant reached is published at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoresPublished_PermissionsPublishResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or grant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no active grant with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
     "/admin/health/tasks": {
       "get": {
         "tags": [
@@ -31731,6 +32013,41 @@
           }
         }
       },
+      "CreateGrantRequest": {
+        "type": "object",
+        "description": "`POST /admin/grants`.",
+        "required": [
+          "tenant_id",
+          "employee_id",
+          "role_template_id",
+          "scope_kind"
+        ],
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "description": "The employee who will hold the role (a ULID)."
+          },
+          "role_template_id": {
+            "type": "string",
+            "description": "The role (a ULID)."
+          },
+          "scope_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ISO 3166-1 alpha-2 code for `GRANT_SCOPE_COUNTRY`, the store group's or store's ULID,\nabsent for `GRANT_SCOPE_TENANT`."
+          },
+          "scope_kind": {
+            "$ref": "#/components/schemas/OpenGrantScopeKind_GrantScopeKind",
+            "description": "Where it applies."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant (a ULID)."
+          }
+        }
+      },
       "CreateItemCategoryRequest": {
         "type": "object",
         "required": [
@@ -34608,6 +34925,73 @@
           }
         }
       },
+      "Grant": {
+        "type": "object",
+        "description": "An employee's grant of a role at a scope, as listed. Ids only, never a name (ADR-0070).",
+        "required": [
+          "grant_id",
+          "tenant_id",
+          "employee_id",
+          "role_template_id",
+          "scope_kind",
+          "created_by"
+        ],
+        "properties": {
+          "created_by": {
+            "type": "string",
+            "description": "The id of the admin who granted it."
+          },
+          "employee_id": {
+            "$ref": "#/components/schemas/EmployeeId",
+            "description": "The employee who holds it."
+          },
+          "grant_id": {
+            "$ref": "#/components/schemas/GrantId",
+            "description": "The grant id."
+          },
+          "role_template_id": {
+            "$ref": "#/components/schemas/RoleTemplateId",
+            "description": "The role it grants."
+          },
+          "scope_id": {
+            "type": "string",
+            "description": "The country code, store group or store it names; absent for the tenant."
+          },
+          "scope_kind": {
+            "$ref": "#/components/schemas/OpenGrantScopeKind_GrantScopeKind",
+            "description": "Where it applies."
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owning tenant."
+          }
+        }
+      },
+      "GrantCreated": {
+        "type": "object",
+        "description": "What a grant's create answers: its id, and how publishing to each store it reached went.",
+        "required": [
+          "grant_id",
+          "stores"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "description": "The new grant's id, a ULID."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionsPublishResult"
+            },
+            "description": "One result per store the grant reached."
+          }
+        }
+      },
+      "GrantId": {
+        "$ref": "#/components/schemas/Ulid",
+        "description": "A grant's identifier, a ULID minted at creation."
+      },
       "GridPosition": {
         "type": "object",
         "description": "Where a button sits on a POS terminal's fixed grid: zero-based `column` and `row`.",
@@ -36395,6 +36779,10 @@
       "OpenFlowGuardScope_FlowGuardScope": {
         "type": "string",
         "description": "A `FlowGuardScope` token: FLOW_GUARD_SCOPE_UNSPECIFIED, FLOW_GUARD_SCOPE_ENTERED, FLOW_GUARD_SCOPE_CHANNELS, FLOW_GUARD_SCOPE_ALL_ORDERS, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenGrantScopeKind_GrantScopeKind": {
+        "type": "string",
+        "description": "A `GrantScopeKind` token: GRANT_SCOPE_UNSPECIFIED, GRANT_SCOPE_TENANT, GRANT_SCOPE_COUNTRY, GRANT_SCOPE_STORE_GROUP, GRANT_SCOPE_STORE, or one a newer build sent, which is kept as it arrived"
       },
       "OpenGroupPricingMode_GroupPricingMode": {
         "type": "string",

@@ -16,6 +16,7 @@ use pos_cloud_api::response::StoresPublished;
 use pos_cloud_api::response::{parse_ulid_fields, service_unavailable};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use serde::Deserialize;
 
 use super::requests::people_error_response;
@@ -23,8 +24,11 @@ use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore, system_actor};
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
-use crate::people::{AssignmentStore, Employee, EmployeeStore, RoleTemplate, RoleTemplateStore};
-use crate::people_compiler::compile_permissions;
+use crate::grants::{Grant, GrantStore, assignment_scope};
+use crate::people::{
+    Assignment, AssignmentStore, Employee, EmployeeStore, RoleTemplate, RoleTemplateStore,
+};
+use crate::people_compiler::{HeldRole, StoreFacts, compile_roster};
 use crate::people_republish::Republished;
 use pos_cloud_config::publish::{publish_config_nodes, publish_config_nodes_with};
 use pos_cloud_config::route::PublishedConfig;
@@ -93,6 +97,10 @@ struct PublishPermissionsRequest {
 /// The instruction is still store-agnostic — "recompile each of these shops' own rosters" — which
 /// is what makes it batchable at all.
 ///
+/// Every assignment and grant that reaches the store counts, combined by the tenant's
+/// `grant_resolution` ([ADR-0296](../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md));
+/// `country` is the store's published one ([`store_country`]), which a country grant reaches by.
+///
 /// # Errors
 ///
 /// A `503` when the people store fails or the node does not serialise.
@@ -100,6 +108,7 @@ pub async fn permissions_nodes<P>(
     people: &P,
     tenant_id: TenantId,
     store_id: StoreId,
+    country: Option<CountryCode>,
 ) -> Result<(Vec<(String, serde_json::Value)>, usize), Response>
 where
     P: EmployeeStore + RoleTemplateStore + AssignmentStore,
@@ -126,19 +135,34 @@ where
     // The stored PIN hash for each assigned employee, read only here (the trusted publish path) and
     // never returned over the API. Deduplicated: a store assigns a person at most once, but reading
     // by a set keeps it robust.
+    let grants = match GrantStore::list_grants_for_store(people, tenant_id, store_id, country).await
+    {
+        Ok(grants) => grants,
+        Err(error) => return Err(people_error_response(&error)),
+    };
+    let resolution = match GrantStore::grant_resolution(people, tenant_id).await {
+        Ok(resolution) => resolution,
+        Err(error) => return Err(people_error_response(&error)),
+    };
+    let held = held_roles(&assignments, &grants);
     let mut pins = std::collections::BTreeMap::new();
-    for assignment in &assignments {
-        if pins.contains_key(&assignment.employee_id.to_string()) {
+    for role in &held {
+        if pins.contains_key(&role.employee_id.to_string()) {
             continue;
         }
-        let hash = match EmployeeStore::pin_phc(people, tenant_id, assignment.employee_id).await {
+        let hash = match EmployeeStore::pin_phc(people, tenant_id, role.employee_id).await {
             Ok(hash) => hash,
             Err(error) => return Err(people_error_response(&error)),
         };
-        pins.insert(assignment.employee_id.to_string(), hash);
+        pins.insert(role.employee_id.to_string(), hash);
     }
 
-    let document = compile_permissions(store_id, &employees, &roles, &assignments, &pins);
+    let store = StoreFacts {
+        tenant_id,
+        store_id,
+        country,
+    };
+    let document = compile_roster(store, resolution, &employees, &roles, &held, &pins);
     let staff_count = document.staff.len();
     let Ok(document_value) = serde_json::to_value(&document) else {
         tracing::error!("could not serialise a compiled permissions document");
@@ -148,6 +172,54 @@ where
         vec![("permissions".to_owned(), document_value)],
         staff_count,
     ))
+}
+
+/// Every assignment, read as a grant at the scope it names, then every grant, as the compiler takes
+/// them (ADR-0296 decision 2). A grant whose stored scope this build cannot read reaches nothing.
+pub(crate) fn held_roles(assignments: &[Assignment], grants: &[Grant]) -> Vec<HeldRole> {
+    let assigned = assignments.iter().map(|assignment| HeldRole {
+        employee_id: assignment.employee_id,
+        role_template_id: assignment.role_template_id,
+        scope: assignment_scope(assignment.scope),
+    });
+    let granted = grants.iter().filter_map(|grant| {
+        grant.scope().map(|scope| HeldRole {
+            employee_id: grant.employee_id,
+            role_template_id: grant.role_template_id,
+            scope,
+        })
+    });
+    assigned.chain(granted).collect()
+}
+
+/// The country a store's published `locale` names, which a country grant reaches it by
+/// (ADR-0296 decision 6); `None` for a store with no tree or no country.
+///
+/// # Errors
+///
+/// A `503` when the configuration store cannot be read.
+pub async fn store_country<Cfg>(
+    config_trees: &Cfg,
+    tenant_id: TenantId,
+    store_id: StoreId,
+) -> Result<Option<CountryCode>, Response>
+where
+    Cfg: ConfigTreeStore,
+{
+    match config_trees.load(tenant_id, store_id).await {
+        Ok(tree) => Ok(tree.and_then(|tree| {
+            tree.record
+                .effective()
+                .get("locale")?
+                .get("country_code")?
+                .as_str()
+                .and_then(|code| CountryCode::parse(code).ok())
+        })),
+        Err(error) => {
+            tracing::error!(%error, "a store's country could not be read for its roster");
+            Err(service_unavailable("configuration"))
+        }
+    }
 }
 
 #[utoipa::path(
@@ -280,7 +352,9 @@ where
         // Set the `permissions` key on the store's Store layer (index 2 in
         // Tenant→Brand→Store→Device) and re-publish that layer, preserving any other Store-level
         // keys (`menu`, `layout`, …).
-        let (nodes, staff_count) = permissions_nodes(self.people, tenant_id, store_id).await?;
+        let country = store_country(self.config_trees, tenant_id, store_id).await?;
+        let (nodes, staff_count) =
+            permissions_nodes(self.people, tenant_id, store_id, country).await?;
         let id = publish_config_nodes(
             self.config_trees,
             self.clock,
@@ -331,7 +405,9 @@ where
             Stale,
         }
         const NODE: &str = pos_proto::people::PublishedPermissions::NODE;
-        let (nodes, staff_count) = permissions_nodes(self.people, tenant_id, store_id).await?;
+        let country = store_country(self.config_trees, tenant_id, store_id).await?;
+        let (nodes, staff_count) =
+            permissions_nodes(self.people, tenant_id, store_id, country).await?;
         let mut held = None;
         let written = publish_config_nodes_with(
             self.config_trees,
