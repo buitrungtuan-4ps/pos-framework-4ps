@@ -27,3 +27,24 @@ export function ChoiceList(props: { rows: readonly ChoiceRow[]; struck?: boolean
     </span>
   );
 }
+
+/** The rows on a kitchen ticket: one size up, "+" before an option of the dish, "›" deeper. */
+export function TicketChoices(props: { rows: readonly ChoiceRow[] }) {
+  return (
+    <ul class="text-base text-ink-muted" data-outcome="ticket-modifiers">
+      <For each={props.rows}>
+        {(row) => (
+          <li style={{ "padding-inline-start": `${(row.depth - 1) * 1.25}rem` }} data-choice-depth={row.depth}>
+            {row.depth > 1 ? "› " : "+ "}
+            {row.text}
+            <Show when={row.kitchenOnly}>
+              <span class="ms-1 text-sm" data-outcome="choice-kitchen-only">
+                {t("order.choice_kitchen_only")}
+              </span>
+            </Show>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
