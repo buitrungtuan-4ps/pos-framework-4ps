@@ -1,6 +1,6 @@
 # ADR-0291 — One master item, and option groups carry their rules on the link
 
-**Status** Proposed 2026-12-23 (Phase 11, owner question 5.3) · **Owner** @maintainers-architecture ·
+**Status** Accepted 2026-12-23 under the owner's approval (Phase 11, owner question 5.3) · **Owner** @maintainers-architecture ·
 **Date** 2026-12-23 · Extends [ADR-0127](0127-modifier-groups-reach-the-edge.md),
 [ADR-0066](0066-cloud-catalog.md) entities 4–5, [ADR-0144](0144-a-line-records-the-names-of-its-modifiers.md) ·
 Relates to [ADR-0288](0288-a-display-category-may-have-a-parent.md), [ADR-0292](0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)

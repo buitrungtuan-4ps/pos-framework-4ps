@@ -1,6 +1,6 @@
 # ADR-0292 — A channel's prices derive from one base, and every order prices through one engine
 
-**Status** Proposed 2026-12-23 (Phase 11, owner question 5.3) · **Owner** @maintainers-architecture ·
+**Status** Accepted 2026-12-23 under the owner's approval (Phase 11, owner question 5.3) · **Owner** @maintainers-architecture ·
 **Date** 2026-12-23 · Extends [ADR-0066](0066-cloud-catalog.md) (entity 9, price lists, and the
 day-part scope, neither built) · Restates [ADR-0219](0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md),
 [ADR-0222](0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md) decision 4,
