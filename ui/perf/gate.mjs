@@ -15,7 +15,8 @@
 // budget, which the nightly run enforces. `just perf-gate` builds what it needs and runs this.
 //
 // It runs twice over: once over HTTP and once over HTTPS, the till on the demonstration store's
-// HTTPS port and its WebSocket on `wss://` (ADR-0281 decision 6). Both must hold.
+// HTTPS port and its WebSocket on `wss://` (ADR-0281 decision 6). Both must hold. CI measures each
+// on its own runner (`POS_PERF_TRANSPORT`).
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -87,7 +88,14 @@ function gate(transport, tls) {
 }
 
 // Over HTTP, then over HTTPS: a pull request that misses the budget on either does not merge
-// (ADR-0281 decision 6).
-const overHttp = gate("http", false);
-const overHttps = gate("https", true);
-process.exit(overHttp && overHttps ? 0 : 1);
+// (ADR-0281 decision 6). `POS_PERF_TRANSPORT` (`http` or `https`) measures one of them, so CI runs
+// the two on two runners at once; unset, both run here, one after the other.
+const TRANSPORTS = { http: false, https: true };
+const chosen = process.env["POS_PERF_TRANSPORT"];
+if (chosen !== undefined && chosen !== "" && !(chosen in TRANSPORTS)) {
+  console.error(`perf-gate: POS_PERF_TRANSPORT is ${chosen}; it is http, https, or unset for both`);
+  process.exit(2);
+}
+const measured = chosen ? [chosen] : Object.keys(TRANSPORTS);
+const held = measured.map((transport) => gate(transport, TRANSPORTS[transport]));
+process.exit(held.every(Boolean) ? 0 : 1);

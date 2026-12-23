@@ -73,22 +73,18 @@ fn session_with_groups() -> EdgeSession {
         .with(entry(201, "Size — 25cm", 0))
         .with(entry(202, "Size — 30cm", 40_000))
         .with(entry(210, "Extra cheese", 25_000))
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(700),
-            display_name: DisplayName::new("Size"),
-            display_name_translations: std::collections::BTreeMap::new(),
-            min_select: 1,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(201), menu_item(202)],
-        })
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(701),
-            display_name: DisplayName::new("Extras"),
-            display_name_translations: std::collections::BTreeMap::new(),
-            min_select: 0,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(210)],
-        });
+        .with_modifier_group(MenuModifierGroup::new(
+            group(700),
+            DisplayName::new("Size"),
+            (1, 1),
+            vec![menu_item(201), menu_item(202)],
+        ))
+        .with_modifier_group(MenuModifierGroup::new(
+            group(701),
+            DisplayName::new("Extras"),
+            (0, 1),
+            vec![menu_item(210)],
+        ));
     let rates = TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
     EdgeSession::bootstrap()
         .with_menu(menu)
