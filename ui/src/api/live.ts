@@ -19,6 +19,12 @@
 // asks for the same answer, because it cannot know what was published before it was subscribed: a
 // till that has just paired may reach the floor, seat a table and add a line while its link is
 // still retrying, and those events were sent to no one.
+//
+// So a link that is waiting out its backoff connects at once when the device pairs
+// (`reconnectNow`). Its refusals while unpaired grew the wait to five seconds, and a debug edge that
+// signs in quickly let a till seat a table inside that wait; the resync read that followed could not
+// say how many guests sat at a table with nothing ordered yet (the live read lists orders with
+// lines), so the till never asked for the count its flow requires.
 
 import { deviceToken, liveSocketUrl } from "./credentials";
 
@@ -135,6 +141,22 @@ export class LiveLink {
 
   start(): void {
     this.#closed = false;
+    this.#connect();
+  }
+
+  /**
+   * Connects now, rather than when the backoff ends, if no socket is open or opening: a device that
+   * has just paired is accepted at once, and every moment it waits is a frame sent to no one.
+   */
+  reconnectNow(): void {
+    if (this.#closed || this.#socket !== null) {
+      return;
+    }
+    if (this.#timer !== null) {
+      clearTimeout(this.#timer);
+      this.#timer = null;
+    }
+    this.#retry = 0;
     this.#connect();
   }
 
