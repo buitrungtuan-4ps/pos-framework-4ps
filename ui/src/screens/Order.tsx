@@ -7,14 +7,15 @@ import { t } from "../i18n";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
-import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse, ModifierGroup } from "../api/schemas";
+import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
+import { OptionSheet } from "../components/OptionSheet";
+import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
 import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
   groupsFor,
   holdWalkIn,
-  modifiersSatisfied,
   floorTables,
   linesForTable,
   modifierNames,
@@ -372,7 +373,8 @@ export function Order() {
   // still finds them — an operator who types a name gets what the price book holds.
   const headlineItems = createMemo(() => {
     const choices = new Set(menuGroups().flatMap((group) => group.member_menu_item_ids));
-    return menuItems().filter((item) => !choices.has(item.menu_item_id));
+    // And an item offered only as an option (`standalone: false`, ADR-0291), which the edge refuses as a line.
+    return menuItems().filter((item) => !choices.has(item.menu_item_id) && item.standalone !== false);
   });
 
   // Layout names the item; the price book prices it; the two meet only at the id (ADR-0066).
@@ -414,7 +416,8 @@ export function Order() {
   // which is §6's headline case and the one most taps on this screen are. An item with choices is a
   // different act and is declared as its own task.
   const [choosing, setChoosing] = createSignal<MenuItemResponse | null>(null);
-  const [chosen, setChosen] = createSignal<string[]>([]);
+  const [chosen, setChosen] = createSignal<Choice[]>([]);
+  const optionMenu = createMemo((): MenuView => ({ items: menuItemMap(), groups: menuGroups() }));
 
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim() !== "";
@@ -430,9 +433,9 @@ export function Order() {
     const trimmed = note().trim();
     return trimmed === "" ? undefined : trimmed;
   };
-  const addWithNote = async (item: MenuItemResponse, modifiers: string[]) => {
+  const addWithNote = async (item: MenuItemResponse, choices: Choice[]) => {
     const into = await keyToAddTo(params.id, key(), (path) => navigate(path, { replace: true }));
-    await addItem(into, item, modifiers, pendingNote());
+    await addItem(into, item, choices, pendingNote(), optionMenu());
     setNote("");
   };
 
@@ -445,27 +448,8 @@ export function Order() {
       return;
     }
     setError(null);
-    setChosen([]);
+    setChosen(preselected(item, optionMenu()));
     setChoosing(item);
-  };
-
-  // One choice, toggled. A group at its maximum replaces rather than refuses: on a single-choice
-  // group — every "Size" — tapping another size is obviously a correction, and making the operator
-  // untick the first one would cost a tap to undo a tap.
-  const chooseModifier = (group: ModifierGroup, memberId: string) => {
-    setChosen((current) => {
-      if (current.includes(memberId)) {
-        return current.filter((id) => id !== memberId);
-      }
-      const mine = current.filter((id) => group.member_menu_item_ids.includes(id));
-      if (mine.length >= group.max_select) {
-        const dropped = current.filter((id) => !group.member_menu_item_ids.includes(id));
-        // Keep the choices made *before* the ones in this group, so the order a guest chose in
-        // survives a correction.
-        return [...dropped, ...mine.slice(1), memberId];
-      }
-      return [...current, memberId];
-    });
   };
 
   const closeChoosing = () => {
@@ -970,66 +954,7 @@ export function Order() {
                   <h2 class="font-semibold">
                     {t("order.choose_title", { item: item().display_name })}
                   </h2>
-                  <For each={groupsFor(item(), menuGroups())}>
-                    {(group) => (
-                      <div class="mt-3">
-                        <p class="text-sm text-ink-muted">
-                          {group.min_select >= 1
-                            ? t("order.choose_required", { group: group.display_name })
-                            : t("order.choose_optional", { group: group.display_name })}
-                        </p>
-                        <div class="mt-2 grid grid-cols-2 gap-2">
-                          <For each={group.member_menu_item_ids}>
-                            {(memberId) => (
-                              <Show when={menuItemMap().get(memberId)}>
-                                {(member) => (
-                                  <button
-                                    type="button"
-                                    class="flex min-h-touch items-center justify-between rounded-token border border-line px-3 text-left disabled:opacity-50"
-                                    classList={{
-                                      "bg-primary text-primary-ink": chosen().includes(memberId),
-                                      "bg-surface text-ink": !chosen().includes(memberId),
-                                    }}
-                                    // A choice the kitchen has run out of, or the console withdrew,
-                                    // cannot be made: the edge refuses a line that asks for it. One
-                                    // already chosen stays tappable, so it can still be taken off.
-                                    disabled={!member().available && !chosen().includes(memberId)}
-                                    aria-pressed={chosen().includes(memberId)}
-                                    data-step="chooseModifier"
-                                    onClick={() => chooseModifier(group, memberId)}
-                                  >
-                                    <span classList={{ "line-through": member().sold_out === true }}>
-                                      {member().display_name}
-                                    </span>
-                                    <Show
-                                      when={member().available}
-                                      fallback={
-                                        <span class="text-sm text-ink-muted">
-                                          {member().sold_out === true
-                                            ? t("order.sold_out")
-                                            : t("order.unavailable")}
-                                        </span>
-                                      }
-                                    >
-                                      {/* A modifier is an ordinary item with its own price, which is
-                                          how a large costs more than a small. A free choice says
-                                          nothing rather than saying zero. */}
-                                      <Show when={member().unit_price.amount_minor > 0}>
-                                        <span class="tabular-nums text-ink-muted">
-                                          {"+ "}
-                                          {formatAmount(member().unit_price)}
-                                        </span>
-                                      </Show>
-                                    </Show>
-                                  </button>
-                                )}
-                              </Show>
-                            )}
-                          </For>
-                        </div>
-                      </div>
-                    )}
-                  </For>
+                  <OptionSheet item={item()} choices={chosen()} onChoices={setChosen} menu={optionMenu()} />
                   <Show when={error()}>
                     {(message) => (
                       <p
@@ -1045,11 +970,11 @@ export function Order() {
                   <button
                     type="button"
                     class="mt-4 min-h-money w-full rounded-token bg-primary px-4 font-semibold text-primary-ink disabled:opacity-50"
-                    disabled={!modifiersSatisfied(item(), chosen(), menuGroups())}
+                    disabled={!choicesSatisfied(item(), chosen(), optionMenu())}
                     data-step="confirmItem"
                     onClick={() => void confirmItem(item())}
                   >
-                    {t("order.choose_add")}
+                    {t("order.choose_add_price", { price: formatAmount(unitPriceWith(item(), chosen(), optionMenu())) })}
                   </button>
                   <button
                     type="button"
