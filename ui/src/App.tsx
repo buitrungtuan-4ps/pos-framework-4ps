@@ -32,7 +32,7 @@ import { Records } from "./screens/Records";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain } from "./state/engine";
+import { prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
@@ -114,7 +114,9 @@ function Shell(props: ParentProps) {
         <LeaseAhead />
         <VersionDrift />
         <StoreDataBanner />
-        <main class="flex-1 overflow-y-auto">
+        {/* `data-store` says whether the store's load has finished, for a replay to wait on before
+            typing: the screen drawn before the load starts is replaced while it runs. */}
+        <main class="flex-1 overflow-y-auto" data-store={storeLoaded() ? "loaded" : "loading"}>
           <StoreGate>{props.children}</StoreGate>
         </main>
       </div>
