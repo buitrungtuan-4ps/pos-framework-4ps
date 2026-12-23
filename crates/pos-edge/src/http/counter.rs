@@ -37,7 +37,7 @@ use pos_proto::time::Timestamp;
 use pos_proto::{Open, SalesChannel};
 
 use crate::app::{Edge, OrderLineChoice, OrderRecording};
-use crate::http::lines::LineResponse;
+use crate::http::lines::{ChoiceRequest, LineResponse, requested_choices};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::queue::QueueNumberAuthority;
@@ -479,6 +479,9 @@ pub(super) struct OrderLineRequest {
     /// decision 4). Required for such an item and ignored for any other.
     #[serde(default)]
     typed_unit_price: Option<Money>,
+    /// The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them.
+    #[serde(default)]
+    modifier_choices: Vec<ChoiceRequest>,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -491,7 +494,7 @@ pub(super) struct OrderLineRequest {
     ),
     request_body(
         content = OrderLineRequest, description = "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional \
-                       `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices \
+                       `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices \
                        the line at the order's channel",
         content_type = "application/json",
     ),
@@ -529,6 +532,7 @@ where
         Ok(note) => note,
         Err(refused) => return bad_request(refused.message()),
     };
+    let choices = requested_choices(&request.modifier_choices);
     let choice = OrderLineChoice {
         menu_item_id: request.menu_item_id,
         quantity: request.quantity,
@@ -541,7 +545,7 @@ where
     };
     match deps
         .edge
-        .add_noted_line_to_order(actor, order_id, choice, note)
+        .add_chosen_line_to_order(actor, order_id, choice, &choices, note)
         .await
     {
         Ok(view) => Json(LineResponse::from(view)).into_response(),

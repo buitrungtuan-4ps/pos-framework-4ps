@@ -525,6 +525,7 @@ mod tests {
             modifier_menu_item_ids: Vec::new(),
             modifier_display_names: Vec::new(),
             repriced: false,
+            modifier_choices: Vec::new(),
         }
     }
 

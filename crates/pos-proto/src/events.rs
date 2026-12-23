@@ -146,9 +146,7 @@ event_catalogue! {
         /// charged; these ids are what the kitchen and the stock ledger need, not a second source
         /// of truth for money.
         ///
-        /// `#[serde(default)]` because this is an additive field on a published payload: a store
-        /// upgrading replays its own log at start-up, and every line written before this release
-        /// has no such key. Without the default that replay fails and the box will not boot.
+        /// `#[serde(default)]`: additive, so a line from before it replays and the box still boots.
         #[serde(default)]
         modifier_menu_item_ids: Vec<MenuItemId>,
         /// The names the modifiers had when the line was priced, index-aligned with
@@ -173,6 +171,9 @@ event_catalogue! {
         /// Absent on a line sold by the piece and on every line before the field.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weight_source: Option<Open<crate::weighing::WeightSource>>,
+        /// The options as a tree ([`crate::menu::ModifierChoice`], ADR-0291); off the wire if empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        modifier_choices: Vec<crate::menu::ModifierChoice>,
     },
     /// A line's quantity or total changed while still editable.
     SalesOrderLineUpdated => "sales.order_line.updated", version = 1 {

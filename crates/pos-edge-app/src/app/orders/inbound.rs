@@ -507,5 +507,6 @@ fn line_added(
         note_present,
         // An inbound order names no weight, so a weighed item was refused before it was priced.
         weight_source: None,
+        modifier_choices: priced.modifier_choices.clone(),
     }
 }

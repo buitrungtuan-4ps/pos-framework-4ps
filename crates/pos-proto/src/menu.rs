@@ -784,5 +784,8 @@ impl MenuBook {
     }
 }
 
+mod choice;
+pub use choice::ModifierChoice;
+
 #[cfg(test)]
 mod tests;

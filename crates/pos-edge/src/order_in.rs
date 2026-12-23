@@ -129,6 +129,7 @@ where
                 quoted_unit_price: line.quoted_unit_price,
                 typed_unit_price: None,
                 weight_source: None,
+                modifier_choices: Vec::new(),
             };
             let mut priced = reprice_line(
                 session.menu_for(channel),
