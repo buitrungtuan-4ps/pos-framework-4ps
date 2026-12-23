@@ -81,7 +81,9 @@ use pos_core::capability::Capability;
 use pos_core::decision::Actor;
 use pos_ports::event_store::EventStore;
 use pos_proto::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
-use pos_proto::menu::{MenuCourse, MenuEntry, MenuModifierGroup};
+use pos_proto::menu::{
+    MenuCourse, MenuEntry, MenuModifierAssignment, MenuModifierGroup, MenuOption,
+};
 use pos_proto::money::{CurrencyCode, Money, Ratio};
 use pos_proto::{SalesChannel, WireEnum as _, locale::TaxRateTable, text::DisplayName};
 
@@ -250,6 +252,11 @@ pub(crate) struct MenuResponse {
 }
 
 /// One sellable item, priced and taxed as this store sells it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a serialized response whose flags are independent facts named on the wire, and whose \
+              published ones cannot be regrouped without removing them, as `MenuResponse`'s"
+)]
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct MenuItemResponse {
@@ -304,6 +311,12 @@ pub(crate) struct MenuItemResponse {
     /// ([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)): the till
     /// weighs it rather than adding one. `false` on a till reading an edge older than the field.
     sold_by_weight: bool,
+    /// Whether it sells as a line of its own. `false` for an item offered only as an option, which
+    /// the edge refuses as a line (`ITEM_NOT_SELLABLE`), so the till keeps it off the grid.
+    standalone: bool,
+    /// This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the
+    /// options it prices or preselects differently. A group not listed keeps its own rule.
+    modifier_assignments: Vec<AssignmentResponse>,
 }
 
 /// One course, as the till offers it.
@@ -340,6 +353,71 @@ pub(crate) struct ModifierGroupResponse {
     /// The items offered as choices. Each is an ordinary item in `items` above, with its own price
     /// — which is how a large pizza costs more than a small one without a second pricing concept.
     member_menu_item_ids: Vec<MenuItemId>,
+    /// The options with what belongs to each link, in display order, each priced for this channel
+    /// already ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a group authored before options, whose members price as their items.
+    options: Vec<OptionResponse>,
+    /// How the chosen options add up: a `GROUP_PRICING_MODE_*` token (`SUM`, `MAX`,
+    /// `AVERAGE_ROUND_UP`); `UNSPECIFIED` reads as `SUM`.
+    pricing_mode: String,
+    /// Each choice is 1/N of one item (half-and-half): the ticket prints "½".
+    split: bool,
+    /// Preset notes, printed for the kitchen and not on the guest receipt.
+    kitchen_only: bool,
+}
+
+/// One option of a group, priced for the channel the menu was read for (ADR-0291).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct OptionResponse {
+    /// The option's item, named in `items` above.
+    menu_item_id: MenuItemId,
+    /// What one of it adds, before the group's pricing mode.
+    price: Money,
+    /// Chosen before anyone taps.
+    preselected: bool,
+    /// How many of it one line may take.
+    max_quantity: u16,
+}
+
+impl OptionResponse {
+    fn from_option(option: &MenuOption) -> Self {
+        Self {
+            menu_item_id: option.menu_item_id,
+            price: option.price,
+            preselected: option.preselected,
+            max_quantity: option.max_quantity,
+        }
+    }
+}
+
+/// One item's own rule for one of its groups (ADR-0291 decision 4).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct AssignmentResponse {
+    /// The group.
+    modifier_group_id: ModifierGroupId,
+    /// The fewest choices on this item.
+    min_select: u16,
+    /// The most choices on this item.
+    max_select: u16,
+    /// Options priced or preselected differently on this item, in place of the group's.
+    option_overrides: Vec<OptionResponse>,
+}
+
+impl AssignmentResponse {
+    fn from_assignment(assignment: &MenuModifierAssignment) -> Self {
+        Self {
+            modifier_group_id: assignment.modifier_group_id,
+            min_select: assignment.min_select,
+            max_select: assignment.max_select,
+            option_overrides: assignment
+                .option_overrides
+                .iter()
+                .map(OptionResponse::from_option)
+                .collect(),
+        }
+    }
 }
 
 impl MenuItemResponse {
@@ -371,6 +449,12 @@ impl MenuItemResponse {
             plu: entry.codes.plu.clone(),
             open_price: entry.codes.open_price,
             sold_by_weight: entry.codes.sold_by_weight(),
+            standalone: entry.standalone,
+            modifier_assignments: entry
+                .modifier_assignments
+                .iter()
+                .map(AssignmentResponse::from_assignment)
+                .collect(),
         }
     }
 }
@@ -395,6 +479,14 @@ impl ModifierGroupResponse {
             min_select: group.min_select,
             max_select: group.max_select,
             member_menu_item_ids: group.member_menu_item_ids.clone(),
+            options: group
+                .options
+                .iter()
+                .map(OptionResponse::from_option)
+                .collect(),
+            pricing_mode: group.pricing_mode.as_wire().to_owned(),
+            split: group.split,
+            kitchen_only: group.kitchen_only,
         }
     }
 }
@@ -691,7 +783,7 @@ mod tests {
     use pos_proto::text::DisplayName;
     use pos_proto::ulid::Ulid;
 
-    use super::MenuItemResponse;
+    use super::{MenuItemResponse, ModifierGroupResponse};
 
     fn class() -> TaxClassId {
         TaxClassId::new(Ulid::from_u128(1))
@@ -791,5 +883,62 @@ mod tests {
         assert_eq!(name("vi"), DisplayName::new("Pizza Margherita kiểu Ý"));
         assert_eq!(name("ja"), DisplayName::new("Margherita"));
         assert_eq!(name(""), DisplayName::new("Margherita"));
+    }
+
+    #[test]
+    fn a_group_carries_its_options_priced_for_the_channel_and_an_item_its_own_rule() {
+        use pos_proto::ids::ModifierGroupId;
+        use pos_proto::menu::{
+            GroupPricingMode, MenuModifierAssignment, MenuModifierGroup, MenuOption,
+        };
+        use pos_proto::wire_enum::Open;
+
+        let group_id = ModifierGroupId::new(Ulid::from_u128(9));
+        let large = MenuItemId::new(Ulid::from_u128(601));
+        let option = MenuOption {
+            menu_item_id: large,
+            price: Money::new(CurrencyCode::VND, 50_000),
+            preselected: true,
+            max_quantity: 2,
+        };
+        let mut group =
+            MenuModifierGroup::new(group_id, DisplayName::new("Size"), (1, 1), vec![large]);
+        group.options = vec![option.clone()];
+        group.pricing_mode = Open::from_known(GroupPricingMode::Max);
+        group.split = true;
+        let served = serde_json::to_value(ModifierGroupResponse::from_group(&group, ""))
+            .expect("serialises");
+        assert_eq!(served["pricing_mode"], "GROUP_PRICING_MODE_MAX");
+        assert_eq!(served["split"], true);
+        assert_eq!(served["kitchen_only"], false);
+        assert_eq!(served["options"][0]["price"]["amount_minor"], 50_000);
+        assert_eq!(served["options"][0]["preselected"], true);
+        assert_eq!(served["options"][0]["max_quantity"], 2);
+
+        let rates =
+            TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
+        let mut pizza = entry(true);
+        pizza.modifier_assignments = vec![MenuModifierAssignment {
+            modifier_group_id: group_id,
+            min_select: 0,
+            max_select: 1,
+            option_overrides: vec![MenuOption {
+                price: Money::new(CurrencyCode::VND, 70_000),
+                ..option
+            }],
+        }];
+        let item = serde_json::to_value(MenuItemResponse::from_entry(
+            &pizza,
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert_eq!(item["standalone"], true);
+        assert_eq!(item["modifier_assignments"][0]["min_select"], 0);
+        assert_eq!(
+            item["modifier_assignments"][0]["option_overrides"][0]["price"]["amount_minor"],
+            70_000
+        );
     }
 }

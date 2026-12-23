@@ -6,7 +6,9 @@
 
 use pos_core::billing::BillTotals;
 use pos_ports::printer::PrintBlock;
+use pos_proto::ids::MenuItemId;
 use pos_proto::locale::NumberFormat;
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::text::DisplayName;
@@ -52,6 +54,47 @@ fn a_receipt_prints_what_each_line_was_made_with() {
             "  1 x VND 99,000  VND 99,000",
             "Subtotal  VND 288,000",
             "VND 288,000",
+        ]
+    );
+}
+
+#[test]
+fn a_receipt_indents_an_option_under_the_option_it_was_chosen_for() {
+    // ADR-0291 decision 10: a set's drink, two of it, and "no ice" under the drink, one level in.
+    let vnd = |minor| Money::new(CurrencyCode::VND, minor);
+    let choice = |n, name: &str, quantity, parent_index| ModifierChoice {
+        menu_item_id: MenuItemId::new(Ulid::from_u128(n)),
+        modifier_group_id: None,
+        quantity,
+        parent_index,
+        unit_price: vnd(0),
+        display_name: DisplayName::new(name),
+    };
+    let mut set = sold("Set lunch", 1_000, vnd(250_000), vnd(250_000));
+    set.modifier_display_names = vec![DisplayName::new("Cola"), DisplayName::new("No ice")];
+    set.modifier_choices = vec![choice(1, "Cola", 2, None), choice(2, "No ice", 1, Some(0))];
+
+    let document = receipt_document(
+        &StoreProfile::default(),
+        &style(0),
+        &ENGLISH,
+        9,
+        &[set],
+        &totals_of(vnd(250_000)),
+        None,
+        None,
+    );
+
+    assert_eq!(
+        lines_of(&document),
+        vec![
+            "#9",
+            "Set lunch",
+            "  + 2 x Cola",
+            "    + No ice",
+            "  1 x VND 250,000  VND 250,000",
+            "Subtotal  VND 250,000",
+            "VND 250,000",
         ]
     );
 }

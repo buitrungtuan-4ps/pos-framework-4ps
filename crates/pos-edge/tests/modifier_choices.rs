@@ -185,6 +185,20 @@ fn a_drink_and_its_ice_are_recorded_as_a_tree_beside_the_flat_list() {
         assert_eq!(recorded[1]["modifier_group_id"], group(711).to_string());
         assert_eq!(recorded[1]["parent_index"], 0);
         assert_eq!(recorded[1]["display_name"], "No ice");
+
+        // A screen that rebuilds from the live read gets the same tree, so a kitchen board can
+        // indent the ice under the cola.
+        let rebuilt = edge.live_orders();
+        let line = rebuilt
+            .first()
+            .and_then(|order| order.lines.first())
+            .expect("the line is live");
+        let tree: Vec<_> = line
+            .modifier_choices
+            .iter()
+            .map(|choice| (choice.menu_item_id, choice.parent_index))
+            .collect();
+        assert_eq!(tree, [(item(901), None), (item(903), Some(0))]);
     });
 }
 
