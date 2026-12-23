@@ -234,6 +234,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_catalog::routes::catalog::admin_update_tax_class,
         pos_cloud_catalog::routes::catalog::admin_publish_menu,
         pos_cloud_catalog::routes::catalog::admin_quote_line,
+        pos_cloud_catalog::routes::catalog::admin_quote_drafts,
         pos_cloud_catalog::routes::tax_rates::admin_list_tax_rates,
         pos_cloud_catalog::routes::tax_rates::admin_set_tax_rates,
         pos_cloud_catalog::routes::media::admin_list_media,

@@ -17,12 +17,12 @@ use crate::{
 
 /// A Margherita at 150,000 dine-in; a "Size" group offering "Large" at a fixed 50,000; and a
 /// "Crust" group on "Large" offering "Cheese crust" at a fixed 30,000, so a choice nests.
-/// Answers the menu id and the three item ids.
+/// Answers the menu id, the three item ids and the "Size" group's id.
 async fn author_a_menu_with_nested_options(
     router: &axum::Router,
     cookie: &str,
     tenant: &str,
-) -> (String, [String; 3]) {
+) -> (String, [String; 3], String) {
     let post = |path: String, body: serde_json::Value| {
         let router = router.clone();
         let cookie = cookie.to_owned();
@@ -59,7 +59,7 @@ async fn author_a_menu_with_nested_options(
         }),
     )
     .await;
-    post(
+    let size = post(
         "/admin/catalog/modifier-groups".to_owned(),
         serde_json::json!({
             "tenant_id": tenant, "name": "Size", "min_select": 0, "max_select": 1,
@@ -77,7 +77,11 @@ async fn author_a_menu_with_nested_options(
         }),
     )
     .await;
-    (menu_id, [pizza, large, crust])
+    let size = size["modifier_group_id"]
+        .as_str()
+        .expect("a group id")
+        .to_owned();
+    (menu_id, [pizza, large, crust], size)
 }
 
 #[tokio::test]
@@ -96,7 +100,7 @@ async fn a_line_is_quoted_on_the_menu_as_authored_with_its_nested_options_and_wr
     let cookie = admin_cookie(&router).await;
     let tenant = ulid_text(1);
     let store = ulid_text(2);
-    let (menu_id, [pizza, large, crust]) =
+    let (menu_id, [pizza, large, crust], _size) =
         author_a_menu_with_nested_options(&router, &cookie, &tenant).await;
     publish_menu_prerequisites(&router, &cookie, &tenant, &store).await;
     let quote = |store: &str, body: serde_json::Value| {
@@ -233,4 +237,160 @@ async fn a_quote_needs_a_session_and_a_role_that_may_read_prices() {
         .await
         .expect("route the quote");
     assert_eq!(by_ops.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one authored menu previewed with a draft group, a draft rule and a refused draft, \
+              then checked to have stored nothing; split, each would author the same menu"
+)]
+async fn unsaved_drafts_are_priced_for_many_items_at_once_and_nothing_is_stored() {
+    let router = catalog_publish_app(
+        provisioned_admin(),
+        FakeCatalog::default(),
+        FakeConfigTrees::default(),
+    );
+    let cookie = admin_cookie(&router).await;
+    let tenant = ulid_text(1);
+    let store = ulid_text(2);
+    let (menu_id, [pizza, large, crust], size) =
+        author_a_menu_with_nested_options(&router, &cookie, &tenant).await;
+    publish_menu_prerequisites(&router, &cookie, &tenant, &store).await;
+    let preview = |body: serde_json::Value| {
+        let mut request = serde_json::json!({
+            "tenant_id": tenant, "store_id": store, "menu_id": menu_id,
+            "menu_item_ids": [pizza, large],
+        });
+        if let (Some(fields), Some(extra)) = (request.as_object_mut(), body.as_object()) {
+            fields.extend(extra.clone());
+        }
+        router.clone().oneshot(post_with_cookie(
+            "/admin/catalog/quote/drafts",
+            &request,
+            &cookie,
+        ))
+    };
+    let minor = |value: &serde_json::Value| value["amount_minor"].as_i64();
+    let size_draft = |large_price: serde_json::Value| {
+        serde_json::json!({
+            "modifier_group_id": size,
+            "group": {
+                "tenant_id": tenant, "name": "Size", "min_select": 0, "max_select": 1,
+                "options": [
+                    large_price,
+                    { "menu_item_id": crust, "price_mode": "OPTION_PRICE_MODE_FREE", "sort": 1 },
+                ],
+                "assignments": [{ "menu_item_id": pizza }],
+            },
+        })
+    };
+
+    // The Size group as typed, not saved: Large at 60,000 and a free cheese crust.
+    let drafted = preview(serde_json::json!({
+        "draft_modifier_group": size_draft(serde_json::json!(
+            { "menu_item_id": large, "price_mode": "OPTION_PRICE_MODE_FIXED", "price_amount": 60_000, "sort": 0 }
+        )),
+    }))
+    .await
+    .expect("route the preview");
+    assert_eq!(drafted.status(), StatusCode::OK);
+    let drafted = json_body(drafted).await;
+    let pizza_row = &drafted["items"][0];
+    assert_eq!(pizza_row["menu_item_id"], pizza);
+    assert_eq!(minor(&pizza_row["base_unit_price"]), Some(150_000));
+    assert_eq!(minor(&pizza_row["line"]["unit_price"]), Some(150_000));
+    assert_eq!(pizza_row["options"][0]["menu_item_id"], large);
+    assert_eq!(minor(&pizza_row["options"][0]["price"]), Some(60_000));
+    assert_eq!(
+        minor(&pizza_row["options"][0]["line"]["unit_price"]),
+        Some(210_000)
+    );
+    assert_eq!(minor(&pizza_row["options"][1]["price"]), Some(0));
+    // "Large" is sold only as an option, and offers neither option of the group.
+    let large_row = &drafted["items"][1];
+    assert!(large_row.get("base_unit_price").is_some());
+    assert_eq!(large_row["line"]["refusal_reason"], "NOT_SOLD_ALONE");
+    assert_eq!(
+        large_row["options"][0]["line"]["refusal_reason"],
+        "NOT_OFFERED"
+    );
+    assert!(large_row["options"][0].get("price").is_none());
+
+    // A draft is checked as its write would check it.
+    let refused = preview(serde_json::json!({
+        "draft_modifier_group": size_draft(serde_json::json!(
+            { "menu_item_id": large, "price_mode": "OPTION_PRICE_MODE_FIXED" }
+        )),
+    }))
+    .await
+    .expect("route the preview");
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A delivery rule as typed: dine-in + 10 %, to 1,000. The store rates only dine-in, so the line
+    // names why it cannot be sold, beside the price the rule gives.
+    let ruled = json_body(
+        preview(serde_json::json!({
+            "sales_channel": "SALES_CHANNEL_DELIVERY",
+            "draft_price_rule": {
+                "sales_channel": "SALES_CHANNEL_DELIVERY",
+                "rule": {
+                    "tenant_id": tenant, "base_sales_channel": "SALES_CHANNEL_DINE_IN",
+                    "adjust_mode": "PRICE_ADJUST_MODE_PLUS_PERCENT", "bps": 1_000,
+                    "rounding_step": 1_000,
+                },
+            },
+        }))
+        .await
+        .expect("route the preview"),
+    )
+    .await;
+    assert_eq!(ruled["sales_channel"], "SALES_CHANNEL_DELIVERY");
+    assert_eq!(minor(&ruled["items"][0]["base_unit_price"]), Some(165_000));
+    assert_eq!(
+        ruled["items"][0]["line"]["refusal_reason"],
+        "TAX_RATE_NOT_CONFIGURED"
+    );
+    assert_eq!(ruled["items"][0]["options"], serde_json::json!([]));
+
+    // No items, or more than 200, is refused before anything is read.
+    let none = preview(serde_json::json!({ "menu_item_ids": [] }))
+        .await
+        .expect("route the preview");
+    assert_eq!(none.status(), StatusCode::BAD_REQUEST);
+    let many: Vec<String> = (0..201).map(ulid_text).collect();
+    let too_many = preview(serde_json::json!({ "menu_item_ids": many }))
+        .await
+        .expect("route the preview");
+    assert_eq!(too_many.status(), StatusCode::BAD_REQUEST);
+
+    // Nothing was stored: the saved group still prices Large at 50,000, and no rule exists.
+    let saved = json_body(
+        router
+            .clone()
+            .oneshot(post_with_cookie(
+                "/admin/catalog/quote",
+                &serde_json::json!({
+                    "tenant_id": tenant, "store_id": store, "menu_id": menu_id,
+                    "menu_item_id": pizza, "modifier_choices": [{ "menu_item_id": large }],
+                }),
+                &cookie,
+            ))
+            .await
+            .expect("route the quote"),
+    )
+    .await;
+    assert_eq!(minor(&saved["unit_price"]), Some(200_000));
+    let stored_rules = json_body(
+        router
+            .clone()
+            .oneshot(get_with_cookie(
+                &format!("/admin/catalog/menus/{menu_id}/price-rules?tenant_id={tenant}"),
+                &cookie,
+            ))
+            .await
+            .expect("route the rules"),
+    )
+    .await;
+    assert_eq!(stored_rules, serde_json::json!([]));
 }

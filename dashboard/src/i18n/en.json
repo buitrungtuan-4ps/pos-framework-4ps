@@ -3927,5 +3927,12 @@
   "priceRules.gap.baseDerived": "That channel follows another itself; choose a channel whose prices are typed.",
   "priceRules.gap.channelIsBase": "Another channel follows this one, so it must keep typed prices.",
   "priceRules.gap.figure": "Type the amount or the percent (within ±1000).",
-  "priceRules.gap.step": "The rounding step must be zero or more."
+  "priceRules.gap.step": "The rounding step must be zero or more.",
+  "quote.refused.NOT_PUBLISHED": "The store has no tax table published yet, so the line cannot be priced. Publish the store's tax setup first.",
+  "quote.refused.NOT_ON_MENU": "This item is not on the menu for that channel.",
+  "quote.refused.NOT_AVAILABLE": "This item is marked unavailable on the menu.",
+  "quote.refused.NOT_SOLD_ALONE": "This item is sold only as an option, not on its own.",
+  "quote.refused.TAX_RATE_NOT_CONFIGURED": "The store has no tax rate for this item's tax class on that channel.",
+  "quote.refused.OPEN_PRICE": "This item's price is typed by the cashier, so it has no price to quote.",
+  "quote.refused.INVALID_CHOICES": "These options break a group's rule (too few, too many, or nested too deep), or bring the price below zero."
 }

@@ -173,7 +173,7 @@ pub(super) fn row_blocks(
 /// A line's options as a tree (ADR-0291 decision 10): each `+ name` indented two more spaces per
 /// level under the option it was chosen for, `2 x` before one chosen more than once, and its name in
 /// the second language under it, indented as far again.
-fn choice_blocks(
+pub(super) fn choice_blocks(
     choices: &[ModifierChoice],
     seconds: Option<&[Option<DisplayName>]>,
 ) -> Vec<PrintBlock> {

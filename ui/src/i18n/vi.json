@@ -890,5 +890,6 @@
   "order.choose_times": "×{count}",
   "order.choose_less": "Bớt một {name}",
   "order.choose_for": "Cho {name}",
-  "order.choose_add_price": "Thêm vào đơn · {price}"
+  "order.choose_add_price": "Thêm vào đơn · {price}",
+  "order.choice_kitchen_only": "(bếp)"
 }

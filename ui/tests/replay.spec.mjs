@@ -2165,6 +2165,48 @@ test("an option's own groups open under it, preselected, and leave with it", asy
   }
 });
 
+// A line's options read as a tree wherever the line is (ADR-0291): on the order screen and the kitchen
+// board, a half reads "½", a second cheese "×2", the lemonade's ice is indented under the lemonade,
+// and the preset note is marked as the kitchen's. The board reads them from the line the edge
+// recorded, so it holds after the till reads the open orders again.
+test("the order screen and the kitchen board show a line's options nested, halves as ½", async ({ page }) => {
+  const edge = await startEdge("options");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+
+    await page.locator("#menu-search").fill("half");
+    await page.locator('[data-step="onItem"]').click();
+    const choice = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+    await choice("½ Margherita").click();
+    await choice("½ Pepperoni").click();
+    await choice("Extra cheese").click();
+    await choice("Extra cheese").click();
+    await choice("Lemonade").click();
+    await page.locator('[data-nested-under] [data-step="chooseModifier"]', { hasText: "No ice" }).click();
+    await choice("No onion").click();
+    await page.locator('[data-step="confirmItem"]').click();
+
+    const rows = page.locator('[data-outcome="line-modifiers"]').first();
+    await expect(rows).toContainText("½ Margherita");
+    await expect(rows).toContainText("Extra cheese ×2");
+    await expect(rows.locator('[data-choice-depth="2"]')).toHaveText("› No ice");
+    await expect(rows.locator('[data-outcome="choice-kitchen-only"]')).toHaveCount(1);
+
+    await sendOrder(page);
+    await page.reload();
+    await navigateTo(page, "/kds");
+    const ticket = page.locator('[data-outcome="ticket-modifiers"]').first();
+    await expect(ticket).toContainText("½ Pepperoni");
+    await expect(ticket).toContainText("Extra cheese ×2");
+    await expect(ticket.locator('[data-choice-depth="2"]')).toContainText("No ice");
+    await expect(ticket.locator('[data-outcome="choice-kitchen-only"]')).toHaveCount(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The kitchen marks a dish sold out, every till stops selling it, and the kitchen brings it back.
 //
 // The cook is usually the first to know something has run out. The board's own panel makes the
