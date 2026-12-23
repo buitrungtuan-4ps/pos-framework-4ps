@@ -34,6 +34,7 @@ use serde::Serialize;
 
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::time::Timestamp;
@@ -69,6 +70,12 @@ struct LiveLineResponse {
     /// book it already holds. Always present, empty for a line that carries none, so a reader never
     /// has to tell "no modifiers" apart from "an older edge that did not say".
     modifier_menu_item_ids: Vec<String>,
+    /// The options as a tree, each under the item or the option it was chosen for (`parent_index`),
+    /// with its group, quantity, published price and the name it had when the line was added
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Omitted when empty: a line sent with the flat list only, or recorded before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modifier_choices: Vec<ModifierChoice>,
     /// The seat the line was ordered for, absent for the table's. Omitted from the wire when absent,
     /// the way every other optional field on this route is: a `seat` of zero is not "no seat", and a
     /// null would be a second spelling of the same nothing.
@@ -219,6 +226,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                         .iter()
                         .map(ToString::to_string)
                         .collect(),
+                    modifier_choices: line.modifier_choices,
                     seat: line.seat,
                     course_id: line.course_id.map(|id| id.to_string()),
                     station_id: line.station_id.map(|id| id.to_string()),

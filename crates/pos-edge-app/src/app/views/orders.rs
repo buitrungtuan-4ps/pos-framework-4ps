@@ -6,6 +6,7 @@
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -253,6 +254,10 @@ pub struct LiveOrderLine {
     /// mid-service, which is exactly what this read exists for, rebuilt every ticket with no
     /// modifiers on it, so a cook could not tell a 25cm from a 30cm.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, each under the item or the option it was chosen for, with its group,
+    /// quantity, price and the name it had when the line was added (ADR-0291 decision 10): what a
+    /// kitchen board indents and a halves group prints as "½". Empty for a line without them.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whose dish it is, or `None` for the table's — the same omission, one field over.
     ///
     /// A server assigns seats so that the food can be put in front of the right person; a till that

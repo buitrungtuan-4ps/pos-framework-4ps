@@ -10,6 +10,7 @@ use pos_core::billing::BillTotals;
 use pos_ports::printer::PrintBlock;
 use pos_proto::floor::KitchenStation;
 use pos_proto::ids::{MenuItemId, StationId};
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::printing::ReceiptLanguage;
 use pos_proto::text::DisplayName;
@@ -289,10 +290,21 @@ pub(super) fn receipt_lines_in<'a>(
                         .unwrap_or_else(|| captured.clone())
                 })
                 .collect();
+            // The tree's names follow the same rule, so a nested receipt reads in one language.
+            let modifier_choices = line
+                .modifier_choices
+                .iter()
+                .map(|choice| ModifierChoice {
+                    display_name: translated(choice.menu_item_id)
+                        .unwrap_or_else(|| choice.display_name.clone()),
+                    ..choice.clone()
+                })
+                .collect();
             ReceiptLine {
                 display_name: translated(line.menu_item_id)
                     .unwrap_or_else(|| line.display_name.clone()),
                 modifier_display_names,
+                modifier_choices,
                 ..line.clone()
             }
         })
