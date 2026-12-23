@@ -9,6 +9,7 @@ change, approved by a human before merge (AGENTS.md §6) · **Owner**
 · Relates to [ADR-0070](0070-people-and-access.md), [ADR-0122](0122-a-store-group-is-a-delivery-cohort.md),
 [ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md),
 [ADR-0177](0177-openapi-is-the-route-map.md)
+**Amended by** [ADR-0296](0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md) — whether the most specific scope decides is a tenant setting, union by default
 
 ## Context
 
