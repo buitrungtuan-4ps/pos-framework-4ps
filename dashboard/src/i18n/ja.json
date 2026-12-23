@@ -3252,6 +3252,7 @@
   "designer.action.sales_line_add": "商品を追加",
   "designer.action.sales_line_set_quantity": "数量を変更",
   "designer.action.sales_line_void": "商品を取消",
+  "designer.action.sales_line_void_component": "セットの一品を取消",
   "designer.action.sales_line_fire": "商品を厨房へ送信",
   "designer.action.sales_line_remove": "未送信の商品を削除",
   "designer.action.sales_order_fire": "注文を厨房へ送信",
