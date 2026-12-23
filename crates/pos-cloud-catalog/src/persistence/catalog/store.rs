@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use store_postgres::{
-    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite, ItemOrder,
-    PostgresCatalog,
+    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite,
+    CatalogPriceRuleRow, ItemOrder, PostgresCatalog,
 };
 
 use pos_proto::enums::SalesChannel;
@@ -17,7 +17,7 @@ use pos_proto::wire_enum::Open;
 use crate::catalog::{
     CatalogItem, CatalogStore, CatalogStoreError, Course, DisplayCategory, DisplaySubcategory,
     ItemCategory, ItemListFilter, ItemSort, ItemSubcategory, LayoutButton, Menu, MenuId,
-    MenuPlacement, MenuSection, ModifierGroup, TaxClass,
+    MenuPlacement, MenuPriceRule, MenuSection, ModifierGroup, TaxClass,
 };
 use crate::paging::{Page, PageRequest};
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
@@ -28,7 +28,7 @@ use super::{
     catalog_display_subcategory_record, catalog_item_record, catalog_layout_button_record,
     catalog_menu_record, catalog_menu_section_record, catalog_modifier_group_record,
     catalog_placement_record, catalog_subcategory_record, catalog_tax_class_record,
-    group_link_rows, modifier_group_row,
+    group_link_rows, modifier_group_row, price_rule_record,
 };
 
 impl CatalogStore for PostgresCatalog {
@@ -499,6 +499,43 @@ impl CatalogStore for PostgresCatalog {
         .await
         .map(update_outcome)
         .map_err(|error| CatalogStoreError::new(error.to_string()))
+    }
+
+    async fn list_price_rules(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<MenuPriceRule>, CatalogStoreError> {
+        let rows = self
+            .fetch_price_rules(&tenant_id.to_string())
+            .await
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        rows.iter().map(price_rule_record).collect()
+    }
+
+    async fn put_price_rule(&self, rule: &MenuPriceRule) -> Result<(), CatalogStoreError> {
+        self.upsert_price_rule(&CatalogPriceRuleRow {
+            tenant_id: rule.tenant_id.to_string(),
+            menu_id: rule.menu_id.to_string(),
+            sales_channel: rule.sales_channel.as_wire().to_owned(),
+            base_sales_channel: rule.base_sales_channel.as_wire().to_owned(),
+            adjust_mode: rule.adjust_mode.as_wire().to_owned(),
+            amount: rule.amount,
+            bps: rule.bps,
+            rounding_step: rule.rounding_step,
+        })
+        .await
+        .map_err(|error| CatalogStoreError::new(error.to_string()))
+    }
+
+    async fn delete_price_rule(
+        &self,
+        tenant_id: TenantId,
+        menu_id: MenuId,
+        sales_channel: &str,
+    ) -> Result<bool, CatalogStoreError> {
+        self.remove_price_rule(&tenant_id.to_string(), &menu_id.to_string(), sales_channel)
+            .await
+            .map_err(|error| CatalogStoreError::new(error.to_string()))
     }
 
     async fn create_course(&self, course: &Course) -> Result<Version, CatalogStoreError> {

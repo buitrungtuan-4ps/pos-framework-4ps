@@ -748,7 +748,7 @@ export function fold(event: ServerEvent): void {
         setState(
           produce((draft) => {
             confirmProvisional(draft, line);
-            draft.lines[line.orderLineId] = line;
+            keepLine(draft, line);
             draft.liveOrders[line.orderId] = true;
           }),
         );
@@ -1590,6 +1590,24 @@ export function loadLiveOrders(): Promise<void> {
   return load("live_orders");
 }
 
+// Writes a line the live read or its added event answers, into the object already held for it when
+// there is one. The
+// order screen lists lines by object, so a read that put a new object in place of every line rebuilt
+// every row, and closed whatever a row had open (a reprice keypad mid-entry, found in CI once the
+// debug edge answered faster). Fields the read does not carry are dropped, as a replacement did.
+function keepLine(draft: StoreShape, next: OrderLine): void {
+  const held = draft.lines[next.orderLineId];
+  if (held === undefined) {
+    draft.lines[next.orderLineId] = next;
+    return;
+  }
+  const fields = held as unknown as Record<string, unknown>;
+  for (const field of Object.keys(fields)) {
+    if (!(field in next)) delete fields[field];
+  }
+  Object.assign(held, next);
+}
+
 // Applies the live orders read (`./live-orders-read`).
 export function applyLiveOrders(read: LiveOrdersRead): void {
   const { orders, kitchen } = read;
@@ -1636,7 +1654,7 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
           }
         }
         for (const line of order.lines) {
-          draft.lines[line.order_line_id] = {
+          keepLine(draft, {
             orderLineId: line.order_line_id,
             orderId: order.order_id,
             name: line.display_name,
@@ -1656,7 +1674,7 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             stationId: line.station_id ?? undefined,
             notePresent: line.note_present ?? false,
             note: line.note ?? undefined,
-          };
+          });
           if (line.bumped) {
             draft.bumped[line.order_line_id] = true;
           }
