@@ -309,13 +309,6 @@
   "campaigns.currency": "通貨",
   "campaigns.currencyInvalid": "通貨は3文字のコードで入力してください（例: VND）。",
   "campaigns.currencyPlaceholder": "VND",
-  "campaigns.day.fri": "金",
-  "campaigns.day.mon": "月",
-  "campaigns.day.sat": "土",
-  "campaigns.day.sun": "日",
-  "campaigns.day.thu": "木",
-  "campaigns.day.tue": "火",
-  "campaigns.day.wed": "水",
   "campaigns.daysRequired": "期間の曜日を1つ以上選んでください。",
   "campaigns.deleteMessage": "キャンペーンを作成画面から削除します。保持している店舗を更新するには、もう一度適用してください。",
   "campaigns.deleteTitle": "キャンペーンを削除",
@@ -3983,5 +3976,12 @@
   "saleWindows.daysRequired": "時間帯 {number}：曜日を1つ以上選んでください。",
   "saleWindows.timeInvalid": "時間帯 {number}：開始時刻と終了時刻を入力してください。",
   "saleWindows.sameMinute": "時間帯 {number}：開始と終了を同じ時刻にすることはできません。",
-  "catalog.availableAt": "はい（{windows}）"
+  "catalog.availableAt": "はい（{windows}）",
+  "weekday.mon": "月",
+  "weekday.tue": "火",
+  "weekday.wed": "水",
+  "weekday.thu": "木",
+  "weekday.fri": "金",
+  "weekday.sat": "土",
+  "weekday.sun": "日"
 }

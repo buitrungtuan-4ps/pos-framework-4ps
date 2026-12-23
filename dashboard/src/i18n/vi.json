@@ -309,13 +309,6 @@
   "campaigns.currency": "Đơn vị tiền",
   "campaigns.currencyInvalid": "Đơn vị tiền phải là mã ba chữ cái, ví dụ VND.",
   "campaigns.currencyPlaceholder": "VND",
-  "campaigns.day.fri": "T6",
-  "campaigns.day.mon": "T2",
-  "campaigns.day.sat": "T7",
-  "campaigns.day.sun": "CN",
-  "campaigns.day.thu": "T5",
-  "campaigns.day.tue": "T3",
-  "campaigns.day.wed": "T4",
   "campaigns.daysRequired": "Chọn ít nhất một ngày cho khung giờ.",
   "campaigns.deleteMessage": "Thao tác này gỡ khuyến mãi khỏi phần soạn. Áp dụng lại để cập nhật các cửa hàng đang giữ nó.",
   "campaigns.deleteTitle": "Xóa khuyến mãi",
@@ -3983,5 +3976,12 @@
   "saleWindows.daysRequired": "Khung giờ {number}: hãy chọn ít nhất một ngày.",
   "saleWindows.timeInvalid": "Khung giờ {number}: hãy nhập giờ bắt đầu và giờ kết thúc.",
   "saleWindows.sameMinute": "Khung giờ {number}: giờ bắt đầu và giờ kết thúc không được trùng nhau.",
-  "catalog.availableAt": "Có, {windows}"
+  "catalog.availableAt": "Có, {windows}",
+  "weekday.mon": "T2",
+  "weekday.tue": "T3",
+  "weekday.wed": "T4",
+  "weekday.thu": "T5",
+  "weekday.fri": "T6",
+  "weekday.sat": "T7",
+  "weekday.sun": "CN"
 }

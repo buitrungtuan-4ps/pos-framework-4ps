@@ -309,13 +309,6 @@
   "campaigns.currency": "Currency",
   "campaigns.currencyInvalid": "The currency must be a three-letter code, for example VND.",
   "campaigns.currencyPlaceholder": "VND",
-  "campaigns.day.fri": "Fri",
-  "campaigns.day.mon": "Mon",
-  "campaigns.day.sat": "Sat",
-  "campaigns.day.sun": "Sun",
-  "campaigns.day.thu": "Thu",
-  "campaigns.day.tue": "Tue",
-  "campaigns.day.wed": "Wed",
   "campaigns.daysRequired": "Choose at least one day for the window.",
   "campaigns.deleteMessage": "This removes the campaign from authoring. Publish again to update the stores that hold it.",
   "campaigns.deleteTitle": "Delete campaign",
@@ -3983,5 +3976,12 @@
   "saleWindows.daysRequired": "Time window {number}: choose at least one day.",
   "saleWindows.timeInvalid": "Time window {number}: enter a start and an end time.",
   "saleWindows.sameMinute": "Time window {number}: the start and end cannot be the same time.",
-  "catalog.availableAt": "Yes, {windows}"
+  "catalog.availableAt": "Yes, {windows}",
+  "weekday.mon": "Mon",
+  "weekday.tue": "Tue",
+  "weekday.wed": "Wed",
+  "weekday.thu": "Thu",
+  "weekday.fri": "Fri",
+  "weekday.sat": "Sat",
+  "weekday.sun": "Sun"
 }
