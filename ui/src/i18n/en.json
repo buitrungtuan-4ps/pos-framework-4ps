@@ -880,5 +880,15 @@
   "counter.price_differs": "App price differs from the menu",
   "data.name.wording": "Wording corrections",
   "language.ai_draft": "AI translation — correctable in the console",
-  "language.ai_draft_short": "AI translation"
+  "language.ai_draft_short": "AI translation",
+  "order.choose_required_n": "{group}: choose {min, plural, one {one} other {#}}{max, select, 1 {} other { (up to {max})}}",
+  "order.choose_optional_n": "{group}: optional, up to {max}",
+  "order.choose_priced_max": "charged at the dearer half",
+  "order.choose_priced_average": "charged at the average of the halves",
+  "order.choose_kitchen_only": "for the kitchen only",
+  "order.choose_half": "½ {name}",
+  "order.choose_times": "×{count}",
+  "order.choose_less": "One less {name}",
+  "order.choose_for": "For {name}",
+  "order.choose_add_price": "Add to order · {price}"
 }

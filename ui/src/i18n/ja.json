@@ -880,5 +880,15 @@
   "counter.price_differs": "アプリの価格がメニューと異なります",
   "data.name.wording": "文言の修正",
   "language.ai_draft": "AI翻訳 — コンソールで修正できます",
-  "language.ai_draft_short": "AI翻訳"
+  "language.ai_draft_short": "AI翻訳",
+  "order.choose_required_n": "{group}：{min} 個選択{max, select, 1 {} other {（最大 {max}）}}",
+  "order.choose_optional_n": "{group}：任意、最大 {max}",
+  "order.choose_priced_max": "高い方のハーフで請求",
+  "order.choose_priced_average": "ハーフの平均で請求",
+  "order.choose_kitchen_only": "キッチンのみ",
+  "order.choose_half": "½ {name}",
+  "order.choose_times": "×{count}",
+  "order.choose_less": "{name} を1つ減らす",
+  "order.choose_for": "{name} の選択",
+  "order.choose_add_price": "注文に追加 · {price}"
 }
