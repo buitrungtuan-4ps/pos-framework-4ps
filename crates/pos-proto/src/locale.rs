@@ -691,6 +691,51 @@ impl TaxRounding {
     }
 }
 
+wire_enum! {
+    /// What a combo line's tax is computed on
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 1). Either way the line's price is split over its components by standalone price
+    /// for cost and product mix; this only says what the bill taxes.
+    ComboTaxMode, prefix = "COMBO_TAX_MODE";
+    /// Each component's share is taxed at that component's own tax class (ADR-0291 decision 6):
+    /// the framework default.
+    AllocateByStandalonePrice = "ALLOCATE_BY_STANDALONE_PRICE",
+    /// The line total is one taxable amount at the combo item's own tax class.
+    ComboItemRate = "COMBO_ITEM_RATE",
+}
+
+impl ComboTaxMode {
+    /// The mode a store applies: `COMBO_TAX_MODE_UNSPECIFIED` reads as the framework default,
+    /// [`Self::AllocateByStandalonePrice`].
+    #[must_use]
+    pub const fn effective(self) -> Self {
+        match self {
+            Self::Unspecified | Self::AllocateByStandalonePrice => Self::AllocateByStandalonePrice,
+            Self::ComboItemRate => Self::ComboItemRate,
+        }
+    }
+}
+
+wire_enum! {
+    /// What voiding one component of a combo line does (ADR-0295 decision 9).
+    ComboComponentVoid, prefix = "COMBO_COMPONENT_VOID";
+    /// One component cannot be voided: the whole line is voided and re-rung. The framework default.
+    Refuse = "REFUSE",
+    /// The line's total drops by that component's share; the other shares stay as they were.
+    RepriceWithoutComponent = "REPRICE_WITHOUT_COMPONENT",
+}
+
+impl ComboComponentVoid {
+    /// The value a store applies: `COMBO_COMPONENT_VOID_UNSPECIFIED` reads as [`Self::Refuse`].
+    #[must_use]
+    pub const fn effective(self) -> Self {
+        match self {
+            Self::Unspecified | Self::Refuse => Self::Refuse,
+            Self::RepriceWithoutComponent => Self::RepriceWithoutComponent,
+        }
+    }
+}
+
 /// The published `locale` node, as a store applies it: the store's currency, timezone, business-date
 /// cutoff, tax posture, cash rounding and number format, which the cloud's locale publish writes
 /// from the store's country pack ([ADR-0074](../../../docs/adr/0074-localization-and-tax.md),
