@@ -675,13 +675,14 @@ impl CatalogStore for PostgresCatalog {
         let prices_json = serde_json::to_string(&placement.prices).map_err(|error| {
             CatalogStoreError::new(format!("could not serialise placement prices: {error}"))
         })?;
+        let availability_json = availability_json(placement)?;
         let section = placement.menu_section_id.map(|id| id.to_string());
         self.insert_placement(
             &placement.tenant_id.to_string(),
             &placement.menu_id.to_string(),
             &placement.menu_item_id.to_string(),
             section.as_deref(),
-            &prices_json,
+            (&prices_json, &availability_json),
             placement.available,
         )
         .await
@@ -697,13 +698,14 @@ impl CatalogStore for PostgresCatalog {
         let prices_json = serde_json::to_string(&placement.prices).map_err(|error| {
             CatalogStoreError::new(format!("could not serialise placement prices: {error}"))
         })?;
+        let availability_json = availability_json(placement)?;
         let section = placement.menu_section_id.map(|id| id.to_string());
         self.update_placement_at(
             &placement.tenant_id.to_string(),
             &placement.menu_id.to_string(),
             &placement.menu_item_id.to_string(),
             section.as_deref(),
-            &prices_json,
+            (&prices_json, &availability_json),
             placement.available,
             expected.as_str(),
         )
@@ -738,4 +740,13 @@ impl CatalogStore for PostgresCatalog {
         .await
         .map_err(|error| CatalogStoreError::new(error.to_string()))
     }
+}
+
+/// A placement's availability windows as the JSON text the `jsonb` column stores (ADR-0292).
+fn availability_json(placement: &MenuPlacement) -> Result<String, CatalogStoreError> {
+    serde_json::to_string(&placement.availability).map_err(|error| {
+        CatalogStoreError::new(format!(
+            "could not serialise placement availability: {error}"
+        ))
+    })
 }

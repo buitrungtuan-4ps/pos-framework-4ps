@@ -40,7 +40,7 @@ async fn place(
     amount: i64,
 ) -> Option<String> {
     catalog
-        .insert_placement(tenant, menu, item, None, &prices(amount), true)
+        .insert_placement(tenant, menu, item, None, (&prices(amount), "[]"), true)
         .await
         .expect("the insert must not raise")
 }
@@ -54,7 +54,15 @@ async fn reprice(
     expected: &str,
 ) -> RowUpdate {
     catalog
-        .update_placement_at(tenant, MENU, item, None, &prices(amount), true, expected)
+        .update_placement_at(
+            tenant,
+            MENU,
+            item,
+            None,
+            (&prices(amount), "[]"),
+            true,
+            expected,
+        )
         .await
         .expect("the comparison must not raise")
 }
