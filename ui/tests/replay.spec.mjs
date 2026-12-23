@@ -2304,6 +2304,51 @@ test("a required guest count is asked with no Skip, and a table seated without o
   }
 });
 
+// A till's live link is refused until the device pairs, and each refusal doubles its wait, up to five
+// seconds. It used to wait that out after pairing, so a till that signed in quickly could seat a
+// table inside the wait; the read its first connect made could not say how many guests sat at a table
+// with nothing ordered yet, and the count the flow requires was never asked (CI run 51268888963).
+// The link now connects the moment the device pairs. Here the pair screen is left open until the
+// link has been refused four times (its next try five seconds away), so the window is reliably open.
+test("a till that pairs after its link has backed off hears a table seated at once", async ({ page }) => {
+  const edge = await startEdge("guests-required");
+  try {
+    let sockets = 0;
+    page.on("websocket", () => {
+      sockets += 1;
+    });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect.poll(() => sockets, { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/\/signin$/);
+    await signIn(page, edge);
+
+    const tableTwo = await page.evaluate(() =>
+      fetch("/api/floor", {
+        headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+      })
+        .then((response) => response.json())
+        .then((body) => body.floor.areas.flatMap((area) => area.tables).find((table) => table.label === "2").table_id),
+    );
+    const seated = await page.evaluate(
+      (tableId) =>
+        fetch(`/api/tables/${tableId}/seat`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+        }).then((response) => response.status),
+      tableTwo,
+    );
+    expect(seated).toBe(200);
+    const card = page.locator('[data-step="onCard"]', { hasText: "Table 2" });
+    await expect(card).toContainText("Occupied");
+    await card.click();
+    await expect(page.locator('[data-outcome="order-open"]')).toHaveText("Table 2");
+    await expect(page.locator('[data-outcome="guests-asked"]')).toContainText("This table has no guest count");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A package's reactions run on the till under the signed-in person's permissions
 // (`POS_DEMO_PROFILE=reactions`, ADR-0193 decision 5): a bill opened on an order with a line prints
 // its check by itself, once the edge confirmed the bill; a seat would print an X report, which this

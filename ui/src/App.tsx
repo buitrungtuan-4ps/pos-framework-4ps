@@ -5,6 +5,7 @@ import { ApiError, api, deviceToken } from "./api/client";
 import { MINIMUM_EDGE_VERSION, edgeIsBehind, edgeVersion } from "./api/edgeVersion";
 import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
+import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
@@ -251,6 +252,8 @@ export function App() {
 
   onMount(() => {
     link.start();
+    // A device that pairs connects its link at once (`./api/live`).
+    whenPaired(() => link.reconnectNow());
     // A store server provisioned for a cloud must be activated once before it can sync (ADR-0050,
     // ADR-0086); until then the operator belongs on `/setup`. Activation is checked ahead of pairing
     // because it is the box's own standing, not this device's — but it never blocks trading: a store
@@ -267,7 +270,10 @@ export function App() {
       })
       .catch(() => routeDevice());
   });
-  onCleanup(() => link.stop());
+  onCleanup(() => {
+    whenPaired(null);
+    link.stop();
+  });
 
   return (
     <Router root={Shell}>
