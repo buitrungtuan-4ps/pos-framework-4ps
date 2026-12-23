@@ -14,7 +14,7 @@ import {
   kitchenTickets,
   lateAfterSeconds,
   loadLiveOrders,
-  modifierNames,
+  lineChoiceRows,
   noteLost,
   state,
   type KitchenTicket,
@@ -491,7 +491,7 @@ export function Kds() {
                         const line = () => state.lines[lineId];
                         const modifiers = () => {
                           const held = line();
-                          return held === undefined ? [] : modifierNames(held);
+                          return held === undefined ? [] : lineChoiceRows(held);
                         };
                         const lost = () => {
                           const held = line();
@@ -515,7 +515,19 @@ export function Kds() {
                                 same order the printed ticket uses. */}
                             <Show when={modifiers().length > 0}>
                               <ul class="text-base text-ink-muted" data-outcome="ticket-modifiers">
-                                <For each={modifiers()}>{(modifier) => <li>+ {modifier}</li>}</For>
+                                <For each={modifiers()}>
+                                  {(modifier) => (
+                                    <li style={{ "padding-inline-start": `${(modifier.depth - 1) * 1.25}rem` }} data-choice-depth={modifier.depth}>
+                                      {modifier.depth > 1 ? "› " : "+ "}
+                                      {modifier.text}
+                                      <Show when={modifier.kitchenOnly}>
+                                        <span class="ms-1 text-sm" data-outcome="choice-kitchen-only">
+                                          {t("order.choice_kitchen_only")}
+                                        </span>
+                                      </Show>
+                                    </li>
+                                  )}
+                                </For>
                               </ul>
                             </Show>
                             {/* The guest's note, last and the loudest thing under the dish, because

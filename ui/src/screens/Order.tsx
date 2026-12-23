@@ -8,6 +8,7 @@ import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
+import { ChoiceList } from "../components/ChoiceList";
 import { OptionSheet } from "../components/OptionSheet";
 import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
@@ -18,7 +19,7 @@ import {
   holdWalkIn,
   floorTables,
   linesForTable,
-  modifierNames,
+  lineChoiceRows,
   noteLost,
   openBillFor,
   openBillsFor,
@@ -729,13 +730,9 @@ export function Order() {
                       server picked 25cm or 30cm — and a server checking an order back to a guest had
                       nothing to check against. Struck through with the line, because a voided
                       line's choices are cancelled with it. */}
-                  <Show when={modifierNames(line).length > 0}>
-                    <span
-                      class="text-sm text-ink-muted"
-                      classList={{ "line-through": voided(line) }}
-                      data-outcome="line-modifiers"
-                    >
-                      {modifierNames(line).join(" · ")}
+                  <Show when={lineChoiceRows(line).length > 0}>
+                    <span class="block" data-outcome="line-modifiers">
+                      <ChoiceList rows={lineChoiceRows(line)} struck={voided(line)} />
                     </span>
                   </Show>
                   {/* The guest's note, which the kitchen reads on its board and its ticket

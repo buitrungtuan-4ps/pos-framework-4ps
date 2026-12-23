@@ -890,5 +890,6 @@
   "order.choose_times": "×{count}",
   "order.choose_less": "One less {name}",
   "order.choose_for": "For {name}",
-  "order.choose_add_price": "Add to order · {price}"
+  "order.choose_add_price": "Add to order · {price}",
+  "order.choice_kitchen_only": "(kitchen)"
 }

@@ -160,6 +160,17 @@ export async function addItem(
     // The course the catalog puts the item on, where the store runs courses (ADR-0130).
     courseId: state.coursesEnabled ? (item.course_id ?? undefined) : undefined,
     modifierMenuItemIds: modifiers,
+    // The tree, so the line reads nested before the edge's event brings its own.
+    modifierChoices:
+      choices.length === 0
+        ? undefined
+        : choices.map((choice) => ({
+            menuItemId: choice.menuItemId,
+            groupId: choice.groupId,
+            quantity: choice.quantity,
+            parent: choice.parent,
+            name: menu?.items.get(choice.menuItemId)?.display_name ?? choice.menuItemId,
+          })),
     notePresent: note !== undefined,
     note,
     menuItemId: item.menu_item_id,
