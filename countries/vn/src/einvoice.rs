@@ -27,6 +27,9 @@ use pos_proto::CalendarDate;
 
 use crate::is_valid_mst;
 
+mod goods;
+pub use goods::{GoodsRow, TaxedPart, combo_goods_rows};
+
 /// The largest sequence a symbol may reach: eight digits.
 pub const MAX_SEQUENCE: u32 = 99_999_999;
 
