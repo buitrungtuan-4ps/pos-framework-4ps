@@ -28,3 +28,27 @@ export function readRecipient(orderId: string): Promise<RecipientBody> {
 export function writeRecipient(orderId: string, recipient: RecipientBody): Promise<void> {
   return api.setRecipient(orderId, recipient);
 }
+
+/** What the recipient card holds: the order its fields belong to, and whether it read its recipient. */
+export interface RecipientHold {
+  readonly orderId: string | null;
+  readonly read: boolean;
+}
+
+/**
+ * The card's next step when it shows or hides, or its order changes: empty the fields only for a
+ * new order, and read the recipient once per order, when the card shows. A card that hides and shows
+ * again for the same order (a live read that briefly misses the order's channel) keeps what was
+ * typed and reads nothing.
+ */
+export function recipientStep(
+  held: RecipientHold,
+  visible: boolean,
+  orderId: string,
+): { readonly hold: RecipientHold; readonly clear: boolean; readonly fetch: boolean } {
+  const clear = held.orderId !== orderId;
+  const wasRead = clear ? false : held.read;
+  const fetch = visible && !wasRead;
+  return { hold: { orderId, read: wasRead || fetch }, clear, fetch };
+}
+
