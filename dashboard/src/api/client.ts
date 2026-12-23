@@ -166,17 +166,26 @@ export class ApiError extends Error {
   /** Field-level detail, when the server named the offending fields. Empty otherwise. */
   readonly details: readonly ApiErrorDetail[];
 
+  /**
+   * Whether `message` is already the console's own sentence, in the operator's language — a refusal
+   * a screen reworded (a stale save, a fee the store cannot apply) — rather than the cloud's English.
+   * `apiMessage` shows such a message as it is instead of wording it again.
+   */
+  readonly worded: boolean;
+
   constructor(
     status: number,
     message: string,
     canonical: string | null = null,
     details: readonly ApiErrorDetail[] = [],
+    worded = false,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.canonical = canonical;
     this.details = details;
+    this.worded = worded;
   }
 
   /** No session, or it expired — the shell sends the operator back to the login screen. */

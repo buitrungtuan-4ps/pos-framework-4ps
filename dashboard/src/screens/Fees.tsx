@@ -288,7 +288,7 @@ function explained(caught: unknown, refused: Refused): unknown {
   const key = refusalKey(caught, refused);
   return key === null
     ? caught
-    : new ApiError(caught.status, t(key), caught.canonical, caught.details);
+    : new ApiError(caught.status, t(key), caught.canonical, caught.details, true);
 }
 
 export function Fees() {
