@@ -45,6 +45,7 @@ pub mod einvoice;
 pub mod error;
 pub mod floor;
 pub mod flow;
+pub mod grant_scope;
 pub mod inventory;
 pub mod kitchen_hours;
 pub mod lease;

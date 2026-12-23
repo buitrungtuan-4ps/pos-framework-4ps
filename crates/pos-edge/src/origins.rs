@@ -183,6 +183,8 @@ pub fn cors_layer(allowed: &Arc<Origins>) -> CorsLayer {
             crate::http::EDGE_VERSION_HEADER,
             crate::http::LEASE_STANDING_HEADER,
             crate::http::ERROR_REASON_HEADER,
+            crate::http::MISSING_PERMISSION_HEADER,
+            crate::http::MISSING_PERMISSION_LABEL_KEY_HEADER,
         ])
         .max_age(PREFLIGHT_MAX_AGE)
 }

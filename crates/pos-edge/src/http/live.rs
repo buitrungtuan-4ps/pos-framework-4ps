@@ -148,6 +148,7 @@ struct LiveOrderResponse {
     get,
     path = "/api/orders/live",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the open orders a till or a kitchen board rebuilds from"))),
     responses(
         (status = 200, body = Vec<LiveOrderResponse>, description = "Every open order, floor and counter, with its table, open bills and \
                                       channel where it has them, and every line with the id a fire, a void \
@@ -174,6 +175,7 @@ where
     get,
     path = "/api/orders/kitchen",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the kitchen board's tickets"))),
     responses(
         (status = 200, body = Vec<LiveOrderResponse>, description = "Every open order, and each paid order without a table that the kitchen \
                                       has not finished, fired on the current business day, in the shape `GET \

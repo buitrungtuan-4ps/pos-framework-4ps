@@ -91,6 +91,7 @@ struct CounterOrderResponse {
     get,
     path = "/api/orders/open",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the counter's list of orders to collect"))),
     responses(
         (status = 200, body = Vec<CounterOrderResponse>, description = "Every counter order still owing money, with its queue number where it \
                                       was given one, its lines, `total_due`, and any bill open on it"),
@@ -178,6 +179,7 @@ pub(super) fn wall_clock(instant: Timestamp, zone: &StoreTimeZone) -> Option<Str
     get,
     path = "/api/bills/settled",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"))),
     responses(
         (status = 200, body = Vec<SettledBillResponse>, description = "Today's settled bills, newest first and capped: each with its order, \
                                       table or queue number, receipt number, total, settle time and the \

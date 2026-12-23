@@ -282,6 +282,7 @@ where
     get,
     path = "/api/custom-fields",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("published field declarations, configuration every screen reads"))),
     params(
         ("object" = String, Query, description = "`DATA_OBJECT_ORDER`, `_LINE`, `_BILL`, `_TABLE` or `_SHIFT`"),
         ("object_id" = String, Query, description = "The object's id, a ULID"),
@@ -364,6 +365,7 @@ where
     get,
     path = "/api/custom-records",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("records the store's screens list; a personal value stays masked by its own rule"))),
     params(("object_type_id" = String, Query, description = "The object type, a ULID")),
     responses(
         (status = 200, body = CustomRecordsResponse, description = "The type's records this edge holds, newest first, \
@@ -400,6 +402,7 @@ where
     get,
     path = "/api/custom-records/{id}",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("one record a screen opens; a personal value stays masked by its own rule"))),
     params(("id" = String, Path, description = "The record's id, a ULID")),
     responses(
         (status = 200, body = CustomDataResponse, description = "The record's non-personal values and its subject"),

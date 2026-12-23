@@ -81,6 +81,7 @@ pub(crate) async fn kiosk_terminal(
     post,
     path = "/api/session/kiosk",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("a kiosk signs in as itself, gated by the device's pairing"))),
     responses(
         (status = 200, body = SignedIn, description = "Signed in as the kiosk's own staff record: the body carries its `employee_id`"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),

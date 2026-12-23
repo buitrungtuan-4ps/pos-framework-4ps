@@ -163,6 +163,7 @@ pub(crate) struct PairedDeviceView {
     get,
     path = "/api/pair/devices",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the store's paired devices, which a till lists to pick a printer or a drawer"))),
     responses(
         (status = 200, body = PairingState, description = "How many devices are paired, whether pairings survive a restart, and each \
                                       device's id, when it paired and whether it is the caller. No token digest"),
@@ -225,6 +226,7 @@ pub(crate) struct ThisDevice {
     get,
     path = "/api/pair/this_device",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("this device's own pairing"))),
     responses(
         (status = 200, body = ThisDevice, description = "The calling token is accepted: `accepted`, its `device_id` and `pair_time`"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
