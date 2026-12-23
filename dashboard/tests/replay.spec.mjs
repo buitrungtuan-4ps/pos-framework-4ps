@@ -285,7 +285,50 @@ async function pinPackage(fields) {
 /** The seeded package versions' ids, oldest first. */
 const versionIds = () => fixtures.versions.map((version) => version.content.package_version_id);
 
+/** The seeded option group's id and the item it is on, once its precondition has made them. */
+let sizeGroupId = null;
+let calzone = null;
+
 const PRECONDITIONS = {
+  // A Size group whose one option is priced as its item, attached to a calzone (ADR-0291):
+  // the flow gives that option a price of its own.
+  "Give an option a price of its own and save its group": async () => {
+    // Once per run: the flow and the read-back test both walk it, and the second edits the same group.
+    if (sizeGroupId !== null) {
+      return;
+    }
+    const tenant_id = fixtures.tenant.tenant_id;
+    const large = await cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name: "Large",
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+    // Neither item is on a menu, so the shared menu stays free of option links: a menu with them is
+    // refused to the seeded store, which reports no release (ADR-0291 decision 12), and the
+    // flows after this one publish it.
+    calzone = await cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name: "Calzone",
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+    const group = await cloud.call("POST", "/admin/catalog/modifier-groups", {
+      tenant_id,
+      name: "Size",
+      min_select: 1,
+      max_select: 1,
+      member_item_ids: [large.menu_item_id],
+      attached_item_ids: [calzone.menu_item_id],
+    });
+    sizeGroupId = group.modifier_group_id;
+  },
   // A partner's key to rotate (ADR-0287).
   "Rotate a partner's API key": async () => {
     await cloud.call("POST", "/admin/api-keys", {
@@ -360,6 +403,30 @@ for (const declared of replayed) {
     await context.close();
   });
 }
+
+// The option-group editor saves what the operator chose (ADR-0291): the declared flow ends on the
+// saved line, and this reads the group back from the cloud to see the option priced on the link —
+// FIXED at the 150 000 the harness typed — rather than trusting the line alone.
+test("an option priced in the editor is stored on the link", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
+  expect(declared, "the option-price flow is declared").toBeDefined();
+  const { context, page } = await openConsole(browser);
+  await walk(page, declared);
+  await expect(page.locator('[data-outcome="option-group-saved"]').first()).toBeVisible();
+  const groups = await cloud.call(
+    "GET",
+    `/admin/catalog/modifier-groups?tenant_id=${fixtures.tenant.tenant_id}`,
+  );
+  const size = groups.filter((group) => group.modifier_group_id === sizeGroupId);
+  expect(size).toHaveLength(1);
+  expect(size[0].options).toEqual([
+    expect.objectContaining({ price_mode: "OPTION_PRICE_MODE_FIXED", price_amount: 150_000 }),
+  ]);
+  expect(size[0].assignments).toEqual([
+    expect.objectContaining({ menu_item_id: calzone.menu_item_id }),
+  ]);
+  await context.close();
+});
 
 // A picker whose options arrive late does not swallow the next step's click.
 //

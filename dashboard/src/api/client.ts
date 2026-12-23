@@ -49,6 +49,7 @@ import type {
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
+import { type GroupWriteFields, optionLinkBody } from "../lib/option-groups";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -2299,13 +2300,7 @@ export const api = {
     requestJson<ModifierGroup[]>("GET", `/admin/catalog/modifier-groups?${tenantQuery(tenantId)}`),
   createModifierGroup: (
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-    },
+    fields: GroupWriteFields,
   ) =>
     requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", {
       tenant_id: tenantId,
@@ -2314,18 +2309,12 @@ export const api = {
       max_select: fields.maxSelect,
       member_item_ids: fields.memberItemIds,
       attached_item_ids: fields.attachedItemIds,
+      ...optionLinkBody(fields),
     }),
   updateModifierGroup: (
     modifierGroupId: string,
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-      status: EntityStatus;
-    },
+    fields: GroupWriteFields & { status: EntityStatus },
     etag: ETag,
   ) =>
     requestJsonIfMatch<ModifierGroup>(
@@ -2340,6 +2329,7 @@ export const api = {
         member_item_ids: fields.memberItemIds,
         attached_item_ids: fields.attachedItemIds,
         status: fields.status,
+        ...optionLinkBody(fields),
       },
     ),
 

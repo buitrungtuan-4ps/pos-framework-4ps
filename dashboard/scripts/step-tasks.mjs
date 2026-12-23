@@ -202,4 +202,18 @@ export const TASKS = [
     ],
     outcome: { file: "screens/ApiKeys.tsx", mark: "api-key-shown" },
   },
+  {
+    task: "Give an option a price of its own and save its group",
+    budget: 6,
+    note: "ADR-0291: an option's price lives on the link, so one Size group serves every pizza. Six: reach the Modifiers tab (two), open the group, choose the price mode, type the price, save. The mode is one tap because the five modes are a row of buttons rather than a select. Saving does not publish: the group reaches a store with the menu, which the saved line says.",
+    steps: [
+      { nav: "catalog" },
+      { file: "screens/catalog/CatalogShell.tsx", action: "setTab", value: "modifiers" },
+      { file: "screens/catalog/Modifiers.tsx", action: "openEditGroup" },
+      { file: "screens/catalog/OptionGroupEditor.tsx", action: "setOptionMode", value: "OPTION_PRICE_MODE_FIXED" },
+      { file: "screens/catalog/OptionGroupEditor.tsx", action: "setOptionAmount" },
+      { file: "screens/catalog/Modifiers.tsx", action: "saveGroup" },
+    ],
+    outcome: { file: "screens/catalog/Modifiers.tsx", mark: "option-group-saved" },
+  },
 ];
