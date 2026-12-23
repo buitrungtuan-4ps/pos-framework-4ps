@@ -1,7 +1,7 @@
 # ADR-0293 — Each API key has its own rate limit, under its tenant's
 
-**Status** Proposed 2026-12-23 under the owner's request of Phase 11 (GAPS-AW §4.6); a security
-change, so a human reviewer approves it before merge (AGENTS.md §6) · **Owner**
+**Status** Accepted 2026-12-23 on the owner's written approval of the pull request (Phase 11, GAPS-AW §4.6); a security
+change, approved by a human before merge (AGENTS.md §6) · **Owner**
 @maintainers-security · **Date** 2026-12-23 · Extends
 [ADR-0037](0037-api-keys.md), [ADR-0056](0056-public-order-intake.md) and
 [ADR-0287](0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)
