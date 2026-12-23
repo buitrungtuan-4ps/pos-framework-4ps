@@ -34,7 +34,7 @@ use crate::money::Money;
 use crate::text::DisplayName;
 use crate::ulid::Ulid;
 use crate::wire_enum;
-use crate::wire_enum::Open;
+use crate::wire_enum::{Open, is_absent};
 
 wire_enum! {
     /// How an option in a group is priced
@@ -133,6 +133,85 @@ pub struct MenuEntry {
     /// Its `barcodes`, `plu` and `open_price`; absent when it has none (ADR-0222).
     #[serde(default, skip_serializing_if = "ItemCodes::is_empty")]
     pub codes: ItemCodes,
+    /// Whether the item may be sold as a line of its own. `false` for an item the catalog carries
+    /// only because a group offers it as an option at its own price, with no price of its own on
+    /// this channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Absent means `true`, as every entry was before.
+    #[serde(default = "available_by_default", skip_serializing_if = "is_true")]
+    pub standalone: bool,
+    /// This item's own rules for the groups it attaches, where they differ from the group's, in
+    /// the order [`modifier_group_ids`](Self::modifier_group_ids) names them (ADR-0291 decision 4).
+    /// Empty for an item whose groups all apply as authored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifier_assignments: Vec<MenuModifierAssignment>,
+}
+
+/// Whether a flag holds its default `true`, so it is left out of the document.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// Whether a flag holds its default `false`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One option of a group as a store reads it: the item and what this link sets, its price already
+/// resolved for the channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+/// decision 10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuOption {
+    /// The item offered.
+    pub menu_item_id: MenuItemId,
+    /// What choosing one adds, before the group's pricing mode.
+    pub price: Money,
+    /// Chosen before anyone taps.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preselected: bool,
+    /// How many of it one line may take. Absent means one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub max_quantity: u16,
+}
+
+/// The default [`MenuOption::max_quantity`].
+const fn one() -> u16 {
+    1
+}
+
+/// Whether a quantity holds its default of one.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_one(value: &u16) -> bool {
+    *value == 1
+}
+
+/// One item's own rule for a group it attaches (ADR-0291 decision 4): the counts it requires, and
+/// the options whose price or preselection differ on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuModifierAssignment {
+    /// The group.
+    pub modifier_group_id: ModifierGroupId,
+    /// The fewest choices on this item.
+    pub min_select: u16,
+    /// The most choices on this item.
+    pub max_select: u16,
+    /// Options as they stand on this item, replacing the group's option of the same item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub option_overrides: Vec<MenuOption>,
 }
 
 /// The default for [`MenuEntry::available`] when a document omits it: an item on the menu is for sale.
@@ -159,6 +238,8 @@ impl MenuEntry {
             course_id: None,
             available: true,
             codes: ItemCodes::default(),
+            standalone: true,
+            modifier_assignments: Vec::new(),
         }
     }
 
@@ -304,9 +385,44 @@ pub struct MenuModifierGroup {
     /// recipe (ADR-0066 entity 4), which is why a fired line consumes the base recipe plus one per
     /// modifier (`docs/pos-spec.md` §8) rather than needing a second kind of thing.
     pub member_menu_item_ids: Vec<MenuItemId>,
+    /// The options with their resolved prices, in display order (ADR-0291 decision 10). Empty for a
+    /// group authored before options, whose members are priced as their own items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<MenuOption>,
+    /// How the choices add up; absent reads as `SUM` (ADR-0291 decision 7).
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub pricing_mode: Open<GroupPricingMode>,
+    /// Each choice is 1/N of one item: half-and-half.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split: bool,
+    /// Preset notes: printed for the kitchen, not the guest (ADR-0291 decision 8).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kitchen_only: bool,
 }
 
 impl MenuModifierGroup {
+    /// A group with a rule and members and none of ADR-0291's link data.
+    #[must_use]
+    pub fn new(
+        modifier_group_id: ModifierGroupId,
+        display_name: DisplayName,
+        (min_select, max_select): (u16, u16),
+        member_menu_item_ids: Vec<MenuItemId>,
+    ) -> Self {
+        Self {
+            modifier_group_id,
+            display_name,
+            display_name_translations: BTreeMap::new(),
+            min_select,
+            max_select,
+            member_menu_item_ids,
+            options: Vec::new(),
+            pricing_mode: Open::from_known(GroupPricingMode::Unspecified),
+            split: false,
+            kitchen_only: false,
+        }
+    }
+
     /// Whether a guest must choose from this group — `min_select >= 1`, and nothing else.
     #[must_use]
     pub const fn required(&self) -> bool {

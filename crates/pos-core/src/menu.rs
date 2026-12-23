@@ -30,6 +30,9 @@ use pos_proto::money::{Money, MoneyError, Ratio, Rounding};
 use pos_proto::weighing::WeightSource;
 use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, WireEnum};
 
+mod option_price;
+pub use option_price::{OptionPricing, option_price};
+
 use crate::weighing::{WeighError, check_source};
 
 /// One line an inbound order asks for, before the store has priced it.
@@ -741,14 +744,12 @@ mod tests {
                 vnd(20_000),
                 food(),
             ))
-            .with_modifier_group(MenuModifierGroup {
-                modifier_group_id: size,
-                display_name: DisplayName::new("Size"),
-                display_name_translations: std::collections::BTreeMap::new(),
-                min_select: 1,
-                max_select: 1,
-                member_menu_item_ids: vec![item(601), item(602)],
-            })
+            .with_modifier_group(MenuModifierGroup::new(
+                size,
+                DisplayName::new("Size"),
+                (1, 1),
+                vec![item(601), item(602)],
+            ))
     }
 
     #[test]
