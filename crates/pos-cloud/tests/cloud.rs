@@ -34,6 +34,8 @@ mod catalog_items;
 mod catalog_menus;
 #[path = "cloud/catalog_option_groups.rs"]
 mod catalog_option_groups;
+#[path = "cloud/catalog_price_rules.rs"]
+mod catalog_price_rules;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
 #[path = "cloud/catalog_taxonomy.rs"]
@@ -6503,6 +6505,7 @@ struct FakeCatalog {
     menus: Arc<Mutex<Vec<Versioned<Menu>>>>,
     menu_sections: Arc<Mutex<Vec<Versioned<MenuSection>>>>,
     placements: Arc<Mutex<Vec<Versioned<MenuPlacement>>>>,
+    price_rules: Arc<Mutex<Vec<pos_cloud::catalog::MenuPriceRule>>>,
     next_version: Arc<Mutex<u64>>,
 }
 
@@ -7042,6 +7045,54 @@ impl CatalogStore for FakeCatalog {
         row.record = course.clone();
         row.etag = version.clone();
         Ok(UpdateOutcome::Updated(version))
+    }
+
+    async fn list_price_rules(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<pos_cloud::catalog::MenuPriceRule>, CatalogStoreError> {
+        let mut rules: Vec<pos_cloud::catalog::MenuPriceRule> = self
+            .price_rules
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|rule| rule.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rules.sort_by(|a, b| {
+            (a.menu_id, a.sales_channel.as_wire()).cmp(&(b.menu_id, b.sales_channel.as_wire()))
+        });
+        Ok(rules)
+    }
+
+    async fn put_price_rule(
+        &self,
+        rule: &pos_cloud::catalog::MenuPriceRule,
+    ) -> Result<(), CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        rules.retain(|held| {
+            !(held.tenant_id == rule.tenant_id
+                && held.menu_id == rule.menu_id
+                && held.sales_channel == rule.sales_channel)
+        });
+        rules.push(rule.clone());
+        Ok(())
+    }
+
+    async fn delete_price_rule(
+        &self,
+        tenant_id: TenantId,
+        menu_id: MenuId,
+        sales_channel: &str,
+    ) -> Result<bool, CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        let before = rules.len();
+        rules.retain(|held| {
+            !(held.tenant_id == tenant_id
+                && held.menu_id == menu_id
+                && held.sales_channel.as_wire() == sales_channel)
+        });
+        Ok(rules.len() != before)
     }
 
     async fn create_menu(&self, menu: &Menu) -> Result<Version, CatalogStoreError> {
