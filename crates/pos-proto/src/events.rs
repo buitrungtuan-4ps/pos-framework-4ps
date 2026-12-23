@@ -138,15 +138,10 @@ event_catalogue! {
         ///
         /// Captured because **firing consumes them**: a large pizza is the base recipe plus the
         /// "large" modifier's extra dough, and a line that does not record which modifiers it
-        /// carries cannot deduct them. Until this field existed the edge fired every line with an
-        /// empty modifier list, so every modifier's ingredients were sold and never taken off the
-        /// shelf.
+        /// carries cannot deduct them.
         ///
-        /// Their *prices* are already inside `unit_price`, which is the summed figure the guest is
-        /// charged; these ids are what the kitchen and the stock ledger need, not a second source
-        /// of truth for money.
-        ///
-        /// `#[serde(default)]`: additive, so a line from before it replays and the box still boots.
+        /// Their *prices* are already inside `unit_price`, the summed figure the guest is charged;
+        /// these ids are for the kitchen and the stock ledger. A line before them replays with none.
         #[serde(default)]
         modifier_menu_item_ids: Vec<MenuItemId>,
         /// The names the modifiers had when the line was priced, index-aligned with
@@ -154,11 +149,8 @@ event_catalogue! {
         /// ([ADR-0144](../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)).
         ///
         /// What the receipt prints under the line: a receipt shows what the guest agreed
-        /// to, not today's spelling (ADR-0129). Menu text, not personal data.
-        ///
-        /// `#[serde(default)]` for the same reason as the ids: a line written before this
-        /// field replays with none, and its receipt prints no modifiers rather than names
-        /// looked up today.
+        /// to, not today's spelling (ADR-0129). Menu text, not personal data. A line written
+        /// before this field replays with none, and its receipt prints no modifiers.
         #[serde(default)]
         modifier_display_names: Vec<DisplayName>,
         /// Whether a guest note was written.
@@ -167,13 +159,21 @@ event_catalogue! {
         /// A note is where a name and a health condition get typed, and an immutable
         /// log could never erase them.
         note_present: bool,
-        /// Where a weighed line's weight (its `quantity`, in net grams) came from (ADR-0223).
-        /// Absent on a line sold by the piece and on every line before the field.
+        /// Where a weighed line's weight (its `quantity`, net grams) came from (ADR-0223), if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weight_source: Option<Open<crate::weighing::WeightSource>>,
         /// The options as a tree ([`crate::menu::ModifierChoice`], ADR-0291); off the wire if empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         modifier_choices: Vec<crate::menu::ModifierChoice>,
+        /// A combo's tax mode as applied (ADR-0295 decision 7); absent on any other line.
+        #[serde(default, skip_serializing_if = "crate::wire_enum::is_absent")]
+        combo_tax_mode: Open<crate::locale::ComboTaxMode>,
+        /// A combo's components' shares by standalone price, under either mode; else empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        component_shares: Vec<crate::menu::ComboComponentShare>,
+        /// What the bill taxes for a combo; empty, the line is taxed whole at `tax_class_id`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tax_parts: Vec<crate::menu::LineTaxPart>,
     },
     /// A line's quantity or total changed while still editable.
     SalesOrderLineUpdated => "sales.order_line.updated", version = 1 {
