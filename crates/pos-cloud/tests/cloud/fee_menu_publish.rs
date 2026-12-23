@@ -236,7 +236,10 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
         .merge(http::config_preview_router(
             config_trees.clone(),
             http::batch_nodes(
-                catalog.clone(),
+                (
+                    catalog.clone(),
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
@@ -250,7 +253,10 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
             clock(),
         ))
         .merge(http::catalog_publish_router(
-            catalog.clone(),
+            (
+                catalog.clone(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             rules,
             registry,
             config_trees.clone(),

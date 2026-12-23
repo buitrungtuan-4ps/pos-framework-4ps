@@ -10535,7 +10535,10 @@ fn store_group_app_with_fees(
             registry.clone(),
             config_trees.clone(),
             http::batch_nodes(
-                catalog.clone(),
+                (
+                    catalog.clone(),
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
@@ -10553,7 +10556,10 @@ fn store_group_app_with_fees(
         .merge(http::config_preview_router(
             config_trees,
             http::batch_nodes(
-                catalog,
+                (
+                    catalog,
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
@@ -10646,7 +10652,10 @@ fn people_preview_app(
     .merge(http::config_preview_router(
         config.clone(),
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),
@@ -10882,7 +10891,10 @@ fn config_release_app(
         registry.clone(),
         config_trees,
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),

@@ -6288,6 +6288,16 @@
               }
             }
           },
+          "409": {
+            "description": "The menu uses option prices or per-item group rules (ADR-0291) and the store has not reported a release that reads them (`OPTION_LINKS_MIN_EDGE_RELEASE`): it keeps its last menu until it updates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "412": {
             "description": "Every attempt to write the store's configuration lost a race with another publish: try again",
             "content": {
