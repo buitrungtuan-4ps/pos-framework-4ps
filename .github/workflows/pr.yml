@@ -540,15 +540,17 @@ jobs:
           name: replay-edge
           path: target/debug
       - run: chmod +x target/debug/minimal-edge
-      # Chromium only, and only the browser this project drives. `--with-deps`
-      # installs the shared libraries a headless Chromium needs on a bare runner.
-      # The shared libraries come from apt, which can be slow but is not retried: killing it mid-run
-      # leaves dpkg locked. The browser download is the part seen to hang (three stalls in one week
-      # each held a runner until the job's limit), so it gets four minutes per attempt and one retry.
+      # Chromium only, and only the browser this project drives. The shared libraries a headless
+      # Chromium needs on a bare runner come from apt through `browser-deps`: cached .debs, a
+      # fetch-only download that is bounded and retried, then the install from disk (see its
+      # action.yml for the two runs a slow mirror held to the 12-minute limit). The browser download
+      # is the part seen to hang (three stalls in one week each held a runner until the job's
+      # limit), so it gets four minutes per attempt and one retry.
       - name: install the browser's system libraries
-        working-directory: ui
         timeout-minutes: 12
-        run: pnpm exec playwright install-deps chromium
+        uses: ./.github/actions/browser-deps
+        with:
+          directory: ui
       - name: install the browser
         working-directory: ui
         timeout-minutes: 10
@@ -620,11 +622,12 @@ jobs:
       - name: install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
-      # As in `replay-shard`: apt is not retried, the browser download gets one retry.
+      # As in `replay-shard`: apt through `browser-deps`, the browser download gets one retry.
       - name: install the browser's system libraries
-        working-directory: ui
         timeout-minutes: 12
-        run: pnpm exec playwright install-deps chromium
+        uses: ./.github/actions/browser-deps
+        with:
+          directory: ui
       - name: install the browser
         working-directory: ui
         timeout-minutes: 10
@@ -752,15 +755,17 @@ jobs:
         run: |
           PGPASSWORD=pos psql -h 127.0.0.1 -U pos -d poscloud -v ON_ERROR_STOP=1 -c \
             "ALTER SYSTEM SET log_min_messages = 'error'" -c "SELECT pg_reload_conf()"
-      # Chromium only, and only the browser this project drives. `--with-deps`
-      # installs the shared libraries a headless Chromium needs on a bare runner.
-      # The shared libraries come from apt, which can be slow but is not retried: killing it mid-run
-      # leaves dpkg locked. The browser download is the part seen to hang (three stalls in one week
-      # each held a runner until the job's limit), so it gets four minutes per attempt and one retry.
+      # Chromium only, and only the browser this project drives. The shared libraries a headless
+      # Chromium needs on a bare runner come from apt through `browser-deps`: cached .debs, a
+      # fetch-only download that is bounded and retried, then the install from disk (see its
+      # action.yml for the two runs a slow mirror held to the 12-minute limit). The browser download
+      # is the part seen to hang (three stalls in one week each held a runner until the job's
+      # limit), so it gets four minutes per attempt and one retry.
       - name: install the browser's system libraries
-        working-directory: dashboard
         timeout-minutes: 12
-        run: pnpm exec playwright install-deps chromium
+        uses: ./.github/actions/browser-deps
+        with:
+          directory: dashboard
       - name: install the browser
         working-directory: dashboard
         timeout-minutes: 10
