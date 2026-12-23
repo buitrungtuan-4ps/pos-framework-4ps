@@ -54,7 +54,7 @@ Each screen below is in the console menu. Choose the new store at the top first.
   add the legal entity's name, address and tax code.
 - **Thực đơn** (*Menu*): a menu with at least one priced item, applied to the store.
 - **Nhân sự** (*People*): **Thêm nhân viên** (*Add employee*) with a code, such as `A01`, a PIN,
-  and a role at this store. **Thêm vai trò mẫu** (*Add role presets*) gives you the six presets if
+  and a role at this store. **Thêm vai trò mẫu** (*Add role presets*) gives you the eight presets if
   the tenant lacks them; a role with the manager's rights can open a shift.
 - **Hóa đơn điện tử** (*E-invoices*), for a Vietnamese store: allocate the store's symbol. A store
   in another country reads that its pack numbers no e-invoice by symbol.

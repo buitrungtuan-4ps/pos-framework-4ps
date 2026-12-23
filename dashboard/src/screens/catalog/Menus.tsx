@@ -37,6 +37,7 @@ import { toast } from "../../components/Toast";
 import { errorMessage, isStale, StatusCell, unsellableMessage } from "./shared";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import type { KnownSalesChannel } from "../../lib/channels";
+import { forSaleLabel } from "../../lib/sale-windows";
 import { PlacementEditor, type PlacementTarget } from "./PlacementEditor";
 import type { ChannelPrice, Menu, MenuPlacement, MenuSection } from "../../api/schemas";
 
@@ -602,7 +603,7 @@ export function CatalogMenus() {
     {
       key: "available",
       header: t("catalog.available"),
-      cell: (row) => (row.available ? t("catalog.availableYes") : t("catalog.availableNo")),
+      cell: (row) => forSaleLabel(row.available, row.availability),
     },
   ];
 

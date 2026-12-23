@@ -49,6 +49,7 @@ cargo xtask <check>
   i18n            every supported UI language is complete in ui/ and dashboard/, settings included;
                   a country's language not yet supported is reported (packages/shared/i18n/languages.json)
   mirrored-files  the files ui/ and dashboard/ share live once, in packages/shared or packages/package-renderer, and nowhere else
+  permissions-declared  every route in the committed OpenAPI documents declares who may call it (ADR-0294)
   print-agent-deps  pos-print-agent links only the three workspace crates ADR-0112 allows
   repo-map        every path docs/repository-map.md names in backticks exists
   sbom            write a CycloneDX 1.5 SBOM of the Rust workspace (--out <path>, else stdout)
@@ -168,6 +169,7 @@ fn main() -> ExitCode {
         "migrations" => checks::migrations::run(&rest),
         "mirrored-files" => checks::mirrored_files::run(&rest),
         "new" => scaffold::run(&rest),
+        "permissions-declared" => checks::permissions_declared::run(&rest),
         "print-agent-deps" => checks::print_agent_deps::run(&rest),
         "repo-map" => checks::repo_map::run(&rest),
         "sbom" => sbom::run(&rest),

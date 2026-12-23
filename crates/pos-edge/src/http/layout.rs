@@ -163,6 +163,7 @@ fn respond_with(plan: &DisplayPlan) -> LayoutResponse {
     get,
     path = "/api/layout",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published till layout"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),
