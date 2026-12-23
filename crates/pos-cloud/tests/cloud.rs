@@ -9672,7 +9672,7 @@ async fn an_absence_is_enveloped_and_names_no_field() {
 /// reach exactly which grant to go after. The `401`/`403`/credential refusals are the sites where
 /// the temptation to be helpful is strongest, so the absence is asserted rather than assumed.
 #[tokio::test]
-async fn an_authorisation_refusal_names_no_field() {
+async fn an_authorisation_refusal_names_no_field_and_the_missing_permission() {
     let admin = provisioned_admin();
     let cookie = role_session_cookie(&admin, AdminRole::Viewer, "viewer-token").await;
     let router = registry_app(admin, FakeRegistry::default());
@@ -9695,7 +9695,14 @@ async fn an_authorisation_refusal_names_no_field() {
     assert_eq!(body["error"]["message"], "insufficient permissions");
     assert!(
         body["error"]["details"].is_null(),
-        "which permission was missing is exactly what a prober wants: {body}"
+        "a refusal is not about a field: {body}"
+    );
+    // A signed-in person is told which permission they lack, so the console can say who to ask
+    // (ADR-0294 decision 4). A key's scope refusal still names nothing.
+    assert_eq!(body["error"]["missing_permission"], "console.orgs.manage");
+    assert_eq!(
+        body["error"]["missing_permission_label_key"],
+        "permission.console.orgs.manage"
     );
 }
 
