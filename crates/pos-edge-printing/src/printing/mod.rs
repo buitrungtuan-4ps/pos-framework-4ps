@@ -80,6 +80,7 @@ mod devices;
 mod dispatch;
 mod documents;
 mod drawer;
+mod guest;
 mod jobs;
 mod language;
 mod record_slip;
