@@ -58,6 +58,31 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Whether the item rows' modifiers stay a section the store's country requires
+    /// ([ADR-0298](../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+    /// decision 1, `receipt.modifier_rows`). `Unspecified` reads as [`Self::Required`].
+    ReceiptModifierRows, prefix = "RECEIPT_MODIFIER_ROWS";
+    /// Required wherever the country lists [`ReceiptSection::Modifiers`]: the default.
+    Required = "REQUIRED",
+    /// A template may leave them out even where the country lists them.
+    Optional = "OPTIONAL",
+}
+
+impl ReceiptModifierRows {
+    /// The sections a store requires: its country's `required`, without
+    /// [`ReceiptSection::Modifiers`] under [`Self::Optional`]. Every check on guest paper reads this
+    /// one list, so the setting is never a second rule.
+    #[must_use]
+    pub fn required_sections(self, required: &[ReceiptSection]) -> Vec<ReceiptSection> {
+        required
+            .iter()
+            .copied()
+            .filter(|section| !(self == Self::Optional && *section == ReceiptSection::Modifiers))
+            .collect()
+    }
+}
+
+wire_enum! {
     /// A document that may count as the copy that belongs to the person a personal value is about
     /// (ADR-0207 decision 5, ADR-0206 decision 9). A personal value prints only on such a copy.
     PersonCopy, prefix = "PERSON_COPY";
@@ -194,11 +219,27 @@ pub struct PublishedReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub templates: Option<ReceiptTemplates>,
+    /// Whether the modifiers stay required where the country requires them (ADR-0298 decision 1).
+    /// Read it through [`Self::modifier_rows`]. Left off the wire while absent.
+    #[serde(default, skip_serializing_if = "crate::wire_enum::is_absent")]
+    pub modifier_rows: Open<ReceiptModifierRows>,
 }
 
 impl PublishedReceipt {
     /// The node's key in a store's configuration document.
     pub const NODE: &'static str = "receipt";
+
+    /// The store's `receipt.modifier_rows`: [`ReceiptModifierRows::Optional`] only when the node
+    /// says so, and [`ReceiptModifierRows::Required`] otherwise.
+    #[must_use]
+    pub fn modifier_rows(&self) -> ReceiptModifierRows {
+        match self.modifier_rows.known() {
+            ReceiptModifierRows::Optional => ReceiptModifierRows::Optional,
+            ReceiptModifierRows::Unspecified | ReceiptModifierRows::Required => {
+                ReceiptModifierRows::Required
+            }
+        }
+    }
 
     /// The template an order on `channel` prints with, or `None` to print as before.
     #[must_use]

@@ -526,3 +526,36 @@ fn a_copy_reads_its_buyer_back_until_the_record_is_scrubbed() {
         assert_eq!(next.copy_number, 2);
     });
 }
+
+/// ADR-0298 decision 1: a receipt keeps its modifier rows, whatever its template says, while the
+/// country requires them, unless the store made them optional and the country does not forbid
+/// that; a country that does not require them never keeps them.
+#[test]
+fn modifier_rows_are_kept_where_the_country_requires_them_and_the_store_has_not_made_them_optional()
+{
+    use pos_proto::receipt::{PublishedReceipt, ReceiptModifierRows};
+    use pos_proto::wire_enum::Open;
+
+    let store = |rows: ReceiptModifierRows| {
+        let edge = edge();
+        let mut session = (*edge.session()).clone();
+        session.receipt = PublishedReceipt {
+            modifier_rows: Open::from_known(rows),
+            ..PublishedReceipt::default()
+        };
+        edge.apply_session(session);
+        edge
+    };
+    let unspecified = store(ReceiptModifierRows::Unspecified);
+    let optional = store(ReceiptModifierRows::Optional);
+    assert!(!unspecified.modifier_rows_required());
+    assert!(!optional.modifier_rows_required());
+
+    unspecified.require_modifier_rows(false);
+    optional.require_modifier_rows(false);
+    assert!(unspecified.modifier_rows_required());
+    assert!(!optional.modifier_rows_required());
+
+    optional.require_modifier_rows(true);
+    assert!(optional.modifier_rows_required());
+}

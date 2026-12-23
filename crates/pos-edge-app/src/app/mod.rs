@@ -379,6 +379,11 @@ pub struct Edge<S> {
     /// the law, which holds whatever the store's `weighing.manual_entry` says, even a value set
     /// before the store's country was known. Set once at start by [`Edge::forbid_manual_weight`].
     manual_weight_forbidden: std::sync::atomic::AtomicBool,
+    /// Whether this binary's country requires a receipt's modifier rows, and if so whether it also
+    /// forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+    /// decision 1): `None` where it does not require them. Set once at start by
+    /// [`Edge::require_modifier_rows`].
+    modifier_rows_law: RwLock<Option<bool>>,
 }
 
 /// What [`Edge::open_inbound_order`] opened, and the one acceptance fact the caller must not work

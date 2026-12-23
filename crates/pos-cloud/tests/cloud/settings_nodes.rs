@@ -501,6 +501,44 @@ async fn a_template_cannot_turn_off_a_section_a_country_requires() {
     assert!(reason(&body).contains("SECTION_REQUIRED"), "{body}");
 }
 
+/// ADR-0298 decision 1: `receipt.modifier_rows` set to `OPTIONAL` where a template write lands
+/// lets it turn the modifiers off; set at one store only, a tenant-wide template is still refused.
+#[tokio::test]
+async fn modifier_rows_optional_lets_a_template_turn_the_modifiers_off() {
+    let (router, _, _) = settings_app();
+    let cookie = admin_cookie(&router).await;
+    let off = json!({ "base": { "sections": { "modifiers": false } } });
+    let [first, _, _] = settings_stores();
+    let mut at_one_store = put_number(
+        "receipt.modifier_rows",
+        &json!("RECEIPT_MODIFIER_ROWS_OPTIONAL"),
+    );
+    at_one_store["scope"] = json!("SETTING_SCOPE_STORE");
+    at_one_store["scope_id"] = json!(first.as_ulid().to_string());
+    let written = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/settings", &at_one_store, &cookie))
+        .await
+        .expect("route the write");
+    assert_eq!(written.status(), StatusCode::OK);
+    let (status, body) = write_template(&router, &cookie, &off).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(reason(&body).contains("SECTION_REQUIRED"), "{body}");
+
+    let tenant_wide = put_number(
+        "receipt.modifier_rows",
+        &json!("RECEIPT_MODIFIER_ROWS_OPTIONAL"),
+    );
+    let written = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/settings", &tenant_wide, &cookie))
+        .await
+        .expect("route the write");
+    assert_eq!(written.status(), StatusCode::OK);
+    let (status, body) = write_template(&router, &cookie, &off).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[tokio::test]
 async fn free_text_and_values_over_the_limits_are_refused() {
     let (router, _, _) = settings_app();

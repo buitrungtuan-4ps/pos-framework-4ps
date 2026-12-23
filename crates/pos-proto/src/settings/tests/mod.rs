@@ -691,6 +691,7 @@ fn read_back_einvoice(field: &str, document: Value) -> Option<Value> {
     let einvoice: crate::einvoice::PublishedEInvoice = serde_json::from_value(document).ok()?;
     match field {
         "issue_moment" => Some(json!(einvoice.issue_moment().as_wire())),
+        "combo_rows" => Some(json!(einvoice.combo_rows().as_wire())),
         "delay_minutes" => Some(json!(einvoice.delay_minutes())),
         "batch_minute" => Some(json!(einvoice.batch_minute())),
         "symbol_allocation" => Some(json!(einvoice.symbol_allocation().as_wire())),
@@ -722,6 +723,7 @@ fn read_back_receipt(field: &str, document: Value) -> Option<Value> {
     let receipt: PublishedReceipt = serde_json::from_value(document).ok()?;
     match field {
         "templates" => serde_json::to_value(receipt.templates.unwrap_or_default()).ok(),
+        "modifier_rows" => Some(json!(receipt.modifier_rows().as_wire())),
         _ => None,
     }
 }
