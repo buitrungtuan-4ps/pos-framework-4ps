@@ -491,9 +491,7 @@ export function Order() {
         </span>
       }
     >
-      <span class="text-sm text-danger" data-outcome="item-sold-out">
-        {t("order.sold_out")}
-      </span>
+      <span class="text-sm text-danger" data-outcome="item-sold-out">{t("order.sold_out")}</span>
     </Show>
   );
 
