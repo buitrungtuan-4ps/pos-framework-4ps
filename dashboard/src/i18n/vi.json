@@ -3927,5 +3927,12 @@
   "priceRules.gap.baseDerived": "Kênh đó đang theo giá kênh khác; hãy chọn kênh có giá nhập trực tiếp.",
   "priceRules.gap.channelIsBase": "Có kênh khác đang theo kênh này, nên kênh này phải giữ giá nhập trực tiếp.",
   "priceRules.gap.figure": "Nhập số tiền hoặc phần trăm (trong khoảng ±1000).",
-  "priceRules.gap.step": "Bước làm tròn phải từ 0 trở lên."
+  "priceRules.gap.step": "Bước làm tròn phải từ 0 trở lên.",
+  "quote.refused.NOT_PUBLISHED": "Cửa hàng chưa áp dụng bảng thuế nên chưa tính được giá dòng này. Hãy áp dụng cấu hình thuế của cửa hàng trước.",
+  "quote.refused.NOT_ON_MENU": "Món này không có trên thực đơn của kênh đó.",
+  "quote.refused.NOT_AVAILABLE": "Món này đang được đánh dấu là không bán trên thực đơn.",
+  "quote.refused.NOT_SOLD_ALONE": "Món này chỉ bán như một lựa chọn, không bán riêng.",
+  "quote.refused.TAX_RATE_NOT_CONFIGURED": "Cửa hàng chưa có thuế suất cho loại thuế của món này trên kênh đó.",
+  "quote.refused.OPEN_PRICE": "Giá món này do thu ngân nhập, nên không có giá để tính trước.",
+  "quote.refused.INVALID_CHOICES": "Các lựa chọn này không đúng quy tắc của nhóm (quá ít, quá nhiều hoặc lồng quá sâu), hoặc làm giá nhỏ hơn 0."
 }
