@@ -62,7 +62,7 @@ pub fn option_price(
 }
 
 /// `minor × bps / 10 000`, rounded half away from zero.
-fn percent_of(minor: i64, bps: i32) -> Result<i64, MoneyError> {
+pub(super) fn percent_of(minor: i64, bps: i32) -> Result<i64, MoneyError> {
     let product = i128::from(minor) * i128::from(bps);
     let quotient = product / 10_000;
     let remainder = product % 10_000;

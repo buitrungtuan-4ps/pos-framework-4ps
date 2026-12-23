@@ -29,7 +29,7 @@ use crate::catalog::{
     CatalogItem, CatalogStore, Course, DisplayCategory, DisplaySubcategory, Menu, MenuId,
     ModifierGroup,
 };
-use crate::catalog_compiler::{compile_layout_book, compile_menu};
+use crate::catalog_compiler::{compile_layout_book, compile_menu_with_rules};
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
 use crate::fees::{FeeRuleStore, StoreFault};
 use crate::menu_faults::{MenuFault, menu_faults};
@@ -171,7 +171,20 @@ where
 
     // Compile the price book. A refusal here is a configuration error the operator must fix, not a
     // store failure — which is why a batch treats it as refusing the *batch* and not one member.
-    let book = match compile_menu(&items, &menus, &placements, &groups, &courses, menu_id) {
+    // A channel's prices may follow a base channel's (ADR-0292): the rules are tenant-wide rows keyed
+    // by menu, and the compiler applies the most specific one along the chain.
+    let rules = match catalog.list_price_rules(tenant_id).await {
+        Ok(rules) => rules,
+        Err(error) => return Err(catalog_error_response(&error)),
+    };
+    let book = match compile_menu_with_rules(
+        &items,
+        &menus,
+        &placements,
+        (&groups, &courses),
+        &rules,
+        menu_id,
+    ) {
         Ok(book) => book,
         Err(error) => return Err(api_error(ErrorStatus::Unprocessable, error.to_string())),
     };
