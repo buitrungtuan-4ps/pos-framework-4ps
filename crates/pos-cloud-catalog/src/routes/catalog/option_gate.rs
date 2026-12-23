@@ -7,7 +7,8 @@
 //! ([ADR-0189](../../../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 5).
 //!
 //! An older edge ignores a group's `options`, so it would charge each option at its own item's
-//! price; a store that has not reported a release that reads them keeps its last menu instead.
+//! price, and an entry's `availability` (ADR-0292 decision 3), so it would sell an item outside its
+//! windows; a store that has not reported a release that reads them keeps its last menu instead.
 
 use axum::response::Response;
 use pos_cloud_api::response::api_error;
@@ -21,13 +22,15 @@ pub const OPTION_LINKS_MIN_EDGE_RELEASE: &str = "0.15.0";
 
 /// The keys a compiled book carries only when it uses option links: each is left out of the
 /// document at its default.
-const OPTION_LINK_KEYS: [&str; 6] = [
+const OPTION_LINK_KEYS: [&str; 7] = [
     "options",
     "pricing_mode",
     "split",
     "kitchen_only",
     "standalone",
     "modifier_assignments",
+    // An entry's sale windows (ADR-0292 decision 3): an older edge would sell outside them.
+    "availability",
 ];
 
 /// Whether the compiled `menu` node uses any option link.
@@ -100,5 +103,14 @@ mod tests {
             { "member_menu_item_ids": ["y"], "options": [] }
         ] } }] });
         assert!(uses_option_links(&linked));
+        let windowed = serde_json::json!({ "catalogs": [{ "catalog": { "items": [
+            { "menu_item_id": "x", "availability": [
+                { "days": 31, "start_minute": 360, "end_minute": 660 }
+            ] }
+        ] } }] });
+        assert!(
+            uses_option_links(&windowed),
+            "an older edge would sell outside the windows"
+        );
     }
 }

@@ -31848,6 +31848,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3); absent or empty is always."
+          },
           "available": {
             "type": "boolean"
           },
@@ -35619,6 +35626,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
@@ -39868,6 +39882,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3): each `days` (a weekday mask,\nMonday = bit 0, 1–127), `start_minute` and `end_minute` (local minutes 0–1439, half-open,\nwrapping past midnight when the end is earlier), at most 14. Empty is always; absent on an\nupdate keeps what the placement had."
+          },
           "available": {
             "type": "boolean"
           },
@@ -43288,6 +43309,13 @@
               "available"
             ],
             "properties": {
+              "availability": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PublishedSchedule"
+                },
+                "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+              },
               "available": {
                 "type": "boolean",
                 "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
