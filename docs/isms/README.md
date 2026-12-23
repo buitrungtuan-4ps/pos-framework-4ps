@@ -25,6 +25,7 @@ POS itself is a community framework (ADR-0274) and names no company.
 | C9 | [Internal audit and management review](09-internal-audit-and-management-review.md) | 9.2, 9.3, 10 |
 | C10 | [Pentest scope](10-pentest-scope.md) | A.5.35, A.8.29, A.8.34 |
 | A8 | [Cryptography policy and key register](11-cryptography-and-key-register.md) | A.8.24, A.5.17 |
+| C11 | [OWASP ASVS Level 2 self-assessment](12-asvs-self-assessment.md) | A.8.26, A.8.29 |
 
 ## Document control
 
