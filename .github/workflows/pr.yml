@@ -177,6 +177,7 @@ jobs:
         if: env.RUN_RUST == 'true'
         with:
           cache-key: lints
+          sccache: true
 
       - run: cargo fmt --all -- --check
         if: env.RUN_RUST == 'true'
@@ -232,6 +233,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: test
+          sccache: true
       - uses: ./.github/actions/nextest-setup
       # PACKAGES is `--workspace` or `-p name …` from xtask, split into arguments.
       - name: build the tests into one archive
@@ -288,6 +290,7 @@ jobs:
         if: env.DOC_PACKAGES != 'none'
         with:
           cache-key: test-doc
+          sccache: true
       - name: doc examples compile
         if: env.DOC_PACKAGES != 'none'
         run: |
@@ -351,6 +354,7 @@ jobs:
         if: env.RUN_RUST == 'true'
         with:
           cache-key: build
+          sccache: true
       # PACKAGES is `--workspace` or `-p name …` from xtask, split into arguments. Bash on
       # Windows too, where the default shell would not read `$PACKAGES`.
       - run: |
@@ -459,6 +463,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ui
+          sccache: true
       # `node-setup` installs the pinned pnpm major, retrying a failed fetch --
       # see that action for what a bare install cost. `--frozen-lockfile` fails if
       # ui/pnpm-lock.yaml is out of date.
@@ -496,6 +501,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: replay
+          sccache: true
       - uses: ./.github/actions/node-setup
       - name: install dependencies
         working-directory: ui
@@ -620,6 +626,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: perf-gate
+          sccache: true
       - uses: ./.github/actions/node-setup
       - name: install dependencies
         working-directory: ui
@@ -745,6 +752,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: console-replay
+          sccache: true
       - uses: ./.github/actions/node-setup
       - name: install dependencies
         working-directory: dashboard
@@ -972,6 +980,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: postgres
+          sccache: true
       - name: store-postgres against a real PostgreSQL
         # Single-threaded: every case shares the one database and truncates
         # between cases (see the crate's tests/integration.rs).

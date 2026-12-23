@@ -1,7 +1,8 @@
 name: rust-setup
 description: >
-  Install the pinned toolchain, restore this job's own cargo cache, and install mold
-  when the workflow links with it. A local composite action rather than a third-party
+  Install the pinned toolchain, restore this job's own cargo cache, route rustc
+  through sccache when the job asks (ADR-0299), and install mold when the workflow
+  links with it. A local composite action rather than a third-party
   one: it travels with the commit under review, so it cannot be changed underneath us
   the way a mutable tag can.
 
@@ -13,6 +14,13 @@ inputs:
       must not share one, or each restores what the other built (ADR-0171).
     required: false
     default: ""
+  sccache:
+    description: >
+      "true" routes rustc through sccache, sharing compiled workspace crates across jobs
+      and runs on the GitHub Actions cache (ADR-0299). Off unless a job asks, so a release
+      build never compiles from a cache that other runs wrote.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -40,6 +48,43 @@ runs:
       with:
         shared-key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    # sccache on top of rust-cache (ADR-0299, a trial with a rollback rule). rust-cache keeps
+    # the dependencies; sccache keeps what it leaves out, the workspace crates, keyed on their
+    # content rather than on mtimes that every checkout resets. It never caches a link: bins,
+    # test targets, build scripts and the release LTO link compile as before.
+    #   Installed after rust-cache has restored, and RUSTC_WRAPPER is exported only after that,
+    #   so rust-cache's key (which hashes every RUST* variable) is the same with or without it.
+    #   Writes come from `main` only, as rust-cache's do (ADR-0171 decision 1); pull requests
+    #   read. That, the namespace below (bump it to purge) and GitHub's eviction are the size
+    #   bound: the Actions cache backend has no byte cap of its own.
+    #   A cache that cannot start leaves the build without it instead of failing it, and a
+    #   lost server mid-build falls back to plain rustc.
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      if: inputs.sccache == 'true'
+      with:
+        version: v0.21.0
+    - name: route rustc through sccache
+      if: inputs.sccache == 'true'
+      shell: bash
+      env:
+        SCCACHE_GHA_ENABLED: "true"
+        SCCACHE_GHA_VERSION: adr-0299-v1
+        SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+        SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      run: |
+        if sccache --start-server; then
+          {
+            echo "SCCACHE_GHA_ENABLED=$SCCACHE_GHA_ENABLED"
+            echo "SCCACHE_GHA_VERSION=$SCCACHE_GHA_VERSION"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE"
+            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=$SCCACHE_IGNORE_SERVER_IO_ERROR"
+            echo "RUSTC_WRAPPER=sccache"
+          } >>"$GITHUB_ENV"
+          echo "sccache on, cache $SCCACHE_GHA_RW_MODE"
+        else
+          echo "::warning::sccache did not start; this job builds without it"
+        fi
 
     # mold links several times faster than the default linker, which matters
     # because every test target is a binary to link. Installed only where the
