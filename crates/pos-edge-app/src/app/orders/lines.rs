@@ -29,47 +29,6 @@ impl<S: EventStore> Edge<S> {
         self.lock_projection().line(order_line_id).map(|r| r.state)
     }
 
-    /// Whether a line's chosen modifiers satisfy every group its item attaches (ADR-0127).
-    ///
-    /// Two different mistakes, checked separately because they send an operator to two different
-    /// places: a **group's rule broken** (no size chosen on a pizza that needs one, three toppings
-    /// where two is the maximum), and a **modifier that belongs to no attached group** — a device
-    /// sending an arbitrary item id as a modifier, which would otherwise be charged for and made.
-    ///
-    /// A store that has published no groups reaches the empty loop and the empty difference, so
-    /// every line on it costs one lookup that finds nothing. That is the common case today and it
-    /// stays free.
-    fn check_modifiers(menu: &MenuCatalog, draft: &LineDraft) -> Result<(), AppError> {
-        let groups = menu.groups_for(draft.menu_item_id);
-        // **An item that attaches no group is unconfigured, not empty-handed.** `add_line` has
-        // accepted `modifier_menu_item_ids` since long before groups existed, and every store is
-        // publishing none today — so enforcing "a modifier must be offered by a group" here would
-        // refuse lines that work now, on every store, until the console got round to attaching one.
-        // The edge checks what has been published and nothing else; the pos-edge suite caught this
-        // by failing `a_fired_line_consumes_its_modifier_recipe_as_well_as_the_base`, which prices
-        // a modifier on a catalogue with no groups in it at all.
-        if groups.is_empty() {
-            return Ok(());
-        }
-        for group in &groups {
-            if !group.satisfied_by(&draft.modifier_menu_item_ids) {
-                return Err(AppError::ModifierSelectionInvalid);
-            }
-        }
-        // Once an item *does* attach groups, every modifier on it must come from one of them.
-        // Without this a line could name any item id at all — a device's typo, or worse — and the
-        // kitchen would be told to add it and the guest charged for it.
-        let offered = |chosen: &MenuItemId| {
-            groups
-                .iter()
-                .any(|group| group.member_menu_item_ids.contains(chosen))
-        };
-        if !draft.modifier_menu_item_ids.iter().all(offered) {
-            return Err(AppError::ModifierSelectionInvalid);
-        }
-        Ok(())
-    }
-
     /// The names `menu` gives a line's modifiers, index-aligned with `ids`
     /// ([ADR-0144](../../../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)) — or none
     /// at all if the book cannot name every one.
@@ -161,7 +120,12 @@ impl<S: EventStore> Edge<S> {
         if let Some(entry) = session.menu.get(draft.menu_item_id) {
             check_source(entry.codes.sold_by_weight(), None).map_err(AppError::Weighing)?;
         }
-        Self::check_modifiers(&session.menu, &draft)?;
+        pos_core::menu::check_modifier_selection(
+            &session.menu,
+            draft.menu_item_id,
+            &draft.modifier_menu_item_ids,
+        )
+        .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         // The edge prices the line from the session's book, whatever the device sent (ADR-0290).
         let draft = super::open_price::priced_table_line(&session, draft)?;
         // The device sends the modifiers' ids, never their names, so the names come from the
@@ -281,7 +245,12 @@ impl<S: EventStore> Edge<S> {
             modifier_menu_item_ids: priced.modifier_menu_item_ids,
             note_present: choice.note_present,
         };
-        Self::check_modifiers(menu, &draft)?;
+        pos_core::menu::check_modifier_selection(
+            menu,
+            draft.menu_item_id,
+            &draft.modifier_menu_item_ids,
+        )
+        .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         let names = priced.modifier_display_names;
         self.append_line(&ctx, order_id, draft, names, note, choice.weight_source)
             .await

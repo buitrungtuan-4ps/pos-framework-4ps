@@ -7,7 +7,7 @@
 // state — so the figure refreshes on every act without polling. A line still sending is left out:
 // the edge has not priced it, and its confirmation re-reads.
 
-import { createMemo, createResource, createSignal, untrack, type Accessor } from "solid-js";
+import { createMemo, createResource, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { afterPaint } from "../lib/after-paint";
@@ -31,6 +31,13 @@ function orderShown(key: string): string | undefined {
 // phase-10 demo: the total kept the voided line until the screen was reloaded).
 const [confirmations, setConfirmations] = createSignal(0);
 
+// A read that failed is tried again on its own, a few times, a little later each time: a failed read
+// used to wait for the next change, so when it was the last read (the line's own confirmation) the
+// total stayed at "—" until somebody touched the order (found in CI: a replay whose one failing read
+// was the last one). Bounded, so an edge that is down is not asked in a loop; any change still reads
+// at once.
+const RETRY_DELAYS_MS = [500, 1_000, 2_000] as const;
+
 /** Says the edge has confirmed a write that changes a table's figure: every check reads again. */
 export function checkChanged(): void {
   setConfirmations((count) => count + 1);
@@ -49,7 +56,8 @@ export interface TableCheck {
  *
  * - A read that fails is "no figure yet" rather than an error the resource keeps: a resource that
  *   has thrown stays errored, so one failed read used to leave the total at "—" through every read
- *   that followed. The next change reads it again.
+ *   that followed. It is read again after [`RETRY_DELAYS_MS`], at most that many times in a row,
+ *   and at once on the next change.
  * - The read leaves after the frame that shows the act that changed the figure (`afterPaint`), so
  *   that frame carries the act alone.
  * - The figure is kept with the table and the order it priced. A kept order screen that has just
@@ -62,8 +70,21 @@ export function createTableCheck(
   reads: Accessor<boolean>,
 ): TableCheck {
   const order = createMemo(() => orderShown(key()));
+  // Bumped to read again after a failed read; `failedInARow` bounds it, and a figure resets it.
+  const [retries, setRetries] = createSignal(0);
+  let failedInARow = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(retryTimer));
+  const retryLater = () => {
+    const delay = RETRY_DELAYS_MS[failedInARow];
+    failedInARow += 1;
+    if (delay !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => setRetries((count) => count + 1), delay);
+    }
+  };
   const priceable = createMemo(() =>
-    `${confirmations()}|${order() ?? ""}|` + linesForTable(key())
+    `${confirmations()}|${retries()}|${order() ?? ""}|` + linesForTable(key())
       .filter((line) => line.pending !== true)
       .map(
         (line) =>
@@ -83,8 +104,14 @@ export function createTableCheck(
         return undefined;
       }
       return loadCheck(pricedKey).then(
-        (totals) => ({ key: pricedKey, order: pricedOrder, totals }),
-        () => undefined,
+        (totals) => {
+          failedInARow = 0;
+          return { key: pricedKey, order: pricedOrder, totals };
+        },
+        () => {
+          retryLater();
+          return undefined;
+        },
       );
     },
   );

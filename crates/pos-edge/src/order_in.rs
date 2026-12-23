@@ -19,7 +19,10 @@ use std::sync::Arc;
 
 use pos_core::capability::Capability;
 use pos_core::error::DomainError;
-use pos_core::menu::{PricedLine, RepriceError, RequestedLine, price_at_source, reprice_line};
+use pos_core::menu::{
+    PricedLine, RepriceError, RequestedLine, check_modifier_selection, price_at_source,
+    reprice_line,
+};
 use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderAcceptance, OrderIn};
@@ -134,6 +137,17 @@ where
                 &requested,
             )
             .map_err(|error| port_error_from_reprice(&error))?;
+            // The item's choices are checked exactly as a till's line is (ADR-0127 decision 5): a
+            // required group a QR guest, a marketplace or a partner left empty, or a modifier no
+            // group offers, is refused rather than made and charged.
+            check_modifier_selection(
+                session.menu_for(channel),
+                line.menu_item_id,
+                &line.modifier_menu_item_ids,
+            )
+            .map_err(|refused| {
+                PortError::invalid_argument(PortName::OrderIn, refused.to_string())
+            })?;
             // A vendor's line sells at the source its connection chose (ADR-0248 decision 1).
             if let Some(vendor) = vendor {
                 priced = price_at_source(
@@ -431,6 +445,14 @@ fn port_error_from_reprice(error: &RepriceError) -> PortError {
         RepriceError::Money(_) => {
             PortError::internal(PortName::OrderIn, "the order line could not be priced")
         }
+        RepriceError::NotSoldAlone(id) => PortError::invalid_argument(
+            PortName::OrderIn,
+            format!("menu item {id} is sold only as an option"),
+        ),
+        RepriceError::BelowZero => PortError::invalid_argument(
+            PortName::OrderIn,
+            "the options would price the line below zero",
+        ),
         // `RepriceError` is non-exhaustive; a variant this build has not learned is a server fault.
         _ => PortError::internal(PortName::OrderIn, "the order line could not be priced"),
     }

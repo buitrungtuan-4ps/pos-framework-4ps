@@ -648,3 +648,133 @@ mod vendor {
         assert_eq!(vendors, [Some(vendor), None]);
     }
 }
+
+/// An inbound order's choices are checked as a till's line is (ADR-0127 decision 5).
+///
+/// Regression: the table and counter paths refused a pizza with no size, but a QR guest, a
+/// marketplace or a partner could send the same line — or name any priced item as a modifier — and
+/// it was made and charged, because only those paths ran the group check.
+mod modifier_groups {
+    use std::sync::Arc;
+
+    use pos_edge::{
+        Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, StoreIdentity,
+    };
+    use pos_fakes::FakeStore;
+    use pos_fakes::executor::run_ready;
+    use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
+    use pos_proto::SalesChannel;
+    use pos_proto::error::ErrorStatus;
+    use pos_proto::ids::{DeviceId, MenuItemId, ModifierGroupId};
+    use pos_proto::locale::{TaxRate, TaxRateTable};
+    use pos_proto::menu::{MenuCatalog, MenuEntry, MenuModifierGroup};
+    use pos_proto::money::{CurrencyCode, Money};
+    use pos_proto::quantity::Quantity;
+    use pos_proto::text::DisplayName;
+    use pos_proto::ulid::Ulid;
+    use pos_proto::wire_enum::Open;
+
+    use super::store;
+
+    fn item(n: u128) -> MenuItemId {
+        MenuItemId::new(Ulid::from_u128(n))
+    }
+
+    /// A pizza (500) that requires one size from 30 cm (601) or 40 cm (602); a cheese (600) that
+    /// the store sells but no group of the pizza offers.
+    fn intake() -> EdgeOrderIn<FakeStore, InMemoryQueueNumbers> {
+        let class = EdgeSession::standard_tax_class();
+        let vnd = |minor| Money::new(CurrencyCode::VND, minor);
+        let size = ModifierGroupId::new(Ulid::from_u128(9));
+        let menu = MenuCatalog::new()
+            .with(
+                MenuEntry::new(
+                    item(500),
+                    DisplayName::new("Margherita"),
+                    vnd(120_000),
+                    class,
+                )
+                .with_modifier_groups(vec![size]),
+            )
+            .with(MenuEntry::new(
+                item(601),
+                DisplayName::new("30 cm"),
+                vnd(0),
+                class,
+            ))
+            .with(MenuEntry::new(
+                item(602),
+                DisplayName::new("40 cm"),
+                vnd(40_000),
+                class,
+            ))
+            .with(MenuEntry::new(
+                item(600),
+                DisplayName::new("Cheese"),
+                vnd(20_000),
+                class,
+            ))
+            .with_modifier_group(MenuModifierGroup::new(
+                size,
+                DisplayName::new("Size"),
+                (1, 1),
+                vec![item(601), item(602)],
+            ));
+        let rates = TaxRateTable::new().with(class, SalesChannel::Qr, TaxRate::from_percent(10));
+        let session = EdgeSession::bootstrap()
+            .with_menu(menu)
+            .with_tax_rates(rates);
+        let edge = Edge::new(
+            FakeStore::default(),
+            StoreIdentity::for_store(store()),
+            session,
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed the id generator");
+        EdgeOrderIn::new(
+            Arc::new(edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        )
+    }
+
+    fn order(reference: &str, modifiers: Vec<MenuItemId>) -> InboundOrder {
+        InboundOrder {
+            external_reference: ExternalReference::parse(reference).expect("a valid reference"),
+            sales_channel: Open::from_known(SalesChannel::Qr),
+            store_id: store(),
+            table_id: None,
+            subject_id: None,
+            vendor_id: None,
+            lines: vec![InboundOrderLine {
+                menu_item_id: item(500),
+                quantity: Quantity::ONE,
+                modifier_menu_item_ids: modifiers,
+                quoted_unit_price: None,
+                note: None,
+            }],
+            placed_at: pos_contract_tests::fixtures::instant(),
+        }
+    }
+
+    #[test]
+    fn a_pizza_with_no_size_is_refused_on_the_inbound_path_too() {
+        let refused = run_ready(intake().submit(&order("QR-M1", Vec::new())))
+            .expect_err("a required group left empty is refused");
+        assert_eq!(refused.status(), ErrorStatus::InvalidArgument);
+    }
+
+    #[test]
+    fn a_modifier_no_group_offers_is_refused_on_the_inbound_path_too() {
+        let refused = run_ready(intake().submit(&order("QR-M2", vec![item(601), item(600)])))
+            .expect_err("a modifier the pizza does not offer is refused");
+        assert_eq!(refused.status(), ErrorStatus::InvalidArgument);
+    }
+
+    #[test]
+    fn a_choice_inside_the_rules_is_accepted_and_priced() {
+        let accepted = run_ready(intake().submit(&order("QR-M3", vec![item(602)])))
+            .expect("a pizza with one size is accepted");
+        assert!(accepted.created);
+    }
+}

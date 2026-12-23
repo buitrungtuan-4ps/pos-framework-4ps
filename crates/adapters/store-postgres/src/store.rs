@@ -320,6 +320,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0113_store_liveness_store_lan"),
     migration!("0114_catalog_display_category_parent"),
     migration!("0115_api_key_partner"),
+    // Option groups carry their rules on the link ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)).
+    migration!("0116_catalog_option_groups"),
 ];
 
 /// How many pooled connections the cloud keeps to PostgreSQL.
