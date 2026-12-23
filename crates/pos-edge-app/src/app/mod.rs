@@ -434,7 +434,6 @@ pub struct IntakeIntent<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use super::{Edge, EdgeSession, LineDraft, StoreIdentity};
@@ -481,17 +480,12 @@ mod tests {
     /// to an inbound channel until the cloud publishes one — so a test that wants a name has to
     /// publish one, exactly as a store does.
     pub(in crate::app) fn edge_with_menu() -> Edge<FakeStore> {
-        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry {
-            menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
-            display_name: DisplayName::new("Margherita"),
-            display_name_translations: BTreeMap::new(),
-            unit_price: vnd(150_000),
-            tax_class_id: EdgeSession::standard_tax_class(),
-            modifier_group_ids: Vec::new(),
-            course_id: None,
-            available: true,
-            codes: pos_proto::item_codes::ItemCodes::default(),
-        });
+        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(500)),
+            DisplayName::new("Margherita"),
+            vnd(150_000),
+            EdgeSession::standard_tax_class(),
+        ));
         Edge::new(
             FakeStore::default(),
             identity(),

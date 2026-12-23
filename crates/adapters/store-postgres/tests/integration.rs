@@ -143,6 +143,7 @@ impl EventStoreHarness for StoreHarness {
                  catalog_display_categories, \
                  catalog_display_subcategories, catalog_item_categories, catalog_item_subcategories, \
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
+                 catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
                  catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
                  employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
@@ -210,6 +211,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_display_categories, \
              catalog_display_subcategories, catalog_item_categories, catalog_item_subcategories, \
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
+                 catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
              catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
              employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
@@ -805,6 +807,12 @@ mod catalog_item_pages;
 
 #[path = "integration/catalog_keyed_rows.rs"]
 mod catalog_keyed_rows;
+
+#[path = "integration/catalog_option_groups.rs"]
+mod catalog_option_groups;
+
+#[path = "integration/catalog_price_rules.rs"]
+mod catalog_price_rules;
 
 /// The lease bump against the real column, real default and real `CHECK`
 /// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md), migration 0052).

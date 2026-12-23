@@ -9,7 +9,6 @@
 "crates/adapters/store-sqlite/src/writer.rs" = 2389
 "crates/pos-cloud-api/src/auth/admin.rs" = 3468
 "crates/pos-cloud-reports/src/dashboard/rollup.rs" = 1487
-"crates/pos-cloud-catalog/src/catalog.rs" = 2032
 "crates/pos-cloud-catalog/src/fees.rs" = 1623
 "crates/pos-cloud/src/http.rs" = 2827
 "crates/pos-cloud/src/lease.rs" = 1236
@@ -36,7 +35,6 @@
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::insert_item" = { lines = 36, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::insert_layout_button" = { lines = 37, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::set_item" = { lines = 54, params = 12 }
-"crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::set_modifier_group" = { lines = 50, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::update_layout_button_at" = { lines = 53, params = 11 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::insert_station" = { lines = 34, params = 9 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::insert_table" = { lines = 33, params = 9 }

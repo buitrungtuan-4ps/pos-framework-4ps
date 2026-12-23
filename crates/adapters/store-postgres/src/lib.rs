@@ -90,8 +90,9 @@ pub use archives::{ExpiredArchiveRow, PostgresArchives, StoreArchiveRow};
 pub use audit::{AuditLogRow, AuditOrder, PostgresAudit};
 pub use campaigns::{CampaignRow, PostgresCampaigns};
 pub use catalog::{
-    CatalogCourseRow, CatalogItemRow, CatalogLayoutButtonRow, CatalogMenuRow,
-    CatalogMenuSectionRow, CatalogModifierGroupRow, CatalogPlacementRow, CatalogTaxClassRow,
+    CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
+    CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
+    CatalogModifierGroupWrite, CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow,
     CatalogTaxonomyRow, ItemOrder, PostgresCatalog,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};

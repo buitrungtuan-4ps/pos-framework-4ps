@@ -21,6 +21,7 @@ use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use serde::Deserialize;
 
 use super::catalog_error_response;
+use super::option_gate::menu_nodes_refusal;
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
@@ -28,7 +29,7 @@ use crate::catalog::{
     CatalogItem, CatalogStore, Course, DisplayCategory, DisplaySubcategory, Menu, MenuId,
     ModifierGroup,
 };
-use crate::catalog_compiler::{compile_layout_book, compile_menu};
+use crate::catalog_compiler::{compile_layout_book, compile_menu_with_rules};
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
 use crate::fees::{FeeRuleStore, StoreFault};
 use crate::menu_faults::{MenuFault, menu_faults};
@@ -36,6 +37,7 @@ use crate::registry::RegistryStore;
 use crate::routes::fees::{FeePublishOutcome, FeePublishResult, TenantFeeRules, facts_on_tree};
 use crate::routes::publish_config_nodes_with;
 use crate::version::records;
+use pos_cloud_config::package_pin::StoreReleases;
 
 // --- Catalog publish (`/admin/catalog/publish`, ADR-0066) ---------------------------------------
 
@@ -43,8 +45,9 @@ use crate::version::records;
 /// registry the store's `fees` node is resolved from, the config-tree store to publish into, plus
 /// the admin and clock the session guard and version-id minting use.
 #[derive(Clone)]
-struct CatalogPublishState<Cat, F, Rg, Cfg, A, C> {
+struct CatalogPublishState<Cat, F, Rg, Cfg, A, C, R> {
     catalog: Cat,
+    releases: R,
     fees: F,
     registry: Rg,
     config_trees: Cfg,
@@ -65,8 +68,8 @@ struct CatalogPublishState<Cat, F, Rg, Cfg, A, C> {
 /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md)): a fee rule naming a category is
 /// compiled into the items the category holds, so the publish that adds an item to a store is the
 /// one that brings its fees along. That is what the fee rules and the registry are for.
-pub fn catalog_publish_router<Cat, F, Rg, Cfg, A, C>(
-    catalog: Cat,
+pub fn catalog_publish_router<Cat, F, Rg, Cfg, A, C, R>(
+    (catalog, releases): (Cat, R),
     fees: F,
     registry: Rg,
     config_trees: Cfg,
@@ -81,14 +84,16 @@ where
     Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
+    R: StoreReleases + Clone + Send + Sync + 'static,
 {
     Router::new()
         .route(
             "/admin/catalog/publish",
-            post(admin_publish_menu::<Cat, F, Rg, Cfg, A, C>),
+            post(admin_publish_menu::<Cat, F, Rg, Cfg, A, C, R>),
         )
         .with_state(CatalogPublishState {
             catalog,
+            releases,
             fees,
             registry,
             config_trees,
@@ -166,7 +171,20 @@ where
 
     // Compile the price book. A refusal here is a configuration error the operator must fix, not a
     // store failure — which is why a batch treats it as refusing the *batch* and not one member.
-    let book = match compile_menu(&items, &menus, &placements, &groups, &courses, menu_id) {
+    // A channel's prices may follow a base channel's (ADR-0292): the rules are tenant-wide rows keyed
+    // by menu, and the compiler applies the most specific one along the chain.
+    let rules = match catalog.list_price_rules(tenant_id).await {
+        Ok(rules) => rules,
+        Err(error) => return Err(catalog_error_response(&error)),
+    };
+    let book = match compile_menu_with_rules(
+        &items,
+        &menus,
+        &placements,
+        (&groups, &courses),
+        &rules,
+        menu_id,
+    ) {
         Ok(book) => book,
         Err(error) => return Err(api_error(ErrorStatus::Unprocessable, error.to_string())),
     };
@@ -236,6 +254,10 @@ struct PublishedMenu {
         (status = 400, description = "tenant_id, store_id or menu_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 409, description = "The menu uses option prices or per-item group rules \
+                                      (ADR-0291) and the store has not reported a release that reads \
+                                      them (`OPTION_LINKS_MIN_EDGE_RELEASE`): it keeps its last menu \
+                                      until it updates", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "Every attempt to write the store's configuration lost a race \
                                       with another publish: try again", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 422, description = "The menu does not compile, naming why; or the store's \
@@ -257,8 +279,8 @@ struct PublishedMenu {
 /// being written: what the store is sent is checked against what it will hold. A store that cannot
 /// apply one of its rules still gets its menu; the answer says which rule and why, and the store
 /// keeps the fees it has, as a fee publish leaves it.
-async fn admin_publish_menu<Cat, F, Rg, Cfg, A, C>(
-    State(state): State<CatalogPublishState<Cat, F, Rg, Cfg, A, C>>,
+async fn admin_publish_menu<Cat, F, Rg, Cfg, A, C, R>(
+    State(state): State<CatalogPublishState<Cat, F, Rg, Cfg, A, C, R>>,
     headers: HeaderMap,
     Json(request): Json<PublishMenuRequest>,
 ) -> Response
@@ -269,6 +291,7 @@ where
     Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
+    R: StoreReleases + Clone + Send + Sync + 'static,
 {
     let context = match require_permission(
         &state.admin,
@@ -297,6 +320,9 @@ where
         Ok(nodes) => nodes,
         Err(refusal) => return refusal,
     };
+    if let Some(refusal) = menu_nodes_refusal(&state.releases, tenant_id, store_id, &nodes).await {
+        return refusal;
+    }
     let (id, fees) = match write_menu_with_fees(&state, tenant_id, store_id, nodes).await {
         Ok(written) => written,
         Err(refusal) => return refusal,
@@ -315,8 +341,8 @@ where
 /// Records that a menu was compiled and published to a store — the menu compiled and the config
 /// version it produced, keyed to the store. The compiled book itself rides the config tree; the
 /// config version history (a later G2 slice) is where it is diffed.
-async fn record_menu_publish<Cat, F, Rg, Cfg, A, C>(
-    state: &CatalogPublishState<Cat, F, Rg, Cfg, A, C>,
+async fn record_menu_publish<Cat, F, Rg, Cfg, A, C, R>(
+    state: &CatalogPublishState<Cat, F, Rg, Cfg, A, C, R>,
     context: &AdminContext,
     tenant_id: TenantId,
     store_id: StoreId,
@@ -353,8 +379,8 @@ async fn record_menu_publish<Cat, F, Rg, Cfg, A, C>(
     reason = "the composing closure's Err is an axum Response by design — the shape every node \
               publish's closure carries — and it is the refusal of a menu the store cannot sell"
 )]
-async fn write_menu_with_fees<Cat, F, Rg, Cfg, A, C>(
-    state: &CatalogPublishState<Cat, F, Rg, Cfg, A, C>,
+async fn write_menu_with_fees<Cat, F, Rg, Cfg, A, C, R>(
+    state: &CatalogPublishState<Cat, F, Rg, Cfg, A, C, R>,
     tenant_id: TenantId,
     store_id: StoreId,
     nodes: Vec<(String, serde_json::Value)>,

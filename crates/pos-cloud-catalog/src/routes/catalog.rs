@@ -42,6 +42,7 @@ use placements::{
 use pos_cloud_api::response::api_error;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
+use price_rules::{admin_delete_price_rule, admin_list_price_rules, admin_put_price_rule};
 use tax_classes::{admin_create_tax_class, admin_list_tax_classes, admin_update_tax_class};
 
 use crate::audit::AuditRecorder;
@@ -56,8 +57,11 @@ mod item_files;
 mod items;
 mod layout_buttons;
 mod menus;
+mod modifier_group_fields;
 mod modifier_groups;
+pub mod option_gate;
 mod placements;
+mod price_rules;
 mod publish;
 mod requests;
 mod tax_classes;
@@ -99,6 +103,9 @@ pub use modifier_groups::{
 pub use placements::{
     __path_admin_create_placement, __path_admin_list_placements, __path_admin_remove_placement,
     __path_admin_update_placement,
+};
+pub use price_rules::{
+    __path_admin_delete_price_rule, __path_admin_list_price_rules, __path_admin_put_price_rule,
 };
 pub use publish::__path_admin_publish_menu;
 pub use tax_classes::{
@@ -269,6 +276,15 @@ where
         .route(
             "/admin/catalog/modifier-groups/{modifier_group_id}",
             axum::routing::patch(admin_update_modifier_group::<Cat, A, C>),
+        )
+        .route(
+            "/admin/catalog/menus/{menu_id}/price-rules",
+            get(admin_list_price_rules::<Cat, A, C>),
+        )
+        .route(
+            "/admin/catalog/menus/{menu_id}/price-rules/{sales_channel}",
+            axum::routing::put(admin_put_price_rule::<Cat, A, C>)
+                .delete(admin_delete_price_rule::<Cat, A, C>),
         )
 }
 

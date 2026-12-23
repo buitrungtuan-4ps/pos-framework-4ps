@@ -9,7 +9,7 @@ import { Show, createEffect, createSignal, on } from "solid-js";
 
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { readRecipient, recipientsEnabled, writeRecipient } from "../state/recipient";
+import { type RecipientHold, readRecipient, recipientStep, recipientsEnabled, writeRecipient } from "../state/recipient";
 
 const DELIVERY = "SALES_CHANNEL_DELIVERY";
 const FIELD = "mt-1 w-full rounded-token border border-line bg-surface p-3";
@@ -22,19 +22,34 @@ export function DeliveryRecipient(props: { readonly orderId: string; readonly ch
   const [saved, setSaved] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  // Set once staff type into a field: the read that answers after that never overwrites what was
+  // typed. Without it, a slow read emptied a recipient typed while it was on its way.
+  let typed = false;
+  // The order the fields belong to, and whether its recipient was read (`recipientStep`): the
+  // fields are emptied only for a new order, never when the card hides and shows again.
+  let hold: RecipientHold = { orderId: null, read: false };
   createEffect(
     on([shown, () => props.orderId], ([visible, orderId]) => {
-      setName("");
-      setPhone("");
-      setAddress("");
-      if (!visible) return;
+      const step = recipientStep(hold, visible, orderId);
+      hold = step.hold;
+      if (step.clear) {
+        typed = false;
+        setName("");
+        setPhone("");
+        setAddress("");
+      }
+      if (!step.fetch) return;
       readRecipient(orderId).then(
         (kept) => {
+          if (typed || props.orderId !== orderId) return;
           setName(kept.name ?? "");
           setPhone(kept.phone ?? "");
           setAddress(kept.address ?? "");
         },
-        (caught: unknown) => setError(errorMessage(caught)),
+        (caught: unknown) => {
+          if (hold.orderId === orderId) hold = { orderId, read: false };
+          setError(errorMessage(caught));
+        },
       );
     }),
   );
@@ -52,6 +67,7 @@ export function DeliveryRecipient(props: { readonly orderId: string; readonly ch
     }
   };
   const edit = (set: (value: string) => void) => (event: { currentTarget: HTMLInputElement }) => {
+    typed = true;
     setSaved(false);
     set(event.currentTarget.value);
   };
