@@ -26,20 +26,13 @@ import {
   newGroupDraft,
   newOption,
   optionLinkBody,
-  optionPrice,
   percentFromBps,
-  type PricingDraft,
   signedAmount,
   withOverride,
 } from "../src/lib/option-groups";
 import { GroupOrder } from "../src/screens/catalog/GroupOrder";
 import { OptionGroupEditor } from "../src/screens/catalog/OptionGroupEditor";
 
-const priced = (mode: PricingDraft["mode"], amount: number | null, bps: number | null): PricingDraft => ({
-  mode,
-  amount,
-  bps,
-});
 
 function group(fields: Partial<ModifierGroup>): ModifierGroup {
   return {
@@ -61,38 +54,6 @@ function group(fields: Partial<ModifierGroup>): ModifierGroup {
     ...fields,
   } as ModifierGroup;
 }
-
-describe("an option's price", () => {
-  it("is each mode's price from the item, or its own", () => {
-    const item = 40_000;
-    expect(optionPrice(priced("OPTION_PRICE_MODE_INHERIT", null, null), item)).toBe(40_000);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_FIXED", 25_000, null), item)).toBe(25_000);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", 10_000, null), item)).toBe(50_000);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", -5_000, null), item)).toBe(35_000);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_ITEM_PLUS_PERCENT", null, 1_250), item)).toBe(45_000);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_FREE", null, null), item)).toBe(0);
-  });
-
-  it("cannot be offered from an unpriced item, except fixed or free", () => {
-    for (const mode of [
-      "OPTION_PRICE_MODE_INHERIT",
-      "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT",
-      "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT",
-    ] as const) {
-      expect(optionPrice(priced(mode, 1, 1), null)).toBeNull();
-    }
-    expect(optionPrice(priced("OPTION_PRICE_MODE_FIXED", 9, null), null)).toBe(9);
-    expect(optionPrice(priced("OPTION_PRICE_MODE_FREE", null, null), null)).toBe(0);
-  });
-
-  it("rounds a percentage half away from zero, once", () => {
-    const at = (bps: number, minor: number) =>
-      optionPrice(priced("OPTION_PRICE_MODE_ITEM_PLUS_PERCENT", null, bps), minor);
-    expect(at(1_050, 1_001)).toBe(1_106);
-    expect(at(1_500, 1_010)).toBe(1_162);
-    expect(at(-1_500, 1_010)).toBe(858);
-  });
-});
 
 describe("a typed figure", () => {
   it("reads a percentage as signed basis points, digit by digit", () => {
@@ -241,7 +202,25 @@ describe("the option-group editor", () => {
   beforeEach(() => setLocale("en"));
   afterEach(cleanup);
 
-  function mount(initial: GroupDraft) {
+  const vnd = (amount_minor: number) => ({ currency_code: "VND", amount_minor });
+  // What POS Cloud answered for the draft on the pizza (P): Large +40,000 → 189,000; Medium is not
+  // offered there; Extra is refused.
+  const PREVIEW = {
+    sales_channel: "SALES_CHANNEL_DINE_IN",
+    items: [
+      {
+        menu_item_id: "P",
+        base_unit_price: vnd(149_000),
+        line: { unit_price: vnd(149_000) },
+        options: [
+          { menu_item_id: "L", price: vnd(40_000), line: { unit_price: vnd(189_000) } },
+          { menu_item_id: "M", line: { refusal_reason: "NOT_OFFERED" } },
+        ],
+      },
+    ],
+  } as never;
+
+  function mount(initial: GroupDraft, preview: unknown = null) {
     const [draft, setDraft] = createSignal(initial);
     render(() => (
       <OptionGroupEditor
@@ -252,30 +231,38 @@ describe("the option-group editor", () => {
           { menuItemId: "L", name: "Large", keywords: [] },
           { menuItemId: "P", name: "Margherita", keywords: [] },
         ]}
-        previewPrices={new Map([["L", 40_000]])}
+        preview={preview as never}
         currency="VND"
       />
     ));
     return draft;
   }
 
-  it("shows what an option comes to as its price mode changes", () => {
-    const draft = mount({ ...newGroupDraft(), name: "Size", options: [newOption("L"), newOption("M")] });
+  it("shows what each option comes to on the first item, as POS Cloud priced it", () => {
+    const draft = mount(
+      {
+        ...newGroupDraft(),
+        name: "Size",
+        options: [newOption("L"), newOption("M")],
+        assignments: [{ menuItemId: "P", minSelect: null, maxSelect: null, sort: 0, overrides: [] }],
+      },
+      PREVIEW,
+    );
     const large = document.querySelector('[data-option-row="L"]') as HTMLElement;
     const medium = document.querySelector('[data-option-row="M"]') as HTMLElement;
-    expect(large.querySelector('[data-preview="option-price"]')?.textContent).toContain("40,000");
+    expect(large.querySelector('[data-preview="option-price"]')?.textContent).toMatch(/\+ 40,000.* · 189,000.* on Margherita/);
     expect(medium.querySelector('[data-preview="option-price"]')?.textContent).toBe(
-      "Not offered: the item has no price on this channel",
+      "This item does not offer that option on this channel.",
     );
-
+    // A mode change edits the draft; the price shown is POS Cloud's answer to it, not the console's.
     fireEvent.click(large.querySelector('[data-step-value="OPTION_PRICE_MODE_ITEM_PLUS_PERCENT"]') as HTMLElement);
-    const percent = screen.getByLabelText(/^Percent added/) as HTMLInputElement;
-    fireEvent.input(percent, { target: { value: "15" } });
+    fireEvent.input(screen.getByLabelText(/^Percent added/), { target: { value: "15" } });
     expect(draft().options[0]).toMatchObject({ mode: "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT", bps: 1_500 });
-    expect(large.querySelector('[data-preview="option-price"]')?.textContent).toContain("46,000");
+  });
 
-    fireEvent.click(medium.querySelector('[data-step-value="OPTION_PRICE_MODE_FREE"]') as HTMLElement);
-    expect(medium.querySelector('[data-preview="option-price"]')?.textContent).toContain("0");
+  it("shows nothing for an option before POS Cloud has priced the draft", () => {
+    mount({ ...newGroupDraft(), name: "Size", options: [newOption("L")] });
+    expect(document.querySelector('[data-option-row="L"] [data-preview="option-price"]')?.textContent).toBe("");
   });
 
   it("keeps a lone minus while an amount is typed, then takes it off", () => {

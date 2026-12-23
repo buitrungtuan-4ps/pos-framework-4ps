@@ -11,7 +11,6 @@ import { setLocale } from "../src/i18n";
 import {
   bodyFromDraft,
   bpsFromTyped,
-  deriveChannelPrice,
   draftFromRule,
   newRuleDraft,
   percentText,
@@ -19,9 +18,11 @@ import {
   type RuleDraft,
   ruleGap,
 } from "../src/lib/price-rules";
-import { setTenantId } from "../src/state/session";
+import { setStoreId, setTenantId } from "../src/state/session";
 import { PriceRules } from "../src/screens/catalog/PriceRules";
 
+const vnd = (amount_minor: number) => ({ currency_code: "VND", amount_minor });
+const quoteDrafts = vi.fn();
 const listMenus = vi.fn();
 const listItems = vi.fn();
 const listPlacements = vi.fn();
@@ -36,6 +37,10 @@ vi.mock("../src/api/client", () => ({
     listPlacements: (...args: unknown[]) => listPlacements(...args),
   },
   ApiError: class ApiError extends Error {},
+}));
+vi.mock("../src/api/quote", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/api/quote")>()),
+  quoteDrafts: (...args: unknown[]) => quoteDrafts(...args),
 }));
 vi.mock("../src/api/price-rules", () => ({
   listPriceRules: (...args: unknown[]) => listPriceRules(...args),
@@ -73,44 +78,31 @@ const stored = (channel: string, base: string): MenuPriceRule =>
     rounding_step: 1_000,
   }) as MenuPriceRule;
 
-describe("a derived price", () => {
-  it("is pos-core's: the adjustment, then half up to the step", () => {
-    expect(deriveChannelPrice(159_000, rule("PRICE_ADJUST_MODE_PLUS_PERCENT", null, 1_800, 1_000))).toBe(188_000);
-    expect(deriveChannelPrice(159_000, rule("PRICE_ADJUST_MODE_NONE", null, null, 0))).toBe(159_000);
-    expect(deriveChannelPrice(159_500, rule("PRICE_ADJUST_MODE_PLUS_AMOUNT", 5_000, null, 1_000))).toBe(165_000);
-    expect(deriveChannelPrice(1_000, rule("PRICE_ADJUST_MODE_PLUS_AMOUNT", -2_000, null, 0))).toBeNull();
-  });
-
-  it("moves by at most half a step, onto a multiple of it", () => {
-    for (const [base, bps, step] of [
-      [123_456, 1_234, 500],
-      [99_999, -333, 1_000],
-      [7, 4_999, 3],
-    ] as const) {
-      const unstepped = deriveChannelPrice(base, rule("PRICE_ADJUST_MODE_PLUS_PERCENT", null, bps, 0)) ?? 0;
-      const stepped = deriveChannelPrice(base, rule("PRICE_ADJUST_MODE_PLUS_PERCENT", null, bps, step)) ?? 0;
-      expect(stepped % step).toBe(0);
-      expect(Math.abs(stepped - unstepped) * 2).toBeLessThanOrEqual(step);
-    }
-  });
-});
-
 describe("the preview", () => {
-  it("derives from the base, lets a typed channel price win, and sells nothing without a base", () => {
+  it("lays POS Cloud's prices beside the typed ones: a typed channel price wins, no base sells nothing", () => {
     const draft = { ...newRuleDraft(DELIVERY, DINE_IN), ...rule("PRICE_ADJUST_MODE_PLUS_PERCENT", null, 1_500, 1_000) };
-    const rows = previewRows(
-      [
-        placement("A", { [DINE_IN]: 159_000 }),
-        placement("B", { [DINE_IN]: 100_000, [DELIVERY]: 99_000 }),
-        placement("C", { SALES_CHANNEL_TAKEAWAY: 50_000 }),
+    const placements = [
+      placement("A", { [DINE_IN]: 159_000 }),
+      placement("B", { [DINE_IN]: 100_000, [DELIVERY]: 99_000 }),
+      placement("C", { SALES_CHANNEL_TAKEAWAY: 50_000 }),
+      placement("D", { [DINE_IN]: 10_000 }),
+    ];
+    const view = {
+      sales_channel: DELIVERY,
+      items: [
+        { menu_item_id: "A", base_unit_price: vnd(183_000), line: {}, options: [] },
+        { menu_item_id: "B", base_unit_price: vnd(99_000), line: {}, options: [] },
+        { menu_item_id: "C", line: {}, options: [] },
+        { menu_item_id: "D", line: { refusal_reason: "TAX_RATE_NOT_CONFIGURED" }, options: [] },
       ],
-      draft,
-    );
-    expect(rows.map((row) => [row.menuItemId, row.result, row.source])).toEqual([
+    } as never;
+    expect(previewRows(placements, draft, view).map((row) => [row.menuItemId, row.result?.amount_minor ?? null, row.source])).toEqual([
       ["A", 183_000, "derived"],
       ["B", 99_000, "typed"],
       ["C", null, "noBase"],
+      ["D", null, "refused"],
     ]);
+    expect(previewRows(placements, draft, null).every((row) => row.source === "pending")).toBe(true);
   });
 });
 
@@ -164,6 +156,21 @@ describe("the Channel prices tab", () => {
   beforeEach(() => {
     setLocale("en");
     setTenantId("01TENANT000000000000000001");
+    setStoreId("01STORE0000000000000000001");
+    // POS Cloud prices the draft through pos-core; the test answers as it would for +18 % at 1,000.
+    quoteDrafts.mockImplementation((body: { draft_price_rule?: { rule: { bps?: number } } }) =>
+      Promise.resolve({
+        sales_channel: "SALES_CHANNEL_TAKEAWAY",
+        items: [
+          {
+            menu_item_id: "A",
+            base_unit_price: vnd(body.draft_price_rule?.rule.bps === 1_800 ? 188_000 : 159_000),
+            line: {},
+            options: [],
+          },
+        ],
+      }),
+    );
     listMenus.mockResolvedValue([{ menu_id: "M", name: "All day", status: "active" }]);
     listItems.mockResolvedValue([{ menu_item_id: "A", name: "Margherita", name_translations: {} }]);
     listPlacements.mockResolvedValue([placement("A", { [DINE_IN]: 159_000 })]);
@@ -187,9 +194,18 @@ describe("the Channel prices tab", () => {
     fireEvent.blur(screen.getByLabelText(/^Round to/));
 
     const row = (await waitFor(() => { const found = document.querySelector('[data-preview-row="A"]'); if (found === null) throw new Error(document.body.textContent ?? ""); return found; })) as HTMLElement;
-    expect(row.textContent).toContain("188,000");
-    expect(row.textContent).toContain("From the rule");
+    expect(row).toBeDefined();
+    const shown = () => document.querySelector('[data-preview-row="A"]')?.textContent ?? "";
+    await waitFor(() => expect(shown()).toContain("188,000"));
+    expect(shown()).toContain("From the rule");
 
+    // The preview was priced by POS Cloud with the draft rule in the request, after the typing paused.
+    expect(quoteDrafts.mock.calls.at(-1)?.[0]).toMatchObject({
+      store_id: "01STORE0000000000000000001",
+      menu_id: "M",
+      menu_item_ids: ["A"],
+      draft_price_rule: { sales_channel: "SALES_CHANNEL_TAKEAWAY", rule: { bps: 1_800, rounding_step: 1_000 } },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(putPriceRule).toHaveBeenCalled());
     expect(putPriceRule.mock.calls[0]?.slice(1)).toEqual([
