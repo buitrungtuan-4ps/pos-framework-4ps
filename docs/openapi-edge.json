@@ -1652,7 +1652,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; and each table's live state. Empty until a floor is published. The ETag tags this body",
+            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; each table's live state; and, for each seated table, when it sat down (`seated_times`) and its recorded guest count (`guest_counts`). Empty until a floor is published. The ETag tags this body",
             "content": {
               "application/json": {
                 "schema": {
@@ -7534,12 +7534,25 @@
           "floor",
           "stations",
           "table_states",
-          "seated_times"
+          "seated_times",
+          "guest_counts"
         ],
         "properties": {
           "floor": {
             "$ref": "#/components/schemas/FloorPlan",
             "description": "The areas and their tables."
+          },
+          "guest_counts": {
+            "type": "object",
+            "description": "How many guests sit at each seated table, keyed by table id, for the seated tables whose\ncount was recorded ([`Edge::seated_guest_count`]).\n\nThe live read lists orders with lines, so a till that reloads or resyncs over a table seated\na minute ago with nothing ordered would otherwise never learn its count. A table in\n`seated_times` and absent here was seated without a count.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "seated_times": {
             "type": "object",
