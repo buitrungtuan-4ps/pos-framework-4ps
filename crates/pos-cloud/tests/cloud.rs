@@ -143,6 +143,8 @@ mod people_republish_contract;
 mod people_republisher;
 #[path = "cloud/people_scopes.rs"]
 mod people_scopes;
+#[path = "cloud/pricing_contract.rs"]
+mod pricing_contract;
 #[path = "cloud/qr_menu.rs"]
 mod qr_menu;
 #[path = "cloud/reason_codes.rs"]

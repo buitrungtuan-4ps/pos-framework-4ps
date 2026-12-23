@@ -51,7 +51,24 @@ pub(super) fn catalog_publish_app_releasing(
         admin,
         catalog,
         config_trees,
-        Arc::new(NoopAuditRecorder),
+        (Arc::new(NoopAuditRecorder), dine_in_rated()),
+        releases,
+    )
+}
+
+/// [`catalog_publish_app_releasing`], with the tenant's tax table `rates` in place of the
+/// dine-in-only one.
+pub(super) fn catalog_publish_app_rated(
+    admin: FakeAdmin,
+    (catalog, config_trees): (FakeCatalog, FakeConfigTrees),
+    rates: FakeTaxRates,
+    releases: pos_cloud_config::package_pin::InMemoryReleases,
+) -> axum::Router {
+    publish_app(
+        admin,
+        catalog,
+        config_trees,
+        (Arc::new(NoopAuditRecorder), rates),
         releases,
     )
 }
@@ -67,7 +84,7 @@ fn catalog_publish_app_with(
         admin,
         catalog,
         config_trees,
-        audit,
+        (audit, dine_in_rated()),
         pos_cloud_config::package_pin::InMemoryReleases::new(),
     )
 }
@@ -76,7 +93,7 @@ fn publish_app(
     admin: FakeAdmin,
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
-    audit: Arc<dyn AuditRecorder>,
+    (audit, rates): (Arc<dyn AuditRecorder>, FakeTaxRates),
     releases: pos_cloud_config::package_pin::InMemoryReleases,
 ) -> axum::Router {
     let app = app_all(
@@ -95,7 +112,7 @@ fn publish_app(
             Arc::new(NoopAuditRecorder),
         ))
         .merge(http::config_tax_router(
-            dine_in_rated(),
+            rates,
             config_trees.clone(),
             admin.clone(),
             clock(),
