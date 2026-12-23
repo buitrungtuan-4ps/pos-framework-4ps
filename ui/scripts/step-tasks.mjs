@@ -19,7 +19,9 @@
 //   one. A task at its ceiling is fine; a task that needs one more is a design conversation, not a
 //   number to raise.
 // * `steps` — the taps, in order. `route` is a screen's path in `src/state/screens.ts`; `action` is
-//   the function the element's handler calls **and** the value of its `data-step`.
+//   the function the element's handler calls **and** the value of its `data-step`. `part`, when
+//   present, names the component file under `src/` (imported by the route's screen) that holds the
+//   element, such as `components/OptionSheet.tsx`.
 // * `outcome` — where the flow ends: a `route` and the `mark` of a `data-outcome` element that is
 //   visible there once the flow has succeeded. This is what makes an undeclared extra tap fail —
 //   insert a confirmation into a pay flow and the last declared tap no longer reaches `settled`.
@@ -63,7 +65,7 @@ export const TASKS = [
     note: "An item the store attaches a modifier group to: tap it, choose, confirm. Three, and the ceiling for a *common* action is two — declared at three anyway, for the reason the tipped settle is declared at four. The choices are the point: a pizza sold without its size is priced wrong, and the edge refuses it (ADR-0127 decision 5), so there is no two-tap shape of this that is also correct. What the declaration does buy is the guarantee the common case did not move: an item attaching no group never opens the picker and still sells in the one tap \"Add an item\" declares — put the picker in front of every item and that task goes red, not this one.",
     steps: [
       { route: "/table/:id", action: "onItem" },
-      { route: "/table/:id", action: "chooseModifier" },
+      { route: "/table/:id", part: "components/OptionSheet.tsx", action: "chooseModifier" },
       { route: "/table/:id", action: "confirmItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-modifiers" },
