@@ -237,14 +237,14 @@ Guide: [add a country module](guides/add-a-country-module.md). Law-specific beha
 
 | Step | Files | Checked by |
 |---|---|---|
-| Cloud | a new numbered file in `crates/adapters/store-postgres/migrations/`, and one `migration!("<stem>")` line at the end of `MIGRATIONS` in `crates/adapters/store-postgres/src/store.rs` | `every_migration_file_is_applied_exactly_once` and `the_runner_applies_migrations_in_numeric_order`; `xtask migrations --base` (a shipped file is immutable, no `DROP` or `RENAME`, [ADR-0017](adr/0017-migrations.md)); `postgres` job |
+| Cloud | a new numbered file in `crates/adapters/store-postgres/migrations/`, and one `migration!("<stem>")` line at the end of `MIGRATIONS` in `crates/adapters/store-postgres/src/migrations.rs` | `every_migration_file_is_applied_exactly_once` and `the_runner_applies_migrations_in_numeric_order`; `xtask migrations --base` (a shipped file is immutable, no `DROP` or `RENAME`, [ADR-0017](adr/0017-migrations.md)); `postgres` job |
 | Store | a new numbered file in `crates/adapters/store-sqlite/migrations/` | the same gate; `store-sqlite` tests |
 
 ## CI job
 
 | Step | Files | Checked by |
 |---|---|---|
-| Job | `.github/workflows/pr.yml` (every pull request), `main.yml`, `nightly.yml`. Shared setup is in `.github/actions/rust-setup` and `node-setup` | owner review (CODEOWNERS) |
+| Job | `.github/workflows/pr.yml` (every pull request), `main.yml`, `nightly.yml`. Shared setup is in `.github/actions/rust-setup`, `node-setup` and `browser-deps` (a headless Chromium's system libraries: cached, fetched under a bounded retry, then installed) | owner review (CODEOWNERS) |
 | Pinning | every `uses:` pinned to a commit SHA | `xtask actions-pinned` |
 | When it runs | `needs: changes` and an `if:` on the path classes it depends on, failing toward running ([engineering guide §4](engineering-guide.md#4-continuous-integration)); a new class is a rule in `xtask/src/affected.rs` | `cargo test -p xtask` |
 | Caches and scope | [ADR-0171](adr/0171-ci-runs-what-a-change-affects.md) | review |

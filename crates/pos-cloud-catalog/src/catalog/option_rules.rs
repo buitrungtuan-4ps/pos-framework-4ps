@@ -93,6 +93,11 @@ pub fn option_violations(group: &ModifierGroup) -> Vec<String> {
         {
             violations.push(format!("options[{index}].price_mode {why}"));
         }
+        if option.allocation_price.is_some_and(|amount| amount <= 0) {
+            violations.push(format!(
+                "options[{index}].allocation_price must be above zero (ADR-0295)"
+            ));
+        }
     }
     let inherit = Open::from_known(OptionPriceMode::Unspecified);
     let mut attached = BTreeSet::new();
@@ -269,6 +274,21 @@ mod tests {
             violations
                 .first()
                 .is_some_and(|first| first.starts_with("options[0].price_mode"))
+        );
+    }
+
+    #[test]
+    fn an_allocation_price_must_be_above_zero() {
+        let mut drinks = group(9, &[], &[800]);
+        let mut coca = priced(701, OptionPriceMode::Free, None, None);
+        coca.allocation_price = Some(50_000);
+        drinks.options = vec![coca.clone()];
+        assert!(option_violations(&drinks).is_empty());
+        coca.allocation_price = Some(0);
+        drinks.options = vec![coca];
+        assert_eq!(
+            option_violations(&drinks),
+            vec!["options[0].allocation_price must be above zero (ADR-0295)".to_owned()]
         );
     }
 

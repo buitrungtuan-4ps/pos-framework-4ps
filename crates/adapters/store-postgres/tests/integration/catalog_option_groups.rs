@@ -41,6 +41,7 @@ fn option(item: &str, mode: &str, amount: Option<i64>, sort: i32) -> CatalogGrou
         preselected: sort == 0,
         max_quantity: 1,
         sort,
+        allocation_price: None,
     }
 }
 

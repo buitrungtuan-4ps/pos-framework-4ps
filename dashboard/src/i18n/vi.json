@@ -3969,5 +3969,13 @@
   "preview.pricing": "Đang tính giá…",
   "preview.attachFirst": "Hãy gắn nhóm vào một món để xem giá của từng lựa chọn.",
   "preview.onItem": "{price} · {line} trên {item}",
-  "preview.firstItems": "Đang hiển thị {count} món đầu tiên."
+  "preview.firstItems": "Đang hiển thị {count} món đầu tiên.",
+  "settings.item.locale.combo_tax_mode.title": "Thuế của combo",
+  "settings.item.locale.combo_tax_mode.help": "Thuế của combo được tính trên gì. Chia theo giá bán lẻ: giá combo được chia cho từng món theo tỷ lệ giá bán riêng của món, và mỗi phần chịu thuế theo nhóm thuế của món đó. Thuế suất của combo: cả combo chịu thuế theo nhóm thuế của chính món combo. Mỗi món combo có thể chọn riêng, và lựa chọn đó được ưu tiên. Giá vốn và cơ cấu món luôn dùng cách chia theo giá bán lẻ.",
+  "settings.item.locale.combo_component_void.title": "Hủy một món trong combo",
+  "settings.item.locale.combo_component_void.help": "Điều gì xảy ra khi hủy một món trong combo. Từ chối: hủy cả combo rồi gọi lại. Trừ phần của món: giá combo giảm đúng phần của món đó, bếp được báo, các món khác giữ nguyên phần của mình. Cần lý do và quyền như khi hủy một dòng. Mỗi món combo có thể chọn riêng, và lựa chọn đó được ưu tiên.",
+  "settings.value.COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE": "Chia theo giá bán lẻ",
+  "settings.value.COMBO_TAX_MODE_COMBO_ITEM_RATE": "Thuế suất của combo",
+  "settings.value.COMBO_COMPONENT_VOID_REFUSE": "Từ chối (hủy cả combo)",
+  "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Trừ phần của món khỏi combo"
 }

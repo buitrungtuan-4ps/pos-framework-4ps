@@ -295,6 +295,7 @@ mod tests {
             min_select: 0,
             max_select: 3,
             option_overrides: vec![option(830, 20_000, 2)],
+            allocation_weights: Vec::new(),
         }];
         let mut catalog = MenuCatalog::new().with(pizza).with(entry(600, 0, &[702]));
         for (n, minor) in [
