@@ -394,13 +394,15 @@ fn entries_by_channel(
             if channel == <SalesChannel as WireEnum>::UNSPECIFIED {
                 continue;
             }
-            let entry = compiled_entry(
+            let mut entry = compiled_entry(
                 item,
                 price.unit_price,
                 placement.available,
                 groups_by_item.get(item_id),
                 course_by_id,
             );
+            // The windows the item is sold in ride on every channel's entry (ADR-0292 decision 3).
+            entry.availability.clone_from(&placement.availability);
             by_channel
                 .entry(channel.as_wire())
                 .or_insert_with(|| (channel, Vec::new()))
@@ -501,6 +503,7 @@ fn compiled_entry(
         codes: item.codes.clone(),
         standalone: true,
         modifier_assignments: Vec::new(),
+        availability: Vec::new(),
     }
 }
 

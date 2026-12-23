@@ -656,3 +656,25 @@ fn option_links_round_trip_and_an_older_book_loads_with_defaults() {
     assert!(group.options.is_empty() && !group.split && !group.kitchen_only);
     assert_eq!(group.pricing_mode.known(), GroupPricingMode::Unspecified);
 }
+
+#[test]
+fn an_entrys_sale_windows_round_trip_and_are_absent_while_empty() {
+    use crate::campaign::PublishedSchedule;
+    let plain = serde_json::to_value(margherita()).expect("serialise");
+    assert!(
+        plain.get("availability").is_none(),
+        "an entry with no windows keeps its bytes"
+    );
+    let mut lunch = margherita();
+    lunch.availability = vec![PublishedSchedule {
+        days: 0b001_1111,
+        start_minute: 11 * 60,
+        end_minute: 14 * 60,
+    }];
+    let text = serde_json::to_string(&lunch).expect("serialise");
+    let back: MenuEntry = serde_json::from_str(&text).expect("deserialise");
+    assert_eq!(back, lunch);
+    // A document from before the field reads as always available.
+    let older: MenuEntry = serde_json::from_value(plain).expect("deserialise");
+    assert!(older.availability.is_empty());
+}
