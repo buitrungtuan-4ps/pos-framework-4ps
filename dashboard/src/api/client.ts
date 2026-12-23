@@ -49,6 +49,7 @@ import type {
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
+import { type GroupWriteFields, optionLinkBody } from "../lib/option-groups";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -74,6 +75,7 @@ import type {
   CreateTerminalResponse,
   CreatedAssignment,
   CreatedId,
+  CreatedStore,
   DailyRevenue,
   DailyRollup,
   Device,
@@ -1294,8 +1296,10 @@ export const api = {
     }),
   listStores: (tenantId: string) =>
     requestJson<Store[]>("GET", `/admin/stores?${tenantQuery(tenantId)}`),
+  // The answer carries `new_store_values` when the cloud gave the store the owner's new-store values
+  // itself (ADR-0266 decision 1); without it, the caller applies them with `applySettingPresets`.
   createStore: (tenantId: string, name: string, brandId?: string) =>
-    requestJson<Store>("POST", "/admin/stores", {
+    requestJson<CreatedStore>("POST", "/admin/stores", {
       tenant_id: tenantId,
       name,
       ...(brandId === undefined ? {} : { brand_id: brandId }),
@@ -2296,13 +2300,7 @@ export const api = {
     requestJson<ModifierGroup[]>("GET", `/admin/catalog/modifier-groups?${tenantQuery(tenantId)}`),
   createModifierGroup: (
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-    },
+    fields: GroupWriteFields,
   ) =>
     requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", {
       tenant_id: tenantId,
@@ -2311,18 +2309,12 @@ export const api = {
       max_select: fields.maxSelect,
       member_item_ids: fields.memberItemIds,
       attached_item_ids: fields.attachedItemIds,
+      ...optionLinkBody(fields),
     }),
   updateModifierGroup: (
     modifierGroupId: string,
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-      status: EntityStatus;
-    },
+    fields: GroupWriteFields & { status: EntityStatus },
     etag: ETag,
   ) =>
     requestJsonIfMatch<ModifierGroup>(
@@ -2337,6 +2329,7 @@ export const api = {
         member_item_ids: fields.memberItemIds,
         attached_item_ids: fields.attachedItemIds,
         status: fields.status,
+        ...optionLinkBody(fields),
       },
     ),
 

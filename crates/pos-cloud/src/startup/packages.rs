@@ -47,3 +47,21 @@ pub(super) fn settings_store(
         pos_cloud::fleet::FleetReleases(store.fleet()),
     )
 }
+
+/// What a store created through the registry starts with (ADR-0266 decision 1), written and
+/// published through the same stores the settings routes use.
+pub(super) fn starting_settings(
+    store: &PostgresStore,
+    audit: &Arc<dyn AuditRecorder>,
+) -> Arc<dyn pos_cloud::starting_settings::StartingSettings> {
+    http::starting_settings(
+        &countries::registry(),
+        settings_store(store),
+        store.registry(),
+        store.store_groups(),
+        store.config_trees(),
+        store.admin(),
+        SystemClock,
+        Arc::clone(audit),
+    )
+}
