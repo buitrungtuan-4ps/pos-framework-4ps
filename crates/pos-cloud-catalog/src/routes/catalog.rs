@@ -56,6 +56,7 @@ mod item_files;
 mod items;
 mod layout_buttons;
 mod menus;
+mod modifier_group_fields;
 mod modifier_groups;
 mod placements;
 mod publish;

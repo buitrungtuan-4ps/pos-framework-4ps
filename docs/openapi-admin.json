@@ -6020,7 +6020,7 @@
         "summary": "A super-admin creates a modifier group; the id is minted here and returned once.",
         "operationId": "admin_create_modifier_group",
         "requestBody": {
-          "description": "`tenant_id`, then `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on)",
+          "description": "`tenant_id`, then `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on). Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
           "content": {
             "application/json": {
               "schema": {
@@ -6063,6 +6063,16 @@
           },
           "403": {
             "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6118,7 +6128,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, `status` (`active` or `archived`), and `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on), as they should now stand",
+          "description": "`tenant_id`, `status` (`active` or `archived`), and `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on), as they should now stand. Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
           "content": {
             "application/json": {
               "schema": {
@@ -6181,6 +6191,16 @@
           },
           "412": {
             "description": "The group changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31346,11 +31366,22 @@
           "name"
         ],
         "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupAssignment"
+            },
+            "description": "The item attachments with their overrides, replacing `attached_item_ids` when present."
+          },
           "attached_item_ids": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen only."
           },
           "max_select": {
             "type": "integer",
@@ -31370,6 +31401,31 @@
           },
           "name": {
             "type": "string"
+          },
+          "name_translations": {
+            "type": "object",
+            "description": "The group's name per locale.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupOption"
+            },
+            "description": "The options, replacing `member_item_ids` when present."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the group's choices add up (ADR-0291); absent keeps what the group had."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half)."
           },
           "tenant_id": {
             "type": "string"
@@ -41013,11 +41069,22 @@
           "status"
         ],
         "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupAssignment"
+            },
+            "description": "The item attachments with their overrides, replacing `attached_item_ids` when present."
+          },
           "attached_item_ids": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen only."
           },
           "max_select": {
             "type": "integer",
@@ -41037,6 +41104,31 @@
           },
           "name": {
             "type": "string"
+          },
+          "name_translations": {
+            "type": "object",
+            "description": "The group's name per locale.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupOption"
+            },
+            "description": "The options, replacing `member_item_ids` when present."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the group's choices add up (ADR-0291); absent keeps what the group had."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half)."
           },
           "status": {
             "type": "string"

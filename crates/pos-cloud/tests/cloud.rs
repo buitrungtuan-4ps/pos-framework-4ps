@@ -32,6 +32,8 @@ mod catalog_item_codes;
 mod catalog_items;
 #[path = "cloud/catalog_menus.rs"]
 mod catalog_menus;
+#[path = "cloud/catalog_option_groups.rs"]
+mod catalog_option_groups;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
 #[path = "cloud/catalog_taxonomy.rs"]
