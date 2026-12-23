@@ -6642,6 +6642,95 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/catalog/quote": {
+      "post": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "`POST /admin/catalog/quote` — prices one line as a store would, so the console shows a price\nwithout its own copy of the arithmetic (ADR-0292 decision 4).",
+        "description": "A read: it compiles the menu as a publish would ([`menu_nodes`]), puts it in the place of the\nstore's `menu` node, and prices the line with [`quote_line`], which calls `pos_core`'s\n`reprice_line`. It writes and publishes nothing. Prices are T2, so it stands behind the\npermission a menu's placements are read with.",
+        "operationId": "admin_quote_line",
+        "requestBody": {
+          "description": "The tenant, the store whose tax table applies, the menu to compile (with the menus it inherits from), the sales channel (dine-in when absent), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of the earlier choice it is chosen for",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The line priced by the store's own function on the menu as it is authored now and the store's published tax table: the item's own price, what the options add, the unit price, the line total, the tax class and rate, and each choice with its group and published price. Advisory: nothing is written, and the store's priced line is the record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineQuoteView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, the channel is not one, or the quantity is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The menu does not compile; the store has no tax table published (NOT_PUBLISHED); or the store would refuse the line: not on the menu for the channel (NOT_ON_MENU), not available (NOT_AVAILABLE), sold only as an option (NOT_SOLD_ALONE), no tax rate (TAX_RATE_NOT_CONFIGURED), an open-price item (OPEN_PRICE), or options that break a group's rule or nest too deep (INVALID_CHOICES)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
     "/admin/catalog/tax-classes": {
       "get": {
         "tags": [
@@ -35001,6 +35090,65 @@
           }
         }
       },
+      "LineQuoteView": {
+        "type": "object",
+        "description": "The quoted line's price, broken down: the item's own price, what the options add, the unit\nprice and the line total, the tax class and rate it is taxed at, and each choice as the line\nwould record it.",
+        "required": [
+          "menu_item_id",
+          "display_name",
+          "sales_channel",
+          "quantity",
+          "base_unit_price",
+          "options_unit_price",
+          "unit_price",
+          "line_total",
+          "tax_class_id",
+          "tax_rate",
+          "modifier_choices"
+        ],
+        "properties": {
+          "base_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's price for one on the channel: its typed or derived placement price."
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "Each choice with its group and its own published price on the item it was chosen for. A\ngroup that charges less than the sum (`MAX`, `AVERAGE_ROUND_UP`) is already in\n`options_unit_price`; these prices are not a second total."
+          },
+          "options_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the options add to one, by each group's pricing mode."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel"
+          },
+          "tax_class_id": {
+            "type": "string"
+          },
+          "tax_rate": {
+            "$ref": "#/components/schemas/Ratio"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
       "ListEntry": {
         "type": "object",
         "description": "One option of a list.",
@@ -35618,6 +35766,46 @@
           "risk": {
             "type": "string",
             "description": "Its risk token: `LOW`, `MEDIUM` or `HIGH`."
+          }
+        }
+      },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
           }
         }
       },
@@ -38200,6 +38388,72 @@
           }
         },
         "additionalProperties": false
+      },
+      "QuoteChoiceRequest": {
+        "type": "object",
+        "description": "One option chosen on the quoted line.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "type": "string",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
+          }
+        }
+      },
+      "QuoteLineRequest": {
+        "type": "object",
+        "description": "A `POST /admin/catalog/quote` body: the menu to compile, the store whose tax table applies, the\nchannel, and the line with its options as a tree, in the shape the edge's line routes take.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "menu_id",
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_id": {
+            "type": "string",
+            "description": "The menu to compile, with the menus it inherits from."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteChoiceRequest"
+            },
+            "description": "The options chosen, each under the line's item or an earlier choice (ADR-0291 decision 10)."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units, 1 to 999; 1 when absent."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel",
+            "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
+          },
+          "store_id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
       },
       "Ratio": {
         "type": "object",

@@ -477,7 +477,14 @@ export function applyFloor(response: FloorResponse): void {
         lateAfterSeconds: station.late_after_seconds ?? DEFAULT_LATE_AFTER_SECONDS,
       }));
     }),
-  );
+  );  // Each seated table's guest count, or that it was seated without one (in `seated_times`, absent
+  // from `guest_counts`): the live read lists only orders with lines, so a till that reloads or
+  // resyncs over a table seated with nothing ordered learns its count here, as one that heard the
+  // seat did (`./flows.ts`). An edge too old to send the counts leaves what the till knows.
+  if (response.seated_times !== undefined && response.guest_counts !== undefined) {
+    const counts = response.guest_counts;
+    recordAllGuests(Object.keys(response.seated_times).map((table) => [table, counts[table]] as const));
+  }
 }
 
 // ---- reading ----------------------------------------------------------------

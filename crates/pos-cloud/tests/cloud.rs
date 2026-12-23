@@ -41,6 +41,8 @@ mod catalog_option_groups;
 mod catalog_price_rules;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
+#[path = "cloud/catalog_quote.rs"]
+mod catalog_quote;
 #[path = "cloud/catalog_taxonomy.rs"]
 mod catalog_taxonomy;
 #[path = "cloud/cell_standing.rs"]
