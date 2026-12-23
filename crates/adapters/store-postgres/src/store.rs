@@ -324,6 +324,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0116_catalog_option_groups"),
     // A channel's prices derive from one base ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)).
     migration!("0117_catalog_menu_price_rules"),
+    // A placement's availability windows, dayparts ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md) decision 3).
+    migration!("0119_catalog_placement_availability"),
 ];
 
 /// How many pooled connections the cloud keeps to PostgreSQL.

@@ -3,6 +3,7 @@ import { useSearchParams } from "@solidjs/router";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { PageHeader } from "../components/ui";
+import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
@@ -14,7 +15,7 @@ import {
   kitchenTickets,
   lateAfterSeconds,
   loadLiveOrders,
-  modifierNames,
+  lineChoiceRows,
   noteLost,
   state,
   type KitchenTicket,
@@ -491,7 +492,7 @@ export function Kds() {
                         const line = () => state.lines[lineId];
                         const modifiers = () => {
                           const held = line();
-                          return held === undefined ? [] : modifierNames(held);
+                          return held === undefined ? [] : lineChoiceRows(held);
                         };
                         const lost = () => {
                           const held = line();
@@ -514,9 +515,7 @@ export function Kds() {
                                 a cook scanning the board still reads *what* before *how* — the
                                 same order the printed ticket uses. */}
                             <Show when={modifiers().length > 0}>
-                              <ul class="text-base text-ink-muted" data-outcome="ticket-modifiers">
-                                <For each={modifiers()}>{(modifier) => <li>+ {modifier}</li>}</For>
-                              </ul>
+                              <TicketChoices rows={modifiers()} />
                             </Show>
                             {/* The guest's note, last and the loudest thing under the dish, because
                                 it is the part of a ticket most often about somebody's health

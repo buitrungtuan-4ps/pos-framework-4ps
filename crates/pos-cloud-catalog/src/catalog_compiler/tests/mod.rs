@@ -78,6 +78,7 @@ fn placement(menu: u128, item: u128, prices: Vec<ChannelPrice>, available: bool)
         menu_section_id: None,
         prices,
         available,
+        availability: Vec::new(),
     }
 }
 
@@ -234,6 +235,65 @@ fn a_child_menu_overrides_a_parents_price_and_inherits_the_rest() {
         vnd(120_000),
         "an item the child does not touch is inherited from the parent"
     );
+}
+
+#[test]
+fn a_placements_windows_ride_on_every_channels_entry_and_a_child_menu_replaces_them() {
+    use pos_proto::campaign::PublishedSchedule;
+    let breakfast = PublishedSchedule {
+        days: 0b0111_1111,
+        start_minute: 6 * 60,
+        end_minute: 11 * 60,
+    };
+    let late = PublishedSchedule {
+        days: 0b0110_0000,
+        start_minute: 22 * 60,
+        end_minute: 2 * 60,
+    };
+    let items = [item(500, "Pho"), item(501, "Banh mi")];
+    let menus = [menu(10, None), menu(11, Some(10))];
+    let mut pho = placement(
+        10,
+        500,
+        vec![
+            price(SalesChannel::DineIn, 60_000),
+            price(SalesChannel::Delivery, 65_000),
+        ],
+        true,
+    );
+    pho.availability = vec![breakfast];
+    let mut banh_mi_parent = placement(10, 501, vec![price(SalesChannel::DineIn, 30_000)], true);
+    banh_mi_parent.availability = vec![breakfast];
+    // The child's placement replaces the parent's whole, windows included.
+    let mut banh_mi_child = placement(11, 501, vec![price(SalesChannel::DineIn, 30_000)], true);
+    banh_mi_child.availability = vec![late];
+    let placements = [pho, banh_mi_parent, banh_mi_child];
+
+    let book = compile_menu(&items, &menus, &placements, &[], &[], menu_id(11)).expect("compile");
+    for channel in [SalesChannel::DineIn, SalesChannel::Delivery] {
+        let entry = book.catalog_for(channel).get(item_id(500)).expect("priced");
+        assert_eq!(entry.availability, vec![breakfast], "{channel:?}");
+    }
+    let banh_mi = book
+        .catalog_for(SalesChannel::DineIn)
+        .get(item_id(501))
+        .expect("priced");
+    assert_eq!(banh_mi.availability, vec![late]);
+}
+
+#[test]
+fn a_placement_with_no_windows_compiles_byte_identical_to_before() {
+    let items = [item(500, "Pho")];
+    let menus = [menu(10, None)];
+    let placements = [placement(
+        10,
+        500,
+        vec![price(SalesChannel::DineIn, 60_000)],
+        true,
+    )];
+    let book = compile_menu(&items, &menus, &placements, &[], &[], menu_id(10)).expect("compile");
+    let text = serde_json::to_string(&book).expect("serialise");
+    assert!(!text.contains("availability"));
 }
 
 #[test]

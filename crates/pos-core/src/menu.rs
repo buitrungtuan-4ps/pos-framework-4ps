@@ -35,8 +35,8 @@ mod derived_price;
 mod option_price;
 mod selection;
 pub use choices::{
-    ChoiceError, MAX_CHOICE_UNITS, MAX_CHOICES, MAX_OPTION_DEPTH, PricedChoices, RequestedChoice,
-    expand_choices, flat_list_agrees, price_choices,
+    ChoiceError, MAX_CHOICE_UNITS, MAX_CHOICES, MAX_OPTION_DEPTH, OfferedOption, PricedChoices,
+    RequestedChoice, expand_choices, flat_list_agrees, offered_option, price_choices,
 };
 pub use derived_price::{PriceDerivation, derive_channel_price};
 pub use option_price::{OptionPricing, option_price};

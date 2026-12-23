@@ -1118,6 +1118,7 @@ async fn a_placement_create_refuses_a_pair_already_on_the_menu_and_a_reprice_nee
             unit_price: vnd(price),
         }],
         available: true,
+        availability: Vec::new(),
     };
     let first = match store
         .create_placement(&placement(150_000))
@@ -1214,4 +1215,28 @@ async fn a_placement_create_refuses_a_pair_already_on_the_menu_and_a_reprice_nee
             .expect("create after the remove"),
         CreateOutcome::Created(_)
     ));
+}
+
+#[test]
+fn availability_windows_name_a_weekday_minutes_within_a_day_and_a_span() {
+    use crate::catalog::availability_violations;
+    use pos_proto::campaign::PublishedSchedule;
+    let window = |days: u8, start_minute: u16, end_minute: u16| PublishedSchedule {
+        days,
+        start_minute,
+        end_minute,
+    };
+    assert!(availability_violations(&[]).is_empty());
+    assert!(
+        availability_violations(&[window(0b001_1111, 360, 660), window(0b110_0000, 1_320, 120)])
+            .is_empty()
+    );
+    assert_eq!(availability_violations(&[window(0, 360, 660)]).len(), 1);
+    assert_eq!(
+        availability_violations(&[window(0b1000_0000, 360, 660)]).len(),
+        1
+    );
+    assert_eq!(availability_violations(&[window(1, 360, 1_440)]).len(), 1);
+    assert_eq!(availability_violations(&[window(1, 600, 600)]).len(), 1);
+    assert_eq!(availability_violations(&[window(1, 0, 60); 15]).len(), 1);
 }

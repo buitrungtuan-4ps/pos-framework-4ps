@@ -216,6 +216,9 @@ pub struct CatalogPlacementRow {
     pub prices_json: String,
     /// Whether the item is for sale in this menu right now (the published-availability floor).
     pub available: bool,
+    /// The weekly windows the item is sold in, as the JSON text stored in the `jsonb` column
+    /// (ADR-0292 decision 3); `[]` for always.
+    pub availability_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -1581,15 +1584,16 @@ impl PostgresCatalog {
         menu_id: &str,
         menu_item_id: &str,
         menu_section_id: Option<&str>,
-        prices_json: &str,
+        (prices_json, availability_json): (&str, &str),
         available: bool,
     ) -> Result<Option<String>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let inserted = connection
             .query_opt(
                 "INSERT INTO catalog_placements \
-                 (tenant_id, menu_id, menu_item_id, menu_section_id, prices, available) \
-                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6) \
+                 (tenant_id, menu_id, menu_item_id, menu_section_id, prices, available, \
+                  availability) \
+                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6, $7::text::jsonb) \
                  ON CONFLICT (menu_id, menu_item_id) DO NOTHING \
                  RETURNING xmin::text",
                 &[
@@ -1599,6 +1603,7 @@ impl PostgresCatalog {
                     &menu_section_id,
                     &prices_json,
                     &available,
+                    &availability_json,
                 ],
             )
             .await
@@ -1606,7 +1611,7 @@ impl PostgresCatalog {
         Ok(inserted.map(|row| row.get(0)))
     }
 
-    /// Replaces a placement's section, prices and availability, only at `expected`.
+    /// Replaces a placement's section, prices, availability and windows, only at `expected`.
     ///
     /// # Errors
     ///
@@ -1617,7 +1622,7 @@ impl PostgresCatalog {
         menu_id: &str,
         menu_item_id: &str,
         menu_section_id: Option<&str>,
-        prices_json: &str,
+        (prices_json, availability_json): (&str, &str),
         available: bool,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
@@ -1626,7 +1631,7 @@ impl PostgresCatalog {
             .query_opt(
                 "UPDATE catalog_placements SET \
                   menu_section_id = $4, prices = $5::text::jsonb, available = $6, \
-                  updated_at = now() \
+                  availability = $8::text::jsonb, updated_at = now() \
                  WHERE tenant_id = $1 AND menu_id = $2 AND menu_item_id = $3 \
                  AND xmin::text = $7 RETURNING xmin::text",
                 &[
@@ -1637,6 +1642,7 @@ impl PostgresCatalog {
                     &prices_json,
                     &available,
                     &expected,
+                    &availability_json,
                 ],
             )
             .await
@@ -1673,7 +1679,7 @@ impl PostgresCatalog {
         let rows = connection
             .query(
                 "SELECT tenant_id, menu_id, menu_item_id, menu_section_id, prices::text, \
-                 available, xmin::text \
+                 available, xmin::text, availability::text \
                  FROM catalog_placements WHERE tenant_id = $1 AND menu_id = $2 \
                  ORDER BY created_at DESC",
                 &[&tenant_id, &menu_id],
@@ -1690,6 +1696,7 @@ impl PostgresCatalog {
                 prices_json: row.get(4),
                 available: row.get(5),
                 version: row.get(6),
+                availability_json: row.get(7),
             })
             .collect())
     }

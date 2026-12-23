@@ -31,10 +31,13 @@ use pos_proto::SalesChannel;
 use pos_proto::ids::{
     AreaId, CourseId, DeviceId, EmployeeId, MenuItemId, ModifierGroupId, StationId, TableId,
 };
-use pos_proto::menu::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
+use pos_proto::menu::{
+    GroupPricingMode, MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup, MenuOption,
+};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
+use pos_proto::wire_enum::Open;
 
 use crate::app::EdgeSession;
 
@@ -397,8 +400,11 @@ pub fn staffed() -> bool {
 /// 89,000₫.
 fn demo_menu(takeaway_apart: bool) -> MenuBook {
     let book = MenuBook::new()
-        .with(SalesChannel::DineIn, with_weighed(demo_catalog(89_000)))
-        .with_fallback(with_weighed(demo_catalog(89_000)));
+        .with(
+            SalesChannel::DineIn,
+            with_options(with_weighed(demo_catalog(89_000))),
+        )
+        .with_fallback(with_options(with_weighed(demo_catalog(89_000))));
     if takeaway_apart {
         book.with(SalesChannel::Takeaway, demo_catalog(79_000))
     } else {
@@ -430,6 +436,96 @@ fn with_weighed(catalog: MenuCatalog) -> MenuCatalog {
             EdgeSession::standard_tax_class(),
         )
     })
+}
+
+/// Whether this demo store's menu uses option groups with their rules on the link —
+/// `POS_DEMO_PROFILE=options`
+/// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)),
+/// so the browser gate can drive a preselected choice, a quantity, a nested sheet, halves and a
+/// kitchen note. Every other profile's groups are the plain ones of [`demo_catalog`].
+fn options() -> bool {
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("options"))
+}
+
+/// `catalog`, with a half-and-half pizza on the `options` profile: two halves charged at the dearer
+/// (`MAX`, split), extra cheese up to three times, a lemonade at its own price whose ice is asked
+/// under it (nested, "Normal ice" preselected), and a free kitchen note.
+fn with_options(catalog: MenuCatalog) -> MenuCatalog {
+    if !options() {
+        return catalog;
+    }
+    let tax_class = EdgeSession::standard_tax_class();
+    let id = |n: u128| MenuItemId::new(Ulid::from_u128(n));
+    let group_id = |n: u128| ModifierGroupId::new(Ulid::from_u128(n));
+    let vnd = |amount: i64| Money::new(CurrencyCode::VND, amount);
+    let entry = |n: u128, name: &str, price: i64, standalone: bool| MenuEntry {
+        standalone,
+        ..MenuEntry::new(id(n), DisplayName::new(name), vnd(price), tax_class)
+    };
+    let option = |n: u128, price: i64, preselected: bool, max_quantity: u16| MenuOption {
+        menu_item_id: id(n),
+        price: vnd(price),
+        preselected,
+        max_quantity,
+    };
+    let linked = |n: u128, name: &str, rule: (u16, u16), options: Vec<MenuOption>| {
+        let mut group = MenuModifierGroup::new(
+            group_id(n),
+            DisplayName::new(name),
+            rule,
+            options.iter().map(|option| option.menu_item_id).collect(),
+        );
+        group.options = options;
+        group
+    };
+    let mut halves = linked(
+        703,
+        "Halves",
+        (2, 2),
+        vec![
+            option(230, 149_000, false, 1),
+            option(231, 169_000, false, 1),
+        ],
+    );
+    halves.pricing_mode = Open::from_known(GroupPricingMode::Max);
+    halves.split = true;
+    let mut notes = linked(707, "Notes", (0, 2), vec![option(220, 0, false, 1)]);
+    notes.kitchen_only = true;
+    catalog
+        .with(
+            entry(107, "Half & half pizza", 0, true).with_modifier_groups(vec![
+                group_id(703),
+                group_id(706),
+                group_id(705),
+                group_id(707),
+            ]),
+        )
+        .with(entry(230, "Margherita", 149_000, false))
+        .with(entry(231, "Pepperoni", 169_000, false))
+        .with(entry(220, "No onion", 0, false))
+        .with(entry(108, "Lemonade", 35_000, true).with_modifier_groups(vec![group_id(704)]))
+        .with(entry(240, "Normal ice", 0, false))
+        .with(entry(241, "No ice", 0, false))
+        .with_modifier_group(halves)
+        .with_modifier_group(linked(
+            706,
+            "Cheese",
+            (0, 3),
+            vec![option(210, 25_000, false, 3)],
+        ))
+        .with_modifier_group(linked(
+            705,
+            "Drink",
+            (0, 1),
+            vec![option(108, 20_000, false, 1)],
+        ))
+        .with_modifier_group(linked(
+            704,
+            "Ice",
+            (1, 1),
+            vec![option(240, 0, true, 1), option(241, 0, false, 1)],
+        ))
+        .with_modifier_group(notes)
 }
 
 /// The demo store's catalogue, with the garden salad at `salad` đồng.
