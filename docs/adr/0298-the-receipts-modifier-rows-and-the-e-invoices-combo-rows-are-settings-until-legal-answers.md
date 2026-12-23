@@ -1,4 +1,4 @@
-# ADR-0297 — A receipt's modifier rows and an e-invoice's combo rows are settings until legal answers
+# ADR-0298 — A receipt's modifier rows and an e-invoice's combo rows are settings until legal answers
 
 **Status** Accepted 2026-12-23 under the owner's decision ("configurable whichever way legal
 rules") · **Owner** @maintainers-architecture · **Date** 2026-12-23 · Amends
@@ -49,6 +49,10 @@ does, and where they match it is the default.
      reaches and at the written scope itself. The edge's receipt renderer prints the modifier rows,
      whatever the template says, while its country requires them and the store's value is not
      `OPTIONAL`; so setting `REQUIRED` again takes effect at once, without editing templates.
+   - **One rule, one list.** The setting does not add a second check. It edits the country's
+     required-sections list for a store: under `OPTIONAL`, `MODIFIERS` is taken out of that store's
+     list. Every check that reads the list reads the edited one: the template write above, the
+     renderer, and any later check on guest paper such as the print bindings of ADR-0297.
 2. **`einvoice.combo_rows`** on the `einvoice` node, enum `EINVOICE_COMBO_ROWS_*`:
    `UNSPECIFIED` (read as the default), `ONE_ROW_WHEN_RATES_MATCH` (the default) and
    `ROW_PER_COMPONENT`.
