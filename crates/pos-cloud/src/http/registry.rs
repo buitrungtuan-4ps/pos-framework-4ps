@@ -17,7 +17,7 @@ use pos_cloud_api::response::api_error;
 use pos_cloud_config::route::registry_error_response;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
-use role_presets::admin_add_role_presets;
+use role_presets::{admin_add_role_presets, admin_list_standard_roles};
 use serde::Deserialize;
 use stores::{admin_create_store, admin_list_stores, admin_update_store};
 use tenants::{admin_create_tenant, admin_list_tenants, admin_update_tenant};
@@ -41,7 +41,7 @@ pub(crate) use brands::{
 pub(crate) use devices::{
     __path_admin_create_device, __path_admin_list_devices, __path_admin_update_device,
 };
-pub(crate) use role_presets::__path_admin_add_role_presets;
+pub(crate) use role_presets::{__path_admin_add_role_presets, __path_admin_list_standard_roles};
 pub(crate) use stores::{
     __path_admin_create_store, __path_admin_list_stores, __path_admin_update_store,
 };
@@ -124,6 +124,11 @@ where
         .route(
             "/admin/role-presets",
             axum::routing::post(admin_add_role_presets::<Rg, A, C>),
+        )
+        // The standard role set, read-only (ADR-0294 decision 1).
+        .route(
+            "/admin/standard-roles",
+            get(admin_list_standard_roles::<Rg, A, C>),
         )
         .route(
             "/admin/stores/{store_id}/devices/{device_id}",
