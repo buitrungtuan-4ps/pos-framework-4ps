@@ -560,6 +560,51 @@ test("a picker whose options arrive late does not swallow the next click", async
   await context.close();
 });
 
+// A placement's sale windows (ADR-0292 decision 3) are saved from its editor and cleared again.
+//
+// The seeded placement takes a weekday breakfast window, and POS Cloud must hold exactly the mask
+// and minutes the editor showed. The window is then removed and the save sends `[]`, which clears
+// it, so the seeded menu is left as it was: a placement with a window is refused by the publish
+// gate for a store on an older release, and the flows after this one publish that menu.
+test("a placement's sale windows are saved and cleared from its editor", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Change an item's price"));
+  const stored = async () => {
+    const rows = await cloud.call(
+      "GET",
+      `/admin/catalog/menus/${fixtures.menu.menu_id}/placements?tenant_id=${fixtures.tenant.tenant_id}`,
+    );
+    return rows.find((row) => row.menu_item_id === fixtures.item.menu_item_id)?.availability ?? [];
+  };
+  const { context, page } = await openConsole(browser);
+  // The catalog's Menus tab as the price flow reaches it, then the seeded menu and its placement by
+  // name: the flow takes the first menu, and other tests add menus of their own.
+  await walk(page, declared, 2);
+  await page.locator("tr", { hasText: fixtures.menu.name }).locator('[data-step="openMenuDetail"]').click();
+  const row = page.locator("tr", { hasText: fixtures.item.name });
+  await row.locator('[data-step="openEditPlacement"]').click();
+  let editor = page.locator('[role="dialog"]').first();
+  await editor.locator('[data-sale-windows="add"]').click();
+  const window = editor.locator('[data-sale-window="0"]');
+  const days = window.locator('input[type="checkbox"]');
+  await days.nth(5).uncheck();
+  await days.nth(6).uncheck();
+  await window.locator('input[type="time"]').nth(0).fill("06:00");
+  await window.locator('input[type="time"]').nth(1).fill("10:30");
+  await editor.locator('[data-step="savePlacement"]').click();
+  await expect(row, "the table says when the item is sold").toContainText("06:00–10:30");
+  expect(await stored(), "POS Cloud holds Monday to Friday, 06:00 to 10:30").toEqual([
+    { days: 0b001_1111, start_minute: 360, end_minute: 630 },
+  ]);
+
+  await row.locator('[data-step="openEditPlacement"]').click();
+  editor = page.locator('[role="dialog"]').first();
+  await editor.locator('[data-sale-windows="remove"]').click();
+  await editor.locator('[data-step="savePlacement"]').click();
+  await expect(row, "with no window the item is sold whenever the menu is").not.toContainText("06:00");
+  expect(await stored(), "the save sent an empty list, which clears the stored window").toEqual([]);
+  await context.close();
+});
+
 // A price in a two-decimal currency is typed as the price, not as its minor units.
 //
 // [ADR-0135](../../docs/adr/0135-the-console-reads-money-the-way-the-till-does.md): `MoneyField`

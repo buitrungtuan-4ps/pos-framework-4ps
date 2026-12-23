@@ -81,7 +81,8 @@ describe("the placement editor", () => {
     const { onClose, onSaved } = mount(PLACEMENT);
     fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(updatePlacement).toHaveBeenCalledWith(TENANT, MENU, ITEM, "3", PLACEMENT.prices, true, null);
+    // The editor shows the placement's windows (none here), so the save sends them back as they are.
+    expect(updatePlacement).toHaveBeenCalledWith(TENANT, MENU, ITEM, "3", PLACEMENT.prices, true, null, []);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

@@ -1,5 +1,5 @@
 // The placement editor drawer of the Menus sub-screen: one item on one menu, its section, its price
-// per channel, and whether it is for sale.
+// per channel, whether it is for sale, and the weekly windows it is sold in (ADR-0292 decision 3).
 // Its own component so each open starts from the placement it was opened on, and so the screen
 // that lists placements does not also carry every field of the form.
 
@@ -12,7 +12,9 @@ import { CheckboxField, ComboboxField, MoneyField, SelectField, Button } from ".
 import { Drawer } from "../../components/kit";
 import { toast } from "../../components/Toast";
 import { SALES_CHANNELS, channelLabel, isKnownChannel } from "../../lib/channels";
+import { saleWindowDrafts, saleWindowsFrom } from "../../lib/sale-windows";
 import { emptyPriceSheet, errorMessage, isStale } from "./shared";
+import { SaleWindows } from "./SaleWindows";
 
 /** What the drawer is open on: a placement to edit, or `null` to add one. */
 export interface PlacementTarget {
@@ -99,22 +101,24 @@ export function PlacementEditor(props: {
   const [section, setSection] = createSignal(opened?.menu_section_id ?? "");
   const [available, setAvailable] = createSignal(opened?.available ?? true);
   const [priceSheet, setPriceSheet] = createSignal(read.sheet);
+  const [windows, setWindows] = createSignal(saleWindowDrafts(opened?.availability));
 
   const savePlacement = async () => {
-    if (!item()) {
-      toast.error(t("catalog.itemRequired"));
+    const sold = item() ? saleWindowsFrom(windows()) : { error: t("catalog.itemRequired") };
+    if ("error" in sold) {
+      toast.error(sold.error);
       return;
     }
     const prices = pricesFromSheet(priceSheet(), currency().trim() || "VND");
     props.setBusy(true);
     try {
       if (opened) {
-        await api.updatePlacement(props.tenantId, props.menuId, item(), opened.etag, prices, available(), section() || null);
+        await api.updatePlacement(props.tenantId, props.menuId, item(), opened.etag, prices, available(), section() || null, sold.windows);
       } else {
         // A placement's identity is the `(menu, item)` pair chosen here, so adding an item already
         // on the menu is refused rather than repricing it — and since the per-channel prices are the
         // price-change journal (ADR-0069), that overwrite left no `before` behind (ADR-0095).
-        await api.createPlacement(props.tenantId, props.menuId, item(), prices, available(), section() || null);
+        await api.createPlacement(props.tenantId, props.menuId, item(), prices, available(), section() || null, sold.windows);
       }
       toast.ok(t("catalog.placementSaved"));
       props.onClose();
@@ -180,6 +184,7 @@ export function PlacementEditor(props: {
         />
         <PriceSheetFields currency={currency()} sheet={priceSheet()} onChange={setPriceSheet} />
         <CheckboxField label={t("catalog.availableLabel")} checked={available()} onChange={setAvailable} />
+        <SaleWindows windows={windows()} onChange={setWindows} />
       </div>
     </Drawer>
   );
