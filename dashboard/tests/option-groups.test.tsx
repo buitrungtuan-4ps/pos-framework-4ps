@@ -260,6 +260,41 @@ describe("the option-group editor", () => {
     expect(draft().options[0]).toMatchObject({ mode: "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT", bps: 1_500 });
   });
 
+  it("redraws an option's figures when a new quote arrives", () => {
+    const [preview, setPreview] = createSignal<unknown>(PREVIEW);
+    const draft = {
+      ...newGroupDraft(),
+      name: "Size",
+      options: [newOption("L")],
+      assignments: [{ menuItemId: "P", minSelect: null, maxSelect: null, sort: 0, overrides: [] }],
+    };
+    render(() => (
+      <OptionGroupEditor
+        draft={draft}
+        onChange={() => {}}
+        items={[
+          { menuItemId: "L", name: "Large", keywords: [] },
+          { menuItemId: "P", name: "Margherita", keywords: [] },
+        ]}
+        preview={preview() as never}
+        currency="VND"
+      />
+    ));
+    const shown = () => document.querySelector('[data-option-row="L"] [data-preview="option-price"]')?.textContent;
+    expect(shown()).toMatch(/189,000/);
+    setPreview({
+      sales_channel: "SALES_CHANNEL_DINE_IN",
+      items: [
+        {
+          menu_item_id: "P",
+          line: { unit_price: vnd(149_000) },
+          options: [{ menu_item_id: "L", price: vnd(0), line: { unit_price: vnd(149_000) } }],
+        },
+      ],
+    });
+    expect(shown()).toMatch(/\+ 0.* · 149,000/);
+  });
+
   it("shows nothing for an option before POS Cloud has priced the draft", () => {
     mount({ ...newGroupDraft(), name: "Size", options: [newOption("L")] });
     expect(document.querySelector('[data-option-row="L"] [data-preview="option-price"]')?.textContent).toBe("");

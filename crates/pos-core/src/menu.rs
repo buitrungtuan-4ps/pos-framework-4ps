@@ -25,18 +25,23 @@
 
 use pos_proto::locale::TaxRateTable;
 use pos_proto::menu::MenuCatalog;
-use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{MenuEntry, ModifierChoice};
 use pos_proto::money::{Money, MoneyError, Ratio, Rounding};
 use pos_proto::weighing::WeightSource;
 use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, WireEnum};
 
 mod choices;
+mod combo;
 mod derived_price;
 mod option_price;
 mod selection;
 pub use choices::{
     ChoiceError, MAX_CHOICE_UNITS, MAX_CHOICES, MAX_OPTION_DEPTH, OfferedOption, PricedChoices,
     RequestedChoice, expand_choices, flat_list_agrees, offered_option, price_choices,
+};
+pub use combo::{
+    ComboComponent, ComboError, ComboTaxPart, ComponentVoid, MAX_COMBO_COMPONENTS,
+    allocate_by_weight, combo_shares, combo_tax_parts, component_void, split_by_shares,
 };
 pub use derived_price::{PriceDerivation, derive_channel_price};
 pub use option_price::{OptionPricing, option_price};
@@ -193,6 +198,24 @@ impl From<MoneyError> for RepriceError {
     fn from(error: MoneyError) -> Self {
         Self::Money(error)
     }
+}
+
+/// Whether `entry` is on sale at `at`, the store's local weekday and minute
+/// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+/// decision 3): an entry with no windows always is; otherwise `at` falls in one of them. A window's
+/// span is half-open and wraps past midnight when it ends earlier than it starts, as a campaign's
+/// does ([`crate::campaign::Schedule`]).
+#[must_use]
+pub fn sold_at(entry: &MenuEntry, at: crate::campaign::LocalTime) -> bool {
+    entry.availability.is_empty()
+        || entry.availability.iter().any(|window| {
+            crate::campaign::Schedule {
+                days: crate::campaign::WeekdaySet::from_bits(window.days),
+                start_minute: window.start_minute,
+                end_minute: window.end_minute,
+            }
+            .is_active_at(at)
+        })
 }
 
 /// Prices one requested line from the store's catalog and its channel-keyed rate table.
@@ -882,5 +905,56 @@ mod tests {
             ),
             Err(RepriceError::NotSoldAlone(item(701)))
         );
+    }
+
+    #[test]
+    fn an_item_is_on_sale_inside_one_of_its_windows_and_always_without_any() {
+        use crate::campaign::{LocalTime, Weekday};
+        use pos_proto::campaign::PublishedSchedule;
+        let at = |weekday, hour: u16, minute: u16| LocalTime {
+            weekday,
+            minute_of_day: hour * 60 + minute,
+        };
+        let mut pho = MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(500)),
+            DisplayName::new("Pho"),
+            Money::new(CurrencyCode::VND, 60_000),
+            TaxClassId::new(Ulid::from_u128(1)),
+        );
+        assert!(
+            super::sold_at(&pho, at(Weekday::Sunday, 3, 0)),
+            "no windows is always"
+        );
+        // Breakfast on weekdays, and late night on Friday and Saturday into the small hours.
+        pho.availability = vec![
+            PublishedSchedule {
+                days: 0b001_1111,
+                start_minute: 6 * 60,
+                end_minute: 11 * 60,
+            },
+            PublishedSchedule {
+                days: 0b011_0000,
+                start_minute: 22 * 60,
+                end_minute: 2 * 60,
+            },
+        ];
+        assert!(
+            super::sold_at(&pho, at(Weekday::Monday, 6, 0)),
+            "the start is in"
+        );
+        assert!(
+            !super::sold_at(&pho, at(Weekday::Monday, 11, 0)),
+            "the end is out"
+        );
+        assert!(
+            !super::sold_at(&pho, at(Weekday::Saturday, 7, 0)),
+            "breakfast is weekdays only"
+        );
+        assert!(super::sold_at(&pho, at(Weekday::Friday, 23, 30)));
+        assert!(
+            super::sold_at(&pho, at(Weekday::Saturday, 1, 30)),
+            "the window wraps midnight"
+        );
+        assert!(!super::sold_at(&pho, at(Weekday::Wednesday, 23, 30)));
     }
 }

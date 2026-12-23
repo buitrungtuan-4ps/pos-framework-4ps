@@ -232,6 +232,37 @@ pub fn local_time(instant: Timestamp, zone: &StoreTimeZone) -> Result<LocalTime,
     })
 }
 
+/// The weekday and minute of the day an instant reads in the store's timezone: what a weekly window
+/// asks of the clock (a campaign's schedule, a menu item's sale windows, ADR-0292 decision 3).
+///
+/// # Errors
+///
+/// [`ClockError::OutOfRange`] if the instant is outside the representable range — unreachable for a
+/// valid [`Timestamp`], surfaced rather than panicked on.
+pub fn schedule_time(
+    instant: Timestamp,
+    zone: &StoreTimeZone,
+) -> Result<crate::campaign::LocalTime, ClockError> {
+    use crate::campaign::Weekday;
+    let jiff_instant = jiff::Timestamp::from_millisecond(instant.as_milliseconds_since_epoch())
+        .map_err(|_| ClockError::OutOfRange)?;
+    let civil = jiff_instant.to_zoned(zone.0.clone()).datetime();
+    let weekday = match civil.weekday() {
+        jiff::civil::Weekday::Monday => Weekday::Monday,
+        jiff::civil::Weekday::Tuesday => Weekday::Tuesday,
+        jiff::civil::Weekday::Wednesday => Weekday::Wednesday,
+        jiff::civil::Weekday::Thursday => Weekday::Thursday,
+        jiff::civil::Weekday::Friday => Weekday::Friday,
+        jiff::civil::Weekday::Saturday => Weekday::Saturday,
+        jiff::civil::Weekday::Sunday => Weekday::Sunday,
+    };
+    let minute = |value: i8| u16::try_from(value).map_err(|_| ClockError::OutOfRange);
+    Ok(crate::campaign::LocalTime {
+        weekday,
+        minute_of_day: minute(civil.hour())? * 60 + minute(civil.minute())?,
+    })
+}
+
 /// Resolves a local civil time (as its parts) to the instant it names in the store's timezone.
 ///
 /// For daypart windows and shift boundaries — the ambiguous direction. Applies
@@ -394,5 +425,34 @@ mod tests {
         let zone = StoreTimeZone::from_iana_name("America/New_York").expect("zone");
         let instant = resolve_local_time(2026, 11, 1, 1, 30, &zone).expect("resolves earlier");
         assert_eq!(instant.to_string(), "2026-11-01T05:30:00Z");
+    }
+
+    #[test]
+    fn a_schedule_reads_the_weekday_and_minute_on_the_stores_wall() {
+        use crate::campaign::Weekday;
+        let saigon = StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").expect("zone");
+        let tokyo = StoreTimeZone::from_iana_name("Asia/Tokyo").expect("zone");
+        // Monday 21 December 2026, 07:30 in Saigon, is 09:30 the same Monday in Tokyo.
+        let instant = resolve_local_time(2026, 12, 21, 7, 30, &saigon).expect("instant");
+        let here = super::schedule_time(instant, &saigon).expect("time");
+        assert_eq!(
+            (here.weekday, here.minute_of_day),
+            (Weekday::Monday, 7 * 60 + 30)
+        );
+        let there = super::schedule_time(instant, &tokyo).expect("time");
+        assert_eq!(
+            (there.weekday, there.minute_of_day),
+            (Weekday::Monday, 9 * 60 + 30)
+        );
+        // 23:30 on Sunday in Saigon is already Monday in Tokyo.
+        let late = resolve_local_time(2026, 12, 20, 23, 30, &saigon).expect("instant");
+        assert_eq!(
+            super::schedule_time(late, &saigon).expect("time").weekday,
+            Weekday::Sunday
+        );
+        assert_eq!(
+            super::schedule_time(late, &tokyo).expect("time").weekday,
+            Weekday::Monday
+        );
     }
 }
