@@ -99,7 +99,10 @@ describe("the authoring lifecycle", () => {
     expect(saved).toBe(false);
     expect(crud.mode()).toBe("editing");
     expect(crud.subject()).toEqual(LTT);
-    expect(crud.error()).toBe("Somebody else saved this first.");
+    // The console's sentence for a stale save, with the server's own text on the line under it.
+    expect(crud.error()).toBe(
+      "Someone else changed this first. Reload to see their change.\nSomebody else saved this first.",
+    );
     expect(crud.saving()).toBe(false);
   });
 

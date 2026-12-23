@@ -8402,6 +8402,13 @@
           "modifier_assignments"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows it is sold in, in the store's local time\n([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)\ndecision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may\nwrap past midnight. Absent means always. Outside every window `available` is `false` and the\nedge refuses a line for it as `ITEM_NOT_SELLABLE`."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item can be sold right now. An item present but 86'd is shown and refused, not\nhidden, so staff can see why it cannot be ordered."
@@ -9909,6 +9916,35 @@
           }
         ],
         "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] and a [`PropertyKind::Field`] are\nall text."
+      },
+      "PublishedSchedule": {
+        "type": "object",
+        "description": "A weekly schedule window. Wire mirror of `pos_core::campaign::Schedule`; the window is half-open\nand may wrap past midnight (`start_minute > end_minute`).",
+        "required": [
+          "days",
+          "start_minute",
+          "end_minute"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The weekday bitmask, `Monday` = bit 0 — the same 7-bit mask\n`pos_core::campaign::WeekdaySet` uses (bits above Sunday are ignored).",
+            "minimum": 0
+          },
+          "end_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first excluded minute of the day, 0–1439.",
+            "minimum": 0
+          },
+          "start_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first included minute of the day, 0–1439.",
+            "minimum": 0
+          }
+        }
       },
       "Quantity": {
         "type": "object",

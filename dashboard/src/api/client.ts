@@ -49,7 +49,7 @@ import type {
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
-import { type GroupWriteFields, optionLinkBody } from "../lib/option-groups";
+import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -166,17 +166,26 @@ export class ApiError extends Error {
   /** Field-level detail, when the server named the offending fields. Empty otherwise. */
   readonly details: readonly ApiErrorDetail[];
 
+  /**
+   * Whether `message` is already the console's own sentence, in the operator's language — a refusal
+   * a screen reworded (a stale save, a fee the store cannot apply) — rather than the cloud's English.
+   * `apiMessage` shows such a message as it is instead of wording it again.
+   */
+  readonly worded: boolean;
+
   constructor(
     status: number,
     message: string,
     canonical: string | null = null,
     details: readonly ApiErrorDetail[] = [],
+    worded = false,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.canonical = canonical;
     this.details = details;
+    this.worded = worded;
   }
 
   /** No session, or it expired — the shell sends the operator back to the login screen. */
@@ -2302,15 +2311,7 @@ export const api = {
     tenantId: string,
     fields: GroupWriteFields,
   ) =>
-    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", {
-      tenant_id: tenantId,
-      name: fields.name,
-      min_select: fields.minSelect,
-      max_select: fields.maxSelect,
-      member_item_ids: fields.memberItemIds,
-      attached_item_ids: fields.attachedItemIds,
-      ...optionLinkBody(fields),
-    }),
+    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", modifierGroupBody(tenantId, fields)),
   updateModifierGroup: (
     modifierGroupId: string,
     tenantId: string,
@@ -2321,16 +2322,7 @@ export const api = {
       "PATCH",
       `/admin/catalog/modifier-groups/${encodeURIComponent(modifierGroupId)}`,
       etag,
-      {
-        tenant_id: tenantId,
-        name: fields.name,
-        min_select: fields.minSelect,
-        max_select: fields.maxSelect,
-        member_item_ids: fields.memberItemIds,
-        attached_item_ids: fields.attachedItemIds,
-        status: fields.status,
-        ...optionLinkBody(fields),
-      },
+      { ...modifierGroupBody(tenantId, fields), status: fields.status },
     ),
 
   // --- presentation tier (ADR-0066): display taxonomy + per-channel layout buttons ---
