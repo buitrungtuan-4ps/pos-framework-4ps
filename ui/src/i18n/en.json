@@ -891,5 +891,14 @@
   "order.choose_less": "One less {name}",
   "order.choose_for": "For {name}",
   "order.choose_add_price": "Add to order · {price}",
-  "order.choice_kitchen_only": "(kitchen)"
+  "order.choice_kitchen_only": "(kitchen)",
+  "weekday.mon": "Mon",
+  "weekday.tue": "Tue",
+  "weekday.wed": "Wed",
+  "weekday.thu": "Thu",
+  "weekday.fri": "Fri",
+  "weekday.sat": "Sat",
+  "weekday.sun": "Sun",
+  "sale_windows.every_day": "Every day",
+  "sale_windows.window": "{days} {start}–{end}"
 }
