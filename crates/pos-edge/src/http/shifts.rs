@@ -443,6 +443,7 @@ where
     get,
     path = "/api/shifts",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the shift list the drawer screens read; moves under reports.takings.view (ADR-0294 decision 3)"))),
     responses(
         (status = 200, body = DrawersResponse, description = "Every drawer the store keeps, each with its till, default float and \
                                       open shift; the drawer model the edge runs and any the store has \
@@ -583,6 +584,7 @@ where
     get,
     path = "/api/shifts/current",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the open shift a till takes cash on; its totals move under reports.takings.view (ADR-0294 decision 3)"))),
     responses(
         (status = 200, body = Option<ShiftResponse>, description = "The shift trading now on this device's drawer, or `null` when none is \
                                       open. Blind: no expectation or variance, unless the store turned the \

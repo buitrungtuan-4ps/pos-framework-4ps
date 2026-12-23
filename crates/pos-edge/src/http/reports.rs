@@ -30,7 +30,7 @@ use pos_proto::BusinessDate;
 use pos_proto::money::Money;
 
 use crate::app::Edge;
-use crate::http::{ERROR_REASON_HEADER, error_response};
+use crate::http::{error_response, permission_refusal};
 
 /// What the store has taken today, as the Today screen's tile shows it.
 #[derive(Debug, Serialize)]
@@ -75,12 +75,11 @@ where
         .staff
         .grants(actor.employee_id, Permission::ViewTakings)
     {
-        return (
+        return permission_refusal(
             StatusCode::FORBIDDEN,
-            [(ERROR_REASON_HEADER, "PERMISSION_DENIED")],
-            "seeing today's takings needs reports.takings.view",
-        )
-            .into_response();
+            "seeing today's takings needs reports.takings.view".to_owned(),
+            Permission::ViewTakings.meta().id,
+        );
     }
     match edge.takings_today() {
         Ok(takings) => Json(TakingsResponse {

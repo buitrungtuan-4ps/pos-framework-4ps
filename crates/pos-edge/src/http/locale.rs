@@ -80,6 +80,7 @@ pub(crate) struct LocaleResponse {
     get,
     path = "/api/locale",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published locale and currency"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),

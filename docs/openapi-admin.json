@@ -19272,7 +19272,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/media": {
@@ -21581,7 +21582,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       },
       "post": {
         "tags": [
@@ -21626,7 +21628,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/role-presets": {
@@ -22129,7 +22132,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions": {
@@ -22178,7 +22182,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/revoke-others": {
@@ -22217,7 +22222,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/{id}": {
@@ -22287,7 +22293,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/settings": {
@@ -28213,7 +28220,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/translations": {
@@ -29068,7 +29076,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     }
   },
