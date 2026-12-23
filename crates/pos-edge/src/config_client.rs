@@ -2431,15 +2431,16 @@ mod tests {
                 .with_modifier_groups(vec![group_id]),
             )
             .with_modifier_group(MenuModifierGroup {
-                modifier_group_id: group_id,
-                display_name: DisplayName::new("Size"),
                 display_name_translations: std::collections::BTreeMap::from([(
                     "vi".to_owned(),
                     DisplayName::new("Cỡ"),
                 )]),
-                min_select: 1,
-                max_select: 1,
-                member_menu_item_ids: vec![MenuItemId::new(Ulid::from_u128(801))],
+                ..MenuModifierGroup::new(
+                    group_id,
+                    DisplayName::new("Size"),
+                    (1, 1),
+                    vec![MenuItemId::new(Ulid::from_u128(801))],
+                )
             });
         let book = MenuBook::new().with(base.sales_channel, catalog);
         let document = serde_json::json!({

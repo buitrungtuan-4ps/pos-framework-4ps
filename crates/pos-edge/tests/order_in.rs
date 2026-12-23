@@ -655,7 +655,6 @@ mod vendor {
 /// marketplace or a partner could send the same line — or name any priced item as a modifier — and
 /// it was made and charged, because only those paths ran the group check.
 mod modifier_groups {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use pos_edge::{
@@ -715,14 +714,12 @@ mod modifier_groups {
                 vnd(20_000),
                 class,
             ))
-            .with_modifier_group(MenuModifierGroup {
-                modifier_group_id: size,
-                display_name: DisplayName::new("Size"),
-                display_name_translations: BTreeMap::new(),
-                min_select: 1,
-                max_select: 1,
-                member_menu_item_ids: vec![item(601), item(602)],
-            });
+            .with_modifier_group(MenuModifierGroup::new(
+                size,
+                DisplayName::new("Size"),
+                (1, 1),
+                vec![item(601), item(602)],
+            ));
         let rates = TaxRateTable::new().with(class, SalesChannel::Qr, TaxRate::from_percent(10));
         let session = EdgeSession::bootstrap()
             .with_menu(menu)

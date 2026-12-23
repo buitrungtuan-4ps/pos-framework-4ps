@@ -37,7 +37,7 @@ use pos_proto::wire_enum::WireEnum;
 use pos_proto::{
     DisplayButton, DisplayCategory as ProtoDisplayCategory, DisplayPlan,
     DisplaySubcategory as ProtoDisplaySubcategory, LayoutBook, MenuBook, MenuCatalog, MenuCourse,
-    MenuEntry, MenuModifierGroup,
+    MenuEntry,
 };
 
 use crate::catalog::{
@@ -45,6 +45,8 @@ use crate::catalog::{
     MenuPlacement, ModifierGroup,
 };
 use crate::registry::EntityStatus;
+
+mod options;
 
 /// A refusal to compile a menu — a configuration error the operator must fix, distinct from a store
 /// failure. Each names exactly what is wrong so a publish can report it.
@@ -73,6 +75,15 @@ pub enum CompileError {
     /// (the same rule the store's reprice follows for an unknown item).
     #[error("a placement references item {0}, which is not in the catalog")]
     UnknownItem(MenuItemId),
+    /// An option's price does not fit in 64 bits, or its item is priced in another currency than
+    /// the channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)).
+    #[error("option {menu_item_id} of modifier group {modifier_group_id} cannot be priced")]
+    OptionPrice {
+        /// The group.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+    },
 }
 
 /// How many menus an inheritance chain may hold, the menu itself counting as one
@@ -227,12 +238,19 @@ pub fn compile_menu(
     let by_channel = entries_by_channel(&resolved, &item_by_id, &groups_by_item, &course_by_id)?;
     // The book names the menu it came from, so the console can tell which menu a store runs and
     // preview it (ADR-0267).
-    Ok(menu_book(by_channel, &group_by_id, &course_by_id).with_menu_id(root.as_ulid()))
+    let context = options::GroupContext {
+        group_by_id: &group_by_id,
+        groups_by_item: &groups_by_item,
+        item_by_id: &item_by_id,
+        course_by_id: &course_by_id,
+    };
+    Ok(menu_book(by_channel, &context)?.with_menu_id(root.as_ulid()))
 }
 
-/// Item -> the active groups pinned to it, and the active groups by id.
+/// Item -> the active groups pinned to it, each keyed by its place on the item, and the active
+/// groups by id.
 type ActiveGroups<'a> = (
-    BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>>,
+    BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>>,
     BTreeMap<ModifierGroupId, &'a ModifierGroup>,
 );
 
@@ -241,20 +259,22 @@ type ChannelEntries = BTreeMap<&'static str, (SalesChannel, Vec<MenuEntry>)>;
 
 /// The active groups, and the inversion built once: item -> the groups pinned to it.
 fn active_groups(groups: &[ModifierGroup]) -> ActiveGroups<'_> {
-    // A `BTreeSet` so an entry's ids come out in id order however the operator listed the
-    // attachments, which is what keeps a re-compile of unchanged authoring byte-identical.
-    let mut groups_by_item: BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>> = BTreeMap::new();
+    // A `BTreeSet` keyed by (sort, id) so an entry's ids come out in the order the operator set
+    // (ADR-0291 decision 9), ties by id however the attachments were listed, which is what keeps a
+    // re-compile of unchanged authoring byte-identical. A group authored before sorts at 0.
+    let mut groups_by_item: BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>> =
+        BTreeMap::new();
     let mut group_by_id: BTreeMap<ModifierGroupId, &ModifierGroup> = BTreeMap::new();
     for group in groups
         .iter()
         .filter(|group| group.status != EntityStatus::Archived)
     {
         group_by_id.insert(group.modifier_group_id, group);
-        for attached in &group.attached_item_ids {
+        for assignment in group.effective_assignments() {
             groups_by_item
-                .entry(*attached)
+                .entry(assignment.menu_item_id)
                 .or_default()
-                .insert(group.modifier_group_id);
+                .insert((assignment.sort, group.modifier_group_id));
         }
     }
     (groups_by_item, group_by_id)
@@ -320,7 +340,7 @@ fn resolve_placements<'a>(
 fn entries_by_channel(
     resolved: &BTreeMap<MenuItemId, &MenuPlacement>,
     item_by_id: &BTreeMap<MenuItemId, &CatalogItem>,
-    groups_by_item: &BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>>,
+    groups_by_item: &BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>>,
     course_by_id: &BTreeMap<CourseId, &Course>,
 ) -> Result<ChannelEntries, CompileError> {
     let mut by_channel = ChannelEntries::new();
@@ -359,13 +379,12 @@ fn entries_by_channel(
 /// The book: each channel's entries with the groups and courses they publish.
 fn menu_book(
     by_channel: ChannelEntries,
-    group_by_id: &BTreeMap<ModifierGroupId, &ModifierGroup>,
-    course_by_id: &BTreeMap<CourseId, &Course>,
-) -> MenuBook {
+    context: &options::GroupContext<'_>,
+) -> Result<MenuBook, CompileError> {
     let mut book = MenuBook::new();
     for (_wire, (channel, mut entries)) in by_channel {
-        let published = publishable_groups(&mut entries, group_by_id);
-        let served = publishable_courses(&entries, course_by_id);
+        let published = options::publishable_groups(&mut entries, context)?;
+        let served = publishable_courses(&entries, context.course_by_id);
         let mut catalog = MenuCatalog::from_items(entries);
         for group in published {
             catalog = catalog.with_modifier_group(group);
@@ -375,7 +394,7 @@ fn menu_book(
         }
         book = book.with(channel, catalog);
     }
-    book
+    Ok(book)
 }
 
 /// One channel's publishable courses, in service order, ties broken by id.
@@ -422,7 +441,7 @@ fn compiled_entry(
     item: &CatalogItem,
     unit_price: Money,
     available: bool,
-    attached: Option<&BTreeSet<ModifierGroupId>>,
+    attached: Option<&BTreeSet<(i32, ModifierGroupId)>>,
     course_by_id: &BTreeMap<CourseId, &Course>,
 ) -> MenuEntry {
     MenuEntry {
@@ -437,7 +456,7 @@ fn compiled_entry(
         tax_class_id: item.tax_class_id,
         available,
         modifier_group_ids: attached
-            .map(|ids| ids.iter().copied().collect())
+            .map(|ids| ids.iter().map(|(_sort, id)| *id).collect())
             .unwrap_or_default(),
         // An archived course and a course the tenant does not carry at all are the same answer here,
         // so the two cannot drift into different behaviour later.
@@ -445,65 +464,9 @@ fn compiled_entry(
             .course_id
             .filter(|course_id| course_by_id.contains_key(course_id)),
         codes: item.codes.clone(),
+        standalone: true,
+        modifier_assignments: Vec::new(),
     }
-}
-
-/// One channel's publishable modifier groups, with the ids of the ones it cannot offer stripped from
-/// `entries` as it goes.
-///
-/// Separate from [`compile_menu`] because it runs *after* the channel's last entry has been emitted,
-/// and for the reason it has to: which groups survive depends on which members this channel prices,
-/// which is not known while the entries are still being built. See that function's **Modifier
-/// groups** section for what is dropped and why.
-fn publishable_groups(
-    entries: &mut [MenuEntry],
-    group_by_id: &BTreeMap<ModifierGroupId, &ModifierGroup>,
-) -> Vec<MenuModifierGroup> {
-    let priced: BTreeSet<MenuItemId> = entries.iter().map(|entry| entry.menu_item_id).collect();
-    let attached: BTreeSet<ModifierGroupId> = entries
-        .iter()
-        .flat_map(|entry| entry.modifier_group_ids.iter().copied())
-        .collect();
-
-    let published: Vec<MenuModifierGroup> = attached
-        .iter()
-        .filter_map(|group_id| group_by_id.get(group_id).copied())
-        .filter_map(|group| {
-            let member_menu_item_ids: Vec<MenuItemId> = group
-                .member_item_ids
-                .iter()
-                .copied()
-                .filter(|member| priced.contains(member))
-                .collect();
-            // `u16::MAX` rather than a refusal: a group with more than 65 535 members is not a
-            // selection rule anyone authored, and saturating here only ever makes the rule look
-            // *more* satisfiable, which is the direction the comparison below already allows.
-            let offerable = u16::try_from(member_menu_item_ids.len()).unwrap_or(u16::MAX);
-            if member_menu_item_ids.is_empty() || offerable < group.min_select {
-                return None;
-            }
-            Some(MenuModifierGroup {
-                modifier_group_id: group.modifier_group_id,
-                display_name: DisplayName::new(group.name.as_str()),
-                display_name_translations: BTreeMap::new(),
-                min_select: group.min_select,
-                max_select: group.max_select,
-                member_menu_item_ids,
-            })
-        })
-        .collect();
-
-    // The id goes wherever the rule went, so an entry never names a group this channel's catalog does
-    // not carry. `MenuCatalog::groups_for` skips a dangling id rather than failing, and that is the
-    // safety net for a partial sync, not licence to publish a book that disagrees with itself.
-    let carried: BTreeSet<ModifierGroupId> = published
-        .iter()
-        .map(|group| group.modifier_group_id)
-        .collect();
-    for entry in entries {
-        entry.modifier_group_ids.retain(|id| carried.contains(id));
-    }
-    published
 }
 
 /// Compiles a tenant's display taxonomy and layout buttons into a per-channel [`LayoutBook`] — the
