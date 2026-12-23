@@ -39,6 +39,18 @@ impl<S: EventStore> Edge<S> {
         Timestamp::from_milliseconds_since_epoch(millis).ok()
     }
 
+    /// How many guests sat down at a table, while somebody is sitting there
+    /// ([`Self::seated_since`] is `Some`) and a count was recorded: the latest of the seat's own
+    /// count and any recorded after it (ADR-0254). `None` for a table nobody is sitting at, and for
+    /// one seated without a count.
+    #[must_use]
+    pub fn seated_guest_count(&self, table_id: TableId) -> Option<u16> {
+        self.seated_since(table_id)?;
+        let projection = self.lock_projection();
+        let order_id = projection.order_for_table(table_id)?;
+        projection.guest_count(order_id)
+    }
+
     /// The current projected state of a table.
     #[must_use]
     pub fn table_state(&self, table_id: TableId) -> TableState {
