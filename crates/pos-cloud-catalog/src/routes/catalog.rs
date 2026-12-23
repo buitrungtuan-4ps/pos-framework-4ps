@@ -63,6 +63,8 @@ pub mod option_gate;
 mod placements;
 mod price_rules;
 mod publish;
+mod quote;
+mod quote_drafts;
 mod requests;
 mod tax_classes;
 
@@ -108,6 +110,8 @@ pub use price_rules::{
     __path_admin_delete_price_rule, __path_admin_list_price_rules, __path_admin_put_price_rule,
 };
 pub use publish::__path_admin_publish_menu;
+pub use quote::__path_admin_quote_line;
+pub use quote_drafts::__path_admin_quote_drafts;
 pub use tax_classes::{
     __path_admin_create_tax_class, __path_admin_list_tax_classes, __path_admin_update_tax_class,
 };

@@ -216,4 +216,18 @@ export const TASKS = [
     ],
     outcome: { file: "screens/catalog/Modifiers.tsx", mark: "option-group-saved" },
   },
+  {
+    task: "Make a channel's prices follow dine-in plus an amount",
+    budget: 6,
+    note: "ADR-0292: a channel is one rule rather than a price typed per item. Six: reach the Channel prices tab (two), add a rule (the first free channel, following dine-in, is chosen for you), choose the adjustment, type it, save. The preview of every item's price on the channel is on the way, not an extra tap. Saving does not publish, which the saved line says.",
+    steps: [
+      { nav: "catalog" },
+      { file: "screens/catalog/CatalogShell.tsx", action: "setTab", value: "priceRules" },
+      { file: "screens/catalog/PriceRules.tsx", action: "openAddRule" },
+      { file: "screens/catalog/PriceRules.tsx", action: "setRuleMode", value: "PRICE_ADJUST_MODE_PLUS_AMOUNT" },
+      { file: "screens/catalog/PriceRules.tsx", action: "setRuleAmount" },
+      { file: "screens/catalog/PriceRules.tsx", action: "saveRule" },
+    ],
+    outcome: { file: "screens/catalog/PriceRules.tsx", mark: "price-rule-saved" },
+  },
 ];

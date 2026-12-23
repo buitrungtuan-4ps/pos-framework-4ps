@@ -14,8 +14,9 @@ use pos_proto::wire_enum::Open;
 use super::{ModifierGroup, OptionOverride};
 use crate::registry::EntityStatus;
 
-/// The longest chain of items an option may nest to: item → option → option's option.
-pub const MAX_OPTION_DEPTH: usize = 3;
+/// The longest chain of items an option may nest to: item → option → option's option. The edge
+/// holds a line's choices to the same bound.
+pub const MAX_OPTION_DEPTH: usize = pos_core::menu::MAX_OPTION_DEPTH;
 
 /// The most of one option a line may take.
 pub const MAX_OPTION_QUANTITY: u16 = 99;

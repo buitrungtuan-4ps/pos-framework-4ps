@@ -6,6 +6,7 @@
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -164,6 +165,10 @@ pub struct FiredLine {
     pub quantity: Quantity,
     /// The modifiers chosen, in the order they were added.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The same choices as a tree, each with its group, quantity and the choice it was made for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a line added without one, which `modifier_menu_item_ids` describes.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whether a guest note was written for the line, so a ticket whose note the edge no longer
     /// holds says one was lost rather than printing nothing (ADR-0157).
     pub note_present: bool,
@@ -253,6 +258,10 @@ pub struct LiveOrderLine {
     /// mid-service, which is exactly what this read exists for, rebuilt every ticket with no
     /// modifiers on it, so a cook could not tell a 25cm from a 30cm.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, each under the item or the option it was chosen for, with its group,
+    /// quantity, price and the name it had when the line was added (ADR-0291 decision 10): what a
+    /// kitchen board indents and a halves group prints as "½". Empty for a line without them.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whose dish it is, or `None` for the table's — the same omission, one field over.
     ///
     /// A server assigns seats so that the food can be put in front of the right person; a till that

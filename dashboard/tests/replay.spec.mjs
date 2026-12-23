@@ -250,6 +250,14 @@ const AFTER_STEP = {
     if (index === 1) {
       // The new release's first field is its name.
       await page.getByRole("textbox", { name: /^(Tên|Name)\b/ }).first().fill("Thực đơn mới (replay)");
+    } else if (index === 4) {
+      // The menu step took the picker's first row, and which menu that is depends on what other
+      // tests have created: the quote replay's own menu carries option links that this store's
+      // release cannot take, and the publish gate (#1628) rightly refuses it. The flow publishes
+      // the seeded menu, so choose that one by name; the tap count is the same.
+      await page.locator('[data-step="setMenuId"]').first().click();
+      await page.locator('[role="listbox"] [role="option"]', { hasText: fixtures.menu.name }).first().click();
+      await page.locator('[role="listbox"]').waitFor({ state: "hidden" });
     }
   },
   "Provision a new store and get its installer": async (page, index) => {
@@ -328,6 +336,15 @@ const PRECONDITIONS = {
       attached_item_ids: [calzone.menu_item_id],
     });
     sizeGroupId = group.modifier_group_id;
+  },
+  // The menu's channels start with typed prices only, whichever walk of this flow ran before, so
+  // the rule the flow adds is take-away's (the first free channel after dine-in).
+  "Make a channel's prices follow dine-in plus an amount": async () => {
+    const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+    const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+    for (const rule of rules) {
+      await cloud.call("DELETE", `${path}/${rule.sales_channel}?tenant_id=${fixtures.tenant.tenant_id}`);
+    }
   },
   // A partner's key to rotate (ADR-0287).
   "Rotate a partner's API key": async () => {
@@ -425,6 +442,88 @@ test("an option priced in the editor is stored on the link", async ({ browser })
   expect(size[0].assignments).toEqual([
     expect.objectContaining({ menu_item_id: calzone.menu_item_id }),
   ]);
+  await context.close();
+});
+
+// A channel price rule saved in the console is stored as typed (ADR-0292): the declared flow ends on
+// the saved line, and this reads the rule back — take-away following dine-in plus the 150 000 the
+// harness typed — then removes it, so the shared menu is left as the flows after it expect.
+test("a channel price rule saved in the console is stored as typed", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Make a channel's prices follow"));
+  expect(declared, "the channel-price flow is declared").toBeDefined();
+  const { context, page } = await openConsole(browser);
+  await walk(page, declared);
+  await expect(page.locator('[data-outcome="price-rule-saved"]').first()).toBeVisible();
+  const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+  const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+  expect(rules).toEqual([
+    expect.objectContaining({
+      sales_channel: "SALES_CHANNEL_TAKEAWAY",
+      base_sales_channel: "SALES_CHANNEL_DINE_IN",
+      adjust_mode: "PRICE_ADJUST_MODE_PLUS_AMOUNT",
+      amount: 150_000,
+    }),
+  ]);
+  await cloud.call("DELETE", `${path}/SALES_CHANNEL_TAKEAWAY?tenant_id=${fixtures.tenant.tenant_id}`);
+  await context.close();
+});
+
+// The option-group preview is priced by POS Cloud through pos-core (#1650), and this asserts the
+// number it shows. On a menu of its own, never published, so its option links cannot trip the
+// publish gate (#1628) for the flows that publish the shared menu: a "Quattro" at 150,000₫ with a
+// "Crust" group whose "Thick" option is its item's 30,000₫ plus 10,000₫ — 40,000₫, and 190,000₫ for
+// the line. Switching the option to free while the drawer is open re-prices the unsaved draft.
+test("the option-group preview shows what POS Cloud prices the unsaved draft at", async ({ browser }) => {
+  const tenant_id = fixtures.tenant.tenant_id;
+  const item = (name) =>
+    cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name,
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+  const menu = await cloud.call("POST", "/admin/catalog/menus", { tenant_id, name: "Quote preview", parent_menu_id: null });
+  const place = (menuItemId, amount) =>
+    cloud.call("POST", `/admin/catalog/menus/${menu.menu_id}/placements`, {
+      tenant_id,
+      menu_id: menu.menu_id,
+      menu_item_id: menuItemId,
+      menu_section_id: null,
+      prices: [{ sales_channel: "SALES_CHANNEL_DINE_IN", unit_price: { currency_code: "VND", amount_minor: amount } }],
+      available: true,
+    });
+  const quattro = await item("Quattro");
+  const thick = await item("Thick");
+  await place(quattro.menu_item_id, 150_000);
+  await place(thick.menu_item_id, 30_000);
+  await cloud.call("POST", "/admin/catalog/modifier-groups", {
+    tenant_id,
+    name: "Crust",
+    min_select: 0,
+    max_select: 1,
+    member_item_ids: [thick.menu_item_id],
+    attached_item_ids: [quattro.menu_item_id],
+    options: [{ menu_item_id: thick.menu_item_id, price_mode: "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", price_amount: 10_000, max_quantity: 1, sort: 0 }],
+    assignments: [{ menu_item_id: quattro.menu_item_id, sort: 0 }],
+  });
+
+  const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
+  const { context, page } = await openConsole(browser);
+  // The catalog and its Modifiers tab, as the option-price flow reaches them.
+  await walk(page, declared, 2);
+  await page.locator("tr", { hasText: "Crust" }).locator('[data-step="openEditGroup"]').click();
+  const drawer = page.locator('[role="dialog"]').first();
+  await drawer.locator("select").first().selectOption({ label: "Quote preview" });
+
+  const price = drawer.locator(`[data-option-row="${thick.menu_item_id}"] [data-preview="option-price"]`);
+  await expect(price, "POS Cloud priced the option on the Quattro").toHaveText(/\+ 40,000.* · 190,000.* on Quattro/);
+  await drawer
+    .locator(`[data-option-row="${thick.menu_item_id}"] [data-step-value="OPTION_PRICE_MODE_FREE"]`)
+    .click();
+  await expect(price, "the unsaved change is priced again").toHaveText(/\+ 0.* · 150,000.* on Quattro/);
   await context.close();
 });
 

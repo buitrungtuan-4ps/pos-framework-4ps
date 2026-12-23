@@ -1652,7 +1652,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; and each table's live state. Empty until a floor is published. The ETag tags this body",
+            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; each table's live state; and, for each seated table, when it sat down (`seated_times`) and its recorded guest count (`guest_counts`). Empty until a floor is published. The ETag tags this body",
             "content": {
               "application/json": {
                 "schema": {
@@ -3084,7 +3084,7 @@
           }
         ],
         "requestBody": {
-          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
+          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
           "content": {
             "application/json": {
               "schema": {
@@ -5426,7 +5426,7 @@
           }
         ],
         "requestBody": {
-          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
+          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
           "content": {
             "application/json": {
               "schema": {
@@ -5985,6 +5985,41 @@
         "type": "string",
         "description": "A `AreaId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "AssignmentResponse": {
+        "type": "object",
+        "description": "One item's own rule for one of its groups (ADR-0291 decision 4).",
+        "required": [
+          "modifier_group_id",
+          "min_select",
+          "max_select",
+          "option_overrides"
+        ],
+        "properties": {
+          "max_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most choices on this item.",
+            "minimum": 0
+          },
+          "min_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The fewest choices on this item.",
+            "minimum": 0
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group."
+          },
+          "option_overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "Options priced or preselected differently on this item, in place of the group's."
+          }
+        }
       },
       "BatchCloseRequest": {
         "type": "object",
@@ -6617,6 +6652,34 @@
           "total_due": {
             "$ref": "#/components/schemas/Money",
             "description": "What the guest owes — the figure the bill will settle against."
+          }
+        }
+      },
+      "ChoiceRequest": {
+        "type": "object",
+        "description": "One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from\nits own menu.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
           }
         }
       },
@@ -7534,12 +7597,25 @@
           "floor",
           "stations",
           "table_states",
-          "seated_times"
+          "seated_times",
+          "guest_counts"
         ],
         "properties": {
           "floor": {
             "$ref": "#/components/schemas/FloorPlan",
             "description": "The areas and their tables."
+          },
+          "guest_counts": {
+            "type": "object",
+            "description": "How many guests sit at each seated table, keyed by table id, for the seated tables whose\ncount was recorded ([`Edge::seated_guest_count`]).\n\nThe live read lists orders with lines, so a till that reloads or resyncs over a table seated\na minute ago with nothing ordered would otherwise never learn its count. A table in\n`seated_times` and absent here was seated without a count.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "seated_times": {
             "type": "object",
@@ -7921,6 +7997,13 @@
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
           },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree, each under the item or the option it is chosen for\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Optional: a device that sends none, or does not know the field, adds a line\nfrom `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may\nbe left empty, or must list the same items."
+          },
           "modifier_menu_item_ids": {
             "type": "array",
             "items": {
@@ -8049,6 +8132,13 @@
           "line_total": {
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "The options as a tree, each under the item or the option it was chosen for (`parent_index`),\nwith its group, quantity, published price and the name it had when the line was added\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Omitted when empty: a line sent with the flat list only, or recorded before."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -8270,9 +8360,18 @@
           "modifier_group_ids",
           "available",
           "sold_out",
-          "sold_by_weight"
+          "sold_by_weight",
+          "standalone",
+          "modifier_assignments"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows it is sold in, in the store's local time\n([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)\ndecision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may\nwrap past midnight. Absent means always. Outside every window `available` is `false` and the\nedge refuses a line for it as `ITEM_NOT_SELLABLE`."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item can be sold right now. An item present but 86'd is shown and refused, not\nhidden, so staff can see why it cannot be ordered."
@@ -8296,6 +8395,13 @@
             "$ref": "#/components/schemas/MenuItemId",
             "description": "The item's identifier, which a line names."
           },
+          "modifier_assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignmentResponse"
+            },
+            "description": "This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the\noptions it prices or preselects differently. A group not listed keeps its own rule."
+          },
           "modifier_group_ids": {
             "type": "array",
             "items": {
@@ -8318,6 +8424,10 @@
           "sold_out": {
             "type": "boolean",
             "description": "Whether staff marked it sold out at this store, which `available` already accounts for.\nCarried apart so a till can offer to restore it: an item the console published as\nunavailable is not the till's to bring back."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "Whether it sells as a line of its own. `false` for an item offered only as an option, which\nthe edge refuses as a line (`ITEM_NOT_SELLABLE`), so the till keeps it off the grid."
           },
           "tax_class_id": {
             "$ref": "#/components/schemas/TaxClassId",
@@ -8550,6 +8660,46 @@
           }
         }
       },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
+          }
+        }
+      },
       "ModifierGroupId": {
         "type": "string",
         "description": "A `ModifierGroupId`: a ULID, 26 Crockford base-32 characters",
@@ -8563,12 +8713,20 @@
           "display_name",
           "min_select",
           "max_select",
-          "member_menu_item_ids"
+          "member_menu_item_ids",
+          "options",
+          "pricing_mode",
+          "split",
+          "kitchen_only"
         ],
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show, already in the store's display language — the same resolution the item's\nown name gets ([ADR-0074](../../../../docs/adr/0074-localization-and-tax.md))."
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen and not on the guest receipt."
           },
           "max_select": {
             "type": "integer",
@@ -8592,6 +8750,21 @@
           "modifier_group_id": {
             "$ref": "#/components/schemas/ModifierGroupId",
             "description": "The group's identifier, which an item above names."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "The options with what belongs to each link, in display order, each priced for this channel\nalready ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Empty for a group authored before options, whose members price as their items."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the chosen options add up: a `GROUP_PRICING_MODE_*` token (`SUM`, `MAX`,\n`AVERAGE_ROUND_UP`); `UNSPECIFIED` reads as `SUM`."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half): the ticket prints \"½\"."
           }
         }
       },
@@ -9039,6 +9212,36 @@
           }
         }
       },
+      "OptionResponse": {
+        "type": "object",
+        "description": "One option of a group, priced for the channel the menu was read for (ADR-0291).",
+        "required": [
+          "menu_item_id",
+          "price",
+          "preselected",
+          "max_quantity"
+        ],
+        "properties": {
+          "max_quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it one line may take.",
+            "minimum": 0
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item, named in `items` above."
+          },
+          "preselected": {
+            "type": "boolean",
+            "description": "Chosen before anyone taps."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What one of it adds, before the group's pricing mode."
+          }
+        }
+      },
       "OrderId": {
         "type": "string",
         "description": "A `OrderId`: a ULID, 26 Crockford base-32 characters",
@@ -9069,6 +9272,13 @@
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -9669,6 +9879,35 @@
           }
         ],
         "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] and a [`PropertyKind::Field`] are\nall text."
+      },
+      "PublishedSchedule": {
+        "type": "object",
+        "description": "A weekly schedule window. Wire mirror of `pos_core::campaign::Schedule`; the window is half-open\nand may wrap past midnight (`start_minute > end_minute`).",
+        "required": [
+          "days",
+          "start_minute",
+          "end_minute"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The weekday bitmask, `Monday` = bit 0 — the same 7-bit mask\n`pos_core::campaign::WeekdaySet` uses (bits above Sunday are ignored).",
+            "minimum": 0
+          },
+          "end_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first excluded minute of the day, 0–1439.",
+            "minimum": 0
+          },
+          "start_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first included minute of the day, 0–1439.",
+            "minimum": 0
+          }
+        }
       },
       "Quantity": {
         "type": "object",

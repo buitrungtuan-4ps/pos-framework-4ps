@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::display::GridPosition;
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{
@@ -333,6 +334,46 @@ pub struct MenuPlacement {
     /// Whether the item is for sale in this menu right now — the operator's *published* floor, which
     /// the edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise.
     pub available: bool,
+    /// The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292
+    /// decision 3); empty means always. Compiled onto each channel's entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(nullable = false)]
+    pub availability: Vec<PublishedSchedule>,
+}
+
+/// The most availability windows one placement carries: two a day for a week, an explicit bound.
+pub const MOST_AVAILABILITY_WINDOWS: usize = 14;
+
+/// Every reason `windows` cannot be a placement's availability (ADR-0292 decision 3): at most
+/// [`MOST_AVAILABILITY_WINDOWS`], each naming at least one weekday and nothing above Sunday, local
+/// minutes within a day, and a span that is not empty.
+#[must_use]
+pub fn availability_violations(windows: &[PublishedSchedule]) -> Vec<String> {
+    let mut violations = Vec::new();
+    if windows.len() > MOST_AVAILABILITY_WINDOWS {
+        violations.push(format!(
+            "availability takes at most {MOST_AVAILABILITY_WINDOWS} windows"
+        ));
+    }
+    for (index, window) in windows.iter().enumerate() {
+        if window.days == 0 || window.days > 0b0111_1111 {
+            violations.push(format!(
+                "availability[{index}].days must name at least one weekday, Monday = bit 0, \
+                 Sunday = bit 6"
+            ));
+        }
+        if window.start_minute > 1_439 || window.end_minute > 1_439 {
+            violations.push(format!(
+                "availability[{index}] minutes must be from 0 to 1439"
+            ));
+        }
+        if window.start_minute == window.end_minute {
+            violations.push(format!(
+                "availability[{index}] must not start and end at the same minute"
+            ));
+        }
+    }
+    violations
 }
 
 /// A modifier group's identifier — a ULID minted at creation.

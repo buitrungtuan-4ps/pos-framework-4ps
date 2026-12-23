@@ -25,13 +25,19 @@
 
 use pos_proto::locale::TaxRateTable;
 use pos_proto::menu::MenuCatalog;
+use pos_proto::menu::{MenuEntry, ModifierChoice};
 use pos_proto::money::{Money, MoneyError, Ratio, Rounding};
 use pos_proto::weighing::WeightSource;
 use pos_proto::{DisplayName, MenuItemId, Quantity, SalesChannel, TaxClassId, WireEnum};
 
+mod choices;
 mod derived_price;
 mod option_price;
 mod selection;
+pub use choices::{
+    ChoiceError, MAX_CHOICE_UNITS, MAX_CHOICES, MAX_OPTION_DEPTH, OfferedOption, PricedChoices,
+    RequestedChoice, expand_choices, flat_list_agrees, offered_option, price_choices,
+};
 pub use derived_price::{PriceDerivation, derive_channel_price};
 pub use option_price::{OptionPricing, option_price};
 pub use selection::{ModifierSelectionError, check_modifier_selection};
@@ -62,6 +68,11 @@ pub struct RequestedLine {
     /// ([ADR-0223](../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)). A weighed
     /// item needs one, and any other item takes none.
     pub weight_source: Option<WeightSource>,
+    /// The options chosen as a tree, each under the item or the option it is chosen for
+    /// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). When present they are what is priced and checked ([`price_choices`]), and
+    /// `modifier_menu_item_ids` may be empty or must list the same items ([`flat_list_agrees`]).
+    pub modifier_choices: Vec<RequestedChoice>,
 }
 
 /// A line the store has priced from its own catalog — exactly the amounts a `sales.order_line.added`
@@ -96,6 +107,9 @@ pub struct PricedLine {
     /// Read in the same lookup that adds each modifier's price, so a name and the price inside
     /// [`Self::unit_price`] come from one price book. The receipt prints these, never today's names.
     pub modifier_display_names: Vec<DisplayName>,
+    /// The options chosen as a tree, as the line records them (ADR-0291 decision 10). Empty for a
+    /// line asked for with a flat list only.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whether the caller's quoted unit price differed from the store's. Reported, not refused: a
     /// stale quote loses a sale if refused and loses margin if honoured, so it is only surfaced.
     pub repriced: bool,
@@ -140,6 +154,9 @@ pub enum RepriceError {
     NotSoldAlone(MenuItemId),
     /// The options chosen would take the line's price below zero (ADR-0291 decision 11).
     BelowZero,
+    /// The options chosen as a tree cannot stand, or break a group's rule (ADR-0291 decisions 5
+    /// and 11) — maps to `invalid_argument`.
+    Choices(ChoiceError),
 }
 
 impl core::fmt::Display for RepriceError {
@@ -165,6 +182,7 @@ impl core::fmt::Display for RepriceError {
                 write!(formatter, "menu item {id} is sold only as an option")
             }
             Self::BelowZero => write!(formatter, "the options would price the line below zero"),
+            Self::Choices(error) => write!(formatter, "{error}"),
         }
     }
 }
@@ -175,6 +193,24 @@ impl From<MoneyError> for RepriceError {
     fn from(error: MoneyError) -> Self {
         Self::Money(error)
     }
+}
+
+/// Whether `entry` is on sale at `at`, the store's local weekday and minute
+/// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+/// decision 3): an entry with no windows always is; otherwise `at` falls in one of them. A window's
+/// span is half-open and wraps past midnight when it ends earlier than it starts, as a campaign's
+/// does ([`crate::campaign::Schedule`]).
+#[must_use]
+pub fn sold_at(entry: &MenuEntry, at: crate::campaign::LocalTime) -> bool {
+    entry.availability.is_empty()
+        || entry.availability.iter().any(|window| {
+            crate::campaign::Schedule {
+                days: crate::campaign::WeekdaySet::from_bits(window.days),
+                start_minute: window.start_minute,
+                end_minute: window.end_minute,
+            }
+            .is_active_at(at)
+        })
 }
 
 /// Prices one requested line from the store's catalog and its channel-keyed rate table.
@@ -222,32 +258,30 @@ pub fn reprice_line(
             })?,
         None => base.unit_price,
     };
-    // An option of a group priced on its link adds the published option price, by its group's
-    // pricing mode (ADR-0291 decisions 3 and 7); any other modifier adds its own entry's price, as
-    // every modifier did before.
-    let (options_total, priced_as_items) = selection::options_price(
-        catalog,
-        base.menu_item_id,
-        &line.modifier_menu_item_ids,
-        Money::zero(unit_price.currency_code),
-    )?;
+    let zero = Money::zero(unit_price.currency_code);
+    let (options_total, modifier_menu_item_ids, modifier_display_names, modifier_choices) =
+        if line.modifier_choices.is_empty() {
+            let (total, names) = flat_options_price(catalog, line, zero)?;
+            (
+                total,
+                line.modifier_menu_item_ids.clone(),
+                names,
+                Vec::new(),
+            )
+        } else {
+            // Options as a tree: each item and option held to its own groups (ADR-0291 decision 5).
+            let priced = price_choices(catalog, base.menu_item_id, &line.modifier_choices, zero)?;
+            if !flat_list_agrees(&line.modifier_menu_item_ids, &priced.modifier_menu_item_ids) {
+                return Err(RepriceError::Choices(ChoiceError::FlatListDiffers));
+            }
+            (
+                priced.total,
+                priced.modifier_menu_item_ids,
+                priced.modifier_display_names,
+                priced.choices,
+            )
+        };
     unit_price = unit_price.checked_add(options_total)?;
-    let mut modifier_display_names = Vec::with_capacity(line.modifier_menu_item_ids.len());
-    for modifier_id in &line.modifier_menu_item_ids {
-        let modifier = catalog
-            .get(*modifier_id)
-            .ok_or(RepriceError::UnknownItem(*modifier_id))?;
-        if !modifier.available {
-            return Err(RepriceError::Unavailable(*modifier_id));
-        }
-        modifier_display_names.push(modifier.display_name.clone());
-    }
-    for modifier_id in &priced_as_items {
-        let modifier = catalog
-            .get(*modifier_id)
-            .ok_or(RepriceError::UnknownItem(*modifier_id))?;
-        unit_price = unit_price.checked_add(modifier.unit_price)?;
-    }
     if unit_price.amount_minor < 0 {
         return Err(RepriceError::BelowZero);
     }
@@ -274,10 +308,46 @@ pub fn reprice_line(
         line_total,
         tax_class_id: base.tax_class_id,
         tax_rate: tax_rate.as_ratio(),
-        modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
+        modifier_menu_item_ids,
         modifier_display_names,
+        modifier_choices,
         repriced,
     })
+}
+
+/// What a flat list of modifiers adds to one of the line's item, and their names, index-aligned.
+///
+/// An option of a group priced on its link adds the published option price, by its group's pricing
+/// mode (ADR-0291 decisions 3 and 7); any other modifier adds its own entry's price, as every
+/// modifier did before. A modifier priced in another currency than the base refuses the line.
+fn flat_options_price(
+    catalog: &MenuCatalog,
+    line: &RequestedLine,
+    zero: Money,
+) -> Result<(Money, Vec<DisplayName>), RepriceError> {
+    let (mut total, priced_as_items) = selection::options_price(
+        catalog,
+        line.menu_item_id,
+        &line.modifier_menu_item_ids,
+        zero,
+    )?;
+    let mut modifier_display_names = Vec::with_capacity(line.modifier_menu_item_ids.len());
+    for modifier_id in &line.modifier_menu_item_ids {
+        let modifier = catalog
+            .get(*modifier_id)
+            .ok_or(RepriceError::UnknownItem(*modifier_id))?;
+        if !modifier.available {
+            return Err(RepriceError::Unavailable(*modifier_id));
+        }
+        modifier_display_names.push(modifier.display_name.clone());
+    }
+    for modifier_id in &priced_as_items {
+        let modifier = catalog
+            .get(*modifier_id)
+            .ok_or(RepriceError::UnknownItem(*modifier_id))?;
+        total = total.checked_add(modifier.unit_price)?;
+    }
+    Ok((total, modifier_display_names))
 }
 
 /// Prices a vendor's line at the source its connection chose
@@ -382,6 +452,7 @@ mod tests {
             quoted_unit_price: None,
             typed_unit_price: None,
             weight_source: None,
+            modifier_choices: Vec::new(),
         }
     }
 
@@ -829,5 +900,56 @@ mod tests {
             ),
             Err(RepriceError::NotSoldAlone(item(701)))
         );
+    }
+
+    #[test]
+    fn an_item_is_on_sale_inside_one_of_its_windows_and_always_without_any() {
+        use crate::campaign::{LocalTime, Weekday};
+        use pos_proto::campaign::PublishedSchedule;
+        let at = |weekday, hour: u16, minute: u16| LocalTime {
+            weekday,
+            minute_of_day: hour * 60 + minute,
+        };
+        let mut pho = MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(500)),
+            DisplayName::new("Pho"),
+            Money::new(CurrencyCode::VND, 60_000),
+            TaxClassId::new(Ulid::from_u128(1)),
+        );
+        assert!(
+            super::sold_at(&pho, at(Weekday::Sunday, 3, 0)),
+            "no windows is always"
+        );
+        // Breakfast on weekdays, and late night on Friday and Saturday into the small hours.
+        pho.availability = vec![
+            PublishedSchedule {
+                days: 0b001_1111,
+                start_minute: 6 * 60,
+                end_minute: 11 * 60,
+            },
+            PublishedSchedule {
+                days: 0b011_0000,
+                start_minute: 22 * 60,
+                end_minute: 2 * 60,
+            },
+        ];
+        assert!(
+            super::sold_at(&pho, at(Weekday::Monday, 6, 0)),
+            "the start is in"
+        );
+        assert!(
+            !super::sold_at(&pho, at(Weekday::Monday, 11, 0)),
+            "the end is out"
+        );
+        assert!(
+            !super::sold_at(&pho, at(Weekday::Saturday, 7, 0)),
+            "breakfast is weekdays only"
+        );
+        assert!(super::sold_at(&pho, at(Weekday::Friday, 23, 30)));
+        assert!(
+            super::sold_at(&pho, at(Weekday::Saturday, 1, 30)),
+            "the window wraps midnight"
+        );
+        assert!(!super::sold_at(&pho, at(Weekday::Wednesday, 23, 30)));
     }
 }

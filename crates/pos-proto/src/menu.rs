@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::campaign::PublishedSchedule;
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use crate::item_codes::ItemCodes;
@@ -157,6 +158,13 @@ pub struct MenuEntry {
     /// Empty for an item whose groups all apply as authored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modifier_assignments: Vec<MenuModifierAssignment>,
+    /// The weekly windows the item is sold in, in the store's local time
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes, which
+    /// may wrap past midnight. Empty means always; outside every window the edge refuses a line as
+    /// it refuses an 86'd item. Left out of the document while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub availability: Vec<PublishedSchedule>,
 }
 
 /// Whether a flag holds its default `true`, so it is left out of the document.
@@ -253,6 +261,7 @@ impl MenuEntry {
             codes: ItemCodes::default(),
             standalone: true,
             modifier_assignments: Vec::new(),
+            availability: Vec::new(),
         }
     }
 
@@ -783,6 +792,9 @@ impl MenuBook {
         self.channels.is_empty() && self.fallback.is_empty()
     }
 }
+
+mod choice;
+pub use choice::ModifierChoice;
 
 #[cfg(test)]
 mod tests;

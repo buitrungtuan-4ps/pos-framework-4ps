@@ -12,6 +12,7 @@ use store_postgres::{
     CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow, CatalogTaxonomyRow,
 };
 
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::display::GridPosition;
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, TaxClassId};
@@ -521,6 +522,12 @@ fn catalog_placement_record(
             "a placement's stored prices are not valid JSON: {error}"
         ))
     })?;
+    let availability: Vec<PublishedSchedule> = serde_json::from_str(&row.availability_json)
+        .map_err(|error| {
+            CatalogStoreError::new(format!(
+                "a placement's stored availability is not valid JSON: {error}"
+            ))
+        })?;
     let menu_section_id = match &row.menu_section_id {
         Some(text) => Some(parse_catalog_menu_section_id(text)?),
         None => None,
@@ -534,6 +541,7 @@ fn catalog_placement_record(
             menu_section_id,
             prices,
             available: row.available,
+            availability,
         },
         Version::new(row.version.clone()),
     ))

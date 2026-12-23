@@ -7,17 +7,16 @@
 //   authored before ADR-0291, whose options and attachments are its legacy id lists;
 //   `fieldsFromDraft` turns a draft back into the body `/admin/catalog/modifier-groups` takes. The
 //   order of the rows is the order the operator dragged them into: `sort` is the row's index.
-// - **The resulting price, as a preview.** `optionPrice` is the arithmetic of `pos_core::menu::
-//   option_price`, integer minor units, half away from zero, so the operator sees "Large = 65,000"
-//   while typing. It is a preview: the compiled menu, priced by `pos-core`, is the record, and the
-//   tests here pin the same cases its tests pin.
+// - **What it comes to** is not reckoned here: POS Cloud prices the draft through `pos-core`
+//   (`POST /admin/catalog/quote/drafts`, `./draft-quote.ts`), so the console carries no copy of the
+//   arithmetic.
 // - **A signed amount and a percentage, typed as text.** `ITEM_PLUS_AMOUNT` may take money off and
 //   `ITEM_PLUS_PERCENT` is kept in basis points, read digit by digit so no float holds a price
 //   (AGENTS.md §2).
 //
 // Nothing here is personal data: catalog ids, names and figures.
 
-import type { MenuPlacement, ModifierGroup } from "../api/schemas";
+import type { ModifierGroup } from "../api/schemas";
 import type { MessageKey } from "../i18n";
 
 /** The option price modes the editor offers, in the order it offers them (ADR-0291 decision 3). */
@@ -382,44 +381,6 @@ export function moveRow<T>(list: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
-/** `minor × bps / 10 000`, rounded half away from zero, as `pos_core` rounds it. */
-export function percentOf(minor: number, bps: number): number {
-  const product = BigInt(minor) * BigInt(bps);
-  const quotient = product / 10_000n;
-  const remainder = product % 10_000n;
-  const twice = (remainder < 0n ? -remainder : remainder) * 2n;
-  const sign = remainder < 0n ? -1n : remainder > 0n ? 1n : 0n;
-  return Number(twice >= 10_000n ? quotient + sign : quotient);
-}
-
-/**
- * An option's price on a channel, in minor units, from its pricing and its item's price there
- * (`null` when the channel does not price the item). `null` back means the channel cannot offer it:
- * an inheriting or item-relative option whose item is not priced there.
- */
-export function optionPrice(pricing: PricingDraft, itemMinor: number | null): number | null {
-  switch (pricing.mode) {
-    case "OPTION_PRICE_MODE_FREE":
-      return 0;
-    case "OPTION_PRICE_MODE_FIXED":
-      return pricing.amount ?? 0;
-    case "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT":
-      return itemMinor === null ? null : itemMinor + (pricing.amount ?? 0);
-    case "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT":
-      return itemMinor === null ? null : itemMinor + percentOf(itemMinor, pricing.bps ?? 0);
-    default:
-      return itemMinor;
-  }
-}
-
-/** The pricing an option has on one item: the override's mode and figures where it sets a mode. */
-export function effectivePricing(option: OptionDraft, over: OverrideDraft | undefined): PricingDraft {
-  if (over === undefined || over.mode === null) {
-    return option;
-  }
-  return { mode: over.mode, amount: over.amount, bps: over.bps };
-}
-
 /** A percentage as typed, `15`, `-10` or `2.5`, in basis points; `null` when it is not one. */
 export function bpsFromPercent(typed: string): number | null {
   const text = typed.trim().replace(",", ".").replace("−", "-");
@@ -452,23 +413,6 @@ export function signedAmount(typed: string, parse: (text: string) => number | nu
   const negative = text.startsWith("-");
   const magnitude = parse(negative || text.startsWith("+") ? text.slice(1) : text);
   return magnitude === null ? null : negative ? -magnitude : magnitude;
-}
-
-/** Each item's price on `channel` from a menu's placements, minor units, and the currency they are in. */
-export function pricesOn(
-  placements: readonly MenuPlacement[],
-  channel: string,
-): { prices: Map<string, number>; currency: string | null } {
-  const prices = new Map<string, number>();
-  let currency: string | null = null;
-  for (const placement of placements) {
-    const price = placement.prices.find((row) => row.sales_channel === channel);
-    if (price !== undefined) {
-      prices.set(placement.menu_item_id, price.unit_price.amount_minor);
-      currency ??= price.unit_price.currency_code;
-    }
-  }
-  return { prices, currency };
 }
 
 /**
@@ -551,5 +495,18 @@ export function withOverride(
   return {
     ...assignment,
     overrides: [...assignment.overrides.filter((over) => over.menuItemId !== optionId), next],
+  };
+}
+
+/** The body `POST /admin/catalog/modifier-groups` takes, which a drafts quote takes too (#1650). */
+export function modifierGroupBody(tenantId: string, fields: GroupWriteFields): Record<string, unknown> {
+  return {
+    tenant_id: tenantId,
+    name: fields.name,
+    min_select: fields.minSelect,
+    max_select: fields.maxSelect,
+    member_item_ids: fields.memberItemIds,
+    attached_item_ids: fields.attachedItemIds,
+    ...optionLinkBody(fields),
   };
 }
