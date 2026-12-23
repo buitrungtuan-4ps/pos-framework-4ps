@@ -5,11 +5,12 @@
 //! it stands with staff.
 
 use pos_core::billing::{BillLine, ClassBase};
+use pos_core::menu::allocate_by_weight;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
-use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{LineTaxPart, ModifierChoice};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -133,6 +134,49 @@ pub(in crate::app) struct LineRecord {
     /// Its state is `VOIDED` like a void's; this is what lets the live read leave it out, so a till
     /// never shows a typo struck through as "Đã hủy".
     pub(in crate::app) removed: bool,
+    /// For a combo, what the bill taxes, as the line recorded it
+    /// ([ADR-0295](../../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 7); empty for every other line, which is taxed whole at its class.
+    pub(in crate::app) tax_parts: Vec<LineTaxPart>,
+}
+
+impl LineRecord {
+    /// The amounts the bill taxes for this line, each with its class: the whole line at its class,
+    /// or a combo's tax parts. Should the line's total have moved since it was added (a quantity
+    /// change or a price override), the new total is split over the recorded parts by the same
+    /// rule, so the parts always sum to it and nothing is re-allocated by price.
+    pub(in crate::app) fn taxed_parts(&self) -> Vec<(TaxClassId, Money)> {
+        let whole = || vec![(self.tax_class_id, self.line_total)];
+        if self.tax_parts.is_empty() {
+            return whole();
+        }
+        let recorded: Vec<i64> = self
+            .tax_parts
+            .iter()
+            .map(|part| part.line_total.amount_minor)
+            .collect();
+        if recorded.iter().sum::<i64>() == self.line_total.amount_minor {
+            return self
+                .tax_parts
+                .iter()
+                .map(|part| (part.tax_class_id, part.line_total))
+                .collect();
+        }
+        match allocate_by_weight(self.line_total.amount_minor, &recorded) {
+            Ok(amounts) => self
+                .tax_parts
+                .iter()
+                .zip(amounts)
+                .map(|(part, amount)| {
+                    (
+                        part.tax_class_id,
+                        Money::new(self.line_total.currency_code, amount),
+                    )
+                })
+                .collect(),
+            Err(_none) => whole(),
+        }
+    }
 }
 
 impl From<SalesOrderLineAdded> for LineRecord {
@@ -165,6 +209,7 @@ impl From<SalesOrderLineAdded> for LineRecord {
             comped: false,
             // Only `sales.order_line.removed` takes a line off unsent.
             removed: false,
+            tax_parts: event.tax_parts,
         }
     }
 }
