@@ -2365,8 +2365,21 @@ test("a required guest count is asked with no Skip, and a table seated without o
     await expect(page.locator('[data-outcome="flow-waits"]')).toHaveCount(0);
     await expect(page.locator('[data-step="onItem"]').first()).toBeDisabled();
 
-    // A till that does not know the count, after a reload, holds nothing back; the edge refuses,
-    // naming the step in words, and the till then asks for the count in place too.
+    // A till that reloads learns from the floor read that the table was seated without a count
+    // (`guest_counts`, beside `seated_times`), and asks for it in place at once.
+    await page.reload();
+    await expect(header).toHaveText("Table 2");
+    await expect(asked).toContainText("How many guests?");
+    await expect(page.locator('[data-step="onItem"]').first()).toBeDisabled();
+
+    // A till reading an edge older than `guest_counts` does not know the count, so it holds nothing
+    // back; the edge refuses, naming the step in words, and the till then asks for the count in place.
+    await page.route(/\/api\/floor$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      delete body.guest_counts;
+      await route.fulfill({ response, json: body, headers: { ...response.headers(), etag: "" } });
+    });
     await page.reload();
     await expect(header).toHaveText("Table 2");
     await page.locator('[data-step="onItem"]').first().click();
