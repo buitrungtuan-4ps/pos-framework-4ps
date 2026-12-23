@@ -1238,8 +1238,5 @@ fn availability_windows_name_a_weekday_minutes_within_a_day_and_a_span() {
     );
     assert_eq!(availability_violations(&[window(1, 360, 1_440)]).len(), 1);
     assert_eq!(availability_violations(&[window(1, 600, 600)]).len(), 1);
-    assert_eq!(
-        availability_violations(&[window(1, 0, 60); 15]).len(),
-        1
-    );
+    assert_eq!(availability_violations(&[window(1, 0, 60); 15]).len(), 1);
 }
