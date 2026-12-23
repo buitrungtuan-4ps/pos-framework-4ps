@@ -80,6 +80,7 @@ use serde::{Deserialize, Serialize};
 use pos_core::capability::Capability;
 use pos_core::decision::Actor;
 use pos_ports::event_store::EventStore;
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use pos_proto::menu::{
     MenuCourse, MenuEntry, MenuModifierAssignment, MenuModifierGroup, MenuOption,
@@ -317,6 +318,13 @@ pub(crate) struct MenuItemResponse {
     /// This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the
     /// options it prices or preselects differently. A group not listed keeps its own rule.
     modifier_assignments: Vec<AssignmentResponse>,
+    /// The weekly windows it is sold in, in the store's local time
+    /// ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may
+    /// wrap past midnight. Absent means always. Outside every window `available` is `false` and the
+    /// edge refuses a line for it as `ITEM_NOT_SELLABLE`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    availability: Vec<PublishedSchedule>,
 }
 
 /// One course, as the till offers it.
@@ -455,6 +463,7 @@ impl MenuItemResponse {
                 .iter()
                 .map(AssignmentResponse::from_assignment)
                 .collect(),
+            availability: entry.availability.clone(),
         }
     }
 }
@@ -544,12 +553,17 @@ where
         .items()
         .iter()
         .map(|entry| {
-            MenuItemResponse::from_entry(
+            let mut item = MenuItemResponse::from_entry(
                 entry,
                 &session.tax_rates,
                 (channel, &language),
                 edge.item_sold_out(entry.menu_item_id),
-            )
+            );
+            // Outside every window it is sold in, it is shown and refused, as an 86'd item is.
+            if edge.entry_off_hours(entry, &session.timezone) {
+                item.available = false;
+            }
+            item
         })
         .collect();
     (
@@ -939,5 +953,35 @@ mod tests {
             item["modifier_assignments"][0]["option_overrides"][0]["price"]["amount_minor"],
             70_000
         );
+    }
+
+    #[test]
+    fn an_items_sale_windows_reach_the_till_and_are_absent_without_any() {
+        let rates =
+            TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
+        let plain = serde_json::to_value(MenuItemResponse::from_entry(
+            &entry(true),
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert!(plain.get("availability").is_none());
+        let mut breakfast = entry(true);
+        breakfast.availability = vec![pos_proto::campaign::PublishedSchedule {
+            days: 0b001_1111,
+            start_minute: 360,
+            end_minute: 660,
+        }];
+        let served = serde_json::to_value(MenuItemResponse::from_entry(
+            &breakfast,
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert_eq!(served["availability"][0]["days"], 31);
+        assert_eq!(served["availability"][0]["start_minute"], 360);
+        assert_eq!(served["availability"][0]["end_minute"], 660);
     }
 }
