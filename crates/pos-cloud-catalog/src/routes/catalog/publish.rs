@@ -68,6 +68,9 @@ struct CatalogPublishState<Cat, F, Rg, Cfg, A, C, R> {
 /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md)): a fee rule naming a category is
 /// compiled into the items the category holds, so the publish that adds an item to a store is the
 /// one that brings its fees along. That is what the fee rules and the registry are for.
+///
+/// `POST /admin/catalog/quote` rides along: it compiles the menu as a publish does and prices one
+/// line on it with the store's tax table, writing nothing.
 pub fn catalog_publish_router<Cat, F, Rg, Cfg, A, C, R>(
     (catalog, releases): (Cat, R),
     fees: F,
@@ -92,15 +95,23 @@ where
             post(admin_publish_menu::<Cat, F, Rg, Cfg, A, C, R>),
         )
         .with_state(CatalogPublishState {
-            catalog,
+            catalog: catalog.clone(),
             releases,
             fees,
             registry,
+            config_trees: config_trees.clone(),
+            admin: admin.clone(),
+            clock: clock.clone(),
+            audit,
+        })
+        // A line quoted on the menu as authored (ADR-0292 decision 4): it compiles as a publish
+        // does and reads the store's tree, so it rides with the publish.
+        .merge(super::quote::quote_router(
+            catalog,
             config_trees,
             admin,
             clock,
-            audit,
-        })
+        ))
 }
 
 /// A super-admin selects the (tenant, store, menu) to compile and publish.
