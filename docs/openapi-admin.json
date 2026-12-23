@@ -6642,6 +6642,193 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/catalog/quote": {
+      "post": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "`POST /admin/catalog/quote` — prices one line as a store would, so the console shows a price\nwithout its own copy of the arithmetic (ADR-0292 decision 4).",
+        "description": "A read: it compiles the menu as a publish would ([`menu_nodes`]), puts it in the place of the\nstore's `menu` node, and prices the line with [`quote_line`], which calls `pos_core`'s\n`reprice_line`. It writes and publishes nothing. Prices are T2, so it stands behind the\npermission a menu's placements are read with.",
+        "operationId": "admin_quote_line",
+        "requestBody": {
+          "description": "The tenant, the store whose tax table applies, the menu to compile (with the menus it inherits from), the sales channel (dine-in when absent), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of the earlier choice it is chosen for",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The line priced by the store's own function on the menu as it is authored now and the store's published tax table: the item's own price, what the options add, the unit price, the line total, the tax class and rate, and each choice with its group and published price. Advisory: nothing is written, and the store's priced line is the record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineQuoteView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, the channel is not one, or the quantity is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The menu does not compile; the store has no tax table published (NOT_PUBLISHED); or the store would refuse the line: not on the menu for the channel (NOT_ON_MENU), not available (NOT_AVAILABLE), sold only as an option (NOT_SOLD_ALONE), no tax rate (TAX_RATE_NOT_CONFIGURED), an open-price item (OPEN_PRICE), or options that break a group's rule or nest too deep (INVALID_CHOICES)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
+    "/admin/catalog/quote/drafts": {
+      "post": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "`POST /admin/catalog/quote/drafts` — prices many items at once with an unsaved option group or\nprice rule in place, so the console's editors preview through `pos_core` and keep no copy of the\narithmetic (ADR-0292 decision 4).",
+        "operationId": "admin_quote_drafts",
+        "requestBody": {
+          "description": "The tenant, the store whose tax table applies, the menu to compile, the sales channel (dine-in when absent), 1 to 200 `menu_item_ids`, and optionally `draft_modifier_group` (the group as `POST /admin/catalog/modifier-groups` takes it, with the `modifier_group_id` it replaces, absent for a new group) and `draft_price_rule` (the channel it derives and the rule as its `PUT` takes it, on `menu_id`)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteDraftsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each item asked for, in order, priced by the store's own function on the menu as authored with the drafts in place: its own price on the channel, one of it with no options, and for each option of the draft group its price on that item and one of the item with that option. A line the store would refuse carries the reason instead. Nothing is stored, published or audited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftsQuoteView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, a channel is not one, a draft's tenant_id is not the request's, or there are no items, more than 200, or more than 5,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft names a modifier group the tenant does not have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A draft is refused as its write would refuse it; the menu does not compile with it; or the store has no tax table published (NOT_PUBLISHED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store, the config tree or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
     "/admin/catalog/tax-classes": {
       "get": {
         "tags": [
@@ -31768,6 +31955,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3); absent or empty is always."
+          },
           "available": {
             "type": "boolean"
           },
@@ -32875,6 +33069,61 @@
         "type": "string",
         "description": "A `DisplaySubcategoryId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "DraftModifierGroup": {
+        "type": "object",
+        "description": "An option group being edited.",
+        "required": [
+          "group"
+        ],
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/CreateModifierGroupRequest",
+            "description": "The body `POST /admin/catalog/modifier-groups` takes; its `tenant_id` is the request's."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The group it replaces; absent for a group not created yet."
+          }
+        }
+      },
+      "DraftPriceRule": {
+        "type": "object",
+        "description": "A channel price rule being edited.",
+        "required": [
+          "sales_channel",
+          "rule"
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/PutPriceRuleRequest",
+            "description": "The body `PUT /admin/catalog/menus/{menu_id}/price-rules/{sales_channel}` takes; its\n`tenant_id` is the request's."
+          },
+          "sales_channel": {
+            "type": "string",
+            "description": "The channel it derives, a `SALES_CHANNEL_*` token."
+          }
+        }
+      },
+      "DraftsQuoteView": {
+        "type": "object",
+        "description": "The items priced with the drafts in place.",
+        "required": [
+          "sales_channel",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemPreviewView"
+            },
+            "description": "One per item asked for, in the order asked."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel"
+          }
+        }
       },
       "EInvoiceView": {
         "type": "object",
@@ -34818,6 +35067,35 @@
           }
         }
       },
+      "ItemPreviewView": {
+        "type": "object",
+        "description": "One item as the store would sell it with the drafts in place.",
+        "required": [
+          "menu_item_id",
+          "line",
+          "options"
+        ],
+        "properties": {
+          "base_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's own price for one on the channel (typed or derived); absent when the channel\ndoes not sell it."
+          },
+          "line": {
+            "$ref": "#/components/schemas/LinePreviewView",
+            "description": "One of the item with no options, priced as the store prices it."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionPreviewView"
+            },
+            "description": "Each option of the draft group as this item offers it; empty without a draft group."
+          }
+        }
+      },
       "ItemSubcategory": {
         "type": "object",
         "description": "An item sub-category — a refinement of an [`ItemCategory`] (ADR-0066 entity 3).",
@@ -35007,6 +35285,84 @@
             "format": "int64",
             "description": "The generation, or `null` when the store was never issued one.",
             "minimum": 0
+          }
+        }
+      },
+      "LinePreviewView": {
+        "type": "object",
+        "description": "A line as the store would price it, or the reason it would refuse it.",
+        "properties": {
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "refusal_reason": {
+            "type": "string",
+            "description": "Why the store would refuse the line: a quote's `422` reason (`NOT_ON_MENU`,\n`NOT_AVAILABLE`, `NOT_SOLD_ALONE`, `TAX_RATE_NOT_CONFIGURED`, `OPEN_PRICE`,\n`INVALID_CHOICES`), or `NOT_OFFERED` for an option the item does not offer. A required\ngroup left empty refuses a line with `INVALID_CHOICES`, as at the store."
+          },
+          "tax_rate": {
+            "$ref": "#/components/schemas/Ratio"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "LineQuoteView": {
+        "type": "object",
+        "description": "The quoted line's price, broken down: the item's own price, what the options add, the unit\nprice and the line total, the tax class and rate it is taxed at, and each choice as the line\nwould record it.",
+        "required": [
+          "menu_item_id",
+          "display_name",
+          "sales_channel",
+          "quantity",
+          "base_unit_price",
+          "options_unit_price",
+          "unit_price",
+          "line_total",
+          "tax_class_id",
+          "tax_rate",
+          "modifier_choices"
+        ],
+        "properties": {
+          "base_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's price for one on the channel: its typed or derived placement price."
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "Each choice with its group and its own published price on the item it was chosen for. A\ngroup that charges less than the sum (`MAX`, `AVERAGE_ROUND_UP`) is already in\n`options_unit_price`; these prices are not a second total."
+          },
+          "options_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the options add to one, by each group's pricing mode."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel"
+          },
+          "tax_class_id": {
+            "type": "string"
+          },
+          "tax_rate": {
+            "$ref": "#/components/schemas/Ratio"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
           }
         }
       },
@@ -35480,6 +35836,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
@@ -35627,6 +35990,46 @@
           "risk": {
             "type": "string",
             "description": "Its risk token: `LOW`, `MEDIUM` or `HIGH`."
+          }
+        }
+      },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
           }
         }
       },
@@ -35985,6 +36388,27 @@
           "price_mode": {
             "$ref": "#/components/schemas/OpenOptionPriceMode_OptionPriceMode",
             "description": "Its price mode on this item."
+          }
+        }
+      },
+      "OptionPreviewView": {
+        "type": "object",
+        "description": "One option of the draft group on one item.",
+        "required": [
+          "menu_item_id",
+          "line"
+        ],
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/LinePreviewView",
+            "description": "One of the item with this one option chosen, priced as the store prices it."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one on this item, with the item's own overrides; absent when the item does not\noffer it on the channel."
           }
         }
       },
@@ -38210,6 +38634,114 @@
         },
         "additionalProperties": false
       },
+      "QuoteChoiceRequest": {
+        "type": "object",
+        "description": "One option chosen on the quoted line.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "type": "string",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
+          }
+        }
+      },
+      "QuoteDraftsRequest": {
+        "type": "object",
+        "description": "A `POST /admin/catalog/quote/drafts` body.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "menu_id",
+          "menu_item_ids"
+        ],
+        "properties": {
+          "draft_modifier_group": {
+            "$ref": "#/components/schemas/DraftModifierGroup",
+            "description": "An option group as the editor would save it, in place of the stored one."
+          },
+          "draft_price_rule": {
+            "$ref": "#/components/schemas/DraftPriceRule",
+            "description": "A channel price rule as the editor would save it on `menu_id`, in place of the stored one."
+          },
+          "menu_id": {
+            "type": "string",
+            "description": "The menu to compile, with the menus it inherits from."
+          },
+          "menu_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items to price, 1 to 200."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel",
+            "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store whose tax table applies."
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "QuoteLineRequest": {
+        "type": "object",
+        "description": "A `POST /admin/catalog/quote` body: the menu to compile, the store whose tax table applies, the\nchannel, and the line with its options as a tree, in the shape the edge's line routes take.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "menu_id",
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_id": {
+            "type": "string",
+            "description": "The menu to compile, with the menus it inherits from."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteChoiceRequest"
+            },
+            "description": "The options chosen, each under the line's item or an earlier choice (ADR-0291 decision 10)."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units, 1 to 999; 1 when absent."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel",
+            "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
+          },
+          "store_id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
       "Ratio": {
         "type": "object",
         "description": "An exact rational rate: a tax rate, a service charge, a percentage discount.\n\nA rate is never a float. 10% is `Ratio::percent(10)`, which is 10/100 exactly,\nand 8.25% is `Ratio::basis_points(825)`.\n\nOn the wire it is two integers, `{\"numerator\": 10, \"denominator\": 100}`. It has to\ncross a boundary because a line snapshot captures **the tax rate in force at the\nmoment the line was added** (`docs/pos-spec.md` §14.2) — sending a decimal string\nor a float instead would reintroduce exactly the imprecision the integer discipline\nexists to prevent. `NonZeroI64` means a zero denominator is unrepresentable, so a\nmalformed rate is rejected at the edge rather than dividing by zero later.",
@@ -39623,6 +40155,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3): each `days` (a weekday mask,\nMonday = bit 0, 1–127), `start_minute` and `end_minute` (local minutes 0–1439, half-open,\nwrapping past midnight when the end is earlier), at most 14. Empty is always; absent on an\nupdate keeps what the placement had."
+          },
           "available": {
             "type": "boolean"
           },
@@ -43043,6 +43582,13 @@
               "available"
             ],
             "properties": {
+              "availability": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PublishedSchedule"
+                },
+                "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+              },
               "available": {
                 "type": "boolean",
                 "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."

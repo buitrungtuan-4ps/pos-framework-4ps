@@ -113,6 +113,7 @@ impl<S: EventStore> Edge<S> {
                 menu_item_id: record.menu_item_id,
                 quantity: record.quantity,
                 modifier_menu_item_ids: record.modifier_menu_item_ids,
+                modifier_choices: record.modifier_choices,
                 note_present: record.note_present,
             }),
         })
@@ -306,6 +307,7 @@ impl<S: EventStore> Edge<S> {
                         menu_item_id: record.menu_item_id,
                         quantity: record.quantity,
                         modifier_menu_item_ids: record.modifier_menu_item_ids,
+                        modifier_choices: record.modifier_choices,
                         note_present: record.note_present,
                     }),
                 });

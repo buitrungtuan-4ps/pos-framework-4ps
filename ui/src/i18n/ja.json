@@ -890,5 +890,6 @@
   "order.choose_times": "×{count}",
   "order.choose_less": "{name} を1つ減らす",
   "order.choose_for": "{name} の選択",
-  "order.choose_add_price": "注文に追加 · {price}"
+  "order.choose_add_price": "注文に追加 · {price}",
+  "order.choice_kitchen_only": "（キッチン）"
 }

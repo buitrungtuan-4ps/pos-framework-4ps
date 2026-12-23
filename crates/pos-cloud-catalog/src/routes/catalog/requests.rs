@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use std::collections::BTreeMap;
 
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::menu::GroupPricingMode;
 use pos_proto::wire_enum::Open;
 
@@ -331,6 +332,10 @@ pub(super) struct CreatePlacementRequest {
     menu_section_id: Option<String>,
     prices: Vec<ChannelPrice>,
     available: bool,
+    /// The weekly windows the item is sold in (ADR-0292 decision 3); absent or empty is always.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    availability: Option<Vec<PublishedSchedule>>,
 }
 
 impl CreatePlacementRequest {
@@ -341,6 +346,7 @@ impl CreatePlacementRequest {
             menu_section_id: self.menu_section_id,
             prices: self.prices,
             available: self.available,
+            availability: self.availability,
         }
     }
 }
@@ -352,6 +358,13 @@ pub(super) struct SetPlacementRequest {
     pub(super) menu_section_id: Option<String>,
     pub(super) prices: Vec<ChannelPrice>,
     pub(super) available: bool,
+    /// The weekly windows the item is sold in (ADR-0292 decision 3): each `days` (a weekday mask,
+    /// Monday = bit 0, 1–127), `start_minute` and `end_minute` (local minutes 0–1439, half-open,
+    /// wrapping past midnight when the end is earlier), at most 14. Empty is always; absent on an
+    /// update keeps what the placement had.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) availability: Option<Vec<PublishedSchedule>>,
 }
 
 /// The ADR-0291 fields of a create or an update, as one value.

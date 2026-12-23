@@ -27,32 +27,32 @@ use crate::routes::{RegistryTenantQuery, not_found};
 /// The body of a `PUT`: the rule for the channel in the path.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub(super) struct PutPriceRuleRequest {
-    tenant_id: String,
+    pub(super) tenant_id: String,
     /// The channel whose typed prices it starts from, a `SALES_CHANNEL_*` token.
-    base_sales_channel: String,
+    pub(super) base_sales_channel: String,
     /// `PRICE_ADJUST_MODE_NONE`, `_PLUS_AMOUNT` or `_PLUS_PERCENT`.
-    adjust_mode: String,
+    pub(super) adjust_mode: String,
     /// Minor units, for `PLUS_AMOUNT`.
     #[serde(default)]
     #[schema(nullable = false)]
-    amount: Option<i64>,
+    pub(super) amount: Option<i64>,
     /// Basis points, for `PLUS_PERCENT`, within ±100 000.
     #[serde(default)]
     #[schema(nullable = false)]
-    bps: Option<i32>,
+    pub(super) bps: Option<i32>,
     /// The step a derived price rounds to, half up, in minor units; 0 for none.
     #[serde(default)]
-    rounding_step: i64,
+    pub(super) rounding_step: i64,
 }
 
 /// A channel that names a sellable channel, or `None`.
-fn channel(token: &str) -> Option<Open<SalesChannel>> {
+pub(super) fn channel(token: &str) -> Option<Open<SalesChannel>> {
     let parsed = Open::<SalesChannel>::parse(token);
     (!parsed.is_unrecognised() && parsed.known() != SalesChannel::UNSPECIFIED).then_some(parsed)
 }
 
 /// Every reason `rule` cannot be stored beside the menu's other `rules`.
-fn rule_violations(rule: &MenuPriceRule, rules: &[MenuPriceRule]) -> Vec<String> {
+pub(super) fn rule_violations(rule: &MenuPriceRule, rules: &[MenuPriceRule]) -> Vec<String> {
     let mut violations = Vec::new();
     if rule.sales_channel == rule.base_sales_channel {
         violations.push("base_sales_channel must differ from the channel it derives".to_owned());
