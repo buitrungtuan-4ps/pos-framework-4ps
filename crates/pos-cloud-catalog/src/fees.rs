@@ -1107,6 +1107,7 @@ mod resolving {
                 EntityStatus::Archived
             },
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         }
     }
 

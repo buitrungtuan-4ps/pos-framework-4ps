@@ -21,9 +21,9 @@ use pos_proto::wire_enum::Open;
 
 use crate::catalog::{
     CatalogItem, CatalogStoreError, ChannelPrice, Course, DisplayCategory, DisplaySubcategory,
-    GroupAssignment, GroupOption, ItemCategory, ItemCategoryId, ItemSubcategory, ItemSubcategoryId,
-    LayoutButton, Menu, MenuId, MenuPlacement, MenuPriceRule, MenuSection, MenuSectionId,
-    ModifierGroup, ModifierGroupId, TaxClass,
+    GroupAssignment, GroupOption, ItemCategory, ItemCategoryId, ItemCombo, ItemSubcategory,
+    ItemSubcategoryId, LayoutButton, Menu, MenuId, MenuPlacement, MenuPriceRule, MenuSection,
+    MenuSectionId, ModifierGroup, ModifierGroupId, TaxClass,
 };
 use crate::media::MediaId;
 use crate::registry::EntityStatus;
@@ -129,6 +129,11 @@ fn catalog_item_record(row: CatalogItemRow) -> Result<Versioned<CatalogItem>, Ca
             image_ref,
             status: EntityStatus::from_db(&row.status),
             codes,
+            combo: ItemCombo::from_columns(
+                &row.kind,
+                row.combo_tax_mode.as_deref(),
+                row.combo_component_void.as_deref(),
+            ),
         },
         version,
     ))
@@ -392,6 +397,7 @@ fn group_option_record(row: &CatalogGroupOptionRow) -> Result<GroupOption, Catal
             CatalogStoreError::new("an option's max_quantity is out of range")
         })?,
         sort: row.sort,
+        allocation_price: row.allocation_price,
     })
 }
 
@@ -455,6 +461,7 @@ fn group_link_rows(
             preselected: option.preselected,
             max_quantity: i32::from(option.max_quantity),
             sort: option.sort,
+            allocation_price: option.allocation_price,
         })
         .collect();
     let assignments = group
