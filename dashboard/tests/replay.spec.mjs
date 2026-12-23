@@ -460,6 +460,65 @@ test("a channel price rule saved in the console is stored as typed", async ({ br
   await context.close();
 });
 
+// The option-group preview is priced by POS Cloud through pos-core (#1650), and this asserts the
+// number it shows. On a menu of its own, never published, so its option links cannot trip the
+// publish gate (#1628) for the flows that publish the shared menu: a "Quattro" at 150,000₫ with a
+// "Crust" group whose "Thick" option is its item's 30,000₫ plus 10,000₫ — 40,000₫, and 190,000₫ for
+// the line. Switching the option to free while the drawer is open re-prices the unsaved draft.
+test("the option-group preview shows what POS Cloud prices the unsaved draft at", async ({ browser }) => {
+  const tenant_id = fixtures.tenant.tenant_id;
+  const item = (name) =>
+    cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name,
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+  const menu = await cloud.call("POST", "/admin/catalog/menus", { tenant_id, name: "Quote preview", parent_menu_id: null });
+  const place = (menuItemId, amount) =>
+    cloud.call("POST", `/admin/catalog/menus/${menu.menu_id}/placements`, {
+      tenant_id,
+      menu_id: menu.menu_id,
+      menu_item_id: menuItemId,
+      menu_section_id: null,
+      prices: [{ sales_channel: "SALES_CHANNEL_DINE_IN", unit_price: { currency_code: "VND", amount_minor: amount } }],
+      available: true,
+    });
+  const quattro = await item("Quattro");
+  const thick = await item("Thick");
+  await place(quattro.menu_item_id, 150_000);
+  await place(thick.menu_item_id, 30_000);
+  await cloud.call("POST", "/admin/catalog/modifier-groups", {
+    tenant_id,
+    name: "Crust",
+    min_select: 0,
+    max_select: 1,
+    member_item_ids: [thick.menu_item_id],
+    attached_item_ids: [quattro.menu_item_id],
+    options: [{ menu_item_id: thick.menu_item_id, price_mode: "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", price_amount: 10_000, max_quantity: 1, sort: 0 }],
+    assignments: [{ menu_item_id: quattro.menu_item_id, sort: 0 }],
+  });
+
+  const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
+  const { context, page } = await openConsole(browser);
+  // The catalog and its Modifiers tab, as the option-price flow reaches them.
+  await walk(page, declared, 2);
+  await page.locator("tr", { hasText: "Crust" }).locator('[data-step="openEditGroup"]').click();
+  const drawer = page.locator('[role="dialog"]').first();
+  await drawer.locator("select").first().selectOption({ label: "Quote preview" });
+
+  const price = drawer.locator(`[data-option-row="${thick.menu_item_id}"] [data-preview="option-price"]`);
+  await expect(price, "POS Cloud priced the option on the Quattro").toHaveText(/\+ 40,000.* · 190,000.* on Quattro/);
+  await drawer
+    .locator(`[data-option-row="${thick.menu_item_id}"] [data-step-value="OPTION_PRICE_MODE_FREE"]`)
+    .click();
+  await expect(price, "the unsaved change is priced again").toHaveText(/\+ 0.* · 150,000.* on Quattro/);
+  await context.close();
+});
+
 // A picker whose options arrive late does not swallow the next step's click.
 //
 // This is the failure this gate kept producing, and the reason it is a test rather than a retry.
