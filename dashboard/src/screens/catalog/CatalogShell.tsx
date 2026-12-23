@@ -15,6 +15,7 @@ import { PageHeader } from "../../components/ui";
 import { CatalogItems } from "./Items";
 import { CatalogMenus } from "./Menus";
 import { CatalogModifiers } from "./Modifiers";
+import { PriceRules } from "./PriceRules";
 import { CatalogTaxClasses } from "./TaxClasses";
 import { CatalogTaxonomy } from "./Taxonomy";
 import { Layout } from "../Layout";
@@ -22,7 +23,7 @@ import { CATALOG_TAB_PARAM } from "./LayoutRedirect";
 import { screenHref } from "../../state/screens";
 import { tenantId } from "../../state/session";
 
-type TabKey = "items" | "taxonomy" | "taxClasses" | "modifiers" | "menus" | "layout";
+type TabKey = "items" | "taxonomy" | "taxClasses" | "modifiers" | "menus" | "priceRules" | "layout";
 
 const TABS: readonly { key: TabKey; label: MessageKey }[] = [
   { key: "items", label: "catalog.items" },
@@ -30,6 +31,8 @@ const TABS: readonly { key: TabKey; label: MessageKey }[] = [
   { key: "taxClasses", label: "catalog.taxClasses" },
   { key: "modifiers", label: "catalog.tabModifiers" },
   { key: "menus", label: "catalog.menus" },
+  // A channel's prices derived from a base channel's (ADR-0292).
+  { key: "priceRules", label: "priceRules.tab" },
   // The sale screen's layout, applied with the menu (UX Phase 5, ux-hq #14).
   { key: "layout", label: "layout.title" },
 ];
@@ -100,6 +103,9 @@ export function CatalogShell() {
             </Match>
             <Match when={tab() === "menus"}>
               <CatalogMenus />
+            </Match>
+            <Match when={tab() === "priceRules"}>
+              <PriceRules />
             </Match>
             <Match when={tab() === "layout"}>
               <p class="mb-3 text-sm text-ink-muted">{t("layout.description")}</p>
