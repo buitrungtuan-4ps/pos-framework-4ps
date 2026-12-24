@@ -91,7 +91,9 @@ pub(super) struct PutSettingRequest {
                                       names a station or printer above a store's scope, one the \
                                       store does not publish, or a station's printer for guest \
                                       paper (PRINT_TARGET_NEEDS_STORE_SCOPE, PRINT_TARGET_UNKNOWN, \
-                                      PRINT_TARGET_NOT_ALLOWED), or the setting is \
+                                      PRINT_TARGET_NOT_ALLOWED), a print binding names a \
+                                      template a store it reaches does not hold for its document \
+                                      (PRINT_TEMPLATE_UNKNOWN), or the setting is \
                                       written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
@@ -253,6 +255,15 @@ where
         .receipt
         .check(tenant_id, setting_key, value, &required)
         .await?;
+    // A binding's named template is one every place it reaches holds (ADR-0297 decision 2).
+    if let Some(refusal) = super::receipt::unknown_template(
+        &held,
+        (tenant_id, layout),
+        (setting_key, scope, scope_id),
+        value,
+    ) {
+        return Err(refusal);
+    }
     let slot = (setting_key, scope, scope_id);
     if let Some(refusal) = super::package_pin::package_write_refusal(
         state.settings.packages(),
