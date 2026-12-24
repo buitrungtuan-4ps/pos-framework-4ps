@@ -4007,7 +4007,6 @@
   "settings.item.receipt.print_bindings.title": "印刷の割り当て",
   "settings.item.receipt.print_bindings.help": "どの操作でどの伝票を、どのプリンターで、何枚印刷するか。例: 料理ごとにキッチン伝票を2枚、または仮伝票をバーのプリンターにも印刷。割り当てはその操作がその伝票について今印刷している内容に置き換わり、それ以外はこれまでどおり印刷されます。お客様向けの伝票はキッチンのステーションでは印刷されず、会計時のレシートとシフトレポートはそれぞれの設定でオフにします。印刷の割り当てを管理する権限が必要です。",
   "settings.printBindings.count": "{count, plural, other {# 件の割り当て}}",
-  "settings.printBindings.needsPermission": "閲覧のみ。必要な権限: {permission}。この権限を持つ人に依頼してください。",
   "settings.printBindings.none": "割り当てなし: すべての操作はこれまでどおり印刷します。",
   "settings.printBindings.prints": "いつ・何を",
   "settings.printBindings.pair": "{when}時に{document}",

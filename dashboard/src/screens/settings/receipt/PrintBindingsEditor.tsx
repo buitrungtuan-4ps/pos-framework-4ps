@@ -103,7 +103,7 @@ export function PrintBindingsEditor(props: {
     <div class="flex flex-col gap-3">
       <Show when={!mayBind()}>
         <p class="text-sm text-ink-muted">
-          {t("settings.printBindings.needsPermission", {
+          {t("errors.youNeed", {
             permission: tFromServer(`permission.${PRINT_BINDINGS_PERMISSION}`, PRINT_BINDINGS_PERMISSION),
           })}
         </p>

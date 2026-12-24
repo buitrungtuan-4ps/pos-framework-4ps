@@ -4007,7 +4007,6 @@
   "settings.item.receipt.print_bindings.title": "Print bindings",
   "settings.item.receipt.print_bindings.help": "Which act prints which document, at which printer, and how many copies: for example two kitchen tickets per dish, or the bill check also at the bar printer. A binding replaces what that act prints today for that document; everything else prints as before. Guest paper never prints at a kitchen station, and the receipt on settle and the shift report are switched off by their own settings. Needs the permission to manage print bindings.",
   "settings.printBindings.count": "{count, plural, =0 {No bindings} one {# binding} other {# bindings}}",
-  "settings.printBindings.needsPermission": "Read-only. You need: {permission}. Ask someone who holds it.",
   "settings.printBindings.none": "No bindings: every act prints as before.",
   "settings.printBindings.prints": "When and what",
   "settings.printBindings.pair": "{document}, when {when}",
