@@ -27,6 +27,7 @@ import {
   toggleGrant,
 } from "../lib/role-grants";
 import { onScopedContext, RequireContext } from "../lib/scoped";
+import { GrantResolutionCard } from "../components/GrantResolutionCard";
 import { PermissionsRollout } from "../components/PermissionsRollout";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
@@ -53,15 +54,7 @@ import {
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import type {
-  Assignment,
-  Employee,
-  PermissionInfo,
-  PermissionsPublishReport,
-  RoleTemplate,
-  StoreGroup,
-  WrittenSetting,
-} from "../api/schemas";
+import type { Assignment, Employee, PermissionInfo, PermissionsPublishReport, RoleTemplate, StoreGroup, WrittenSetting } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 import { groupName, roleColumns } from "../components/role-columns";
 import { RolePresetsButton } from "../components/RolePresets";
@@ -724,6 +717,7 @@ export function People() {
             </div>
           </Show>
           <PermissionsRollout tenant={tenantId()} />
+          <GrantResolutionCard tenant={tenantId()} canManage={canManage()} onPublished={reportFailedStores} />
           <Card
             title={t("people.employees")}
             actions={
@@ -1063,9 +1057,7 @@ export function People() {
           onClose={() => setRoleOpen(false)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setRoleOpen(false)}>
-                {t("action.cancel")}
-              </Button>
+              <Button variant="secondary" onClick={() => setRoleOpen(false)}>{t("action.cancel")}</Button>
               <Button disabled={busy()} onClick={() => void saveRole()}>
                 {t("action.save")}
               </Button>
