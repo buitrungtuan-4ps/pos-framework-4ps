@@ -5325,7 +5325,7 @@
           }
         ],
         "requestBody": {
-          "description": "`menu_id`, `menu_item_id` and `tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` token and a `unit_price` in the currency's minor units, and `available`. An item is on a menu at most once",
+          "description": "`menu_id`, `menu_item_id` and `tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` token and a `unit_price` in the currency's minor units, `available`, and optionally `list_prices` (ADR-0302). An item is on a menu at most once",
           "content": {
             "application/json": {
               "schema": {
@@ -5378,6 +5378,16 @@
           },
           "409": {
             "description": "The item is already on this menu: change it with PUT instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An availability window or a list price is refused: a list price is on a known channel, with a well-formed code and a price of zero or more, one per channel and list, at most 16",
             "content": {
               "application/json": {
                 "schema": {
@@ -5442,7 +5452,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` token and a `unit_price` in the currency's minor units, and `available`, as they should now stand",
+          "description": "`tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` token and a `unit_price` in the currency's minor units, and `available`, as they should now stand; `availability` and `list_prices` (ADR-0302), when absent, keep what the placement has",
           "content": {
             "application/json": {
               "schema": {
@@ -5505,6 +5515,16 @@
           },
           "412": {
             "description": "The placement changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An availability window or a list price is refused, as on the create",
             "content": {
               "application/json": {
                 "schema": {
@@ -32625,6 +32645,13 @@
           "available": {
             "type": "boolean"
           },
+          "list_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListPrice"
+            },
+            "description": "The item's prices typed for price lists (ADR-0302 decision 1); absent or empty is none."
+          },
           "menu_id": {
             "type": "string"
           },
@@ -36598,6 +36625,29 @@
         ],
         "description": "What a list route that pages answers, as its OpenAPI schema names it: the whole set as an array\nwithout `limit`, or a [`PagedBody`] with one (ADR-0098).\n\nThe handler answers with one or the other through [`paged_ok`] or a plain `Json`; this type\nonly describes the two shapes as one `oneOf`. [`list_or_page_tests`] holds each variant to the\nbytes the handler's own answer serialises to."
       },
+      "ListPrice": {
+        "type": "object",
+        "description": "One item's price on one (channel, price list).",
+        "required": [
+          "sales_channel",
+          "price_list_code",
+          "unit_price"
+        ],
+        "properties": {
+          "price_list_code": {
+            "type": "string",
+            "description": "The list."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel",
+            "description": "The channel the list sits under."
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's price per unit on the list. Integer [`Money`], zero or more."
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "description": "An admin sign-in request: who is signing in, their password, and the current TOTP code.\n\n`email` is **optional**, and that is the one load-bearing choice in\n[ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). Migration 0018 gave the\nonly admin every existing installation has a synthetic, non-routable address\n([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field\nwould lock out every installation on the day this deployed. Absent, it resolves to the single\nadmin when there is exactly one — which is every installation today — and is refused once there\nare two, which is exactly when guessing would start being wrong.\n\n[`fmt::Debug`] redacts the password and any recovery code, so a logged request cannot leak either.\nThe email is not redacted: it is the identity, and it is what the log needs to attribute a failed\nattempt.",
@@ -36731,6 +36781,13 @@
           "available": {
             "type": "boolean",
             "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
+          },
+          "list_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListPrice"
+            },
+            "description": "The item's prices typed for price lists (ADR-0302 decision 1), each the per-item override\non its (channel, list); empty for none, when the list's rule or the channel's price applies."
           },
           "menu_id": {
             "$ref": "#/components/schemas/MenuId",
@@ -41109,6 +41166,13 @@
           "available": {
             "type": "boolean"
           },
+          "list_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListPrice"
+            },
+            "description": "The item's prices typed for price lists (ADR-0302 decision 1): each `sales_channel`,\n`price_list_code` and `unit_price` (zero or more), one per (channel, list), at most 16. The\nper-item override on its list; absent on an update keeps what the placement had."
+          },
           "menu_section_id": {
             "type": [
               "string",
@@ -44617,6 +44681,13 @@
               "available": {
                 "type": "boolean",
                 "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
+              },
+              "list_prices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ListPrice"
+                },
+                "description": "The item's prices typed for price lists (ADR-0302 decision 1), each the per-item override\non its (channel, list); empty for none, when the list's rule or the channel's price applies."
               },
               "menu_id": {
                 "$ref": "#/components/schemas/MenuId",
