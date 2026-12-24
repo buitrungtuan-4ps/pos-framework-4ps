@@ -515,7 +515,7 @@ export function Order() {
   const saleButton = (item: MenuItemResponse, caption: string) => (
     <button
       type="button"
-      class="flex min-h-touch items-center justify-between rounded-token border border-line bg-surface px-3 py-2 text-left disabled:opacity-50"
+      class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line bg-surface px-3 py-2 text-left disabled:opacity-50"
       disabled={!item.available || billed() || !can("sales.line.add") || flowWait() !== null}
       data-step="onItem"
       onClick={() => onItem(item)}
@@ -528,7 +528,7 @@ export function Order() {
   const markButton = (item: MenuItemResponse, caption: string) => (
     <button
       type="button"
-      class="flex min-h-touch items-center justify-between rounded-token border bg-surface px-3 py-2 text-left disabled:opacity-50"
+      class="flex min-h-touch items-center justify-between gap-2 rounded-token border bg-surface px-3 py-2 text-left disabled:opacity-50"
       classList={{
         "border-line": item.sold_out !== true,
         "border-2 border-danger": item.sold_out === true,

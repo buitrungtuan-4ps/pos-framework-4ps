@@ -1044,7 +1044,7 @@ export function Pay() {
           </Show>
 
           <details class="mt-6 rounded-token border border-line bg-surface px-3 py-2">
-            <summary class="min-h-touch cursor-pointer text-sm font-semibold text-ink-muted">
+            <summary class="min-h-touch content-center cursor-pointer text-sm font-semibold text-ink-muted">
               {t("pay.buyer")}
             </summary>
             <p class="mt-1 text-sm text-ink-muted">{t("pay.buyer_hint")}</p>

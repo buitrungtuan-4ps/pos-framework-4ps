@@ -14,7 +14,7 @@
 (() => {
   const MAX_LINES = 30;
   const MAX_QUANTITY = 20;
-  const LANGUAGES = ["en", "vi"];
+  const LANGUAGES = ["en", "vi", "ja"];
   const app = document.getElementById("app");
 
   let strings = {};
@@ -28,7 +28,7 @@
     return match ? match[1] : null;
   })();
   const tag = /^[A-Za-z0-9-]{1,35}$/.test(navigator.language || "") ? navigator.language : "en";
-  const uiLanguage = LANGUAGES.includes(tag.split("-")[0]) ? tag.split("-")[0] : "en";
+  let uiLanguage = LANGUAGES.includes(tag.split("-")[0]) ? tag.split("-")[0] : "en";
   let menuLanguage = tag;
 
   function t(key, values) {
@@ -44,18 +44,48 @@
     for (const [name, value] of Object.entries(props || {})) {
       if (name === "text") node.textContent = value;
       else if (name === "onClick") node.addEventListener("click", value);
+      else if (name === "focusKey") node.dataset.focus = value;
       else node.setAttribute(name, value);
     }
     for (const child of children || []) if (child) node.appendChild(child);
     return node;
   }
 
+  // Every tap redraws the page; the control that had focus gets it back, so a keyboard or screen
+  // reader user stays where they were instead of being sent back to the top.
   function show(...nodes) {
+    const focused = document.activeElement?.dataset?.focus;
     app.replaceChildren(...nodes);
+    const again = focused && [...app.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focused);
+    if (again && !again.disabled) again.focus();
+  }
+
+  // A language's own name, such as "Tiếng Việt" for `vi`, where the browser knows it.
+  function languageName(language) {
+    try {
+      const name = new Intl.DisplayNames([language], { type: "language" }).of(language);
+      return name ? name.charAt(0).toLocaleUpperCase(language) + name.slice(1) : language;
+    } catch {
+      return language;
+    }
+  }
+
+  async function loadStrings(language) {
+    try {
+      const response = await fetch(`i18n/${language}.json`);
+      if (response.ok) {
+        strings = await response.json();
+        uiLanguage = language;
+      }
+    } catch {
+      // The strings already loaded stay.
+    }
+    document.documentElement.lang = uiLanguage;
+    document.title = t("guest.menu");
   }
 
   function message(key, isError) {
-    show(el("p", { class: isError ? "error" : "muted", text: t(key) }));
+    show(el("p", { class: isError ? "error" : "muted", role: isError ? "alert" : "status", text: t(key) }));
   }
 
   // Display only: the integer minor units the server sent, shown in the currency's own digits.
@@ -205,14 +235,14 @@
     const languages = el("div", { class: "lang" }, menu.languages.map((language) =>
       // The menu answers in the language asked for, such as `en-US`, and offers bare ones, such as
       // `en`: the button of the language the menu is in is the pressed one either way.
-      el("button", { text: language, "aria-pressed": String(language === menu.language.split("-")[0] || language === menu.language), onClick: () => load(language) }),
+      el("button", { text: languageName(language), lang: language, focusKey: `lang:${language}`, "aria-pressed": String(language === menu.language.split("-")[0] || language === menu.language), onClick: () => load(language) }),
     ));
     const list = items.map((item) => {
       const row = el("div", { class: "item", "aria-disabled": String(!item.available) }, [
         el("span", { text: item.name }),
         el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
       ]);
-      const button = el("button", { text: t("guest.add"), onClick: () => choices(item, row) });
+      const button = el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}`, onClick: () => choices(item, row) });
       button.disabled = !item.available || cart.length >= MAX_LINES;
       row.appendChild(button);
       return row;
@@ -220,13 +250,13 @@
     const lines = cart.map((line, index) => {
       const item = itemById(line.menu_item_id);
       const names = [item.name, ...line.modifier_menu_item_ids.map((id) => itemById(id)?.name ?? "")].join(" + ");
-      const fewer = el("button", { text: "−", "aria-label": t("guest.decrease", { name: item.name }), onClick: () => {
+      const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name: item.name }), onClick: () => {
         line.quantity -= 1;
         if (line.quantity < 1) cart.splice(index, 1);
         saveCart();
         render();
       } });
-      const more = el("button", { text: "+", "aria-label": t("guest.increase", { name: item.name }), onClick: () => {
+      const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name: item.name }), onClick: () => {
         line.quantity = Math.min(MAX_QUANTITY, line.quantity + 1);
         saveCart();
         render();
@@ -235,7 +265,7 @@
     });
     const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
     const currency = menu.items[0]?.unit_price.currency_code;
-    const send = el("button", { class: "primary", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
+    const send = el("button", { class: "primary", focusKey: "send", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
     send.disabled = sending || cart.length === 0;
     // `null` stands for a part not shown, and is left out: `replaceChildren` would draw it as text.
     show(...[
@@ -303,7 +333,7 @@
       reference = null;
       saveCart();
       show(
-        el("p", { text: t("guest.sent") }),
+        el("p", { role: "status", text: t("guest.sent") }),
         el("p", { class: "muted", text: t("guest.pay_at_counter") }),
         el("button", { class: "primary", text: t("guest.order_more"), onClick: render }),
       );
@@ -316,6 +346,9 @@
 
   async function load(language) {
     menuLanguage = language;
+    // The page's own words follow the menu's language where the page has them.
+    const base = language.split("-")[0];
+    if (LANGUAGES.includes(base) && base !== uiLanguage) await loadStrings(base);
     const query = new URLSearchParams({ table_token: token, lang: menuLanguage });
     const response = await fetch(`/v1/qr/menu?${query}`).catch(() => null);
     if (!response) return message("guest.offline", true);
@@ -326,14 +359,7 @@
   }
 
   async function start() {
-    document.documentElement.lang = uiLanguage;
-    try {
-      const response = await fetch(`i18n/${uiLanguage}.json`);
-      strings = response.ok ? await response.json() : {};
-    } catch {
-      strings = {};
-    }
-    document.title = t("guest.menu");
+    await loadStrings(uiLanguage);
     if (!token) return message("guest.no_table", true);
     message("guest.loading", false);
     await load(menuLanguage);

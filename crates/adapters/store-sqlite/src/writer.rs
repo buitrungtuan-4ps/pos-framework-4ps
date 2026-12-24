@@ -1149,13 +1149,16 @@ impl ChainHead {
 fn chain_head(tx: &rusqlite::Transaction<'_>, store_id: StoreId) -> Result<ChainHead, PortError> {
     let port = PortName::EventStore;
     let found = tx
-        .query_row(
+        .prepare_cached(
             "SELECT seq, hash FROM events
              WHERE store_id = ?1 AND seq IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
-            params![store_id.to_string()],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
+        .and_then(|mut statement| {
+            statement.query_row(params![store_id.to_string()], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+        })
         .optional()
         .map_err(|error| db_error(port, error))?;
     Ok(match found {
@@ -1184,6 +1187,17 @@ fn write_events(
         Some(first) => chain_head(tx, first.store_id)?,
         None => ChainHead::empty(),
     };
+    // Compiled once per connection and reused from its statement cache, not once per event: a sale's
+    // commit takes about a sixth less time and CPU (measured, docs/capacity-and-reliability.md §1).
+    let mut insert_event = tx
+        .prepare_cached(
+            "INSERT OR IGNORE INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .map_err(|error| db_error(port, error))?;
+    let mut insert_outbox = tx
+        .prepare_cached("INSERT INTO outbox (store_id, envelope, event_type) VALUES (?1, ?2, ?3)")
+        .map_err(|error| db_error(port, error))?;
 
     for envelope in events {
         let store_id = envelope.store_id.to_string();
@@ -1206,22 +1220,18 @@ fn write_events(
         // INSERT OR IGNORE is the idempotency: a stored event_id keeps its row, the incoming copy is
         // discarded without a byte comparison (ADR-0026 §5). Only a genuinely new row gets an outbox
         // entry, so a replay never re-queues an event.
-        let inserted = tx
-            .execute(
-                "INSERT OR IGNORE INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    store_id,
-                    event_id,
-                    json,
-                    // SQLite stores a signed 64-bit integer, and `seq` counts events in one
-                    // store's life: the saturating conversion is unreachable in practice and is
-                    // here rather than an `expect` because a store must not stop trading over it.
-                    i64::try_from(link.seq).unwrap_or(i64::MAX),
-                    link.prev_hash.as_str(),
-                    hash.as_str()
-                ],
-            )
+        let inserted = insert_event
+            .execute(params![
+                store_id,
+                event_id,
+                json,
+                // SQLite stores a signed 64-bit integer, and `seq` counts events in one
+                // store's life: the saturating conversion is unreachable in practice and is
+                // here rather than an `expect` because a store must not stop trading over it.
+                i64::try_from(link.seq).unwrap_or(i64::MAX),
+                link.prev_hash.as_str(),
+                hash.as_str()
+            ])
             .map_err(|error| db_error(port, error))?;
         if inserted > 0 {
             // Only a row that actually landed advances the chain. A duplicate that was ignored
@@ -1237,11 +1247,9 @@ fn write_events(
             // (ADR-0137). The outbox is bounded by the disk, like the log it copies, and the edge
             // warns long before either fills.
             // The type beside the envelope, so a count of one type is an index range (ADR-0264).
-            tx.execute(
-                "INSERT INTO outbox (store_id, envelope, event_type) VALUES (?1, ?2, ?3)",
-                params![store_id, json, envelope.event_type.as_str()],
-            )
-            .map_err(|error| db_error(port, error))?;
+            insert_outbox
+                .execute(params![store_id, json, envelope.event_type.as_str()])
+                .map_err(|error| db_error(port, error))?;
         }
     }
     Ok(())
@@ -1415,7 +1423,7 @@ fn read(
     let after_key = after.map(|id| id.to_string()).unwrap_or_default();
     let limit = i64::from(limit.get());
     let mut statement = conn
-        .prepare(
+        .prepare_cached(
             "SELECT envelope FROM events
              WHERE store_id = ?1 AND event_id > ?2
              ORDER BY event_id ASC LIMIT ?3",
@@ -1456,7 +1464,7 @@ fn outbox_batch(
     let after = i64::try_from(after.get()).unwrap_or(i64::MAX);
     let limit = i64::from(limit.get());
     let mut statement = conn
-        .prepare(
+        .prepare_cached(
             "SELECT position, envelope FROM outbox
              WHERE store_id = ?1 AND position > ?2
              ORDER BY position ASC LIMIT ?3",
@@ -1486,10 +1494,8 @@ fn acknowledge(
     let port = PortName::EventStore;
     let through = i64::try_from(through.get()).unwrap_or(i64::MAX);
     let removed = conn
-        .execute(
-            "DELETE FROM outbox WHERE store_id = ?1 AND position <= ?2",
-            params![store_id.to_string(), through],
-        )
+        .prepare_cached("DELETE FROM outbox WHERE store_id = ?1 AND position <= ?2")
+        .and_then(|mut statement| statement.execute(params![store_id.to_string(), through]))
         .map_err(|error| db_error(port, error))?;
     Ok(u64::try_from(removed).unwrap_or(u64::MAX))
 }
