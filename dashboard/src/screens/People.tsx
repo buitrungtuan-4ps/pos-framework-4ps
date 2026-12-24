@@ -48,6 +48,14 @@ import type { Assignment, Employee, PermissionInfo, PermissionsPublishReport, Ro
 import { technicalColumn } from "../components/technical-column";
 import { groupName, roleColumns } from "../components/role-columns";
 import { RolePresetsButton } from "../components/RolePresets";
+import {
+  type CeilingDraft,
+  ceilingDraft,
+  ceilingInvalidMessage,
+  NO_CEILING,
+  RoleCeilingField,
+  useStoreCurrency,
+} from "../components/RoleCeiling";
 import { PersonGrants } from "../components/PersonGrants";
 
 /** The most digits a PIN may have, and the fewest while the tenant asks for no more (ADR-0160). */
@@ -129,10 +137,10 @@ export function People() {
   const [roleName, setRoleName] = createSignal("");
   // Every permission the role grants, and which of them only with approval (ADR-0158 decision 4).
   const [roleGrants, setRoleGrants] = createSignal<RoleGrants>(NO_GRANTS);
-  // Held as the typed text, not a number, so an empty box and a typed `0` stay apart: the first is
-  // "no ceiling configured" and the second is "this role discounts nothing". Both mean a manager is
-  // needed today, and they are different things to have said.
-  const [roleCeiling, setRoleCeiling] = createSignal("");
+  // An empty box and a typed `0` stay apart: the first is "no ceiling configured" and the second is
+  // "this role discounts nothing". Typed as money in the top-bar store's currency (RoleCeiling.tsx).
+  const [roleCeiling, setRoleCeiling] = createSignal<CeilingDraft>(NO_CEILING);
+  const currency = useStoreCurrency();
 
   // Assign form. "Where" is the top-bar store, one of the tenant's store groups, or every store
   // (ADR-0158 decision 3).
@@ -374,7 +382,7 @@ export function People() {
     setRoleDraftEtag("");
     setRoleName("");
     setRoleGrants(NO_GRANTS);
-    setRoleCeiling("");
+    setRoleCeiling(NO_CEILING);
     setRoleOpen(true);
   };
   const openEditRole = (role: RoleTemplate) => {
@@ -382,11 +390,7 @@ export function People() {
     setRoleDraftEtag(role.etag);
     setRoleName(role.name);
     setRoleGrants(grantsOf(role));
-    setRoleCeiling(
-      role.discount_ceiling_minor === undefined || role.discount_ceiling_minor === null
-        ? ""
-        : String(role.discount_ceiling_minor),
-    );
+    setRoleCeiling(ceilingDraft(role.discount_ceiling_minor));
     setRoleOpen(true);
   };
   // A link may name one role to edit, `?role=` — the readiness panel on Settings links each role it
@@ -408,35 +412,15 @@ export function People() {
     setRoleGrants((current) => toggleGrant(current, info, on));
   };
 
-  /**
-   * The typed ceiling as the wire wants it, or an error key when it is not a figure.
-   *
-   * An empty box is `null` — no ceiling configured — and is the only way to say that. Everything
-   * else must be a whole, non-negative number of minor units: money is an integer here as it is
-   * everywhere, and a negative ceiling would make a discount of nothing an override.
-   */
-  const parsedCeiling = ():
-    | { value: number | null }
-    | { error: "people.roleCeilingInvalid" } => {
-    const typed = roleCeiling().trim();
-    if (typed === "") {
-      return { value: null };
-    }
-    if (!/^\d+$/.test(typed)) {
-      return { error: "people.roleCeilingInvalid" };
-    }
-    return { value: Number(typed) };
-  };
-
   const saveRole = async () => {
     const name = roleName().trim();
     if (!name) {
       setError(t("people.roleNameRequired"));
       return;
     }
-    const ceiling = parsedCeiling();
-    if ("error" in ceiling) {
-      setError(t(ceiling.error));
+    const ceiling = roleCeiling();
+    if ("invalid" in ceiling) {
+      setError(ceilingInvalidMessage(currency()));
       return;
     }
     const lists = grantLists(roleGrants());
@@ -449,14 +433,14 @@ export function People() {
           {
             name,
             ...lists,
-            discountCeilingMinor: ceiling.value,
+            discountCeilingMinor: ceiling.minor,
             status: "active",
           },
           roleDraftEtag(),
         );
         toast.ok(t("people.roleUpdated"));
       } else {
-        await api.createRole(tenantId(), name, lists, ceiling.value);
+        await api.createRole(tenantId(), name, lists, ceiling.minor);
         toast.ok(t("people.roleCreated"));
       }
       setRoleOpen(false);
@@ -808,7 +792,7 @@ export function People() {
             }
           >
             <DataTable
-              columns={roleColumns(catalogue)}
+              columns={roleColumns(catalogue, currency)}
               rows={roles()}
               searchText={(row) => row.name}
               pageSize={12}
@@ -1060,13 +1044,7 @@ export function People() {
               onInput={setRoleName}
               placeholder={t("people.roleNamePlaceholder")}
             />
-            <TextField
-              label={t("people.roleCeiling")}
-              value={roleCeiling()}
-              onInput={setRoleCeiling}
-              placeholder={t("people.roleCeilingPlaceholder")}
-              hint={t("people.roleCeilingCaption")}
-            />
+            <RoleCeilingField currency={currency()} value={roleCeiling()} onChange={setRoleCeiling} />
             <FormField label={t("people.permissions")}>
               <div class="flex flex-col gap-4">
                 <For each={groupedCatalogue()}>
