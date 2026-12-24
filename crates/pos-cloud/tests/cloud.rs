@@ -11470,19 +11470,21 @@ fn settings_app() -> (axum::Router, FakeConfigTrees, FakeStoreGroups) {
 fn settings_app_with(
     audit: Arc<dyn AuditRecorder>,
 ) -> (axum::Router, FakeConfigTrees, FakeStoreGroups) {
-    settings_app_with_packages(
+    let (router, config_trees, groups, _) = settings_app_with_packages(
         audit,
         pos_cloud_config::packages::InMemoryPackages::new(),
         pos_cloud_config::package_pin::InMemoryReleases::new(),
-    )
+    );
+    (router, config_trees, groups)
 }
 
-/// [`settings_app_with`], with the package versions the `package` settings may name (ADR-0189).
+/// [`settings_app_with`], with the package versions the `package` settings may name (ADR-0189),
+/// and the admin store, so a test can sign in a person of any role.
 fn settings_app_with_packages(
     audit: Arc<dyn AuditRecorder>,
     packages: pos_cloud_config::packages::InMemoryPackages,
     releases: pos_cloud_config::package_pin::InMemoryReleases,
-) -> (axum::Router, FakeConfigTrees, FakeStoreGroups) {
+) -> (axum::Router, FakeConfigTrees, FakeStoreGroups, FakeAdmin) {
     let admin = provisioned_admin();
     let config_trees = FakeConfigTrees::default();
     let registry = FakeRegistry::default();
@@ -11581,11 +11583,11 @@ fn settings_app_with_packages(
         // The tender publish, whose node the tip keys share (ADR-0160).
         .merge(http::config_channels_router(
             config_trees.clone(),
-            admin,
+            admin.clone(),
             clock(),
             Arc::new(NoopAuditRecorder),
         ));
-    (router, config_trees, groups)
+    (router, config_trees, groups, admin)
 }
 
 /// Each store a write reached and its outcome, in the order the response lists them.

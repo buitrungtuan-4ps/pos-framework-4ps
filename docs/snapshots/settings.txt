@@ -446,6 +446,16 @@ qr.table_order	scope=SETTING_SCOPE_TENANT
 qr.table_order	since=0.14.1
 qr.table_order	value=TABLE_ORDER_JOIN
 qr.table_order	value=TABLE_ORDER_SEPARATE
+receipt.document_templates
+receipt.document_templates	default=[]
+receipt.document_templates	kind=SETTING_KIND_DOCUMENT_TEMPLATES
+receipt.document_templates	max=64
+receipt.document_templates	permission=console.print_templates.manage
+receipt.document_templates	scope=SETTING_SCOPE_BRAND
+receipt.document_templates	scope=SETTING_SCOPE_STORE
+receipt.document_templates	scope=SETTING_SCOPE_STORE_GROUP
+receipt.document_templates	scope=SETTING_SCOPE_TENANT
+receipt.document_templates	since=0.14.1
 receipt.modifier_rows
 receipt.modifier_rows	default=RECEIPT_MODIFIER_ROWS_REQUIRED
 receipt.modifier_rows	kind=SETTING_KIND_CHOICE
