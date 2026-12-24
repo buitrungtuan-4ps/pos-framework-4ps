@@ -58,12 +58,39 @@ build-replay-edge:
 run-edge:
     POS_EDGE_RELEASE_VERSION={{dev_edge_release}} cargo run -p minimal-edge
 
-# Run pos_cloud locally, for a dev loop on the cloud tier. Unlike the edge it needs real
-# backends — start them with `docker compose -f deploy/compose.yml up -d postgres nats garage`
-# — and a config file named by POS_CLOUD_CONFIG (see docs/deploy-runbook.md). To bring the whole
-# cloud up on one machine with Docker Compose instead, run deploy/bootstrap.sh (deploy/README.md).
+# Run pos_cloud locally, for a dev loop on the cloud tier. It needs one PostgreSQL and nothing
+# else (NATS and object storage are optional and their features say they are off), e.g.
+#   docker run -d --name pos-dev-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=pos \
+#     -e POSTGRES_PASSWORD=pos -e POSTGRES_DB=poscloud postgres:16.4-bookworm
+# With POS_CLOUD_CONFIG unset it writes a development config once, with fresh secrets, under the
+# target directory and reuses it; POS_DEV_DATABASE_URL points it at another database. To bring the
+# whole cloud up on one machine with Docker Compose instead, run deploy/bootstrap.sh.
 run-cloud:
-    POS_CLOUD_CONFIG="${POS_CLOUD_CONFIG:?set POS_CLOUD_CONFIG to a cloud.toml path; see docs/deploy-runbook.md}" cargo run -p pos-cloud
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${POS_CLOUD_CONFIG:-}" ]; then
+      dir="${CARGO_TARGET_DIR:-$PWD/target}/dev-cloud"
+      export POS_CLOUD_CONFIG="$dir/cloud.toml"
+      if [ ! -e "$POS_CLOUD_CONFIG" ]; then
+        mkdir -p "$dir"
+        hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+        ( umask 077
+          printf '%s\n' \
+            '# A development config written by `just run-cloud`. Not for a deployment: deploy/bootstrap.sh writes that one.' \
+            'bind = "127.0.0.1:8080"' \
+            "database_url = \"${POS_DEV_DATABASE_URL:-host=localhost port=5432 user=pos password=pos dbname=poscloud}\"" \
+            "admin_setup_token = \"$(hex)\"" \
+            "internal_shared_secret = \"$(hex)\"" \
+            "table_token_secret = \"$(hex)\"" \
+            "archive_key_secret = \"$(hex)\"" \
+            "integration_secret = \"$(hex)\"" > "$POS_CLOUD_CONFIG" )
+        echo "wrote $POS_CLOUD_CONFIG"
+      fi
+      token="$(sed -n 's/^admin_setup_token = "\(.*\)"$/\1/p' "$POS_CLOUD_CONFIG")"
+      echo "to enrol the first admin, open http://127.0.0.1:8080/setup with setup token $token"
+      echo "(the console is a placeholder page until: cd dashboard && pnpm install && pnpm build)"
+    fi
+    cargo run -p pos-cloud
 
 # Run the capacity model and the fleet scenarios (P12), printing the envelope and the
 # reconciliation report. Deterministic and offline — no hardware, no clock.
