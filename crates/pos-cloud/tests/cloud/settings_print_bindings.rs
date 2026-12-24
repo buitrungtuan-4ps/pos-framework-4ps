@@ -21,6 +21,8 @@ use crate::{
 };
 
 const KEY: &str = "receipt.print_bindings";
+const TEMPLATES: &str = "receipt.document_templates";
+const TICKET: &str = "PRINT_DOCUMENT_KIND_KITCHEN_TICKET";
 
 /// The settings app with its admin store, so a test can sign in a person of any role.
 pub(crate) fn settings_app_with_admin() -> (axum::Router, FakeConfigTrees, FakeAdmin) {
@@ -34,11 +36,21 @@ pub(crate) fn settings_app_with_admin() -> (axum::Router, FakeConfigTrees, FakeA
 
 /// Writes `value` at the tenant, and answers the status and the body.
 async fn write(router: &axum::Router, cookie: &str, value: &Value) -> (StatusCode, Value) {
+    write_to(router, cookie, KEY, value).await
+}
+
+/// Writes `value` to `key` at the tenant, and answers the status and the body.
+async fn write_to(
+    router: &axum::Router,
+    cookie: &str,
+    key: &str,
+    value: &Value,
+) -> (StatusCode, Value) {
     let answer = router
         .clone()
         .oneshot(put_with_cookie(
             "/admin/settings",
-            &put_number(KEY, value),
+            &put_number(key, value),
             cookie,
         ))
         .await
@@ -201,4 +213,51 @@ async fn an_authored_layer_cannot_write_named_templates_without_their_permission
         StatusCode::OK,
         "a layer without them is Ops' to write"
     );
+}
+
+/// ADR-0297 decision 2: a kitchen ticket's named template, with keys the grid has, reaches every
+/// store, and a binding of a kitchen ticket may name it once it does; a key the grid has no English
+/// for, a kind this release prints no template on, and a template no store holds are refused by
+/// name.
+#[tokio::test]
+async fn a_named_kitchen_template_reaches_every_store_and_a_binding_may_name_it() {
+    let (router, config_trees, _) = settings_app();
+    let cookie = admin_cookie(&router).await;
+    let named = |key: &str, kind: &str| json!([{ "template_id": "kitchen_big", "document_kind": kind, "footer_keys": [key] }]);
+    for (value, reason) in [
+        (
+            named("receipt.footer.untranslated", TICKET),
+            "UNKNOWN_TRANSLATION_KEY",
+        ),
+        (
+            named("receipt.footer.thanks", "PRINT_DOCUMENT_KIND_RECEIPT"),
+            "PRINT_TEMPLATE_NOT_AVAILABLE",
+        ),
+    ] {
+        let (status, body) = write_to(&router, &cookie, TEMPLATES, &value).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+        assert!(body.to_string().contains(reason), "{reason}: {body}");
+    }
+    let bindings = json!([{ "binding_id": "big_tickets", "when": "sales.order_line.fired",
+                            "document_kind": TICKET, "template_id": "kitchen_big",
+                            "target": "PRINT_TARGET_LINE_STATION", "copies": 1 }]);
+    // Before the template exists, a binding cannot name it.
+    let (status, body) = write(&router, &cookie, &bindings).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.to_string().contains("PRINT_TEMPLATE_UNKNOWN"),
+        "{body}"
+    );
+    let templates = named("receipt.footer.thanks", TICKET);
+    let (status, body) = write_to(&router, &cookie, TEMPLATES, &templates).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = write(&router, &cookie, &bindings).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for store_id in settings_stores() {
+        assert_eq!(
+            tenant_layer_node(&config_trees, store_id, "receipt").await,
+            Some(json!({ "document_templates": templates, "print_bindings": bindings })),
+            "the node the edge reads"
+        );
+    }
 }
