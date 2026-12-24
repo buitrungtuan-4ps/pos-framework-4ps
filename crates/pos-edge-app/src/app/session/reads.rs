@@ -20,7 +20,9 @@ use pos_proto::devices::PublishedDevices;
 use pos_proto::display::DisplayPlan;
 use pos_proto::fees::PublishedFees;
 use pos_proto::floor::{FloorPlan, StationPlan};
-use pos_proto::ids::{CourseId, FeeId, MenuItemId, OrderId, StationId, TableId, TaxClassId};
+use pos_proto::ids::{
+    CourseId, FeeId, MenuItemId, OrderId, StationId, TableId, TaxClassId, VendorId,
+};
 use pos_proto::integrations::PublishedIntegrations;
 use pos_proto::kitchen_release::KitchenRelease;
 use pos_proto::locale::{NumberFormat, TaxRate, TaxRateTable, TaxRounding};
@@ -107,6 +109,8 @@ impl EdgeSession {
             // Half-up until the `locale` node says otherwise, as every bill was before the setting.
             tax_rounding: TaxRounding::HalfUp,
             tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
+            combo_tax_mode: pos_proto::locale::ComboTaxMode::AllocateByStandalonePrice,
+            combo_component_void: pos_proto::locale::ComboComponentVoid::Refuse,
             // A year, matching `LocalePack::default` — chosen rather than left unbounded, because
             // "forever until somebody publishes a locale" is the wrong default for personal data.
             retention_days: 365,
@@ -214,6 +218,23 @@ impl EdgeSession {
         } else {
             self.menu_book.catalog_for(channel)
         }
+    }
+
+    /// The catalogue an order on `channel` from `vendor_id` is priced from
+    /// ([ADR-0300](../../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 4): the price list the vendor's entry in the `vendors` node names, when the book
+    /// carries it under `channel`; otherwise [`menu_for`](Self::menu_for), the channel's own, as
+    /// for every order no vendor sent.
+    #[must_use]
+    pub fn menu_for_order(
+        &self,
+        channel: SalesChannel,
+        vendor_id: Option<VendorId>,
+    ) -> &MenuCatalog {
+        self.vendors
+            .price_list(vendor_id)
+            .and_then(|code| self.menu_book.price_list(channel, code))
+            .unwrap_or_else(|| self.menu_for(channel))
     }
 
     /// The published entry for `menu_item_id` on any channel: the store's own channel first, then
@@ -327,7 +348,7 @@ impl EdgeSession {
         &self,
         channel: Option<SalesChannel>,
         table_id: Option<TableId>,
-        vendor_id: Option<pos_proto::ids::VendorId>,
+        vendor_id: Option<VendorId>,
     ) -> Option<pos_proto::sale_channel::SaleToken> {
         self.order_channels.matched_type(
             pos_proto::sale_channel::derived_source(channel, vendor_id),
@@ -364,7 +385,7 @@ impl EdgeSession {
         &self,
         channel: Option<SalesChannel>,
         table_id: Option<TableId>,
-        vendor_id: Option<pos_proto::ids::VendorId>,
+        vendor_id: Option<VendorId>,
         order_id: OrderId,
     ) -> bool {
         // An order the store accepts and sends on arrival waits for nobody (ADR-0247 decision 3).
@@ -395,7 +416,7 @@ impl EdgeSession {
     pub fn kitchen_release(
         &self,
         channel: Option<SalesChannel>,
-        vendor_id: Option<pos_proto::ids::VendorId>,
+        vendor_id: Option<VendorId>,
         order_id: OrderId,
     ) -> KitchenRelease {
         match channel {

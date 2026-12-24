@@ -192,6 +192,8 @@ where
                 status: new_item.status,
                 // Nor codes (ADR-0222): they are authored on the item, where they are checked.
                 codes: pos_proto::item_codes::ItemCodes::default(),
+                // Nor a kind: a combo is authored on the item, with its slots.
+                combo: crate::catalog::ItemCombo::default(),
             };
             Ok(match catalog.create_item(&record).await {
                 Ok(_) => None,

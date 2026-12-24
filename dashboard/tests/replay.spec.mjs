@@ -250,6 +250,14 @@ const AFTER_STEP = {
     if (index === 1) {
       // The new release's first field is its name.
       await page.getByRole("textbox", { name: /^(Tên|Name)\b/ }).first().fill("Thực đơn mới (replay)");
+    } else if (index === 4) {
+      // The menu step took the picker's first row, and which menu that is depends on what other
+      // tests have created: the quote replay's own menu carries option links that this store's
+      // release cannot take, and the publish gate (#1628) rightly refuses it. The flow publishes
+      // the seeded menu, so choose that one by name; the tap count is the same.
+      await page.locator('[data-step="setMenuId"]').first().click();
+      await page.locator('[role="listbox"] [role="option"]', { hasText: fixtures.menu.name }).first().click();
+      await page.locator('[role="listbox"]').waitFor({ state: "hidden" });
     }
   },
   "Provision a new store and get its installer": async (page, index) => {
@@ -285,7 +293,68 @@ async function pinPackage(fields) {
 /** The seeded package versions' ids, oldest first. */
 const versionIds = () => fixtures.versions.map((version) => version.content.package_version_id);
 
+/** The seeded option group's id and the item it is on, once its precondition has made them. */
+let sizeGroupId = null;
+let calzone = null;
+
 const PRECONDITIONS = {
+  // A Size group whose one option is priced as its item, attached to a calzone (ADR-0291):
+  // the flow gives that option a price of its own.
+  "Give an option a price of its own and save its group": async () => {
+    // Once per run: the flow and the read-back test both walk it, and the second edits the same group.
+    if (sizeGroupId !== null) {
+      return;
+    }
+    const tenant_id = fixtures.tenant.tenant_id;
+    const large = await cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name: "Large",
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+    // Neither item is on a menu, so the shared menu stays free of option links: a menu with them is
+    // refused to the seeded store, which reports no release (ADR-0291 decision 12), and the
+    // flows after this one publish it.
+    calzone = await cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name: "Calzone",
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+    const group = await cloud.call("POST", "/admin/catalog/modifier-groups", {
+      tenant_id,
+      name: "Size",
+      min_select: 1,
+      max_select: 1,
+      member_item_ids: [large.menu_item_id],
+      attached_item_ids: [calzone.menu_item_id],
+    });
+    sizeGroupId = group.modifier_group_id;
+  },
+  // The menu's channels start with typed prices only, whichever walk of this flow ran before, so
+  // the rule the flow adds is take-away's (the first free channel after dine-in).
+  "Make a channel's prices follow dine-in plus an amount": async () => {
+    const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+    const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+    for (const rule of rules) {
+      await cloud.call("DELETE", `${path}/${rule.sales_channel}?tenant_id=${fixtures.tenant.tenant_id}`);
+    }
+  },
+  // A partner's key to rotate (ADR-0287).
+  "Rotate a partner's API key": async () => {
+    await cloud.call("POST", "/admin/api-keys", {
+      tenant_id: fixtures.tenant.tenant_id,
+      scopes: ["place_orders"],
+      label: "Fake Partner",
+      allowed_networks: ["203.0.113.0/24"],
+    });
+  },
   // Every store already runs the newer version, so there is an earlier one to roll back to.
   "Roll every store back to an earlier package version": async () => {
     await pinPackage({ locked_version_id: versionIds()[1], mode: "PACKAGE_MODE_LOCKED" });
@@ -352,6 +421,112 @@ for (const declared of replayed) {
   });
 }
 
+// The option-group editor saves what the operator chose (ADR-0291): the declared flow ends on the
+// saved line, and this reads the group back from the cloud to see the option priced on the link —
+// FIXED at the 150 000 the harness typed — rather than trusting the line alone.
+test("an option priced in the editor is stored on the link", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
+  expect(declared, "the option-price flow is declared").toBeDefined();
+  const { context, page } = await openConsole(browser);
+  await walk(page, declared);
+  await expect(page.locator('[data-outcome="option-group-saved"]').first()).toBeVisible();
+  const groups = await cloud.call(
+    "GET",
+    `/admin/catalog/modifier-groups?tenant_id=${fixtures.tenant.tenant_id}`,
+  );
+  const size = groups.filter((group) => group.modifier_group_id === sizeGroupId);
+  expect(size).toHaveLength(1);
+  expect(size[0].options).toEqual([
+    expect.objectContaining({ price_mode: "OPTION_PRICE_MODE_FIXED", price_amount: 150_000 }),
+  ]);
+  expect(size[0].assignments).toEqual([
+    expect.objectContaining({ menu_item_id: calzone.menu_item_id }),
+  ]);
+  await context.close();
+});
+
+// A channel price rule saved in the console is stored as typed (ADR-0292): the declared flow ends on
+// the saved line, and this reads the rule back — take-away following dine-in plus the 150 000 the
+// harness typed — then removes it, so the shared menu is left as the flows after it expect.
+test("a channel price rule saved in the console is stored as typed", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Make a channel's prices follow"));
+  expect(declared, "the channel-price flow is declared").toBeDefined();
+  const { context, page } = await openConsole(browser);
+  await walk(page, declared);
+  await expect(page.locator('[data-outcome="price-rule-saved"]').first()).toBeVisible();
+  const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+  const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+  expect(rules).toEqual([
+    expect.objectContaining({
+      sales_channel: "SALES_CHANNEL_TAKEAWAY",
+      base_sales_channel: "SALES_CHANNEL_DINE_IN",
+      adjust_mode: "PRICE_ADJUST_MODE_PLUS_AMOUNT",
+      amount: 150_000,
+    }),
+  ]);
+  await cloud.call("DELETE", `${path}/SALES_CHANNEL_TAKEAWAY?tenant_id=${fixtures.tenant.tenant_id}`);
+  await context.close();
+});
+
+// The option-group preview is priced by POS Cloud through pos-core (#1650), and this asserts the
+// number it shows. On a menu of its own, never published, so its option links cannot trip the
+// publish gate (#1628) for the flows that publish the shared menu: a "Quattro" at 150,000₫ with a
+// "Crust" group whose "Thick" option is its item's 30,000₫ plus 10,000₫ — 40,000₫, and 190,000₫ for
+// the line. Switching the option to free while the drawer is open re-prices the unsaved draft.
+test("the option-group preview shows what POS Cloud prices the unsaved draft at", async ({ browser }) => {
+  const tenant_id = fixtures.tenant.tenant_id;
+  const item = (name) =>
+    cloud.call("POST", "/admin/catalog/items", {
+      tenant_id,
+      name,
+      name_translations: {},
+      tax_class_id: fixtures.item.tax_class_id,
+      item_category_id: null,
+      item_subcategory_id: null,
+      image_ref: null,
+    });
+  const menu = await cloud.call("POST", "/admin/catalog/menus", { tenant_id, name: "Quote preview", parent_menu_id: null });
+  const place = (menuItemId, amount) =>
+    cloud.call("POST", `/admin/catalog/menus/${menu.menu_id}/placements`, {
+      tenant_id,
+      menu_id: menu.menu_id,
+      menu_item_id: menuItemId,
+      menu_section_id: null,
+      prices: [{ sales_channel: "SALES_CHANNEL_DINE_IN", unit_price: { currency_code: "VND", amount_minor: amount } }],
+      available: true,
+    });
+  const quattro = await item("Quattro");
+  const thick = await item("Thick");
+  await place(quattro.menu_item_id, 150_000);
+  await place(thick.menu_item_id, 30_000);
+  await cloud.call("POST", "/admin/catalog/modifier-groups", {
+    tenant_id,
+    name: "Crust",
+    min_select: 0,
+    max_select: 1,
+    member_item_ids: [thick.menu_item_id],
+    attached_item_ids: [quattro.menu_item_id],
+    options: [{ menu_item_id: thick.menu_item_id, price_mode: "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", price_amount: 10_000, max_quantity: 1, sort: 0 }],
+    assignments: [{ menu_item_id: quattro.menu_item_id, sort: 0 }],
+  });
+
+  const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
+  const { context, page } = await openConsole(browser);
+  // The catalog and its Modifiers tab, as the option-price flow reaches them.
+  await walk(page, declared, 2);
+  await page.locator("tr", { hasText: "Crust" }).locator('[data-step="openEditGroup"]').click();
+  const drawer = page.locator('[role="dialog"]').first();
+  await drawer.locator("select").first().selectOption({ label: "Quote preview" });
+
+  const price = drawer.locator(`[data-option-row="${thick.menu_item_id}"] [data-preview="option-price"]`);
+  await expect(price, "POS Cloud priced the option on the Quattro").toHaveText(/\+ 40,000.* · 190,000.* on Quattro/);
+  await drawer
+    .locator(`[data-option-row="${thick.menu_item_id}"] [data-step-value="OPTION_PRICE_MODE_FREE"]`)
+    .click();
+  await expect(price, "the unsaved change is priced again").toHaveText(/\+ 0.* · 150,000.* on Quattro/);
+  await context.close();
+});
+
 // A picker whose options arrive late does not swallow the next step's click.
 //
 // This is the failure this gate kept producing, and the reason it is a test rather than a retry.
@@ -382,6 +557,51 @@ test("a picker whose options arrive late does not swallow the next click", async
     page.locator(`[data-outcome="${declared.outcome.mark}"]`).first(),
     "the flow reached its outcome with the cohort list served late, so no popup was left over the next control",
   ).toBeVisible();
+  await context.close();
+});
+
+// A placement's sale windows (ADR-0292 decision 3) are saved from its editor and cleared again.
+//
+// The seeded placement takes a weekday breakfast window, and POS Cloud must hold exactly the mask
+// and minutes the editor showed. The window is then removed and the save sends `[]`, which clears
+// it, so the seeded menu is left as it was: a placement with a window is refused by the publish
+// gate for a store on an older release, and the flows after this one publish that menu.
+test("a placement's sale windows are saved and cleared from its editor", async ({ browser }) => {
+  const declared = replayed.find((task) => task.task.startsWith("Change an item's price"));
+  const stored = async () => {
+    const rows = await cloud.call(
+      "GET",
+      `/admin/catalog/menus/${fixtures.menu.menu_id}/placements?tenant_id=${fixtures.tenant.tenant_id}`,
+    );
+    return rows.find((row) => row.menu_item_id === fixtures.item.menu_item_id)?.availability ?? [];
+  };
+  const { context, page } = await openConsole(browser);
+  // The catalog's Menus tab as the price flow reaches it, then the seeded menu and its placement by
+  // name: the flow takes the first menu, and other tests add menus of their own.
+  await walk(page, declared, 2);
+  await page.locator("tr", { hasText: fixtures.menu.name }).locator('[data-step="openMenuDetail"]').click();
+  const row = page.locator("tr", { hasText: fixtures.item.name });
+  await row.locator('[data-step="openEditPlacement"]').click();
+  let editor = page.locator('[role="dialog"]').first();
+  await editor.locator('[data-sale-windows="add"]').click();
+  const window = editor.locator('[data-sale-window="0"]');
+  const days = window.locator('input[type="checkbox"]');
+  await days.nth(5).uncheck();
+  await days.nth(6).uncheck();
+  await window.locator('input[type="time"]').nth(0).fill("06:00");
+  await window.locator('input[type="time"]').nth(1).fill("10:30");
+  await editor.locator('[data-step="savePlacement"]').click();
+  await expect(row, "the table says when the item is sold").toContainText("06:00–10:30");
+  expect(await stored(), "POS Cloud holds Monday to Friday, 06:00 to 10:30").toEqual([
+    { days: 0b001_1111, start_minute: 360, end_minute: 630 },
+  ]);
+
+  await row.locator('[data-step="openEditPlacement"]').click();
+  editor = page.locator('[role="dialog"]').first();
+  await editor.locator('[data-sale-windows="remove"]').click();
+  await editor.locator('[data-step="savePlacement"]').click();
+  await expect(row, "with no window the item is sold whenever the menu is").not.toContainText("06:00");
+  expect(await stored(), "the save sent an empty list, which clears the stored window").toEqual([]);
   await context.close();
 });
 

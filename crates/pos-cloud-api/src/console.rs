@@ -10,7 +10,6 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
-use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
 use pos_proto::ulid::Ulid;
@@ -18,7 +17,7 @@ use pos_proto::ulid::Ulid;
 use crate::audit::{AuditActor, AuditEntry, AuditId, AuditRecorder};
 use crate::auth::admin::{AdminContext, AdminStore, SessionDenied, authenticated_admin};
 use crate::auth::console_rbac::{ConsolePermission, role_grants};
-use crate::response::api_error;
+use crate::response::permission_denied;
 
 /// The role-aware `/admin` guard ([ADR-0067](../../../docs/adr/0067-multi-admin-console-rbac.md)):
 /// authenticates the session, resolves the acting admin, and checks that their role grants
@@ -48,10 +47,8 @@ where
     if role_grants(context.admin.role, permission) {
         Ok(context)
     } else {
-        Err(api_error(
-            ErrorStatus::PermissionDenied,
-            "insufficient permissions",
-        ))
+        // The refusal names what is missing (ADR-0294 decision 4), so the console can say who to ask.
+        Err(permission_denied(permission.meta().id))
     }
 }
 

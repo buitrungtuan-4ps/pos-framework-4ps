@@ -105,3 +105,44 @@ describe("a figure kept with its order", () => {
         screen.dispose();
     });
 });
+
+describe("a read of the figure that fails", () => {
+    it("is read again on its own, with no change to the order", async () => {
+        // The one failing read was the last one (the line's own confirmation): nothing would read
+        // it again, and the total stayed at "—" (a CI replay, 2026-12-22).
+        updateStore((draft) => {
+            draft.tableOrder["TB5"] = "01RETRYORDER";
+            draft.liveOrders["01RETRYORDER"] = true;
+        });
+        const read = vi
+            .spyOn(api, "check")
+            .mockRejectedValueOnce(new Error("a blip"))
+            .mockResolvedValue(figure(43_450));
+        const screen = mounted("TB5");
+        await vi.waitFor(() => expect(screen.check()?.total_due.amount_minor).toBe(43_450), { timeout: 2_000 });
+        expect(read).toHaveBeenCalledTimes(2);
+        screen.dispose();
+    });
+
+    it("is not asked for in a loop when every read fails", async () => {
+        updateStore((draft) => {
+            draft.tableOrder["TB6"] = "01DOWNORDER";
+            draft.liveOrders["01DOWNORDER"] = true;
+        });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            const read = vi.spyOn(api, "check").mockRejectedValue(new Error("the edge is down"));
+            const screen = mounted("TB6");
+            for (let tick = 0; tick < 10; tick += 1) {
+                await vi.advanceTimersByTimeAsync(2_000);
+            }
+            // The first read, and one more per delay in the bounded list.
+            expect(read).toHaveBeenCalledTimes(4);
+            expect(screen.check()).toBeUndefined();
+            screen.dispose();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+

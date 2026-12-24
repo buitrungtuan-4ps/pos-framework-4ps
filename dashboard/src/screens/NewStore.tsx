@@ -340,8 +340,15 @@ export function NewStore() {
     try {
       const store = await api.createStore(tenantId(), storeName, brandId() || undefined);
       setCreated(store);
-      // Not awaited: the wizard moves on while the store is given its values.
-      void applyPresets(store.store_id);
+      // The cloud gives a new store its values as it creates it (ADR-0266 decision 1) and says
+      // what it wrote. Only when it says nothing, because they could not be written, does the
+      // wizard apply them itself — not awaited: it moves on while the store is given them.
+      const given = store.new_store_values;
+      if (given) {
+        setPresets({ state: "applied", applied: given.applied, published: given.published });
+      } else {
+        void applyPresets(store.store_id);
+      }
       void fillFromTemplate(template(), store.store_id, setTemplated);
     } catch (caught) {
       fail(caught);

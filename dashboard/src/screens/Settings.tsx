@@ -302,7 +302,7 @@ function explained(caught: unknown, clearing: boolean): unknown {
   } else if (caught.status === 409) {
     key = "settings.refused.archived";
   }
-  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details);
+  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details, true);
 }
 
 /** A neutral notice: a fact the operator should know, not a failure. */
@@ -960,7 +960,7 @@ export function Settings() {
                   />
                 </Match>
                 <Match when={setting().kind === RECEIPT || LIST_KINDS.includes(setting().kind)}>
-                  <StructuredEditor kind={setting().kind} tenantId={tenantId()} value={draft() ?? hereValue()} saved={hereValue()} fallback={setting().default} onChange={pick} disabled={writing.saving()} />
+                  <StructuredEditor kind={setting().kind} tenantId={tenantId()} storeId={kind() === STORE ? target() : null} value={draft() ?? hereValue()} saved={hereValue()} fallback={setting().default} onChange={pick} disabled={writing.saving()} />
                 </Match>
                 <Match when={setting().kind === CHOICE}>
                   <SelectField

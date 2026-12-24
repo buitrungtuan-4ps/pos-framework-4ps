@@ -104,6 +104,7 @@ pub(crate) struct RejectRequest {
     get,
     path = "/api/orders/awaiting-confirmation",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("guest orders waiting for staff, which every till on the floor shows"))),
     responses(
         (status = 200, body = WaitingResponse, description = "The guest orders waiting for staff, each with its table, lines and \
                                       total, and `reject_reasons`: the reasons a refusal may cite, in the \
@@ -220,6 +221,7 @@ where
             let _tickets = super::lines::fired_with_tickets(
                 printers.as_ref().map(|Extension(printers)| printers),
                 &edge,
+                Some(actor.device_id),
                 fired,
             )
             .await;

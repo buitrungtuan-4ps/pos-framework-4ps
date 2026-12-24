@@ -129,6 +129,19 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   the one secret here captured rather than generated — but the capture is scripted, not a step for a
   person. Watch the bootstrap log for `create garage artifact credentials`; a `warn` there means the
   block was not written and the artifact route stays off, which affects only OTA.
+- **Limit where webhooks may go** ([ADR-0287](adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+  By default a tenant may register a webhook for any public HTTPS host (private and internal
+  addresses are always refused). To allow only your partners, list their hosts at the top of
+  `secrets/cloud.toml`, above the first `[section]`, and restart `pos_cloud`:
+
+  ```toml
+  webhook_allowed_hosts = ["hooks.partner-a.example", "*.partner-b.example"]
+  ```
+
+  `*.partner-b.example` covers its subdomains, not `partner-b.example` itself. A malformed entry
+  stops the boot. Registration of another host answers `400 WEBHOOK_HOST_NOT_ALLOWED`; an endpoint
+  already registered for a host you remove is skipped (its cursor kept) until the host is listed
+  again or the endpoint deleted.
 - **Alerts by email** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
   Add your own SMTP server to `secrets/cloud.toml` on the box and restart `pos_cloud`:
 

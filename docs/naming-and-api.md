@@ -94,7 +94,7 @@ convention the cloud actually implements.
 | `pos-signature-time` | Signing timestamp, Unix seconds (replay window ±5 minutes) |
 | `pos-delivery-id` | Webhook idempotency key: the page being delivered, stable across retries |
 | `pos-edge-version` | **Response** header on every edge `/api/*` answer: the release that replied ([ADR-0111](adr/0111-a-second-origin-may-address-the-edge.md)). Not `PROTOCOL_VERSION`, which is the edge↔cloud wire language and is §11's axis — an app is not on that wire |
-| `pos-error-reason` | **Response** header on an edge `/api/*` refusal: a stable `UPPER_SNAKE_CASE` token naming which refusal it was (`SHIFT_ALREADY_OPEN`, `STORE_UNAVAILABLE`, …), beside the unchanged plain-text body ([ADR-0137](adr/0137-a-deep-outbox-warns-and-never-refuses.md)). AIP-193's `reason`, in a header because the edge's error bodies predate the JSON shape. A till translates the token; a token keeps its meaning once shipped. One refusal's body is JSON instead, `VARIANCE_REASON_REQUIRED`'s, because the step it asks for needs figures: the sentence as `message`, and the drawers owed a reason as `shifts` ([`pos-spec.md`](pos-spec.md) §6) |
+| `pos-error-reason` | **Response** header on an edge `/api/*` refusal: a stable `UPPER_SNAKE_CASE` token naming which refusal it was (`SHIFT_ALREADY_OPEN`, `STORE_UNAVAILABLE`, …), beside the unchanged plain-text body ([ADR-0137](adr/0137-a-deep-outbox-warns-and-never-refuses.md)). AIP-193's `reason`, in a header because the edge's error bodies predate the JSON shape. A till translates the token, and `ui/unit/edge-reasons.test.ts` reads every token from the edge's source and fails when one reaches the screen as the English sentence; a token keeps its meaning once shipped. A `PERMISSION_DENIED` refusal also carries `pos-missing-permission` (the permission's id) and `pos-missing-permission-label-key` (`permission.<id>`), both exposed across an origin (ADR-0294 decision 4). One refusal's body is JSON instead, `VARIANCE_REASON_REQUIRED`'s, because the step it asks for needs figures: the sentence as `message`, and the drawers owed a reason as `shifts` ([`pos-spec.md`](pos-spec.md) §6) |
 
 HTTP header names use hyphens by convention — this is HTTP, not a violation of the snake_case rule.
 They carry no `X-` prefix: [RFC 6648](https://www.rfc-editor.org/rfc/rfc6648) deprecated it for new
@@ -130,6 +130,8 @@ roadmap **Q5**, and neither existed:
              "message": "price_amount_minor must be positive",
              "details": [ { "field": "price_amount_minor", "reason": "MUST_BE_POSITIVE" } ] } }
 ```
+
+A person refused for lacking a permission gets `PERMISSION_DENIED` with two more fields: `missing_permission`, the catalogue id (`console.config.publish`), and `missing_permission_label_key`, `permission.<id>`, the translation key a screen shows as "You need: <label>" ([ADR-0294](adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md) decision 4). Both are absent on every other error. An API key's scope refusal does not name its scope yet; it will once keys hold grants (ADR-0294 decision 5).
 
 Canonical statuses: `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `PERMISSION_DENIED`, `UNAUTHENTICATED`, `FAILED_PRECONDITION`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`, `INTERNAL`.
 

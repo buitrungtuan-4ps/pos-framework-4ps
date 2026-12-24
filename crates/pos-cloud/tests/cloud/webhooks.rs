@@ -246,3 +246,51 @@ async fn a_webhook_names_the_event_types_it_is_sent_and_an_unknown_one_is_refuse
         serde_json::json!(["billing.payment.captured", "sales.order.opened"])
     );
 }
+
+/// With `webhook_allowed_hosts` set, only a listed host registers (ADR-0287 decision 5).
+#[tokio::test]
+async fn a_host_outside_the_deployment_allow_list_is_refused() {
+    let hosts = pos_cloud::webhook::AllowedHosts::new(&["93.184.216.34".to_owned()])
+        .expect("a well-formed list");
+    let router = http::router(
+        app_all(
+            Cloud::new(FakeStore::new()),
+            FakeRollups::default(),
+            FakeKeys::default(),
+            provisioned_admin(),
+            FakeConfigTrees::default(),
+            FakeWebhooks::default(),
+        )
+        .with_webhook_allowed_hosts(hosts),
+    );
+    let cookie = admin_cookie(&router).await;
+    let register = |url: &str| {
+        serde_json::json!({
+            "tenant_id": tenant().as_ulid().to_string(),
+            "store_id": store_id().as_ulid().to_string(),
+            "url": url,
+        })
+    };
+    let refused = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/webhooks",
+            &register("https://93.184.216.35/hook"),
+            &cookie,
+        ))
+        .await
+        .expect("route the registration");
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let refused = json_body(refused).await.to_string();
+    assert!(refused.contains("WEBHOOK_HOST_NOT_ALLOWED"), "{refused}");
+
+    let listed = router
+        .oneshot(post_with_cookie(
+            "/admin/webhooks",
+            &register("https://93.184.216.34/hook"),
+            &cookie,
+        ))
+        .await
+        .expect("route the registration");
+    assert_eq!(listed.status(), StatusCode::CREATED);
+}

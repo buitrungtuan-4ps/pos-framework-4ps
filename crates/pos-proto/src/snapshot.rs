@@ -35,6 +35,7 @@ use crate::events::{
     BillFeeLine, BillTaxComponent, BillTaxLine, CustomFieldValue, DenominationCount, EventType,
 };
 use crate::fees::FrozenFee;
+use crate::menu::{ComboComponentShare, LineTaxPart, ModifierChoice};
 
 /// Where the rendered snapshot is committed, relative to the repository root.
 pub const SNAPSHOT_PATH: &str = "docs/snapshots/events.txt";
@@ -100,6 +101,21 @@ const PARTS: &[(EventType, &str, &[&str])] = &[
         EventType::CashDrawerDropped,
         "denomination_counts[]",
         DenominationCount::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "modifier_choices[]",
+        ModifierChoice::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "component_shares[]",
+        ComboComponentShare::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "tax_parts[]",
+        LineTaxPart::FIELD_NAMES,
     ),
     (
         EventType::DataCustomFieldSet,

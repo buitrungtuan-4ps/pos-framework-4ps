@@ -34,6 +34,7 @@ use serde::Serialize;
 
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
+use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::time::Timestamp;
@@ -46,6 +47,9 @@ use crate::app::Edge;
 struct LiveLineResponse {
     /// The id a fire, a void or a bump is addressed to.
     order_line_id: String,
+    /// The item it sells. What a device that reloaded reads where it would have read the add's
+    /// event: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295).
+    menu_item_id: String,
     display_name: String,
     quantity: Quantity,
     /// The extended total captured when the line was added — the figure the guest was quoted.
@@ -69,6 +73,12 @@ struct LiveLineResponse {
     /// book it already holds. Always present, empty for a line that carries none, so a reader never
     /// has to tell "no modifiers" apart from "an older edge that did not say".
     modifier_menu_item_ids: Vec<String>,
+    /// The options as a tree, each under the item or the option it was chosen for (`parent_index`),
+    /// with its group, quantity, published price and the name it had when the line was added
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Omitted when empty: a line sent with the flat list only, or recorded before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modifier_choices: Vec<ModifierChoice>,
     /// The seat the line was ordered for, absent for the table's. Omitted from the wire when absent,
     /// the way every other optional field on this route is: a `seat` of zero is not "no seat", and a
     /// null would be a second spelling of the same nothing.
@@ -97,6 +107,45 @@ struct LiveLineResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     note: Option<String>,
+    /// For a combo, each dish still on the line with its share of the line's total now
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),
+    /// in the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided
+    /// dish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is
+    /// the one to send. The shares sum to `line_total`. Omitted for every other line, and on a line
+    /// an older edge recorded before combos.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    component_shares: Vec<ComponentShareResponse>,
+}
+
+/// One dish of a combo line and its share of the line's total now (ADR-0295).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+struct ComponentShareResponse {
+    /// The dish's item.
+    menu_item_id: String,
+    /// The slot it was chosen in. Omitted for a choice recorded without its group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    modifier_group_id: Option<String>,
+    /// How many of it, per one combo.
+    quantity: u16,
+    /// What its own options charge, for the whole line, inside `allocated_amount`.
+    extras_amount: Money,
+    /// Its share of the line's total now, extras included.
+    allocated_amount: Money,
+}
+
+impl ComponentShareResponse {
+    /// One recorded share as the screens read it.
+    fn from_share(share: &ComboComponentShare) -> Self {
+        Self {
+            menu_item_id: share.menu_item_id.to_string(),
+            modifier_group_id: share.modifier_group_id.map(|id| id.to_string()),
+            quantity: share.quantity,
+            extras_amount: share.extras_amount,
+            allocated_amount: share.allocated_amount,
+        }
+    }
 }
 
 /// One open order.
@@ -141,6 +190,7 @@ struct LiveOrderResponse {
     get,
     path = "/api/orders/live",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the open orders a till or a kitchen board rebuilds from"))),
     responses(
         (status = 200, body = Vec<LiveOrderResponse>, description = "Every open order, floor and counter, with its table, open bills and \
                                       channel where it has them, and every line with the id a fire, a void \
@@ -167,6 +217,7 @@ where
     get,
     path = "/api/orders/kitchen",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the kitchen board's tickets"))),
     responses(
         (status = 200, body = Vec<LiveOrderResponse>, description = "Every open order, and each paid order without a table that the kitchen \
                                       has not finished, fired on the current business day, in the shape `GET \
@@ -208,6 +259,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                 .into_iter()
                 .map(|line| LiveLineResponse {
                     order_line_id: line.order_line_id.to_string(),
+                    menu_item_id: line.menu_item_id.to_string(),
                     display_name: line.display_name.as_str().to_owned(),
                     quantity: line.quantity,
                     line_total: line.line_total,
@@ -219,11 +271,17 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                         .iter()
                         .map(ToString::to_string)
                         .collect(),
+                    modifier_choices: line.modifier_choices,
                     seat: line.seat,
                     course_id: line.course_id.map(|id| id.to_string()),
                     station_id: line.station_id.map(|id| id.to_string()),
                     note_present: line.note_present,
                     note: line.note.map(|note| note.as_str().to_owned()),
+                    component_shares: line
+                        .component_shares
+                        .iter()
+                        .map(ComponentShareResponse::from_share)
+                        .collect(),
                 })
                 .collect(),
         })

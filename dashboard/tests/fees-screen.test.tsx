@@ -186,16 +186,19 @@ vi.mock("../src/api/client", () => ({
     readonly status: number;
     readonly canonical: string | null;
     readonly details: readonly { field: string; reason: string }[];
+    readonly worded: boolean;
     constructor(
       status: number,
       message: string,
       canonical: string | null = null,
       details: readonly { field: string; reason: string }[] = [],
+      worded = false,
     ) {
       super(message);
       this.status = status;
       this.canonical = canonical;
       this.details = details;
+      this.worded = worded;
     }
   },
 }));

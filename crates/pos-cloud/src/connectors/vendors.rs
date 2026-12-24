@@ -13,6 +13,8 @@
 
 use pos_proto::ids::VendorId;
 use pos_proto::integrations::SettingValue;
+use pos_proto::kitchen_release::KitchenRelease;
+use pos_proto::menu::PriceListCode;
 use pos_proto::text::DisplayName;
 use pos_proto::vendors::{
     MAX_PREP_MINUTES, MAX_PRICE_DIFFERENCE_BPS, MIN_PREP_MINUTES, PublishedVendor,
@@ -62,10 +64,16 @@ pub const PAYMENT_OPTIONS: &[&str] = &["VENDOR_PAYMENT_IN_APP", "VENDOR_PAYMENT_
 /// (ADR-0248 decision 3): the cloud's reconciliation reads it from the vendor's entry. Absent, `0`.
 pub const COMMISSION_BPS: &str = "commission_bps";
 
+/// The optional setting that names the price list the vendor's orders are priced from
+/// ([ADR-0300](../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+/// decision 4): a `PriceListCode`. Absent, the channel's own prices.
+pub const PRICE_LIST: &str = "price_list";
+
 /// Why a store's vendors cannot be published.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VendorsRefusal {
-    /// This connection lacks `staff_confirm` or `prep_minutes`, or its id is not a ULID.
+    /// This connection lacks `staff_confirm` or `prep_minutes`, its id is not a ULID, or its
+    /// `price_list` is not a well-formed code.
     Incomplete(String),
     /// More delivery connections serve the store than one node lists.
     TooMany,
@@ -107,27 +115,19 @@ pub fn vendors_for_store(
                 .ok_or_else(incomplete)?,
             _ => return Err(incomplete()),
         };
-        // Optional, and a token the provider's choice field already checked: anything else reads
-        // as absent, which the store runs as two steps.
-        let kitchen_release = match connection.settings.get(KITCHEN_RELEASE) {
-            Some(SettingValue::Text(token))
-                if KITCHEN_RELEASE_OPTIONS.contains(&token.as_str()) =>
-            {
-                Open::parse(token)
-            }
-            _ => Open::default(),
-        };
+        let price_list_code = price_list_of(connection).map_err(|()| incomplete())?;
         let (price_source, price_difference_bps) = price_terms(connection);
         vendors.push(PublishedVendor {
             vendor_id,
             display_name: DisplayName::new(connection.display_name.clone()),
             staff_confirm,
             prep_minutes,
-            kitchen_release,
+            kitchen_release: kitchen_release_of(connection),
             price_source,
             price_difference_bps,
             payment: payment_of(connection),
             commission_bps: basis_points(connection, COMMISSION_BPS),
+            price_list_code,
         });
     }
     vendors.sort_by_key(|vendor| vendor.vendor_id);
@@ -136,6 +136,29 @@ pub fn vendors_for_store(
         Ok(node)
     } else {
         Err(VendorsRefusal::TooMany)
+    }
+}
+
+/// How a connection's orders reach the kitchen, optional and a token the provider's choice field
+/// already checked: anything else reads as absent, which the store runs as two steps.
+fn kitchen_release_of(connection: &Connection) -> Open<KitchenRelease> {
+    match connection.settings.get(KITCHEN_RELEASE) {
+        Some(SettingValue::Text(token)) if KITCHEN_RELEASE_OPTIONS.contains(&token.as_str()) => {
+            Open::parse(token)
+        }
+        _ => Open::default(),
+    }
+}
+
+/// The price list a connection names (ADR-0300 decision 4): none when it names none or an empty
+/// one, `Err` for a code that is not well formed, which refuses the publish rather than pricing
+/// the vendor's orders at the channel's price unnoticed.
+fn price_list_of(connection: &Connection) -> Result<Option<PriceListCode>, ()> {
+    match connection.settings.get(PRICE_LIST) {
+        Some(SettingValue::Text(code)) if !code.trim().is_empty() => {
+            PriceListCode::parse(code.trim()).map(Some).ok_or(())
+        }
+        _ => Ok(None),
     }
 }
 
@@ -185,10 +208,11 @@ mod tests {
     use pos_proto::vendors::{VendorPayment, VendorPriceSource};
 
     use super::{
-        COMMISSION_BPS, KITCHEN_RELEASE, PAYMENT, PREP_MINUTES, PRICE_DIFFERENCE_BPS, PRICE_SOURCE,
-        STAFF_CONFIRM, VendorsRefusal, vendors_for_store,
+        COMMISSION_BPS, KITCHEN_RELEASE, PAYMENT, PREP_MINUTES, PRICE_DIFFERENCE_BPS, PRICE_LIST,
+        PRICE_SOURCE, STAFF_CONFIRM, VendorsRefusal, vendors_for_store,
     };
     use crate::connections::{Connection, ScopeLevel};
+    use pos_proto::menu::PriceListCode;
 
     const STORE: &str = "01J00000000000000000000STR";
 
@@ -332,6 +356,39 @@ mod tests {
             .map(|vendor| VendorPayment::read(&vendor.payment))
             .collect();
         assert_eq!(payments, [VendorPayment::InApp, VendorPayment::AtStore]);
+    }
+
+    /// A connection's price list rides its vendor's entry (ADR-0300 decision 4); none, or an
+    /// empty one, is the channel's prices, and a malformed code refuses the publish by name.
+    #[test]
+    fn a_connection_names_the_price_list_its_orders_are_priced_from() {
+        let mut settings = vec![
+            (STAFF_CONFIRM, SettingValue::Flag(true)),
+            (PREP_MINUTES, SettingValue::Number(20)),
+        ];
+        let plain = delivery("01J0000000000000000000CNN1", Some(STORE), &settings);
+        settings.push((PRICE_LIST, SettingValue::Text(" ".to_owned())));
+        let blank = delivery("01J0000000000000000000CNN2", Some(STORE), &settings);
+        settings.pop();
+        settings.push((PRICE_LIST, SettingValue::Text("APP_A".to_owned())));
+        let listed = delivery("01J0000000000000000000CNN3", Some(STORE), &settings);
+        let node =
+            vendors_for_store(&[plain, blank, listed], &registry(), STORE).expect("publishes");
+        let lists: Vec<Option<&str>> = node
+            .vendors()
+            .iter()
+            .map(|vendor| vendor.price_list_code.as_ref().map(PriceListCode::as_str))
+            .collect();
+        assert_eq!(lists, [None, None, Some("APP_A")]);
+        settings.pop();
+        settings.push((PRICE_LIST, SettingValue::Text("app a".to_owned())));
+        let malformed = delivery("01J0000000000000000000CNN4", Some(STORE), &settings);
+        assert_eq!(
+            vendors_for_store(&[malformed], &registry(), STORE),
+            Err(VendorsRefusal::Incomplete(
+                "01J0000000000000000000CNN4".to_owned()
+            ))
+        );
     }
 
     #[test]

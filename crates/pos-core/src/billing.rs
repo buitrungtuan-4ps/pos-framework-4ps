@@ -3194,6 +3194,7 @@ mod tests {
                     2 => Open::from_known(TaxRounding::Unspecified),
                     _ => Open::parse("TAX_ROUNDING_HALF_EVEN"),
                 },
+                ..LocaleSettings::default()
             };
             let class = |is_food: bool| if is_food { food() } else { alcohol() };
             let lines: Vec<BillLine> = sold

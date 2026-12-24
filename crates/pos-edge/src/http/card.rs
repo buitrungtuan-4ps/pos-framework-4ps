@@ -150,6 +150,7 @@ where
     get,
     path = "/api/bills/{id}/card",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the card payment state of a bill being paid at this till"))),
     params(("id" = String, Path, description = "The bill's id, a ULID")),
     responses(
         (status = 200, body = ParkedCardResponse, description = "The card attempt this bill is parked on"),
@@ -298,7 +299,7 @@ where
                 if view.print_receipt {
                     let printed =
                         print_receipt_for(printers, edge, actor.device_id, &view, None).await;
-                    response.receipt_print = Some(printed.as_wire().to_owned());
+                    response.record_receipt_prints(&printed);
                 }
                 settled = Some(response);
             }

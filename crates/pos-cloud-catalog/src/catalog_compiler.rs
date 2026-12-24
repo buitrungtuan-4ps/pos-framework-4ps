@@ -26,24 +26,29 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pos_core::tree::{TreeLink, TreeRefusal, tree_change_refusal};
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{
     CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, ModifierGroupId,
 };
+use pos_proto::menu::MAX_PRICE_LISTS;
 use pos_proto::money::Money;
 use pos_proto::text::DisplayName;
 use pos_proto::wire_enum::WireEnum;
 use pos_proto::{
     DisplayButton, DisplayCategory as ProtoDisplayCategory, DisplayPlan,
     DisplaySubcategory as ProtoDisplaySubcategory, LayoutBook, MenuBook, MenuCatalog, MenuCourse,
-    MenuEntry, MenuModifierGroup,
+    MenuEntry,
 };
 
 use crate::catalog::{
     CatalogItem, Course, DisplayCategory, DisplaySubcategory, LayoutButton, Menu, MenuId,
-    MenuPlacement, ModifierGroup,
+    MenuPlacement, MenuPriceRule, ModifierGroup,
 };
 use crate::registry::EntityStatus;
+
+mod options;
+mod price_rules;
 
 /// A refusal to compile a menu — a configuration error the operator must fix, distinct from a store
 /// failure. Each names exactly what is wrong so a publish can report it.
@@ -55,6 +60,10 @@ pub enum CompileError {
     /// The inheritance chain loops back on itself.
     #[error("menu inheritance forms a cycle at {0}")]
     InheritanceCycle(MenuId),
+    /// The inheritance chain holds more than [`MAX_MENU_DEPTH`] menus
+    /// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md) decision 5).
+    #[error("menu {0} inherits through more than {MAX_MENU_DEPTH} menus")]
+    InheritanceTooDeep(MenuId),
     /// The menu being compiled, or one it inherits from, is archived.
     ///
     /// The compiler already omitted archived *items*, and the asymmetry was the defect: a menu an
@@ -68,7 +77,100 @@ pub enum CompileError {
     /// (the same rule the store's reprice follows for an unknown item).
     #[error("a placement references item {0}, which is not in the catalog")]
     UnknownItem(MenuItemId),
+    /// An option's price does not fit in 64 bits, or its item is priced in another currency than
+    /// the channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)).
+    #[error("option {menu_item_id} of modifier group {modifier_group_id} cannot be priced")]
+    OptionPrice {
+        /// The group.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+    },
+    /// A channel price rule would price an item beyond 64 bits or below zero
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)).
+    #[error("the {sales_channel} price rule cannot price item {menu_item_id}")]
+    DerivedPrice {
+        /// The item.
+        menu_item_id: MenuItemId,
+        /// The derived channel's wire token.
+        sales_channel: String,
+    },
+    /// The menu chain's rules name more price lists than one book carries
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 3).
+    #[error("the menu names {0} price lists; a menu carries at most {MAX_PRICE_LISTS}")]
+    TooManyPriceLists(usize),
+    /// An option of a combo's slot has neither a standalone price on the channel nor an
+    /// authored `allocation_price`, so the combo's price cannot be split
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 4).
+    #[error(
+        "combo {combo_id} cannot split its price on {sales_channel}: option {menu_item_id} of slot \
+         {modifier_group_id} has no standalone price there and no allocation_price"
+    )]
+    ComboWithoutWeight {
+        /// The combo.
+        combo_id: MenuItemId,
+        /// The slot.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+        /// The channel's wire token.
+        sales_channel: String,
+    },
+    /// An option of a combo's slot would take money off the combo, so the split could not take the
+    /// slot's extras off its price (ADR-0291 decision 6, ADR-0295 decision 4). A slot option costs
+    /// zero or more; a price that takes money off belongs on an item sold alone.
+    #[error(
+        "combo {combo_id} cannot offer option {menu_item_id} of slot {modifier_group_id} on \
+         {sales_channel}: it is priced below zero there, and a combo's slot option costs zero or more"
+    )]
+    ComboNegativeOption {
+        /// The combo.
+        combo_id: MenuItemId,
+        /// The slot.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+        /// The channel's wire token.
+        sales_channel: String,
+    },
 }
+
+impl CompileError {
+    /// The same error, naming `channel` where it names one.
+    fn on_channel(self, channel: SalesChannel) -> Self {
+        match self {
+            Self::ComboWithoutWeight {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                ..
+            } => Self::ComboWithoutWeight {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                sales_channel: channel.as_wire().to_owned(),
+            },
+            Self::ComboNegativeOption {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                ..
+            } => Self::ComboNegativeOption {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                sales_channel: channel.as_wire().to_owned(),
+            },
+            other => other,
+        }
+    }
+}
+
+/// How many menus an inheritance chain may hold, the menu itself counting as one
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md) decision 5).
+pub const MAX_MENU_DEPTH: usize = 8;
 
 /// Whether re-parenting `menu_id` onto `proposed_parent` would make the inheritance chain loop.
 ///
@@ -105,6 +207,24 @@ pub fn would_cycle(menus: &[Menu], menu_id: MenuId, proposed_parent: MenuId) -> 
         current = parent_of.get(&id).copied().flatten();
     }
     false
+}
+
+/// Whether giving `menu_id` the parent `proposed_parent` would make an inheritance chain longer than
+/// [`MAX_MENU_DEPTH`], counting the menus that already inherit from `menu_id`.
+#[must_use]
+pub fn would_be_too_deep(menus: &[Menu], menu_id: MenuId, proposed_parent: MenuId) -> bool {
+    let links: Vec<TreeLink<MenuId>> = menus
+        .iter()
+        .map(|menu| TreeLink {
+            id: menu.menu_id,
+            parent: menu.parent_menu_id,
+        })
+        .collect();
+    let change = TreeLink {
+        id: menu_id,
+        parent: Some(proposed_parent),
+    };
+    tree_change_refusal(&links, change, MAX_MENU_DEPTH) == Some(TreeRefusal::TooDeep)
 }
 
 /// Compiles one menu (with its inheritance chain) into a per-channel [`MenuBook`].
@@ -182,6 +302,26 @@ pub fn compile_menu(
     courses: &[Course],
     root: MenuId,
 ) -> Result<MenuBook, CompileError> {
+    compile_menu_with_rules(items, menus, placements, (groups, courses), &[], root)
+}
+
+/// [`compile_menu`], with the tenant's channel price `rules`
+/// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)):
+/// a placement with no typed price on a channel a rule derives takes the rule's price from its
+/// typed base-channel price. The most specific menu's rule for a channel wins along the chain.
+///
+/// # Errors
+///
+/// As [`compile_menu`], and [`CompileError::DerivedPrice`] when a derived price does not fit or
+/// would be below zero.
+pub fn compile_menu_with_rules(
+    items: &[CatalogItem],
+    menus: &[Menu],
+    placements: &[MenuPlacement],
+    (groups, courses): (&[ModifierGroup], &[Course]),
+    rules: &[MenuPriceRule],
+    root: MenuId,
+) -> Result<MenuBook, CompileError> {
     let item_by_id: BTreeMap<MenuItemId, &CatalogItem> =
         items.iter().map(|item| (item.menu_item_id, item)).collect();
     let menu_by_id: BTreeMap<MenuId, &Menu> =
@@ -196,16 +336,42 @@ pub fn compile_menu(
         .collect();
 
     let chain = menu_chain(&menu_by_id, root)?;
-    let resolved = resolve_placements(&chain, placements);
+    let typed = resolve_placements(&chain, placements);
+    let derived = price_rules::with_derived_prices(&chain, &typed, rules)?;
+    let resolved: BTreeMap<MenuItemId, &MenuPlacement> = derived
+        .iter()
+        .map(|(id, placement)| (*id, placement))
+        .collect();
     let by_channel = entries_by_channel(&resolved, &item_by_id, &groups_by_item, &course_by_id)?;
     // The book names the menu it came from, so the console can tell which menu a store runs and
     // preview it (ADR-0267).
-    Ok(menu_book(by_channel, &group_by_id, &course_by_id).with_menu_id(root.as_ulid()))
+    let context = options::GroupContext {
+        group_by_id: &group_by_id,
+        groups_by_item: &groups_by_item,
+        item_by_id: &item_by_id,
+        course_by_id: &course_by_id,
+    };
+    let mut book = menu_book(by_channel, &context)?.with_menu_id(root.as_ulid());
+    // Each price list's catalog is its channel's, compiled the same way from the list's prices
+    // (ADR-0300 decision 3).
+    for (channel, code, placements) in
+        price_rules::price_list_placements(&chain, &typed, &derived, rules)?
+    {
+        let placements = placements
+            .iter()
+            .map(|(id, placement)| (*id, placement))
+            .collect();
+        let entries = entries_by_channel(&placements, &item_by_id, &groups_by_item, &course_by_id)?;
+        let catalog = menu_book(entries, &context)?.catalog_for(channel).clone();
+        book = book.with_price_list(channel, code, catalog);
+    }
+    Ok(book)
 }
 
-/// Item -> the active groups pinned to it, and the active groups by id.
+/// Item -> the active groups pinned to it, each keyed by its place on the item, and the active
+/// groups by id.
 type ActiveGroups<'a> = (
-    BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>>,
+    BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>>,
     BTreeMap<ModifierGroupId, &'a ModifierGroup>,
 );
 
@@ -214,20 +380,22 @@ type ChannelEntries = BTreeMap<&'static str, (SalesChannel, Vec<MenuEntry>)>;
 
 /// The active groups, and the inversion built once: item -> the groups pinned to it.
 fn active_groups(groups: &[ModifierGroup]) -> ActiveGroups<'_> {
-    // A `BTreeSet` so an entry's ids come out in id order however the operator listed the
-    // attachments, which is what keeps a re-compile of unchanged authoring byte-identical.
-    let mut groups_by_item: BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>> = BTreeMap::new();
+    // A `BTreeSet` keyed by (sort, id) so an entry's ids come out in the order the operator set
+    // (ADR-0291 decision 9), ties by id however the attachments were listed, which is what keeps a
+    // re-compile of unchanged authoring byte-identical. A group authored before sorts at 0.
+    let mut groups_by_item: BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>> =
+        BTreeMap::new();
     let mut group_by_id: BTreeMap<ModifierGroupId, &ModifierGroup> = BTreeMap::new();
     for group in groups
         .iter()
         .filter(|group| group.status != EntityStatus::Archived)
     {
         group_by_id.insert(group.modifier_group_id, group);
-        for attached in &group.attached_item_ids {
+        for assignment in group.effective_assignments() {
             groups_by_item
-                .entry(*attached)
+                .entry(assignment.menu_item_id)
                 .or_default()
-                .insert(group.modifier_group_id);
+                .insert((assignment.sort, group.modifier_group_id));
         }
     }
     (groups_by_item, group_by_id)
@@ -244,6 +412,9 @@ fn menu_chain(
     while let Some(id) = current {
         if !seen.insert(id) {
             return Err(CompileError::InheritanceCycle(id));
+        }
+        if chain.len() == MAX_MENU_DEPTH {
+            return Err(CompileError::InheritanceTooDeep(root));
         }
         let menu = menu_by_id.get(&id).ok_or(CompileError::UnknownMenu(id))?;
         // Every menu in the chain, not just the root. A store special inheriting from an archived
@@ -290,7 +461,7 @@ fn resolve_placements<'a>(
 fn entries_by_channel(
     resolved: &BTreeMap<MenuItemId, &MenuPlacement>,
     item_by_id: &BTreeMap<MenuItemId, &CatalogItem>,
-    groups_by_item: &BTreeMap<MenuItemId, BTreeSet<ModifierGroupId>>,
+    groups_by_item: &BTreeMap<MenuItemId, BTreeSet<(i32, ModifierGroupId)>>,
     course_by_id: &BTreeMap<CourseId, &Course>,
 ) -> Result<ChannelEntries, CompileError> {
     let mut by_channel = ChannelEntries::new();
@@ -309,13 +480,15 @@ fn entries_by_channel(
             if channel == <SalesChannel as WireEnum>::UNSPECIFIED {
                 continue;
             }
-            let entry = compiled_entry(
+            let mut entry = compiled_entry(
                 item,
                 price.unit_price,
                 placement.available,
                 groups_by_item.get(item_id),
                 course_by_id,
             );
+            // The windows the item is sold in ride on every channel's entry (ADR-0292 decision 3).
+            entry.availability.clone_from(&placement.availability);
             by_channel
                 .entry(channel.as_wire())
                 .or_insert_with(|| (channel, Vec::new()))
@@ -329,13 +502,13 @@ fn entries_by_channel(
 /// The book: each channel's entries with the groups and courses they publish.
 fn menu_book(
     by_channel: ChannelEntries,
-    group_by_id: &BTreeMap<ModifierGroupId, &ModifierGroup>,
-    course_by_id: &BTreeMap<CourseId, &Course>,
-) -> MenuBook {
+    context: &options::GroupContext<'_>,
+) -> Result<MenuBook, CompileError> {
     let mut book = MenuBook::new();
     for (_wire, (channel, mut entries)) in by_channel {
-        let published = publishable_groups(&mut entries, group_by_id);
-        let served = publishable_courses(&entries, course_by_id);
+        let published = options::publishable_groups(&mut entries, context)
+            .map_err(|error| error.on_channel(channel))?;
+        let served = publishable_courses(&entries, context.course_by_id);
         let mut catalog = MenuCatalog::from_items(entries);
         for group in published {
             catalog = catalog.with_modifier_group(group);
@@ -345,7 +518,7 @@ fn menu_book(
         }
         book = book.with(channel, catalog);
     }
-    book
+    Ok(book)
 }
 
 /// One channel's publishable courses, in service order, ties broken by id.
@@ -392,7 +565,7 @@ fn compiled_entry(
     item: &CatalogItem,
     unit_price: Money,
     available: bool,
-    attached: Option<&BTreeSet<ModifierGroupId>>,
+    attached: Option<&BTreeSet<(i32, ModifierGroupId)>>,
     course_by_id: &BTreeMap<CourseId, &Course>,
 ) -> MenuEntry {
     MenuEntry {
@@ -407,7 +580,7 @@ fn compiled_entry(
         tax_class_id: item.tax_class_id,
         available,
         modifier_group_ids: attached
-            .map(|ids| ids.iter().copied().collect())
+            .map(|ids| ids.iter().map(|(_sort, id)| *id).collect())
             .unwrap_or_default(),
         // An archived course and a course the tenant does not carry at all are the same answer here,
         // so the two cannot drift into different behaviour later.
@@ -415,65 +588,13 @@ fn compiled_entry(
             .course_id
             .filter(|course_id| course_by_id.contains_key(course_id)),
         codes: item.codes.clone(),
+        standalone: true,
+        modifier_assignments: Vec::new(),
+        availability: Vec::new(),
+        kind: item.combo.kind.clone(),
+        combo_tax_mode: item.combo.combo_tax_mode.clone(),
+        combo_component_void: item.combo.combo_component_void.clone(),
     }
-}
-
-/// One channel's publishable modifier groups, with the ids of the ones it cannot offer stripped from
-/// `entries` as it goes.
-///
-/// Separate from [`compile_menu`] because it runs *after* the channel's last entry has been emitted,
-/// and for the reason it has to: which groups survive depends on which members this channel prices,
-/// which is not known while the entries are still being built. See that function's **Modifier
-/// groups** section for what is dropped and why.
-fn publishable_groups(
-    entries: &mut [MenuEntry],
-    group_by_id: &BTreeMap<ModifierGroupId, &ModifierGroup>,
-) -> Vec<MenuModifierGroup> {
-    let priced: BTreeSet<MenuItemId> = entries.iter().map(|entry| entry.menu_item_id).collect();
-    let attached: BTreeSet<ModifierGroupId> = entries
-        .iter()
-        .flat_map(|entry| entry.modifier_group_ids.iter().copied())
-        .collect();
-
-    let published: Vec<MenuModifierGroup> = attached
-        .iter()
-        .filter_map(|group_id| group_by_id.get(group_id).copied())
-        .filter_map(|group| {
-            let member_menu_item_ids: Vec<MenuItemId> = group
-                .member_item_ids
-                .iter()
-                .copied()
-                .filter(|member| priced.contains(member))
-                .collect();
-            // `u16::MAX` rather than a refusal: a group with more than 65 535 members is not a
-            // selection rule anyone authored, and saturating here only ever makes the rule look
-            // *more* satisfiable, which is the direction the comparison below already allows.
-            let offerable = u16::try_from(member_menu_item_ids.len()).unwrap_or(u16::MAX);
-            if member_menu_item_ids.is_empty() || offerable < group.min_select {
-                return None;
-            }
-            Some(MenuModifierGroup {
-                modifier_group_id: group.modifier_group_id,
-                display_name: DisplayName::new(group.name.as_str()),
-                display_name_translations: BTreeMap::new(),
-                min_select: group.min_select,
-                max_select: group.max_select,
-                member_menu_item_ids,
-            })
-        })
-        .collect();
-
-    // The id goes wherever the rule went, so an entry never names a group this channel's catalog does
-    // not carry. `MenuCatalog::groups_for` skips a dangling id rather than failing, and that is the
-    // safety net for a partial sync, not licence to publish a book that disagrees with itself.
-    let carried: BTreeSet<ModifierGroupId> = published
-        .iter()
-        .map(|group| group.modifier_group_id)
-        .collect();
-    for entry in entries {
-        entry.modifier_group_ids.retain(|id| carried.contains(id));
-    }
-    published
 }
 
 /// Compiles a tenant's display taxonomy and layout buttons into a per-channel [`LayoutBook`] — the
@@ -555,8 +676,16 @@ fn placeable_buttons<'a>(
     by_channel
 }
 
-/// One channel's plan: its buttons by sort, then item id, under their categories in ascending order
-/// of each category's minimum sort.
+/// One channel's plan: its buttons by sort, then item id, under their categories as a tree
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+///
+/// Siblings come in ascending order of the smallest `(sort, item id)` among the buttons in their
+/// subtree, which for a tenant whose categories are all at the top is exactly the order a category's
+/// first button gave before. A category with no button anywhere below it is left out.
+///
+/// The tree is read from the roots down, so a category whose parent is archived or unknown, or that
+/// sits on a cycle, is never reached and is skipped with its buttons, as an archived one is. The walk
+/// stops at [`MAX_DISPLAY_DEPTH`], which also bounds the recursion.
 fn display_plan(
     mut channel_buttons: Vec<&LayoutButton>,
     active_categories: &BTreeMap<DisplayCategoryId, &DisplayCategory>,
@@ -568,28 +697,120 @@ fn display_plan(
             .cmp(&b.sort)
             .then(a.menu_item_id.cmp(&b.menu_item_id))
     });
-
-    // Category display order = ascending minimum sort of its buttons.
-    let mut category_order: Vec<DisplayCategoryId> = Vec::new();
-    for button in &channel_buttons {
-        if !category_order.contains(&button.display_category_id) {
-            category_order.push(button.display_category_id);
+    let mut by_category: BTreeMap<DisplayCategoryId, Vec<&LayoutButton>> = BTreeMap::new();
+    for button in channel_buttons {
+        by_category
+            .entry(button.display_category_id)
+            .or_default()
+            .push(button);
+    }
+    let mut roots: Vec<DisplayCategoryId> = Vec::new();
+    let mut children: BTreeMap<DisplayCategoryId, Vec<DisplayCategoryId>> = BTreeMap::new();
+    for (id, category) in active_categories {
+        match category.parent_display_category_id {
+            None => roots.push(*id),
+            Some(parent) if parent != *id && active_categories.contains_key(&parent) => {
+                children.entry(parent).or_default().push(*id);
+            }
+            Some(_) => {}
         }
     }
-
+    let tree = LayoutTree {
+        categories: active_categories,
+        subcategories: active_subcategories,
+        buttons: &by_category,
+        children: &children,
+    };
     let mut plan = DisplayPlan::new();
-    for category_id in category_order {
-        let Some(category) = active_categories.get(&category_id) else {
-            continue;
-        };
-        let group: Vec<&LayoutButton> = channel_buttons
+    for (_key, mut root) in tree.ordered(&roots, 1) {
+        // A till that predates `children` reads only `subcategories`: mirror each child there, with
+        // its whole subtree's buttons, so that till still shows every button (ADR-0288 decision 3).
+        let mirrored: Vec<ProtoDisplaySubcategory> = root
+            .children
             .iter()
-            .copied()
-            .filter(|button| button.display_category_id == category_id)
+            .map(|child| ProtoDisplaySubcategory {
+                display_subcategory_id: DisplaySubcategoryId::new(
+                    child.display_category_id.as_ulid(),
+                ),
+                name: child.name.clone(),
+                buttons: subtree_buttons(child),
+            })
             .collect();
-        plan = plan.with(display_category(category, &group, active_subcategories));
+        root.subcategories.extend(mirrored);
+        plan = plan.with(root);
     }
     plan
+}
+
+/// How deep the display tree goes, the top counting as one
+/// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+pub const MAX_DISPLAY_DEPTH: usize = 4;
+
+/// One channel's display taxonomy, read for compiling its tree.
+struct LayoutTree<'a> {
+    categories: &'a BTreeMap<DisplayCategoryId, &'a DisplayCategory>,
+    subcategories: &'a BTreeMap<DisplaySubcategoryId, &'a DisplaySubcategory>,
+    buttons: &'a BTreeMap<DisplayCategoryId, Vec<&'a LayoutButton>>,
+    children: &'a BTreeMap<DisplayCategoryId, Vec<DisplayCategoryId>>,
+}
+
+/// The order key of a compiled category: the smallest `(sort, item id)` in its subtree.
+type OrderKey = (i32, MenuItemId);
+
+impl LayoutTree<'_> {
+    /// `ids` compiled at `level`, the empty ones left out, in display order with their keys.
+    fn ordered(
+        &self,
+        ids: &[DisplayCategoryId],
+        level: usize,
+    ) -> Vec<(OrderKey, ProtoDisplayCategory)> {
+        if level > MAX_DISPLAY_DEPTH {
+            return Vec::new();
+        }
+        let mut compiled: Vec<(OrderKey, ProtoDisplayCategory)> = ids
+            .iter()
+            .filter_map(|id| self.compile(*id, level))
+            .collect();
+        compiled.sort_by(|(a, x), (b, y)| {
+            a.cmp(b)
+                .then(x.display_category_id.cmp(&y.display_category_id))
+        });
+        compiled
+    }
+
+    /// One category with its subtree, or `None` when nothing below it has a button.
+    fn compile(
+        &self,
+        id: DisplayCategoryId,
+        level: usize,
+    ) -> Option<(OrderKey, ProtoDisplayCategory)> {
+        let category = self.categories.get(&id)?;
+        let group: &[&LayoutButton] = self.buttons.get(&id).map_or(&[], Vec::as_slice);
+        let children = self.ordered(self.children.get(&id).map_or(&[], Vec::as_slice), level + 1);
+        let own_key = group
+            .first()
+            .map(|button| (button.sort, button.menu_item_id));
+        let key = own_key
+            .into_iter()
+            .chain(children.iter().map(|(key, _child)| *key))
+            .min()?;
+        let mut compiled = display_category(category, group, self.subcategories);
+        compiled.children = children.into_iter().map(|(_key, child)| child).collect();
+        Some((key, compiled))
+    }
+}
+
+/// Every button in `category`'s subtree, in tree order: its own, its sub-categories', then each
+/// child's.
+fn subtree_buttons(category: &ProtoDisplayCategory) -> Vec<DisplayButton> {
+    let mut buttons = category.buttons.clone();
+    for subcategory in &category.subcategories {
+        buttons.extend(subcategory.buttons.iter().cloned());
+    }
+    for child in &category.children {
+        buttons.extend(subtree_buttons(child));
+    }
+    buttons
 }
 
 /// One category of a plan: the buttons placed directly under it, then its sub-categories in the
@@ -637,6 +858,7 @@ fn display_category(
         name: DisplayName::new(category.name.as_str()),
         buttons: direct,
         subcategories,
+        children: Vec::new(),
     }
 }
 

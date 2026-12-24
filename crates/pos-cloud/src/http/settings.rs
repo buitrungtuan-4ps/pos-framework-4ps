@@ -30,6 +30,7 @@ use crate::config_tree::ConfigTreeStore;
 use crate::http::Json;
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
+use crate::starting_settings::StartingSettings;
 use crate::store_groups::StoreGroupStore;
 use pos_cloud_api::response::StoresPublished;
 use pos_cloud_config::package_pin::SettingsPackages;
@@ -43,6 +44,7 @@ mod package_pin;
 mod package_status;
 mod permissions_switch;
 mod presets;
+mod print_bindings;
 mod publish;
 mod receipt;
 mod rollback_hold;
@@ -214,7 +216,8 @@ where
     C: ClockSource + Send + Sync + 'static,
 {
     let (hand_off, receiver) = PackageCatchUp::channel();
-    let state = SettingsState {
+    let state = SettingsState::without_grid(
+        countries,
         settings,
         registry,
         groups,
@@ -222,11 +225,70 @@ where
         admin,
         clock,
         audit,
-        country_values: Arc::new(country_setting_values(countries)),
-        country_forbidden: Arc::new(country_law::country_forbidden(countries)),
-        receipt: receipt::ReceiptChecks::without_grid(countries),
-    };
+    );
     (hand_off, catch_up::run(state, receiver))
+}
+
+/// What `POST /admin/stores` gives the store it creates: the new-store values, over the same stores
+/// the settings routes use ([`crate::starting_settings`], ADR-0266 decision 1).
+pub fn starting_settings<St, Rg, Grp, Cfg, A, C>(
+    countries: &CountryRegistry,
+    settings: St,
+    registry: Rg,
+    groups: Grp,
+    config_trees: Cfg,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+) -> Arc<dyn StartingSettings>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync + 'static,
+    Rg: RegistryStore + Send + Sync + 'static,
+    Grp: StoreGroupStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
+    A: Send + Sync + 'static,
+    C: ClockSource + Send + Sync + 'static,
+{
+    Arc::new(presets::PresetGiver {
+        state: SettingsState::without_grid(
+            countries,
+            settings,
+            registry,
+            groups,
+            config_trees,
+            admin,
+            clock,
+            audit,
+        ),
+    })
+}
+
+impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C> {
+    /// The state for work outside a request, which checks no receipt template against a tenant's
+    /// grid: the package catch-up and a new store's values.
+    fn without_grid(
+        countries: &CountryRegistry,
+        settings: St,
+        registry: Rg,
+        groups: Grp,
+        config_trees: Cfg,
+        admin: A,
+        clock: C,
+        audit: Arc<dyn AuditRecorder>,
+    ) -> Self {
+        Self {
+            settings,
+            registry,
+            groups,
+            config_trees,
+            admin,
+            clock,
+            audit,
+            country_values: Arc::new(country_setting_values(countries)),
+            country_forbidden: Arc::new(country_law::country_forbidden(countries)),
+            receipt: receipt::ReceiptChecks::without_grid(countries),
+        }
+    }
 }
 
 /// The `200` a write answers: every store it reached and how its publish went.

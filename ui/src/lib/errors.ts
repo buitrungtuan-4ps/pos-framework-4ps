@@ -66,6 +66,8 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // A handover naming a shift other than the one just closed on this drawer (ADR-0187).
   NOT_THE_SHIFT_HANDED_OVER: "error.not_the_shift_handed_over",
   MODIFIER_SELECTION_INVALID: "error.modifier_selection_invalid",
+  // One dish of a combo voided where the rule is to void the whole combo (ADR-0295 decision 9).
+  COMBO_COMPONENT_VOID_REFUSED: "error.combo_component_void_refused",
   CHANNEL_NOT_ACCEPTED: "error.channel_not_accepted",
   // A type or source the store has since retired (ADR-0260).
   ORDER_TYPE_NOT_OFFERED: "error.order_type_not_offered",
@@ -91,6 +93,17 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   APPROVER_LOCKED_OUT: "error.approver_locked_out",
   SUPERSEDED: "error.superseded",
   PERMISSION_DENIED: "error.permission_denied",
+  // Refusals the edge sends that used to reach the screen as its English sentence (Phase 11
+  // no-hard-coding pass): the catch-all for a rule with no token yet, a kiosk acting beyond its own
+  // orders, an amount the money type refuses, a recipient on a store that keeps none, and a record,
+  // object or person this store does not hold.
+  COMMAND_REFUSED: "error.command_refused",
+  KIOSK_NOT_ALLOWED: "error.kiosk_not_allowed",
+  MONEY_INVALID: "error.money_invalid",
+  RECIPIENT_OFF: "error.recipient_off",
+  UNKNOWN_CUSTOM_RECORD: "error.unknown_custom_record",
+  UNKNOWN_OBJECT: "error.unknown_object",
+  UNKNOWN_SUBJECT: "error.unknown_subject",
   CAPABILITY_DISABLED: "error.capability_disabled",
   PAYMENTS_DO_NOT_SUM_TO_TOTAL: "error.payments_do_not_sum_to_total",
   NEGATIVE_CHANGE: "error.negative_change",

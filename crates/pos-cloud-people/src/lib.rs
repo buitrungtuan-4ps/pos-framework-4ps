@@ -7,6 +7,7 @@
 //! [ADR-0175](../../../docs/adr/0175-the-crate-list-follows-what-a-move-can-reach.md)).
 //!
 //! - [`people`]: employees, role templates and assignments, and their store seams.
+//! - [`grants`]: scoped grants and how a tenant's grants combine at a store (ADR-0296).
 //! - [`people_compiler`]: the compile of a store's people to its `permissions` node.
 //! - [`people_readiness`]: whether each role a store runs has someone to fill it.
 //! - [`people_republish`]: the queue that republishes a store's people when what it compiles from
@@ -25,6 +26,7 @@ use pos_cloud_api::{audit, auth, health, paging, version};
 use pos_cloud_config::{config_tree, registry, settings, store_groups};
 
 mod assignment_schema;
+pub mod grants;
 pub mod people;
 pub mod people_compiler;
 pub mod people_readiness;

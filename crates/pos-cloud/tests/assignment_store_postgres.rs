@@ -34,4 +34,5 @@ async fn postgres_people_hold_the_assignment_contract() {
     // A fresh high half for this run's ids; the low half is the contract's own small numbers.
     let seed = u128::from(u64::from_be_bytes(entropy)) << 64;
     assignment_contract::holds(&store.people(), &store.store_groups(), seed).await;
+    assignment_contract::grants_hold(&store.people(), &store.store_groups(), seed).await;
 }

@@ -82,6 +82,7 @@ use utoipa::{Modify, OpenApi};
         super::qr::reject_order,
         super::lines::set_quantity,
         super::lines::void_line,
+        super::lines::void_combo_component,
         super::lines::remove_line,
         super::reprice::reprice_line,
         super::counter::settled_bills,

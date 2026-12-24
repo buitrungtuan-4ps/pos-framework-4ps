@@ -32,6 +32,7 @@ fn a_ticket_leads_with_the_reference_then_the_item_then_its_modifiers() {
             item: "Margherita".to_owned(),
             quantity: "2".to_owned(),
             modifiers: vec!["Extra cheese".to_owned()],
+            choices: Vec::new(),
             note: TicketNote::None,
         },
         &ENGLISH,
@@ -51,6 +52,7 @@ fn a_ticket_prints_the_guests_note_last_and_emphasised() {
             item: "Margherita".to_owned(),
             quantity: "1".to_owned(),
             modifiers: vec!["Extra cheese".to_owned()],
+            choices: Vec::new(),
             note: TicketNote::Text("no peanuts".to_owned()),
         },
         &ENGLISH,
@@ -80,6 +82,7 @@ fn a_note_the_edge_lost_is_printed_as_lost_in_the_stores_language() {
         menu_item_id: MenuItemId::new(Ulid::from_u128(11)),
         quantity: Quantity::ONE,
         modifier_menu_item_ids: Vec::new(),
+        modifier_choices: Vec::new(),
         note_present: true,
     };
     let line = ticket_line(&EdgeSession::bootstrap(), &fired, None, None);
@@ -128,6 +131,7 @@ fn a_ticket_takes_its_names_from_the_published_menu_and_falls_back_to_the_id() {
             menu_item_id: margherita,
             quantity: Quantity::from_milli(2_000),
             modifier_menu_item_ids: vec![unknown],
+            modifier_choices: Vec::new(),
             note_present: false,
         },
         None,
@@ -151,6 +155,7 @@ fn half_of_a_split_item_reads_as_a_half_and_not_as_five_hundred() {
             menu_item_id: MenuItemId::new(Ulid::from_u128(11)),
             quantity: Quantity::HALF,
             modifier_menu_item_ids: Vec::new(),
+            modifier_choices: Vec::new(),
             note_present: false,
         },
         None,
@@ -165,7 +170,7 @@ pub(super) fn oven() -> StationId {
 }
 
 /// The grill, which has no printer and fails over to the oven.
-fn grill() -> StationId {
+pub(super) fn grill() -> StationId {
     station(2)
 }
 
@@ -173,10 +178,10 @@ fn grill() -> StationId {
 fn pork() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(11))
 }
-fn herbs() -> MenuItemId {
+pub(super) fn herbs() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(12))
 }
-fn cheese() -> MenuItemId {
+pub(super) fn cheese() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(13))
 }
 
@@ -237,6 +242,7 @@ pub(super) fn fired_at(at: StationId, modifiers: Vec<MenuItemId>) -> FiredLine {
         menu_item_id: pork(),
         quantity: Quantity::from_milli(2_000),
         modifier_menu_item_ids: modifiers,
+        modifier_choices: Vec::new(),
         note_present: false,
     }
 }
@@ -358,6 +364,7 @@ fn a_station_that_sets_no_language_prints_the_ticket_it_always_did() {
                     item: "Bún chả".to_owned(),
                     quantity: "2".to_owned(),
                     modifiers: vec!["Thêm rau".to_owned(), "Phô mai".to_owned()],
+                    choices: Vec::new(),
                     note: TicketNote::Lost,
                 },
                 PaperLabels::for_store(display, can_rasterise),
@@ -378,4 +385,123 @@ fn a_ticket_reference_is_short_enough_to_read_across_a_kitchen() {
     assert_eq!(short_reference("01JQZ8N3K7RT9V0XW2YB4C6DEF"), "4C6DEF");
     // Shorter than six is returned whole rather than padded — a test id is not a crash.
     assert_eq!(short_reference("A1"), "A1");
+}
+
+/// A half-and-half pizza (500): a split "Halves" group of two (700), a lemonade (840) whose own
+/// "Ice" group (702) is asked under it, and a kitchen-only "Notes" group (701).
+fn a_menu_with_options() -> EdgeSession {
+    use pos_proto::ids::ModifierGroupId;
+    use pos_proto::menu::MenuModifierGroup;
+
+    let item = |n: u128| MenuItemId::new(Ulid::from_u128(n));
+    let group = |n: u128| ModifierGroupId::new(Ulid::from_u128(n));
+    let entry = |n: u128, name: &str| {
+        MenuEntry::new(
+            item(n),
+            DisplayName::new(name),
+            Money::new(CurrencyCode::VND, 0),
+            EdgeSession::standard_tax_class(),
+        )
+    };
+    let mut halves = MenuModifierGroup::new(
+        group(700),
+        DisplayName::new("Halves"),
+        (2, 2),
+        vec![item(820), item(821)],
+    );
+    halves.split = true;
+    let mut notes = MenuModifierGroup::new(
+        group(701),
+        DisplayName::new("Notes"),
+        (0, 3),
+        vec![item(830)],
+    );
+    notes.kitchen_only = true;
+    let ice = MenuModifierGroup::new(group(702), DisplayName::new("Ice"), (1, 1), vec![item(850)]);
+    EdgeSession {
+        menu: MenuCatalog::default()
+            .with(entry(500, "Half & half").with_modifier_groups(vec![group(700), group(701)]))
+            .with(entry(820, "Margherita"))
+            .with(entry(821, "Pepperoni"))
+            .with(entry(830, "No onion"))
+            .with(entry(840, "Lemonade").with_modifier_groups(vec![group(702)]))
+            .with(entry(850, "No ice"))
+            .with_modifier_group(halves)
+            .with_modifier_group(notes)
+            .with_modifier_group(ice),
+        ..EdgeSession::bootstrap()
+    }
+}
+
+fn chosen(
+    n: u128,
+    name: &str,
+    from: Option<u128>,
+    quantity: u16,
+    parent_index: Option<u16>,
+) -> pos_proto::menu::ModifierChoice {
+    pos_proto::menu::ModifierChoice {
+        menu_item_id: MenuItemId::new(Ulid::from_u128(n)),
+        modifier_group_id: from.map(|g| pos_proto::ids::ModifierGroupId::new(Ulid::from_u128(g))),
+        quantity,
+        parent_index,
+        unit_price: Money::new(CurrencyCode::VND, 0),
+        display_name: DisplayName::new(name),
+    }
+}
+
+#[test]
+fn a_ticket_prints_a_lines_options_nested_halves_as_halves_and_the_kitchen_note_too() {
+    // ADR-0291 decisions 7, 8 and 10: the kitchen reads the tree the receipt prints, each option
+    // under the one it was chosen for, a half as "½", two of one as "2 x" — and, unlike the guest's
+    // paper, the preset note, because the ticket is the kitchen's.
+    let session = a_menu_with_options();
+    let fired = FiredLine {
+        station_id: station(1),
+        menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
+        quantity: Quantity::from_milli(1_000),
+        modifier_menu_item_ids: Vec::new(),
+        modifier_choices: vec![
+            chosen(820, "Margherita", Some(700), 1, None),
+            chosen(821, "Pepperoni", Some(700), 1, None),
+            chosen(840, "Lemonade", None, 2, None),
+            chosen(850, "No ice", Some(702), 1, Some(2)),
+            chosen(830, "No onion", Some(701), 1, None),
+        ],
+        note_present: false,
+    };
+    let document = ticket_document("A1", &ticket_line(&session, &fired, None, None), &ENGLISH);
+    assert_eq!(
+        lines_of(&document),
+        vec![
+            "A1",
+            "1 x Half & half",
+            "  + ½ Margherita",
+            "  + ½ Pepperoni",
+            "  + 2 x Lemonade",
+            "    + No ice",
+            "  + No onion",
+        ]
+    );
+}
+
+#[test]
+fn a_choice_the_menu_no_longer_names_prints_the_name_captured_on_the_line() {
+    let session = a_menu_with_options();
+    let fired = FiredLine {
+        station_id: station(1),
+        menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
+        quantity: Quantity::from_milli(1_000),
+        modifier_menu_item_ids: Vec::new(),
+        modifier_choices: vec![chosen(999, "Truffle oil", None, 1, None)],
+        note_present: false,
+    };
+    assert_eq!(
+        ticket_line(&session, &fired, None, None)
+            .choices
+            .iter()
+            .map(|choice| choice.display_name.as_str().to_owned())
+            .collect::<Vec<_>>(),
+        vec!["Truffle oil"]
+    );
 }

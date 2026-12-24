@@ -512,3 +512,18 @@ fn a_guest_host_is_checked_at_boot() {
     let error = config.validate().expect_err("a URL is not a host");
     assert!(error.contains("guest_host"), "{error}");
 }
+
+/// A malformed webhook allow-list stops the boot rather than becoming an open list (ADR-0287).
+#[test]
+fn a_malformed_webhook_allow_list_refuses_the_boot() {
+    let mut config = valid();
+    assert!(config.validate().is_ok(), "absent is an open list");
+    config.webhook_allowed_hosts = vec![
+        "hooks.example.com".to_owned(),
+        "*.partner.example".to_owned(),
+    ];
+    assert!(config.validate().is_ok());
+    config.webhook_allowed_hosts = vec!["https://hooks.example.com/".to_owned()];
+    let error = config.validate().expect_err("a URL is not a host");
+    assert!(error.contains("webhook_allowed_hosts"), "{error}");
+}

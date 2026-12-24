@@ -165,7 +165,7 @@ where
         if view.print_receipt {
             let printed =
                 print_receipt_for(printers.as_deref(), &edge, actor.device_id, &view, None).await;
-            response.receipt_print = Some(printed.as_wire().to_owned());
+            response.record_receipt_prints(&printed);
         }
         response.drawer_open.clone_from(&drawer_open);
         settled = Some(response);

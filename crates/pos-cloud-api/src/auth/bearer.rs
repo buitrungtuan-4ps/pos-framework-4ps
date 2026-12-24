@@ -30,7 +30,8 @@ use pos_proto::error::ErrorStatus;
 use pos_proto::ids::StoreId;
 
 use super::apikey::{ApiKeyStore, CredentialKind, Grant, Scope, parse, verify};
-use crate::response::api_error;
+use super::network::admits;
+use crate::response::{api_error, api_error_with_details};
 
 /// The authentication scheme this surface accepts.
 const SCHEME: &str = "Bearer";
@@ -73,6 +74,72 @@ where
         return Err(AuthDenied::Invalid);
     };
     verify(&stored, &presented, clock.now()).map_err(|_| AuthDenied::Invalid)
+}
+
+/// Refuses a **valid** API key presented from outside the networks it was given
+/// ([ADR-0287](../../../../docs/adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)
+/// decision 3).
+///
+/// Every other case passes, on purpose: no header, a malformed or unknown token, a bad secret, a
+/// revoked or expired key, a device credential, or a key store that cannot be read. The handler
+/// behind then answers exactly as it always has (the identical `401`, or the retryable `503`), so
+/// this check tells a caller nothing it could not learn holding the secret. `client` is the address
+/// the request came from, `None` when it is not known; a key with networks refuses `None`.
+///
+/// # Errors
+///
+/// [`NetworkRefused`] — a `403` — for a valid key whose networks do not hold `client`.
+pub async fn refuse_outside_networks<K, C>(
+    keys: &K,
+    clock: &C,
+    headers: &HeaderMap,
+    client: Option<std::net::IpAddr>,
+) -> Result<(), NetworkRefused>
+where
+    K: ApiKeyStore,
+    C: ClockSource,
+{
+    let Some(token) = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(SCHEME))
+        .map(|(_, token)| token.trim())
+    else {
+        return Ok(());
+    };
+    let Ok(presented) = parse(token) else {
+        return Ok(());
+    };
+    if presented.kind != CredentialKind::ApiKey {
+        return Ok(());
+    }
+    let Ok(Some(stored)) = keys.lookup(presented.id).await else {
+        return Ok(());
+    };
+    if verify(&stored, &presented, clock.now()).is_err() {
+        return Ok(());
+    }
+    if admits(&stored.allowed_networks, client) {
+        Ok(())
+    } else {
+        Err(NetworkRefused)
+    }
+}
+
+/// The `403` a valid key gets from outside its networks. Distinct from [`ScopeDenied`] so a partner
+/// can tell "you moved" from "you may not do this".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkRefused;
+
+impl IntoResponse for NetworkRefused {
+    fn into_response(self) -> Response {
+        api_error_with_details(
+            ErrorStatus::PermissionDenied,
+            "the API key may not be used from this address",
+            &[("authorization", "API_KEY_NETWORK_REFUSED")],
+        )
+    }
 }
 
 /// Enforces that a verified `grant` was issued the `scope` this action needs.
@@ -202,7 +269,7 @@ mod tests {
     use pos_proto::time::Timestamp;
     use pos_proto::ulid::Ulid;
 
-    use super::{AuthDenied, authenticate, require_scope, require_store};
+    use super::{AuthDenied, authenticate, refuse_outside_networks, require_scope, require_store};
     use crate::auth::apikey::{
         ApiKeyId, ApiKeyStore, ApiKeyStoreError, DEVICE_SCOPES, Scope, StoredApiKey, issue,
     };
@@ -505,5 +572,70 @@ mod tests {
                 .iter()
                 .all(|status| *status == StatusCode::UNAUTHORIZED)
         );
+    }
+
+    fn pinned(networks: &[&str]) -> (StoredApiKey, String) {
+        let (stored, token) = issued(&[Scope::ReadRollups]);
+        let networks = networks.iter().filter_map(|raw| raw.parse().ok()).collect();
+        (
+            stored.with_partner(Some("Acme".to_owned()), networks),
+            token,
+        )
+    }
+
+    fn from(raw: &str) -> Option<std::net::IpAddr> {
+        raw.parse().ok()
+    }
+
+    #[tokio::test]
+    async fn a_valid_key_is_refused_only_outside_its_networks() {
+        let (stored, token) = pinned(&["192.0.2.0/24"]);
+        let keys = FakeKeys::with(stored);
+        let clock = FakeClock::new(at(100));
+        let headers = bearer(&token);
+        assert!(
+            refuse_outside_networks(&keys, &clock, &headers, from("192.0.2.7"))
+                .await
+                .is_ok()
+        );
+        let refused = refuse_outside_networks(&keys, &clock, &headers, from("198.51.100.7")).await;
+        assert!(refused.is_err());
+        let response = refused
+            .err()
+            .map(axum::response::IntoResponse::into_response);
+        assert_eq!(
+            response.map(|response| response.status()),
+            Some(StatusCode::FORBIDDEN)
+        );
+        assert!(
+            refuse_outside_networks(&keys, &clock, &headers, None)
+                .await
+                .is_err(),
+            "an unknown address is refused when the key names networks"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_key_without_networks_and_every_bad_credential_pass_through() {
+        let clock = FakeClock::new(at(100));
+        let (open, open_token) = issued(&[Scope::ReadRollups]);
+        let keys = FakeKeys::with(open);
+        assert!(
+            refuse_outside_networks(&keys, &clock, &bearer(&open_token), from("198.51.100.7"))
+                .await
+                .is_ok()
+        );
+        // A wrong secret on a pinned key, from outside: passes here, so the handler answers the
+        // usual 401 and the caller learns nothing about the networks.
+        let (stored, token) = pinned(&["192.0.2.0/24"]);
+        let keys = FakeKeys::with(stored);
+        let forged = format!("{}x", token.trim_end_matches(char::is_alphanumeric));
+        for headers in [HeaderMap::new(), bearer("not-a-key"), bearer(&forged)] {
+            assert!(
+                refuse_outside_networks(&keys, &clock, &headers, from("198.51.100.7"))
+                    .await
+                    .is_ok()
+            );
+        }
     }
 }

@@ -1,0 +1,189 @@
+{
+  "about": "ADR-0292 decision 4 and ADR-0300: one table of pricing cases fed to the edge's line routes and to the cloud's quote. Fake catalog, VND minor units. book.json is what the cloud compiles from this catalog; regenerate it with POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud --test cloud pricing_contract.",
+  "currency_code": "VND",
+  "tax_rates": [
+    { "tax_class": 7, "sales_channel": "SALES_CHANNEL_DINE_IN", "bps": 1000 },
+    { "tax_class": 7, "sales_channel": "SALES_CHANNEL_TAKEAWAY", "bps": 800 },
+    { "tax_class": 8, "sales_channel": "SALES_CHANNEL_DINE_IN", "bps": 1000 },
+    { "tax_class": 8, "sales_channel": "SALES_CHANNEL_TAKEAWAY", "bps": 1000 },
+    { "tax_class": 7, "sales_channel": "SALES_CHANNEL_DELIVERY", "bps": 800 },
+    { "tax_class": 8, "sales_channel": "SALES_CHANNEL_DELIVERY", "bps": 800 }
+  ],
+  "menu": { "id": 200, "name": "Standard" },
+  "items": [
+    { "key": "pizza", "id": 101, "name": "Margherita", "tax_class": 7 },
+    { "key": "large", "id": 102, "name": "Large", "tax_class": 7 },
+    { "key": "crust", "id": 103, "name": "Cheese crust", "tax_class": 7 },
+    { "key": "tea", "id": 104, "name": "Iced tea", "tax_class": 7 },
+    { "key": "bread", "id": 105, "name": "Sourdough", "tax_class": 7, "open_price": [10000, 90000] },
+    { "key": "salad", "id": 106, "name": "Garden salad", "tax_class": 8 },
+    { "key": "soup", "id": 107, "name": "Soup of the day", "tax_class": 7 },
+    { "key": "cake", "id": 108, "name": "Cheesecake", "tax_class": 7 }
+  ],
+  "placements": [
+    { "item": "pizza", "prices": { "SALES_CHANNEL_DINE_IN": 150000 } },
+    { "item": "tea", "prices": { "SALES_CHANNEL_DINE_IN": 39000, "SALES_CHANNEL_TAKEAWAY": 35000 } },
+    { "item": "bread", "prices": { "SALES_CHANNEL_DINE_IN": 50000 } },
+    { "item": "salad", "prices": { "SALES_CHANNEL_DINE_IN": 80000 } },
+    { "item": "soup", "prices": { "SALES_CHANNEL_DINE_IN": 60000 }, "available": false }
+  ],
+  "price_rules": [
+    {
+      "sales_channel": "SALES_CHANNEL_TAKEAWAY",
+      "base_sales_channel": "SALES_CHANNEL_DINE_IN",
+      "adjust_mode": "PRICE_ADJUST_MODE_PLUS_PERCENT",
+      "bps": 750,
+      "rounding_step": 1000
+    },
+    {
+      "sales_channel": "SALES_CHANNEL_DELIVERY",
+      "base_sales_channel": "SALES_CHANNEL_DINE_IN",
+      "adjust_mode": "PRICE_ADJUST_MODE_PLUS_PERCENT",
+      "bps": 1800,
+      "rounding_step": 1000
+    },
+    {
+      "sales_channel": "SALES_CHANNEL_DELIVERY",
+      "price_list_code": "APP_A",
+      "base_sales_channel": "SALES_CHANNEL_DINE_IN",
+      "adjust_mode": "PRICE_ADJUST_MODE_PLUS_PERCENT",
+      "bps": 2000,
+      "rounding_step": 1000
+    }
+  ],
+  "groups": [
+    {
+      "key": "size", "id": 301, "name": "Size", "min_select": 0, "max_select": 1,
+      "assigned_to": ["pizza"],
+      "options": [{ "item": "large", "price_mode": "OPTION_PRICE_MODE_FIXED", "price_amount": 50000 }]
+    },
+    {
+      "key": "crust", "id": 302, "name": "Crust", "min_select": 0, "max_select": 1,
+      "assigned_to": ["large"],
+      "options": [{ "item": "crust", "price_mode": "OPTION_PRICE_MODE_FIXED", "price_amount": 30000 }]
+    },
+    {
+      "key": "drink", "id": 303, "name": "Drink", "min_select": 0, "max_select": 1,
+      "assigned_to": ["pizza"],
+      "options": [{ "item": "tea", "price_mode": "OPTION_PRICE_MODE_INHERIT" }]
+    }
+  ],
+  "cases": [
+    {
+      "name": "a pizza on its own, dine-in",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 1,
+      "expect": { "unit_price": 150000, "line_total": 150000, "tax_bps": 1000 }
+    },
+    {
+      "name": "two pizzas, each large with a cheese crust chosen under the large",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 2,
+      "choices": [{ "item": "large" }, { "item": "crust", "parent_index": 0 }],
+      "expect": { "unit_price": 230000, "line_total": 460000, "tax_bps": 1000 }
+    },
+    {
+      "name": "a pizza with an iced tea at the tea's own dine-in price",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 1,
+      "choices": [{ "item": "tea" }],
+      "expect": { "unit_price": 189000, "line_total": 189000, "tax_bps": 1000 }
+    },
+    {
+      "name": "a pizza large, dine-in",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 1,
+      "choices": [{ "item": "large" }],
+      "expect": { "unit_price": 200000, "line_total": 200000, "tax_bps": 1000 }
+    },
+    {
+      "name": "a takeaway pizza is the dine-in price plus 7.5 %, rounded half up to 1,000",
+      "sales_channel": "SALES_CHANNEL_TAKEAWAY", "item": "pizza", "quantity": 1,
+      "expect": { "unit_price": 161000, "line_total": 161000, "tax_bps": 800 }
+    },
+    {
+      "name": "three takeaway pizzas, large with a tea at the tea's typed takeaway price",
+      "sales_channel": "SALES_CHANNEL_TAKEAWAY", "item": "pizza", "quantity": 3,
+      "choices": [{ "item": "large" }, { "item": "tea" }],
+      "expect": { "unit_price": 246000, "line_total": 738000, "tax_bps": 800 }
+    },
+    {
+      "name": "a typed takeaway price beats the channel's rule",
+      "sales_channel": "SALES_CHANNEL_TAKEAWAY", "item": "tea", "quantity": 1,
+      "expect": { "unit_price": 35000, "line_total": 35000, "tax_bps": 800 }
+    },
+    {
+      "name": "a salad is taxed at its own class's dine-in rate",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "salad", "quantity": 1,
+      "expect": { "unit_price": 80000, "line_total": 80000, "tax_bps": 1000 }
+    },
+    {
+      "name": "a takeaway salad is derived by the rule and taxed at its own class's takeaway rate",
+      "sales_channel": "SALES_CHANNEL_TAKEAWAY", "item": "salad", "quantity": 1,
+      "expect": { "unit_price": 86000, "line_total": 86000, "tax_bps": 1000 }
+    },
+    {
+      "name": "an option chosen twice in a group that allows one",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 1,
+      "choices": [{ "item": "large", "quantity": 2 }],
+      "expect": { "refusal": { "cloud": "INVALID_CHOICES", "edge": "MODIFIER_SELECTION_INVALID" } }
+    },
+    {
+      "name": "a cheese crust chosen with no large to sit under",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "pizza", "quantity": 1,
+      "choices": [{ "item": "crust" }],
+      "expect": { "refusal": { "cloud": "INVALID_CHOICES", "edge": "MODIFIER_SELECTION_INVALID" } }
+    },
+    {
+      "name": "an item sold only as an option is not a line of its own",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "large", "quantity": 1,
+      "expect": { "refusal": { "cloud": "NOT_SOLD_ALONE", "edge": "ITEM_NOT_SELLABLE" } }
+    },
+    {
+      "name": "an item the menu does not place",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "cake", "quantity": 1,
+      "expect": { "refusal": { "cloud": "NOT_ON_MENU", "edge": "ITEM_NOT_SELLABLE" } }
+    },
+    {
+      "name": "an item the menu places as unavailable",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "soup", "quantity": 1,
+      "expect": { "refusal": { "cloud": "NOT_AVAILABLE", "edge": "ITEM_NOT_SELLABLE" } }
+    },
+    {
+      "name": "an open-price item with no typed price",
+      "sales_channel": "SALES_CHANNEL_DINE_IN", "item": "bread", "quantity": 1,
+      "expect": { "refusal": { "cloud": "OPEN_PRICE", "edge": "PRICE_OUT_OF_RANGE" } }
+    },
+    {
+      "name": "a delivery pizza is the dine-in price plus 18 %, rounded half up to 1,000",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "item": "pizza", "quantity": 1,
+      "expect": { "unit_price": 177000, "line_total": 177000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0300: a pizza on an app's price list is the dine-in price plus 20 %",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+      "item": "pizza", "quantity": 1,
+      "expect": { "unit_price": 180000, "line_total": 180000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0300: two large pizzas on an app's price list, the option at its own price",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+      "item": "pizza", "quantity": 2, "choices": [{ "item": "large" }],
+      "expect": { "unit_price": 230000, "line_total": 460000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0300: a list derives from the typed dine-in base, not the typed takeaway price",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+      "item": "tea", "quantity": 1,
+      "expect": { "unit_price": 47000, "line_total": 47000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0300: a salad on an app's list is taxed at its own class's delivery rate",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+      "item": "salad", "quantity": 1,
+      "expect": { "unit_price": 96000, "line_total": 96000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0300: a list the menu does not carry is the delivery price",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_Z",
+      "item": "pizza", "quantity": 1,
+      "expect": { "unit_price": 177000, "line_total": 177000, "tax_bps": 800 }
+    }
+  ]
+}

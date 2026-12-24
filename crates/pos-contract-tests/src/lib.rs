@@ -70,6 +70,7 @@ pub mod message_link;
 pub mod metrics_sink;
 pub mod order_in;
 pub mod payment;
+pub mod pricing;
 pub mod printer;
 pub mod scale;
 pub mod shipping;

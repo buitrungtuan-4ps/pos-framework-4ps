@@ -42,6 +42,7 @@ pub(crate) struct WordingResponse {
     get,
     path = "/api/wording",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published wording overrides"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),

@@ -59,9 +59,13 @@ wizard links at its end for the store it created (UX Phase 2). In order:
    and nothing applied until HQ applies it). The country is what the wizard's link to **Store settings** carries: there it fills the country's
    currency, timezone and rounding into the form, for HQ to review and apply. It is created
    in the registry ([ADR-0065](../adr/0065-cloud-org-registry.md)); the ULID is assigned for you.
-   As soon as it exists, the wizard gives it the owner's **new-store values** — the *New store*
-   column of [`configuration.md`](../configuration.md), today refusing to sell while no shift is
-   open ([ADR-0160](../adr/0160-everything-a-store-runs-differently-is-published-configuration.md)).
+   As it creates the store, the cloud gives it the owner's **new-store values** — the *New store*
+   column of [`configuration.md`](../configuration.md): among them refusing to sell while no shift
+   is open, and checking each person's own permissions
+   ([ADR-0160](../adr/0160-everything-a-store-runs-differently-is-published-configuration.md),
+   [ADR-0266](../adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)).
+   `POST /admin/stores` does this on every path, so a store a script or a partner creates starts
+   the same way; its answer lists the values in `new_store_values`, and the wizard shows them.
    If that fails, the store is still created and the wizard says so, with a link to **Shared
    settings** for the store, which gives the values again or publishes the store again.
    Some new-store values come from the store's **country pack** rather than the register — in

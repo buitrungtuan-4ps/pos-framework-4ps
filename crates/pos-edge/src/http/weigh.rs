@@ -116,6 +116,7 @@ where
     get,
     path = "/api/scale",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the scale reading a till weighs with"))),
     responses(
         (status = 200, body = ScaleResponse, description = "What the scale beside the till says now"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),

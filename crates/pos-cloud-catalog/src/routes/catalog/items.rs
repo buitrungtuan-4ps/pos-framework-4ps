@@ -16,7 +16,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{CourseId, MenuItemId, TaxClassId, TenantId};
 use pos_proto::ulid::Ulid;
 
-use super::item_codes::checked_codes;
+use super::item_combo::checked_extras;
 use super::requests::{CreateItemRequest, UpdateItemRequest, clean_name_translations};
 use super::{CatalogState, catalog_entropy_unavailable, catalog_error_response};
 use crate::auth::admin::AdminStore;
@@ -273,15 +273,10 @@ where
     let Ok(image_ref) = parse_optional_ulid(request.image_ref.as_deref(), MediaId::new) else {
         return ulid_refusal(&["image_ref"]);
     };
-    let codes = match checked_codes(
-        &state.catalog,
-        tenant_id,
-        (None, &request.name),
-        request.codes,
-    )
-    .await
-    {
-        Ok(codes) => codes,
+    let requested = (request.codes.clone(), request.combo());
+    let at = (None, request.name.as_str());
+    let (codes, combo) = match checked_extras(&state.catalog, tenant_id, at, requested).await {
+        Ok(extras) => extras,
         Err(refusal) => return refusal,
     };
     let Some(menu_item_id) =
@@ -301,6 +296,7 @@ where
         image_ref,
         status: EntityStatus::Active,
         codes,
+        combo,
     };
     match state.catalog.create_item(&record).await {
         Ok(version) => {
@@ -411,8 +407,9 @@ where
         return ulid_refusal(&["image_ref"]);
     };
     let at = (Some(menu_item_id), request.name.as_str());
-    let codes = match checked_codes(&state.catalog, tenant_id, at, request.codes).await {
-        Ok(codes) => codes,
+    let requested = (request.codes.clone(), request.combo());
+    let (codes, combo) = match checked_extras(&state.catalog, tenant_id, at, requested).await {
+        Ok(extras) => extras,
         Err(refusal) => return refusal,
     };
     let record = CatalogItem {
@@ -427,6 +424,7 @@ where
         image_ref,
         status,
         codes,
+        combo,
     };
     let expected = match if_match(&headers) {
         Ok(expected) => expected,

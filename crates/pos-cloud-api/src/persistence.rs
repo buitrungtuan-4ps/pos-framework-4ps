@@ -10,7 +10,7 @@
 
 use store_postgres::{
     AdminInviteRow, AdminLoginRow, AdminSessionRow, AdminUserRow, AuditLogRow, AuditOrder,
-    NewSessionRow, PostgresAdmin, PostgresApiKeys, PostgresAudit,
+    NewApiKeyRow, NewSessionRow, PostgresAdmin, PostgresApiKeys, PostgresAudit,
 };
 
 use store_postgres::{PostgresTaskHealth, TaskHealthRow};
@@ -31,6 +31,7 @@ use crate::auth::admin::{
 use crate::auth::apikey::{
     ApiKeyAdminStore, ApiKeyId, ApiKeyStore, ApiKeyStoreError, ApiKeySummary, StoredApiKey,
 };
+use crate::auth::network::parse_networks;
 use crate::auth::totp::TotpSecret;
 use crate::health::{TaskHealth, TaskHealthError, TaskHealthStore};
 use crate::paging::{Page, PageRequest};
@@ -424,15 +425,24 @@ fn admin_invite_from_row(row: AdminInviteRow) -> Result<AdminInvite, AdminStoreE
 
 impl ApiKeyAdminStore for PostgresApiKeys {
     async fn insert(&self, key: &StoredApiKey) -> Result<(), ApiKeyStoreError> {
+        let id = key.id.to_string();
+        let tenant_id = key.tenant_id.to_string();
         let store_id = key.store_id.map(|id| id.to_string());
+        let secret_hash = key.secret_hash();
+        let scopes = key.scope_wire_names();
+        let allowed_networks = key.allowed_network_strings();
         PostgresApiKeys::insert(
             self,
-            &key.id.to_string(),
-            &key.tenant_id.to_string(),
-            store_id.as_deref(),
-            &key.secret_hash(),
-            &key.scope_wire_names(),
-            key.expires_at_ms(),
+            &NewApiKeyRow {
+                id: &id,
+                tenant_id: &tenant_id,
+                store_id: store_id.as_deref(),
+                secret_hash: &secret_hash,
+                scopes: &scopes,
+                expires_at_ms: key.expires_at_ms(),
+                label: key.label.as_deref(),
+                allowed_networks: &allowed_networks,
+            },
         )
         .await
         .map_err(|error| ApiKeyStoreError::new(error.to_string()))
@@ -453,12 +463,20 @@ impl ApiKeyAdminStore for PostgresApiKeys {
                 scopes: row.scopes,
                 revoked: row.revoked,
                 expires_at_ms: row.expires_at_ms,
+                label: row.label,
+                allowed_networks: row.allowed_networks,
             })
             .collect())
     }
 
     async fn revoke(&self, id: ApiKeyId) -> Result<bool, ApiKeyStoreError> {
         PostgresApiKeys::revoke(self, &id.to_string())
+            .await
+            .map_err(|error| ApiKeyStoreError::new(error.to_string()))
+    }
+
+    async fn cut_expiry(&self, id: ApiKeyId, until: Timestamp) -> Result<bool, ApiKeyStoreError> {
+        PostgresApiKeys::cut_expiry(self, &id.to_string(), until.as_milliseconds_since_epoch())
             .await
             .map_err(|error| ApiKeyStoreError::new(error.to_string()))
     }
@@ -482,7 +500,14 @@ impl ApiKeyStore for PostgresApiKeys {
                     row.expires_at_ms,
                 )
                 .map_err(ApiKeyStoreError::new)?;
-                Ok(Some(stored))
+                // A stored network that no longer parses fails the lookup (a retryable 503) rather
+                // than being dropped: dropping one would widen a pinned key, or unpin it entirely.
+                let networks = parse_networks(&row.allowed_networks).map_err(|_| {
+                    ApiKeyStoreError::new(format!(
+                        "api key {id}: an allowed network does not parse"
+                    ))
+                })?;
+                Ok(Some(stored.with_partner(row.label, networks)))
             }
             None => Ok(None),
         }

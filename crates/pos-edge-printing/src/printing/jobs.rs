@@ -7,6 +7,7 @@
 use pos_core::billing::BillTotals;
 use pos_core::business_date::local_time;
 use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
+use pos_proto::devices::PublishedDevice;
 use pos_proto::ids::{DeviceId, EventId, StoreId};
 
 use crate::app::{
@@ -21,6 +22,7 @@ use crate::printing::documents::{
     VoidSlip, combined_shift_report_document, pre_bill_document, receipt_copy_document,
     receipt_document, shift_report_document, test_page_document, void_slip_document,
 };
+use crate::printing::guest::{guest_lines, portioned};
 use crate::printing::language::receipt_lines_in;
 use crate::printing::template::TemplatePrint;
 use crate::printing::tickets::ticket_at;
@@ -88,12 +90,36 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_at(
+            (session, till, device),
+            (store_id, job_id),
+            (receipt_number, invoice),
+            lines,
+            totals,
+            (buyer, template),
+        )
+        .await
+    }
+
+    /// [`Self::print_receipt_with_invoice`] at `device`, which the caller chose.
+    pub(super) async fn receipt_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        (store_id, job_id): (StoreId, EventId),
+        (receipt_number, invoice): (u64, Option<&IssuedInvoiceRef>),
+        lines: &[ReceiptLine],
+        totals: &BillTotals,
+        (buyer, template): (Option<&BuyerDetails>, Option<&TemplatePrint>),
+    ) -> PrintOutcome {
         // The store's own identity, from the `store_profile` node the config pull applies
         // (ADR-0106). Empty until somebody fills it in, and the document is then what it was before.
-        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, lines));
+        // What only the kitchen reads stays off the guest's paper (ADR-0291 decision 8).
+        let lines = guest_lines(session, lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, totals);
         let second = self
-            .second_language_for(session, till, device, lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = receipt_document(
             &session.profile,
@@ -142,15 +168,30 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_copy_at((session, till, device), store_id, copy, buyer, template)
+            .await
+    }
+
+    /// [`Self::print_receipt_copy`] at `device`, which the caller chose.
+    pub(super) async fn receipt_copy_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        store_id: StoreId,
+        copy: &ReceiptCopy,
+        buyer: Option<&BuyerDetails>,
+        template: Option<&TemplatePrint>,
+    ) -> PrintOutcome {
         // An instant always reads as a local time; the empty fallback is for a timestamp outside
         // what the calendar can represent, which a copy printed now cannot have.
         let reprinted = local_time(copy.reprinted_time, &session.timezone)
             .map(|time| time.to_string())
             .unwrap_or_default();
-        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &copy.lines));
+        let lines = guest_lines(session, &copy.lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, &copy.totals);
         let second = self
-            .second_language_for(session, till, device, &copy.lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = receipt_copy_document(
             &session.profile,
@@ -239,11 +280,12 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
-        let printed =
-            TemplatePrint::rows(template, receipt_lines_in(session, till, &pre_bill.lines));
+        let lines = guest_lines(session, &pre_bill.lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, &pre_bill.totals);
         let second = self
-            .second_language_for(session, till, device, &pre_bill.lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = pre_bill_document(
             &session.profile,

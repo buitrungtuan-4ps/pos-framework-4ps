@@ -4,12 +4,10 @@
 
 [files]
 "crates/adapters/store-postgres/src/catalog.rs" = 1859
-"crates/adapters/store-postgres/src/store.rs" = 1573
 "crates/adapters/store-sqlite/src/store.rs" = 1184
 "crates/adapters/store-sqlite/src/writer.rs" = 2389
 "crates/pos-cloud-api/src/auth/admin.rs" = 3468
 "crates/pos-cloud-reports/src/dashboard/rollup.rs" = 1487
-"crates/pos-cloud-catalog/src/catalog.rs" = 2032
 "crates/pos-cloud-catalog/src/fees.rs" = 1623
 "crates/pos-cloud/src/http.rs" = 2827
 "crates/pos-cloud/src/lease.rs" = 1236
@@ -36,18 +34,12 @@
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::insert_item" = { lines = 36, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::insert_layout_button" = { lines = 37, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::set_item" = { lines = 54, params = 12 }
-"crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::set_modifier_group" = { lines = 50, params = 10 }
 "crates/adapters/store-postgres/src/catalog.rs::PostgresCatalog::update_layout_button_at" = { lines = 53, params = 11 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::insert_station" = { lines = 34, params = 9 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::insert_table" = { lines = 33, params = 9 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::set_station" = { lines = 50, params = 10 }
 "crates/adapters/store-postgres/src/floor.rs::PostgresFloor::set_table" = { lines = 50, params = 10 }
 "crates/adapters/store-postgres/src/people.rs::PostgresPeople::set_role_template" = { lines = 49, params = 9 }
-# Exempt from P8 (a reasoned exemption under ADR-0170 decision 7, decided 2026-10-15): one
-# batch_execute per migration in order; a loop over a slice would hide the explicit, greppable
-# ordering the schema history relies on. `tests/migrate.rs` covers it. Its
-# `#[expect(clippy::too_many_lines)]` says the same.
-"crates/adapters/store-postgres/src/store.rs::PostgresStore::migrate" = { lines = 347, params = 1 }
 # Exempt from P8 (a reasoned exemption under ADR-0170 decision 7, decided 2026-10-15): a dispatch
 # table, one arm per command forwarding to its own function, so its length is the number of
 # commands; a split would scatter the command-to-handler mapping. Its

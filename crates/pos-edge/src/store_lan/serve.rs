@@ -340,13 +340,27 @@ pub async fn run(
     mode: impl Fn() -> StoreLanTlsMode + Send + 'static,
     app: Router,
     status: Arc<StoreLanStatus>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+    now_secs: impl Fn() -> i64 + Send + 'static,
+) {
+    run_every(TICK, plan, mode, app, status, shutdown, now_secs).await;
+}
+
+/// [`run`], reading the mode and checking the leaf every `tick` instead of every five seconds. For
+/// a test that changes the mode and would otherwise wait on the wall clock for the next read.
+pub async fn run_every(
+    tick: Duration,
+    plan: HttpsPlan,
+    mode: impl Fn() -> StoreLanTlsMode + Send + 'static,
+    app: Router,
+    status: Arc<StoreLanStatus>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
     now_secs: impl Fn() -> i64 + Send + 'static,
 ) {
     let current = Arc::new(CurrentLeaf::default());
     let mut minted: Option<(StoredChain, MintedLeaf)> = None;
     let mut port: Option<OpenPort> = None;
-    let mut ticks = tokio::time::interval(TICK);
+    let mut ticks = tokio::time::interval(tick);
     loop {
         tokio::select! {
             _ = ticks.tick() => {}

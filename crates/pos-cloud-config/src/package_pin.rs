@@ -20,7 +20,9 @@ mod compile;
 mod seams;
 
 use crate::settings::{ResolvedSetting, SettingValue, StorePlacement, rank_at};
-pub use compile::{ContentChange, Pin, WaitReason, compile, pinned_version, with_content};
+pub use compile::{
+    ContentChange, Pin, WaitReason, compile, pinned_version, release_at_least, with_content,
+};
 pub use seams::{
     IN_MEMORY_RELEASES, InMemoryReleases, SettingsPackages, StoreReleases, WithPackages,
 };

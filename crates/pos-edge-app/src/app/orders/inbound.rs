@@ -296,9 +296,15 @@ impl<S: EventStore> Edge<S> {
         };
         let opened_event = self.system_prepare(device_id, now, business_date, opened)?;
         prepared.events.push(opened_event);
+        // The book the lines were priced from, on the order's own channel.
+        let session = self.session();
+        let channel = Some(opened.channel.known())
+            .filter(|channel| *channel != SalesChannel::Unspecified)
+            .unwrap_or(session.sales_channel);
         for (priced, note) in lines {
             let order_line_id = OrderLineId::new(self.next_ulid());
-            let added = line_added(order_id, order_line_id, priced, note.is_some());
+            let mut added = line_added(order_id, order_line_id, priced, note.is_some());
+            super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {
@@ -507,5 +513,9 @@ fn line_added(
         note_present,
         // An inbound order names no weight, so a weighed item was refused before it was priced.
         weight_source: None,
+        modifier_choices: priced.modifier_choices.clone(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     }
 }

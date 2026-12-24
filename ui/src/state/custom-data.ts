@@ -8,7 +8,14 @@ import type { PackageData } from "../api/schemas";
 
 const NONE: PackageData = {};
 
-const [data, setData] = createSignal<PackageData>(NONE);
+// The same data read again keeps the objects already shown. The till applies the data part from
+// its snapshot at start and again when the edge answers, and each answer parses into new objects:
+// the records form lists its fields by object, so every re-read rebuilt its inputs, and a value
+// typed into one in that instant went to an input no longer on the screen (found in CI: the
+// personal-value replay saw Save enabled, its typed note lost, with no consent asked).
+const [data, setData] = createSignal<PackageData>(NONE, {
+  equals: (held, next) => held === next || JSON.stringify(held) === JSON.stringify(next),
+});
 
 /** Takes the data part a `GET /api/package` answer carries, or none. */
 export function applyCustomData(body: unknown): void {

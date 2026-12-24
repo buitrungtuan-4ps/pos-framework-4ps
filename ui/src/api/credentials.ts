@@ -102,6 +102,16 @@ export function inShell(): boolean {
   return store.read(SHELL_KEY) !== null;
 }
 
+// Who hears that this device has just paired: the live link, which then connects at once rather
+// than at the end of the backoff its refusals while unpaired built up (`./live`). One listener, not
+// a list: the app has one link.
+let pairedListener: (() => void) | null = null;
+
+// Sets, or with `null` clears, what runs when this device pairs.
+export function whenPaired(listener: (() => void) | null): void {
+  pairedListener = listener;
+}
+
 // Records both halves of a successful pairing. `base` is empty for an in-store till, which is what
 // keeps its requests root-relative.
 export function rememberPairing(base: string, token: string): void {
@@ -112,6 +122,7 @@ export function rememberPairing(base: string, token: string): void {
   } else {
     store.write(BASE_KEY, base);
   }
+  pairedListener?.();
 }
 
 // Drops the token and keeps the base — the asymmetry this module's header explains. Called on a

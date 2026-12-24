@@ -66,6 +66,12 @@ pub(crate) struct CategoryResponse {
     buttons: Vec<ButtonResponse>,
     /// Nested sub-categories, in display order.
     subcategories: Vec<SubcategoryResponse>,
+    /// The categories below this one, to any depth the cloud allows (ADR-0288). Left off when there
+    /// are none. A sub-category the cloud mirrored from a child for older tills is not repeated in
+    /// `subcategories`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    children: Vec<CategoryResponse>,
 }
 
 /// One display sub-category: a second grouping level with its own buttons.
@@ -117,6 +123,12 @@ impl From<&DisplayCategory> for CategoryResponse {
             subcategories: category
                 .subcategories
                 .iter()
+                .filter(|subcategory| {
+                    !category.children.iter().any(|child| {
+                        child.display_category_id.as_ulid()
+                            == subcategory.display_subcategory_id.as_ulid()
+                    })
+                })
                 .map(|subcategory| SubcategoryResponse {
                     display_subcategory_id: subcategory.display_subcategory_id,
                     name: subcategory.name.clone(),
@@ -126,6 +138,11 @@ impl From<&DisplayCategory> for CategoryResponse {
                         .map(ButtonResponse::from)
                         .collect(),
                 })
+                .collect(),
+            children: category
+                .children
+                .iter()
+                .map(CategoryResponse::from)
                 .collect(),
         }
     }
@@ -146,6 +163,7 @@ fn respond_with(plan: &DisplayPlan) -> LayoutResponse {
     get,
     path = "/api/layout",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published till layout"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),
@@ -205,6 +223,7 @@ mod tests {
                 name: DisplayName::new("Classics"),
                 buttons: vec![button(12, None)],
             }],
+            children: Vec::new(),
         });
         let response = respond_with(&plan);
         let category = response.categories.first().expect("one category");
@@ -239,6 +258,7 @@ mod tests {
                 button(11, None),
             ],
             subcategories: Vec::new(),
+            children: Vec::new(),
         });
         let response = respond_with(&plan);
         let buttons = &response.categories.first().expect("a category").buttons;
@@ -246,5 +266,43 @@ mod tests {
         assert_eq!(buttons[0].row, Some(3));
         assert_eq!(buttons[1].column, None);
         assert_eq!(buttons[1].row, None);
+    }
+
+    #[test]
+    fn a_child_category_is_sent_as_children_and_its_mirror_is_not_repeated() {
+        let mut drinks = DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(1)),
+            DisplayName::new("Drinks"),
+            Vec::new(),
+        );
+        let wine = DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(5)),
+            DisplayName::new("Wine"),
+            vec![button(12, None)],
+        );
+        drinks.subcategories = vec![
+            DisplaySubcategory {
+                display_subcategory_id: DisplaySubcategoryId::new(Ulid::from_u128(2)),
+                name: DisplayName::new("Soft"),
+                buttons: vec![button(11, None)],
+            },
+            // The cloud's mirror of Wine, for a till that predates `children`.
+            DisplaySubcategory {
+                display_subcategory_id: DisplaySubcategoryId::new(Ulid::from_u128(5)),
+                name: DisplayName::new("Wine"),
+                buttons: vec![button(12, None)],
+            },
+        ];
+        drinks.children = vec![wine];
+        let response = respond_with(&DisplayPlan::new().with(drinks));
+        let category = response.categories.first().expect("one category");
+        let names: Vec<&str> = category
+            .subcategories
+            .iter()
+            .map(|subcategory| subcategory.name.as_str())
+            .collect();
+        assert_eq!(names, ["Soft"], "the mirror is dropped, the real one kept");
+        assert_eq!(category.children.len(), 1);
+        assert_eq!(category.children[0].buttons.len(), 1);
     }
 }

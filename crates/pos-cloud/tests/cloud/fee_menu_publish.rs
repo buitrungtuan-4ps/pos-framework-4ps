@@ -59,6 +59,7 @@ fn place_fee_item(catalog: &FakeCatalog, menu_id: MenuId, n: u128) {
                     ),
                 }],
                 available: true,
+                availability: Vec::new(),
             },
             Version::new("1"),
         ));
@@ -99,6 +100,7 @@ fn add_pizza(catalog: &FakeCatalog, menu_id: MenuId, n: u128) {
             image_ref: None,
             status: EntityStatus::Active,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: pos_cloud_catalog::catalog::ItemCombo::default(),
         },
         Version::new("1"),
     ));
@@ -236,12 +238,15 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
         .merge(http::config_preview_router(
             config_trees.clone(),
             http::batch_nodes(
-                catalog.clone(),
+                (
+                    catalog.clone(),
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                FakePeople::default(),
+                (FakePeople::default(), config_trees.clone()),
                 FakeFloor::default(),
                 rules.clone(),
                 registry.clone(),
@@ -250,7 +255,10 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
             clock(),
         ))
         .merge(http::catalog_publish_router(
-            catalog.clone(),
+            (
+                catalog.clone(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             rules,
             registry,
             config_trees.clone(),

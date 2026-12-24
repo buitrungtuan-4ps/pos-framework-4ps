@@ -187,3 +187,33 @@ fn the_write_check_refuses_a_value_over_the_limits() {
         );
     }
 }
+
+/// ADR-0298 decision 1: `OPTIONAL` takes the modifiers out of the country's list and nothing else;
+/// `REQUIRED`, absent and unknown keep the list as the country states it.
+#[test]
+fn modifier_rows_edit_the_countrys_required_sections() {
+    use super::ReceiptModifierRows;
+    let country = [ReceiptSection::Modifiers, ReceiptSection::Payments];
+    assert_eq!(
+        ReceiptModifierRows::Optional.required_sections(&country),
+        vec![ReceiptSection::Payments]
+    );
+    assert_eq!(
+        ReceiptModifierRows::Required.required_sections(&country),
+        country.to_vec()
+    );
+    for (text, rows) in [
+        ("{}", ReceiptModifierRows::Required),
+        (
+            r#"{ "modifier_rows": "RECEIPT_MODIFIER_ROWS_OPTIONAL" }"#,
+            ReceiptModifierRows::Optional,
+        ),
+        (
+            r#"{ "modifier_rows": "RECEIPT_MODIFIER_ROWS_LATER" }"#,
+            ReceiptModifierRows::Required,
+        ),
+    ] {
+        let node: PublishedReceipt = serde_json::from_str(text).expect("a receipt node");
+        assert_eq!(node.modifier_rows(), rows, "{text}");
+    }
+}

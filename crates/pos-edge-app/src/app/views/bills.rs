@@ -9,6 +9,7 @@ use std::fmt;
 use pos_core::billing::BillTotals;
 use pos_ports::subject_store::SubjectRecord;
 use pos_proto::ids::{BillId, DeviceId, MenuItemId, OrderId, OrderLineId, SubjectId, TableId};
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -45,6 +46,10 @@ pub struct ReceiptLine {
     pub modifier_display_names: Vec<DisplayName>,
     /// The modifiers chosen, in the order of [`Self::modifier_display_names`].
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, as the line recorded them (ADR-0291 decision 10), so a receipt can
+    /// indent an option chosen under an option. Empty for a line without them, which prints from the
+    /// flat names as before.
+    pub modifier_choices: Vec<ModifierChoice>,
 }
 
 /// What a pre-bill prints: the rows a bill or an open order covers, and what they come to.

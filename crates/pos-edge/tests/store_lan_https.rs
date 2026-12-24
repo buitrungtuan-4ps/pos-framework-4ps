@@ -13,7 +13,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::routing::get;
 use pos_edge::store_lan::leaf::LanNames;
-use pos_edge::store_lan::serve::{HttpsPlan, StoreLanStatus, run};
+use pos_edge::store_lan::serve::{HttpsPlan, StoreLanStatus, run_every};
 use pos_edge::store_lan::{StoreLanKey, demo, save_chain};
 use pos_proto::store_lan::StoreLanTlsMode;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -48,6 +48,10 @@ struct Running {
     _dir: tempfile::TempDir,
 }
 
+/// How often the supervisor under test reads the mode: the shipped five seconds made each mode change
+/// a wall-clock wait of up to one tick, ten seconds for the test that changes it twice.
+const TICK: Duration = Duration::from_millis(50);
+
 /// Starts the supervisor on a loopback port with a throwaway chain, in `mode`.
 fn start(mode: StoreLanTlsMode) -> (Running, u16) {
     let dir = tempfile::tempdir().expect("a directory");
@@ -75,7 +79,8 @@ fn start(mode: StoreLanTlsMode) -> (Running, u16) {
     let read = Arc::clone(&mode_cell);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let app = Router::new().route("/healthz", get(|| async { "ok" }));
-    tokio::spawn(run(
+    tokio::spawn(run_every(
+        TICK,
         plan,
         move || decode(read.load(Ordering::Relaxed)),
         app,

@@ -253,6 +253,8 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             // A tenant created here starts with six roles (ADR-0158), written into the same people
             // store the people routes edit.
             Arc::new(RoleSeeder::new(store.people())),
+            // A store created here starts with the new-store values (ADR-0266 decision 1).
+            super::packages::starting_settings(store, audit),
         ))
 }
 
@@ -284,12 +286,15 @@ fn store_group_routes(deps: &RouteDeps<'_>) -> Router {
             store.registry(),
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -319,12 +324,15 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             store.registry(),
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -341,12 +349,15 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
         .merge(http::config_preview_router(
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -695,7 +706,10 @@ fn catalog_publish_routes(deps: &RouteDeps<'_>) -> Router {
         // store's `fees` node goes in the same version (ADR-0159): a rule naming a category is
         // compiled into the items it holds, so the fee rules and the registry come along.
         .merge(http::catalog_publish_router(
-            store.catalog(),
+            (
+                store.catalog(),
+                pos_cloud::fleet::FleetReleases(store.fleet()),
+            ),
             store.fee_rules(),
             store.registry(),
             store.config_trees(),

@@ -34,6 +34,12 @@ cargo test -p store-postgres
 DATABASE_URL=… cargo test -p store-postgres --features integration -- --test-threads=1
 ```
 
+A new migration is a numbered file in `migrations/` and one `migration!("<stem>")` line at the end of
+`MIGRATIONS` in `src/migrations.rs`, which `PostgresStore::migrate` applies in order. The
+`migration_wiring_tests` in `src/store.rs` hold the list to the directory: every file once, nothing else, in number
+order. This replaces the one-`batch_execute`-per-migration runner and its size exemption of
+2026-10-15 (`docs/metrics/pilot-2026-10.md` finding 4 measured it at 347 lines).
+
 `tests/integration.rs` runs every store against one shared database, which its cases truncate between
 them. `tests/migrate.rs` holds `PostgresStore::migrate` to the files in `migrations/`: each of its
 cases creates a database of its own and drops it afterwards, so the role in `DATABASE_URL` must be

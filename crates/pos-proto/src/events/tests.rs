@@ -377,6 +377,10 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         modifier_display_names: vec![DisplayName::new("30 cm")],
         note_present: false,
         weight_source: None,
+        modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     };
     let mut json = serde_json::to_value(&line).expect("serialise");
     let removed = json
@@ -390,6 +394,72 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         serde_json::from_str(&text).expect("a line from before the field still reads");
     assert!(older.modifier_display_names.is_empty());
     assert_eq!(older.modifier_menu_item_ids, line.modifier_menu_item_ids);
+}
+
+#[test]
+fn a_lines_choices_stay_off_the_wire_while_empty_and_round_trip_when_present() {
+    // ADR-0291 decision 10: additive. A line with no choices keeps the bytes every line had before
+    // the field, and one with them reads back whole, each child after its parent.
+    use super::SalesOrderLineAdded;
+    use crate::ids::{MenuItemId, ModifierGroupId, OrderLineId, TaxClassId};
+    use crate::menu::ModifierChoice;
+    use crate::money::{CurrencyCode, Money, Ratio};
+    use crate::quantity::Quantity;
+    use crate::text::DisplayName;
+
+    let item = |n| MenuItemId::new(Ulid::from_parts(2, n));
+    let mut line = SalesOrderLineAdded {
+        order_id: OrderId::new(Ulid::from_parts(2, 1)),
+        order_line_id: OrderLineId::new(Ulid::from_parts(2, 2)),
+        menu_item_id: item(3),
+        display_name: DisplayName::new("Set lunch"),
+        quantity: Quantity::ONE,
+        unit_price: Money::new(CurrencyCode::VND, 250_000),
+        line_total: Money::new(CurrencyCode::VND, 250_000),
+        tax_class_id: TaxClassId::new(Ulid::from_parts(2, 4)),
+        tax_rate: Ratio::basis_points(800).expect("a rate"),
+        seat: None,
+        course_id: None,
+        modifier_menu_item_ids: vec![item(5), item(6)],
+        modifier_display_names: vec![DisplayName::new("Cola"), DisplayName::new("No ice")],
+        note_present: false,
+        weight_source: None,
+        modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
+    };
+    let bare = serde_json::to_value(&line).expect("serialise");
+    assert!(
+        bare.get("modifier_choices").is_none(),
+        "an empty list is left off the wire"
+    );
+
+    line.modifier_choices = vec![
+        ModifierChoice {
+            menu_item_id: item(5),
+            modifier_group_id: Some(ModifierGroupId::new(Ulid::from_parts(2, 7))),
+            quantity: 1,
+            parent_index: None,
+            unit_price: Money::new(CurrencyCode::VND, 0),
+            display_name: DisplayName::new("Cola"),
+        },
+        ModifierChoice {
+            menu_item_id: item(6),
+            modifier_group_id: None,
+            quantity: 1,
+            parent_index: Some(0),
+            unit_price: Money::new(CurrencyCode::VND, 0),
+            display_name: DisplayName::new("No ice"),
+        },
+    ];
+    let text = serde_json::to_string(&line).expect("serialise");
+    assert!(
+        !text.contains("\"modifier_group_id\":null"),
+        "an absent group is left off, not null"
+    );
+    let read: SalesOrderLineAdded = serde_json::from_str(&text).expect("read back");
+    assert_eq!(read, line);
 }
 
 #[test]

@@ -1,7 +1,9 @@
 # ADR-0290 — The edge prices a table's line as it prices every other
 
-**Status** Proposed 2026-12-22 (Phase 10, end-to-end demo finding); accepted on a human reviewer's
-approval, because it closes a way around `billing.price.override` · **Owner** @maintainers-architecture
+**Status** Accepted 2026-12-23 under the owner's approval of Phase 11, on a human reviewer's
+approval of the pull request that records it, because it closes a way around
+`billing.price.override` (proposed 2026-12-22, Phase 10, end-to-end demo finding; built in #1604) ·
+**Owner** @maintainers-architecture
 · **Date** 2026-12-22 · Amends [ADR-0222](0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
 decision 4 ("every other item keeps the table path's device-copied price") · Enforces
 [ADR-0219](0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md) and ADR-0222's

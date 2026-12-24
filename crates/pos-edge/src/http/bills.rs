@@ -27,12 +27,14 @@ use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ReasonCodeId, TableId}
 use pos_proto::money::Money;
 use pos_proto::{Open, PaymentMethod, UnknownEnumValue};
 
-use pos_proto::ids::{DeviceId, EventId};
-
 use crate::app::{Approval, BillView, BuyerDetails, Edge, TillScope};
 use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers};
+
+mod receipt_prints;
+
+pub(crate) use receipt_prints::{ReceiptPaper, print_receipt_for};
 
 /// One payment a device applies to a bill: how it was paid, what the guest handed over, what was put
 /// against the total, and what they left. Change is what is left of `tendered` once
@@ -162,6 +164,12 @@ pub(crate) struct BillResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub(crate) receipt_print: Option<String>,
+    /// Each paper the settle printed, where the store's print bindings print more than the one
+    /// receipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):
+    /// the binding, which copy of it, and what came of it. The first is the original, which
+    /// `receipt_print` reports. Absent when the settle printed the one receipt, as before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) receipt_prints: Vec<ReceiptPaper>,
     /// What came of opening the cash drawer on a settle that took cash: `OPENED`, `NO_DRAWER` or
     /// `DRAWER_UNAVAILABLE` ([ADR-0165](../../../../docs/adr/0165-cash-paid-in-and-out-is-counted-in-the-drawer-and-a-no-sale-opening-needs-a-manager.md)). Absent when no cash was taken, because nothing
     /// was asked of the drawer.
@@ -197,6 +205,7 @@ impl From<BillView> for BillResponse {
             table_state: view.table_state.map(|state| state.as_wire().to_owned()),
             print_receipt: view.print_receipt,
             receipt_print: None,
+            receipt_prints: Vec::new(),
             drawer_open: None,
             invoice_number: view
                 .invoice
@@ -423,7 +432,7 @@ where
             buyer.as_ref(),
         )
         .await;
-        response.receipt_print = Some(printed.as_wire().to_owned());
+        response.record_receipt_prints(&printed);
     }
     Json(response).into_response()
 }
@@ -519,48 +528,6 @@ fn tax_code_is_well_formed(tax_code: &str) -> bool {
     crate::countries::registry()
         .modules()
         .all(|module| module.is_valid_tax_code(tax_code))
-}
-
-/// Runs the receipt effect at the printer of the till `device` is, and says what came of it.
-///
-/// A composition with no dispatcher layered in — the fakes-backed example, a route test that does not
-/// care — reports `NO_PRINTER`, which is the truth for it: there is nothing to print on.
-pub(crate) async fn print_receipt_for<S>(
-    printers: Option<&Arc<Printers>>,
-    edge: &Arc<Edge<S>>,
-    device: DeviceId,
-    view: &BillView,
-    buyer: Option<&BuyerDetails>,
-) -> PrintOutcome
-where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
-{
-    let (Some(printers), Some(receipt_number), Some(totals)) =
-        (printers, view.receipt_number, view.totals.as_ref())
-    else {
-        return PrintOutcome::NoPrinter;
-    };
-    // The till's own receipt printer and languages, where its terminal names them (ADR-0160
-    // decision 4). The drawer above is the store's unless the store keeps a drawer per till.
-    let session = edge.session();
-    let till = printers.till_for(&session, device).await;
-    let template = printers
-        .bill_template(edge, (&session, &till), view.bill_id, buyer.is_some(), None)
-        .await;
-    printers
-        .print_receipt_with_invoice(
-            &session,
-            &till,
-            // The bill's own id as the idempotency key: a settle retried after an ambiguous failure
-            // reuses it and the adapter prints once, which is the same promise the receipt number
-            // itself makes (ADR-0025).
-            (edge.store_id(), EventId::new(view.bill_id.as_ulid())),
-            (receipt_number, view.invoice.as_ref()),
-            &view.lines,
-            totals,
-            (buyer, template.as_ref()),
-        )
-        .await
 }
 
 /// Maps a bill command outcome to a response.

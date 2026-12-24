@@ -13,6 +13,7 @@ builds. What they must agree on lives here, once, and each reaches it as `../pac
 | `scripts/i18n-parity.mjs` | Every locale has the same keys as English | `pnpm i18n:parity`, in `pnpm build` |
 | `eslint/size.mjs` | ESLint's size rules ([ADR-0172](../../docs/adr/0172-eslint-checks-the-front-ends.md)) | imported by `eslint.config.mjs` |
 | `scripts/eslint-baseline.mjs` | Writes and checks a front end's `eslint-baseline.json` | `pnpm lint` |
+| `time/weekly-windows.ts` | A weekly window (`PublishedSchedule`) as both front ends show it: `HH:MM` ↔ minutes, mask ↔ weekdays, the one-line summary in the caller's words | imported as `../../../packages/shared/time/weekly-windows` by the till's item tile, the console's Campaigns and its sale windows, each passing its own `weekday.*` strings |
 
 ## Rules
 

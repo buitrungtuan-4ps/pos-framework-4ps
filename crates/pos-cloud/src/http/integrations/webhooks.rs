@@ -112,7 +112,8 @@ pub(in crate::http) struct WebhookTenantQuery {
                                       once"),
         (status = 400, description = "tenant_id or store_id is not a ULID, or the URL is refused. \
                                       The refusal names the `url` field and does not say what this \
-                                      server's resolver found", body = crate::openapi_admin::ErrorResponse),
+                                      server's resolver found; `WEBHOOK_HOST_NOT_ALLOWED` when the \
+                                      deployment's `webhook_allowed_hosts` does not list the host", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.webhooks.manage", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The endpoint store, the URL check or the entropy source is \
@@ -163,38 +164,9 @@ where
         Err(refusal) => return refusal,
     };
 
-    // Vet the destination before it is ever stored. `vet` resolves the host with a real
-    // getaddrinfo-backed resolver, which blocks, so it runs on the blocking pool. The vetted
-    // addresses are not kept — the delivery slice re-vets before each connect (ADR-0032) — but a
-    // structurally unsafe or inward-pointing URL is refused up front rather than at first delivery.
-    let raw_url = request.url.clone();
-    let vetted = match tokio::task::spawn_blocking(move || {
-        vet(&raw_url, crate::webhook::ssrf::resolve_host)
-    })
-    .await
-    {
-        Ok(Ok(vetted)) => vetted,
-        Ok(Err(rejection)) => {
-            // The full rejection goes to the log and a coarser sentence to the caller, because two
-            // of the six variants are decided by *this server's* resolver rather than by the URL
-            // the caller sent: rendering them told a caller which internal names resolve and to
-            // what address, one name per request, which is the reconnaissance the SSRF block exists
-            // to refuse. `SsrfRejection::caller_message` draws that line; the delivery path already
-            // logs the same way (`webhook/runner.rs`).
-            //
-            // The submitted URL is deliberately absent from the log line: a webhook URL routinely
-            // carries its own bearer token in the path or query, and this is a log.
-            tracing::warn!(reason = %rejection, "refused to register a webhook URL");
-            return api_error_with_details(
-                ErrorStatus::InvalidArgument,
-                rejection.caller_message(),
-                &[("url", rejection.caller_reason())],
-            );
-        }
-        Err(join_error) => {
-            tracing::error!(%join_error, "the SSRF vetting task failed to join");
-            return service_unavailable("webhook");
-        }
+    let vetted = match vet_destination(&app.webhook_hosts, &request.url).await {
+        Ok(vetted) => vetted,
+        Err(refusal) => return refusal,
     };
 
     let now_ms = app.clock.now().as_milliseconds_since_epoch();
@@ -431,4 +403,52 @@ where
 /// Mints a webhook endpoint id from `now_ms`, or `None` if the OS entropy source is unavailable.
 fn mint_webhook_id(now_ms: i64) -> Option<WebhookEndpointId> {
     mint_ulid(now_ms).map(WebhookEndpointId::new)
+}
+
+/// Holds a destination to the deployment's allow-list, then vets it against the SSRF rules, before
+/// it is ever stored; or the refusal to return.
+async fn vet_destination(
+    hosts: &crate::webhook::AllowedHosts,
+    url: &str,
+) -> Result<crate::webhook::VettedUrl, Response> {
+    // The deployment's allow-list narrows the SSRF rules before anything resolves (ADR-0287).
+    if !hosts.admits(url) {
+        tracing::warn!("refused to register a webhook for a host outside webhook_allowed_hosts");
+        return Err(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "this deployment does not allow webhooks to that host",
+            &[("url", "WEBHOOK_HOST_NOT_ALLOWED")],
+        ));
+    }
+    // Vet the destination before it is ever stored. `vet` resolves the host with a real
+    // getaddrinfo-backed resolver, which blocks, so it runs on the blocking pool. The vetted
+    // addresses are not kept — the delivery slice re-vets before each connect (ADR-0032) — but a
+    // structurally unsafe or inward-pointing URL is refused up front rather than at first delivery.
+    let raw_url = url.to_owned();
+    match tokio::task::spawn_blocking(move || vet(&raw_url, crate::webhook::ssrf::resolve_host))
+        .await
+    {
+        Ok(Ok(vetted)) => Ok(vetted),
+        Ok(Err(rejection)) => {
+            // The full rejection goes to the log and a coarser sentence to the caller, because two
+            // of the six variants are decided by *this server's* resolver rather than by the URL
+            // the caller sent: rendering them told a caller which internal names resolve and to
+            // what address, one name per request, which is the reconnaissance the SSRF block exists
+            // to refuse. `SsrfRejection::caller_message` draws that line; the delivery path already
+            // logs the same way (`webhook/runner.rs`).
+            //
+            // The submitted URL is deliberately absent from the log line: a webhook URL routinely
+            // carries its own bearer token in the path or query, and this is a log.
+            tracing::warn!(reason = %rejection, "refused to register a webhook URL");
+            Err(api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                rejection.caller_message(),
+                &[("url", rejection.caller_reason())],
+            ))
+        }
+        Err(join_error) => {
+            tracing::error!(%join_error, "the SSRF vetting task failed to join");
+            Err(service_unavailable("webhook"))
+        }
+    }
 }

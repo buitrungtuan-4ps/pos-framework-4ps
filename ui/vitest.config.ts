@@ -21,6 +21,8 @@ export default defineConfig({
     dedupe: ["solid-js"],
     conditions: ["development", "browser"],
   },
+  // `unit/edge-reasons.test.ts` reads the edge's Rust source as text, which is outside this root.
+  server: { fs: { allow: [".."] } },
   test: {
     include: ["unit/**/*.test.ts"],
     environment: "jsdom",
