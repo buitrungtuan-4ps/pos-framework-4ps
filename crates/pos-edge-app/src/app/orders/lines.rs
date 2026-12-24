@@ -15,12 +15,13 @@ use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, TableId};
+use pos_proto::menu::MenuCatalog;
 use pos_proto::menu::ModifierChoice;
-use pos_proto::menu::{MenuCatalog, PriceListCode};
 use pos_proto::text::DisplayName;
 use pos_proto::weighing::WeightSource;
 use pos_proto::wire_enum::Open;
 
+use super::combo::{PricedBy, record_combo};
 use crate::app::records::attach_note;
 use crate::app::{AppError, Edge, LineDraft, LineRecord, LineView, OrderLineChoice, StaffDecision};
 use crate::line_notes::NoteText;
@@ -185,8 +186,15 @@ impl<S: EventStore> Edge<S> {
             return Err(AppError::BillAlreadyOpen);
         }
         let names = (modifier_display_names, modifier_choices);
-        // Priced from the store's own book, never a vendor's list (ADR-0302 decision 4).
-        self.append_line(&ctx, order_id, draft, names, note, None, None)
+        // Priced from the store's own book at the store's channel, never a vendor's list (ADR-0302
+        // decision 4), on this snapshot (`priced_table_line`).
+        let priced_by = PricedBy {
+            session: &session,
+            menu: &session.menu,
+            channel: session.sales_channel,
+            price_list_code: None,
+        };
+        self.append_line(&ctx, order_id, draft, names, note, None, priced_by)
             .await
     }
 
@@ -334,6 +342,12 @@ impl<S: EventStore> Edge<S> {
             .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         }
         let names = (priced.modifier_display_names, priced.modifier_choices);
+        let priced_by = PricedBy {
+            session: &session,
+            menu,
+            channel,
+            price_list_code,
+        };
         self.append_line(
             &ctx,
             order_id,
@@ -341,7 +355,7 @@ impl<S: EventStore> Edge<S> {
             names,
             note,
             choice.weight_source,
-            price_list_code,
+            priced_by,
         )
         .await
     }
@@ -351,9 +365,9 @@ impl<S: EventStore> Edge<S> {
     ///
     /// `names` — the modifiers' names and the choices as a tree — are the caller's, because each
     /// path priced the line against its own book: the device's copy of the session's menu, or the
-    /// edge's repricing (ADR-0144, ADR-0291 decision 10). So is `price_list_code`, the list that
-    /// priced it (ADR-0302 decision 4): read again here, a config pull in between could name
-    /// another.
+    /// edge's repricing (ADR-0144, ADR-0291 decision 10). So is `priced_by`, the snapshot, book,
+    /// channel and price list that priced it (ADR-0302 decision 4): read again here, a config pull
+    /// in between could name another list, or split a combo by weights that did not price it.
     ///
     /// A note is held before the write and forgotten if the write fails, so a device that reads the
     /// live orders the moment the frame reaches it finds the note already there (ADR-0157).
@@ -365,7 +379,7 @@ impl<S: EventStore> Edge<S> {
         names: (Vec<DisplayName>, Vec<ModifierChoice>),
         note: Option<NoteText>,
         weight_source: Option<WeightSource>,
-        price_list_code: Option<PriceListCode>,
+        priced_by: PricedBy<'_>,
     ) -> Result<LineView, AppError> {
         let (modifier_display_names, modifier_choices) = names;
         let order_line_id = OrderLineId::new(self.next_ulid());
@@ -392,19 +406,10 @@ impl<S: EventStore> Edge<S> {
             combo_tax_mode: Open::default(),
             component_shares: Vec::new(),
             tax_parts: Vec::new(),
-            price_list_code,
+            price_list_code: priced_by.price_list_code.clone(),
         };
-        // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
-        let session = self.session();
-        let (channel, vendor_id) = {
-            let projection = self.lock_projection();
-            let channel = projection
-                .order_origin(order_id)
-                .and_then(|origin| origin.channel)
-                .unwrap_or(session.sales_channel);
-            (channel, projection.vendor(order_id))
-        };
-        super::combo::record_combo(&session, channel, vendor_id, &mut payload)?;
+        // Split on the book that priced the line, as it priced it (ADR-0295, ADR-0302 decision 4).
+        record_combo(&priced_by, &mut payload)?;
         let (envelope, mut message) = self.prepare(ctx, &payload)?;
         if let Some(note) = note {
             attach_note(&mut message, &note);

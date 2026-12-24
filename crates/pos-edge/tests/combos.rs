@@ -12,8 +12,9 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use pos_core::decision::Actor;
-use pos_core::menu::RequestedChoice;
+use pos_core::menu::{RequestedChoice, RequestedLine, expand_choices, reprice_line};
 use pos_edge::AppError;
+use pos_edge::app::IntakeIntent;
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, LineDraft, StoreIdentity};
 use pos_fakes::FakeStore;
 use pos_fakes::executor::run_ready;
@@ -99,8 +100,13 @@ fn slot(
 }
 
 fn session(own_mode: ComboTaxMode) -> EdgeSession {
-    let (main, main_slot) = slot(910, "Main", 500, 100_000);
-    let (drink, drink_slot) = slot(911, "Drink", 701, 50_000);
+    weighed_session(own_mode, 100_000, 50_000)
+}
+
+/// [`session`], with the slots weighing the pizza at `main` and the Coca at `drink`.
+fn weighed_session(own_mode: ComboTaxMode, main: i64, drink: i64) -> EdgeSession {
+    let (main, main_slot) = slot(910, "Main", 500, main);
+    let (drink, drink_slot) = slot(911, "Drink", 701, drink);
     let mut combo = MenuEntry::new(
         item(800),
         DisplayName::new("Combo A"),
@@ -407,5 +413,62 @@ fn voiding_the_last_component_voids_the_line() {
             .await
             .expect("the Coca comes off");
         assert_eq!(last.state, pos_proto::OrderLineState::Voided);
+    });
+}
+
+/// A config pull that lands between pricing an inbound order and opening it must not split its
+/// combo by the new weights: the shares are the price's, from the snapshot that priced it
+/// (ADR-0302 decision 4). Before the fix the split was read from the live session, and this
+/// recorded 25,000 / 50,000.
+#[test]
+fn an_inbound_combo_splits_on_the_snapshot_that_priced_it() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let edge = edge_over(store.clone(), ComboTaxMode::Unspecified);
+        let priced_on = edge.session();
+        let choices = choices();
+        let requested = RequestedLine {
+            menu_item_id: item(800),
+            quantity: Quantity::ONE,
+            modifier_menu_item_ids: expand_choices(&choices).expect("choices expand"),
+            quoted_unit_price: None,
+            typed_unit_price: None,
+            weight_source: None,
+            modifier_choices: choices.to_vec(),
+        };
+        let priced = reprice_line(
+            &priced_on.menu,
+            &priced_on.tax_rates,
+            SalesChannel::DineIn,
+            &requested,
+        )
+        .expect("the combo prices");
+        // The config-pull loop swaps the session before the order is opened.
+        edge.apply_session(weighed_session(ComboTaxMode::Unspecified, 50_000, 100_000));
+        let intent = IntakeIntent {
+            sales_channel: "SALES_CHANNEL_DINE_IN",
+            external_reference: "combo-1",
+            total: priced.line_total,
+            repriced: false,
+            vendor_id: None,
+            subject_id: None,
+            recipient: None,
+            price_list_code: None,
+            priced_on: Some(&priced_on),
+        };
+        edge.open_inbound_order(
+            server().device_id,
+            Open::from_known(SalesChannel::DineIn),
+            None,
+            &[(priced, None)],
+            Some(intent),
+        )
+        .await
+        .expect("the order opens");
+
+        let line = line_logged(&store).await;
+        let shares = &line["component_shares"];
+        assert_eq!(shares[0]["allocated_amount"]["amount_minor"], 50_000);
+        assert_eq!(shares[1]["allocated_amount"]["amount_minor"], 25_000);
     });
 }
