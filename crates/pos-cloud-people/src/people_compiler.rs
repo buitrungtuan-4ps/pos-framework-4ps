@@ -336,6 +336,7 @@ mod tests {
             discount_ceiling_minor,
             discount_ceilings: Vec::new(),
             status: EntityStatus::Active,
+            standard_role: None,
         }
     }
 

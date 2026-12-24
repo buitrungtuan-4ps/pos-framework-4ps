@@ -13,7 +13,9 @@ import type { Json } from "../../api/types";
 import { Button, CheckboxField, SelectField, SwitchField, TextField } from "../../components/ui";
 import { ReceiptTemplatesEditor } from "./receipt/ReceiptTemplatesEditor";
 import { PrintBindingsEditor } from "./receipt/PrintBindingsEditor";
+import { DocumentTemplatesEditor } from "./receipt/DocumentTemplatesEditor";
 import { isBindings, PRINT_BINDINGS_KIND } from "../../lib/print-bindings";
+import { DOCUMENT_TEMPLATES_KIND, isNamedTemplates } from "../../lib/document-templates";
 import { t, tFromServer } from "../../i18n";
 import {
   APPLIES_TO,
@@ -206,12 +208,26 @@ export function OrderChannelsEditor(props: {
 }
 
 /** The kinds of the lists, which the settings screen offers a structured editor for. */
-export const LIST_KINDS: readonly string[] = [ORDER_TYPES_KIND, SALE_SOURCES_KIND, PRINT_BINDINGS_KIND];
+export const LIST_KINDS: readonly string[] = [
+  ORDER_TYPES_KIND,
+  SALE_SOURCES_KIND,
+  PRINT_BINDINGS_KIND,
+  DOCUMENT_TEMPLATES_KIND,
+];
+
+/** The count key of a list kind's label. */
+const countKey = (kind: string) =>
+  kind === PRINT_BINDINGS_KIND
+    ? "settings.printBindings.count"
+    : kind === DOCUMENT_TEMPLATES_KIND
+      ? "settings.namedTemplates.count"
+      : "settings.orderChannels.count";
 
 /** Whether a list value is one the register takes, as far as the console can tell. */
 export function listTakes(kind: string, value: Json | undefined): boolean {
   if (!Array.isArray(value)) return false;
   if (kind === PRINT_BINDINGS_KIND) return isBindings(value);
+  if (kind === DOCUMENT_TEMPLATES_KIND) return isNamedTemplates(value);
   if (kind === ORDER_TYPES_KIND) return typesFault(readEntries(value)) === null;
   return kind === SALE_SOURCES_KIND && sourcesFault(readEntries(value)) === null;
 }
@@ -219,8 +235,7 @@ export function listTakes(kind: string, value: Json | undefined): boolean {
 /** A list value's label, how many entries it holds; `undefined` for any other kind. */
 export function listLabel(kind: string, value: Json): string | undefined {
   if (!LIST_KINDS.includes(kind) || !Array.isArray(value)) return undefined;
-  const key = kind === PRINT_BINDINGS_KIND ? "settings.printBindings.count" : "settings.orderChannels.count";
-  return t(key, { count: value.length });
+  return t(countKey(kind), { count: value.length });
 }
 
 /** The editor for a setting whose value is structure: receipt templates, or one of the two lists. */
@@ -238,11 +253,15 @@ export function StructuredEditor(props: {
   return (
     <Show when={LIST_KINDS.includes(props.kind)}
       fallback={<ReceiptTemplatesEditor tenantId={props.tenantId} value={props.value} onChange={props.onChange} disabled={props.disabled} />}>
-      <Show when={props.kind === PRINT_BINDINGS_KIND}
+      <Show when={props.kind === PRINT_BINDINGS_KIND || props.kind === DOCUMENT_TEMPLATES_KIND}
         fallback={<OrderChannelsEditor kind={props.kind} value={props.value} saved={props.saved} fallback={props.fallback}
           disabled={props.disabled} onChange={props.onChange} />}>
-        <PrintBindingsEditor tenantId={props.tenantId} storeId={props.storeId ?? null} value={props.value}
-          disabled={props.disabled} onChange={props.onChange} />
+        <Show when={props.kind === PRINT_BINDINGS_KIND}
+          fallback={<DocumentTemplatesEditor tenantId={props.tenantId} value={props.value} disabled={props.disabled}
+            onChange={props.onChange} />}>
+          <PrintBindingsEditor tenantId={props.tenantId} storeId={props.storeId ?? null} value={props.value}
+            disabled={props.disabled} onChange={props.onChange} />
+        </Show>
       </Show>
     </Show>
   );

@@ -116,6 +116,31 @@ describe("parseMoney", () => {
   });
 });
 
+describe("parseMoney's grouping mark", () => {
+  it("accepts it only between real groups of three digits", () => {
+    setLocale("en");
+    expect(parseMoney("1,049.50", 2)).toBe(104_950);
+    expect(parseMoney("1,234,567", 0)).toBe(1_234_567);
+    expect(parseMoney("25,50", 2)).toBeNull();
+    expect(parseMoney("1,0000", 0)).toBeNull();
+    expect(parseMoney("1234,567", 0)).toBeNull();
+    expect(parseMoney("1.049,50", 2)).toBeNull();
+    setLocale("vi");
+    expect(parseMoney("1.049,50", 2)).toBe(104_950);
+    expect(parseMoney("150.000", 0)).toBe(150_000);
+  });
+
+  it("refuses a Vietnamese group mark typed as a decimal point, rather than reading it 100 times over", () => {
+    setLocale("vi");
+    // `.` groups in Vietnamese, so `25.50` was read as 2550 rupees: a ceiling a hundred times the one
+    // meant. It is not a grouping, so it is refused.
+    expect(parseMoney("25.50", 2)).toBeNull();
+    expect(parseMoney("25,50", 2)).toBe(2_550);
+    expect(parseMoney("1.5", 0)).toBeNull();
+    setLocale("en");
+  });
+});
+
 describe("exponentFor", () => {
   it("answers from the platform's country list", () => {
     expect(exponentFor("INR")).toBe(2);

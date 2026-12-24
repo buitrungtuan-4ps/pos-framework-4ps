@@ -86,4 +86,23 @@ describe("the role editor's ceilings", () => {
       ],
     });
   });
+
+  it("warns once before a save empties a box the role had while its single figure stands", async () => {
+    const history = createMemoryHistory();
+    history.set({ value: `/t/tenant/people?role=${CASHIER.role_template_id}` });
+    render(() => (
+      <MemoryRouter history={history}>
+        <Route path="/t/:tenant/people" component={People} />
+      </MemoryRouter>
+    ));
+    fireEvent.input(await screen.findByLabelText("Discount ceiling (VND)"), { target: { value: "" } });
+    const save = screen.getByRole("button", { name: messages["action.save"]! }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    expect(await screen.findByText(/Leaving the VND ceiling empty does not remove the ceiling there/)).toBeTruthy();
+    expect(updateRole).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(updateRole).toHaveBeenCalledTimes(1));
+    expect(updateRole.mock.calls[0]![2]).toMatchObject({ discount_ceiling_minor: 100000, discount_ceilings: [] });
+  });
 });

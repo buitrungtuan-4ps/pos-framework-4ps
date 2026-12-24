@@ -60,6 +60,7 @@ fn a_binding_replaces_todays_print_for_its_pair_and_channels() {
         planned,
         vec![PlannedPrint {
             binding_id: Some("tickets".to_owned()),
+            template_id: None,
             target: PlannedTarget::LineStation,
             copies: 2,
         }]
@@ -110,8 +111,21 @@ fn kitchen_with(value: Value) -> EdgeSession {
 }
 
 async fn print(session: &EdgeSession) -> (PrintOutcome, usize) {
+    let (outcome, written) = print_written(session).await;
+    (outcome, written.len())
+}
+
+async fn print_written(session: &EdgeSession) -> (PrintOutcome, Vec<Vec<u8>>) {
     let (printers, recorder) = recorder(true);
     let fired = fired_at(oven(), Vec::new());
+    let grid = pos_edge_app::labels::LabelGrid::bounded(
+        [(
+            "ticket.footer.call_pass".to_owned(),
+            [("en".to_owned(), "CALL THE PASS".to_owned())].into(),
+        )]
+        .into(),
+    )
+    .expect("a small grid");
     let outcome = printers
         .print_planned_tickets(
             session,
@@ -122,11 +136,44 @@ async fn print(session: &EdgeSession) -> (PrintOutcome, usize) {
                 fired: &fired,
                 note: None,
                 channel: SalesChannel::DineIn,
+                grid: &grid,
             },
         )
         .await;
-    let written = recorder.written.lock().expect("the recorder").len();
+    let written = recorder.written.lock().expect("the recorder").clone();
     (outcome, written)
+}
+
+/// ADR-0297 decision 2: a binding's named template prints its lines on the ticket; one the store
+/// does not hold for kitchen tickets prints the ticket as before.
+#[tokio::test]
+async fn a_named_template_prints_its_lines_and_a_missing_one_prints_as_before() {
+    let mut named = tickets(1);
+    named["template_id"] = json!("kitchen_big");
+    let mut session = kitchen_with(json!([named]));
+    let (_, plain) = print_written(&session).await;
+    assert!(!contains(&plain[0], b"CALL THE PASS"), "no template held");
+
+    session.receipt.document_templates = serde_json::from_value(json!([
+        { "template_id": "kitchen_big", "document_kind": "PRINT_DOCUMENT_KIND_ORDER_CHECK",
+          "footer_keys": ["ticket.footer.call_pass"] }
+    ]))
+    .expect("templates");
+    let (_, other_kind) = print_written(&session).await;
+    assert_eq!(
+        other_kind, plain,
+        "a template of another kind is not the ticket's"
+    );
+
+    session.receipt.document_templates[0].document_kind =
+        pos_proto::wire_enum::Open::from_known(PrintDocumentKind::KitchenTicket);
+    let (outcome, templated) = print_written(&session).await;
+    assert_eq!(outcome, PrintOutcome::Printed);
+    assert!(contains(&templated[0], b"CALL THE PASS"));
+    assert!(
+        contains(&templated[0], b"A1"),
+        "the ticket's own body still prints"
+    );
 }
 
 #[tokio::test]

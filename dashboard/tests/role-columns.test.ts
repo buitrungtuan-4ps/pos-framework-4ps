@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PermissionInfo, RoleTemplate } from "../src/api/schemas";
-import { groupName, groupsGranted } from "../src/components/role-columns";
+import { groupName, groupsGranted, standardRoleLabel } from "../src/components/role-columns";
 import { setLocale } from "../src/i18n";
 
 function permission(id: string, group: string): PermissionInfo {
@@ -18,7 +18,7 @@ const CATALOGUE = [
   permission("admin.device.manage", "STORE_ADMINISTRATION"),
 ];
 
-function role(permissions: string[], withApproval: string[] = []): RoleTemplate {
+function role(permissions: string[], withApproval: string[] = [], standard: string | null = null): RoleTemplate {
   return {
     role_template_id: "01J00000000000000000000000",
     tenant_id: "01J00000000000000000000001",
@@ -28,6 +28,7 @@ function role(permissions: string[], withApproval: string[] = []): RoleTemplate 
     discount_ceiling_minor: null,
     discount_ceilings: [],
     status: "active",
+    standard_role: standard,
     etag: "1",
   };
 }
@@ -44,5 +45,16 @@ describe("role columns", () => {
     expect(groupsGranted(role([]), CATALOGUE)).toEqual([]);
     expect(groupName("CASH_AND_SHIFTS")).toBe("Cash and shifts");
     expect(groupName("SOMETHING_NEW")).toBe("SOMETHING_NEW");
+  });
+
+  it("badges a role with the standard role its key names, never by its name", () => {
+    setLocale("en");
+    expect(standardRoleLabel(role([], [], "STANDARD_ROLE_STORE_CASHIER"))).toBe("Standard: Store cashier");
+    // Named "Thu ngân" like a cashier preset, but made by HQ: no key, no badge.
+    expect(standardRoleLabel(role([]))).toBeNull();
+    // A key a newer cloud names that this console does not know yet: no badge rather than a token.
+    expect(standardRoleLabel(role([], [], "STANDARD_ROLE_SOMETHING_NEW"))).toBeNull();
+    setLocale("vi");
+    expect(standardRoleLabel(role([], [], "STANDARD_ROLE_KITCHEN"))).toBe("Chuẩn: Bếp");
   });
 });

@@ -232,6 +232,7 @@ fn role_template_record(
             discount_ceiling_minor: row.discount_ceiling_minor,
             discount_ceilings,
             status: EntityStatus::from_db(&row.status),
+            standard_role: None,
         },
         version,
     ))

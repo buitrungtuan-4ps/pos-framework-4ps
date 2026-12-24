@@ -51,9 +51,8 @@ import { RolePresetsButton } from "../components/RolePresets";
 import {
   type CeilingsDraft,
   ceilingsDraft,
-  ceilingInvalidMessage,
+  ceilingsToSave,
   NO_CEILINGS,
-  readCeilings,
   RoleCeilingsField,
   useStoreCurrency,
 } from "../components/RoleCeiling";
@@ -138,8 +137,6 @@ export function People() {
   const [roleName, setRoleName] = createSignal("");
   // Every permission the role grants, and which of them only with approval (ADR-0158 decision 4).
   const [roleGrants, setRoleGrants] = createSignal<RoleGrants>(NO_GRANTS);
-  // One ceiling per currency, each typed as money in its own (ADR-0303, RoleCeiling.tsx). An empty
-  // box is no entry for that currency; a typed `0` is a ceiling of nothing.
   const [roleCeiling, setRoleCeiling] = createSignal<CeilingsDraft>(NO_CEILINGS);
   const currency = useStoreCurrency();
 
@@ -419,9 +416,8 @@ export function People() {
       setError(t("people.roleNameRequired"));
       return;
     }
-    const ceiling = readCeilings(roleCeiling());
-    if ("invalid" in ceiling) {
-      setError(ceilingInvalidMessage(ceiling.invalid));
+    const ceiling = ceilingsToSave(roleCeiling(), setRoleCeiling, setError);
+    if (ceiling === null) {
       return;
     }
     const lists = grantLists(roleGrants());
@@ -461,9 +457,8 @@ export function People() {
         tenantId(),
         {
           name: role.name,
-          // Carried through unchanged: archiving is a status change. Both lists go as they stand,
-          // and a PATCH that left the single ceiling out would wipe it; the ceilings per currency are
-          // left out, which keeps them (ADR-0303).
+          // Carried through unchanged: archiving is a status change. Both lists and the single ceiling
+          // go as they stand, since leaving one out wipes it; ceilings per currency left out are kept.
           ...grantLists(grantsOf(role)),
           discount_ceiling_minor: role.discount_ceiling_minor ?? null,
           status: role.status === "archived" ? "active" : "archived",

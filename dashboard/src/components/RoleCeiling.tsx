@@ -6,7 +6,11 @@
 // older single figure (`discount_ceiling_minor`) is the ceiling in any currency the list does not
 // name: shown here in minor units and cleared, never newly set. The editor offers a row for every
 // currency the role names and for the top-bar store's, and adds one for any currency the platform
-// knows. An empty row is no entry for that currency.
+// knows. An empty row is no entry for that currency, so a store there reads the single figure when
+// the role has one, and no ceiling otherwise: the editor says which, and asks before a save that
+// empties a box the role had while a single figure stands behind it, since that can raise the
+// ceiling a store reads. A stored amount is kept as its number until the box is edited, so it is
+// drawn again with the right decimals when the platform's currency list arrives.
 
 import { type Accessor, createEffect, createSignal, For, Show } from "solid-js";
 
@@ -20,25 +24,40 @@ import { storeId, tenantId } from "../state/session";
 import { FormField } from "./kit";
 import { Button, SelectField, TextField } from "./ui";
 
-/** One currency's row in the editor: its code and what the box holds. */
+/**
+ * One currency's row in the editor: its code, what the role stores for it (`null` for a row the
+ * editor added), and what was typed (`null` while the box is untouched and shows `stored`).
+ */
 export interface CeilingRow {
   readonly currency: string;
-  readonly text: string;
+  readonly stored: number | null;
+  readonly typed: string | null;
 }
 
-/** What the ceiling editor holds: the rows by currency and the older single figure, if any. */
+/**
+ * What the ceiling editor holds: the rows by currency, the older single figure, if any, and whether
+ * the operator was already told what emptying a box means while that figure stands.
+ */
 export interface CeilingsDraft {
   readonly rows: readonly CeilingRow[];
   readonly fallbackMinor: number | null;
+  readonly emptiedWarned?: boolean;
 }
 
 /** A new role: no rows yet and no single figure. */
 export const NO_CEILINGS: CeilingsDraft = { rows: [], fallbackMinor: null };
 
-/** What a role's ceilings go to the server as, or the currency whose box cannot be read. */
-export type CeilingsRead =
-  | { discount_ceilings: Money[]; discount_ceiling_minor: number | null }
-  | { invalid: string };
+/**
+ * What a role's ceilings go to the server as, or why not yet: the message to show and the draft to
+ * keep, which remembers a warning given so that saving again goes ahead.
+ */
+export type CeilingsRead = CeilingsToSend | { refused: string; draft: CeilingsDraft };
+
+/** A role's ceilings as the server takes them. */
+export interface CeilingsToSend {
+  discount_ceilings: Money[];
+  discount_ceiling_minor: number | null;
+}
 
 type RoleCeilings = Pick<RoleTemplate, "discount_ceilings" | "discount_ceiling_minor">;
 
@@ -47,7 +66,8 @@ export function ceilingsDraft(role: RoleCeilings): CeilingsDraft {
   return {
     rows: role.discount_ceilings.map((ceiling) => ({
       currency: ceiling.currency_code,
-      text: formatMinor(ceiling.amount_minor, exponentFor(ceiling.currency_code)),
+      stored: ceiling.amount_minor,
+      typed: null,
     })),
     fallbackMinor: role.discount_ceiling_minor ?? null,
   };
@@ -58,27 +78,84 @@ export function withCurrency(draft: CeilingsDraft, currency: string | null): Cei
   if (currency === null || draft.rows.some((row) => row.currency === currency)) {
     return draft;
   }
-  return { ...draft, rows: [...draft.rows, { currency, text: "" }] };
+  return { ...draft, rows: [...draft.rows, { currency, stored: null, typed: null }] };
 }
 
 /**
- * The draft as the server takes it. An empty box is no entry; anything else must be a non-negative
- * amount with no more decimals than its currency has, refused rather than rounded.
+ * What a row's box shows: what was typed, else the stored amount in its currency's decimals as they
+ * are known now, so an amount drawn before the currency list loaded is drawn again once it has.
+ */
+export function rowText(row: CeilingRow): string {
+  if (row.typed !== null) {
+    return row.typed;
+  }
+  return row.stored === null ? "" : formatMinor(row.stored, exponentFor(row.currency));
+}
+
+/** The currencies whose stored ceiling the draft empties while the single figure stands behind them. */
+export function emptiedWithFallback(draft: CeilingsDraft): string[] {
+  if (draft.fallbackMinor === null) {
+    return [];
+  }
+  return draft.rows
+    .filter((row) => row.stored !== null && row.typed !== null && row.typed.trim() === "")
+    .map((row) => row.currency);
+}
+
+/**
+ * The draft as the server takes it. An untouched box sends what the role stores; an empty one is no
+ * entry; anything else must be a non-negative amount with no more decimals than its currency has,
+ * refused rather than rounded. Emptying a box the role had while the single figure stands is
+ * refused once with a warning, since that store then reads the single figure, which may be higher;
+ * the draft returned remembers the warning, so saving it again goes ahead.
  */
 export function readCeilings(draft: CeilingsDraft): CeilingsRead {
   const ceilings: Money[] = [];
   for (const row of draft.rows) {
-    if (row.text.trim() === "") {
-      continue;
+    const minor = row.typed === null ? row.stored : readBox(row.typed, row.currency);
+    if (minor === undefined) {
+      return { refused: ceilingInvalidMessage(row.currency), draft };
     }
-    const minor = parseAmount(row.text, row.currency);
-    if (minor === null) {
-      return { invalid: row.currency };
+    if (minor !== null) {
+      ceilings.push({ currency_code: row.currency, amount_minor: minor });
     }
-    ceilings.push({ currency_code: row.currency, amount_minor: minor });
+  }
+  const emptied = emptiedWithFallback(draft);
+  if (emptied.length > 0 && draft.emptiedWarned !== true) {
+    const refused = t("people.roleCeilingEmptiedUsesOther", {
+      currencies: emptied.join(", "),
+      amount: formatMinor(draft.fallbackMinor ?? 0, 0),
+    });
+    return { refused, draft: { ...draft, emptiedWarned: true } };
   }
   ceilings.sort((a, b) => a.currency_code.localeCompare(b.currency_code));
   return { discount_ceilings: ceilings, discount_ceiling_minor: draft.fallbackMinor };
+}
+
+/**
+ * The ceilings a save sends, or `null` when it must not send yet: then `refuse` is given the message
+ * and `keep` the draft to hold, which remembers a warning given (see [`readCeilings`]).
+ */
+export function ceilingsToSave(
+  draft: CeilingsDraft,
+  keep: (draft: CeilingsDraft) => void,
+  refuse: (message: string) => void,
+): CeilingsToSend | null {
+  const read = readCeilings(draft);
+  if ("refused" in read) {
+    keep(read.draft);
+    refuse(read.refused);
+    return null;
+  }
+  return read;
+}
+
+/** A typed box in minor units: `null` when empty, `undefined` when it cannot be read. */
+function readBox(text: string, currency: string): number | null | undefined {
+  if (text.trim() === "") {
+    return null;
+  }
+  return parseAmount(text, currency) ?? undefined;
 }
 
 /** Why a box is refused, in the currency it is typed in. */
@@ -180,8 +257,14 @@ export function RoleCeilingsField(props: {
   const setText = (currency: string, text: string) =>
     props.onChange({
       ...props.value,
-      rows: props.value.rows.map((row) => (row.currency === currency ? { currency, text } : row)),
+      emptiedWarned: false,
+      rows: props.value.rows.map((row) => (row.currency === currency ? { ...row, typed: text } : row)),
     });
+  // An empty box falls back to the single figure where the role has one, so it says so.
+  const placeholder = () =>
+    props.value.fallbackMinor === null
+      ? t("people.roleCeilingPlaceholder")
+      : t("people.roleCeilingPlaceholderOther", { amount: formatMinor(props.value.fallbackMinor, 0) });
   return (
     <FormField label={t("people.roleCeiling")}>
       <div class="flex flex-col gap-3">
@@ -190,9 +273,9 @@ export function RoleCeilingsField(props: {
           {(row) => (
             <TextField
               label={t("people.roleCeilingIn", { currency: row.currency })}
-              value={row.text}
+              value={rowText(row)}
               onInput={(text) => setText(row.currency, text)}
-              placeholder={t("people.roleCeilingPlaceholder")}
+              placeholder={placeholder()}
             />
           )}
         </For>

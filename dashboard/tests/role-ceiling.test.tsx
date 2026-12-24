@@ -11,11 +11,14 @@ import {
   ceilingLabel,
   ceilingSortValue,
   ceilingsDraft,
+  emptiedWithFallback,
   readCeilings,
   RoleCeilingsField,
+  rowText,
   withCurrency,
 } from "../src/components/RoleCeiling";
 import { setLocale } from "../src/i18n";
+import { rememberCurrencies } from "../src/state/money";
 
 vi.mock("../src/api/client", () => ({ api: {}, ApiError: class ApiError extends Error {} }));
 
@@ -34,10 +37,10 @@ describe("reading the ceilings", () => {
     setLocale("en");
     const draft: CeilingsDraft = {
       rows: [
-        { currency: "VND", text: "150,000" },
-        { currency: "INR", text: "261.45" },
-        { currency: "JPY", text: "  " },
-        { currency: "USD", text: "0" },
+        { currency: "VND", stored: null, typed: "150,000" },
+        { currency: "INR", stored: null, typed: "261.45" },
+        { currency: "JPY", stored: null, typed: "  " },
+        { currency: "USD", stored: null, typed: "0" },
       ],
       fallbackMinor: 100000,
     };
@@ -53,22 +56,60 @@ describe("reading the ceilings", () => {
 
   it("refuses a box it cannot send, naming its currency", () => {
     setLocale("en");
-    const one = (currency: string, text: string) => readCeilings({ rows: [{ currency, text }], fallbackMinor: null });
-    expect(one("INR", "261.456")).toEqual({ invalid: "INR" });
-    expect(one("VND", "1.5")).toEqual({ invalid: "VND" });
-    expect(one("INR", "-5")).toEqual({ invalid: "INR" });
+    const one = (currency: string, typed: string) =>
+      readCeilings({ rows: [{ currency, stored: null, typed }], fallbackMinor: null });
+    expect(one("INR", "261.456")).toMatchObject({ refused: ceilingInvalidMessage("INR") });
+    expect(one("VND", "1.5")).toMatchObject({ refused: ceilingInvalidMessage("VND") });
+    expect(one("INR", "-5")).toMatchObject({ refused: ceilingInvalidMessage("INR") });
     expect(ceilingInvalidMessage("INR")).toContain("INR");
   });
 
   it("opens a stored role as money and adds the store's currency once", () => {
     setLocale("en");
     const draft = ceilingsDraft(stored);
-    expect(draft.rows).toEqual([
-      { currency: "INR", text: "261.45" },
-      { currency: "VND", text: "150,000" },
-    ]);
+    expect(draft.rows.map(rowText)).toEqual(["261.45", "150,000"]);
     expect(withCurrency(draft, "VND")).toBe(draft);
-    expect(withCurrency(draft, "JPY").rows.at(-1)).toEqual({ currency: "JPY", text: "" });
+    expect(withCurrency(draft, "JPY").rows.at(-1)).toEqual({ currency: "JPY", stored: null, typed: null });
+  });
+
+  it("sends an untouched stored amount as stored, and draws it again once its currency is known", () => {
+    setLocale("en");
+    // SGD is in no compiled-in fallback table: before the country list loads it reads as 0 decimals.
+    const draft = ceilingsDraft({
+      discount_ceilings: [{ currency_code: "SGD", amount_minor: 2550 }],
+      discount_ceiling_minor: null,
+    });
+    const before = rowText(draft.rows[0]!);
+    rememberCurrencies([{ code: "SG", currency_code: "SGD", currency_exponent: 2 }] as never);
+    expect(rowText(draft.rows[0]!)).toBe("25.50");
+    expect(before).not.toBe("25.50");
+    // Not re-read from the text drawn before: still 2550, not 255000.
+    expect(readCeilings(draft)).toEqual({
+      discount_ceilings: [{ currency_code: "SGD", amount_minor: 2550 }],
+      discount_ceiling_minor: null,
+    });
+  });
+
+  it("warns once before emptying a stored box while the single figure stands behind it", () => {
+    setLocale("en");
+    const draft: CeilingsDraft = {
+      ...ceilingsDraft(stored),
+      rows: ceilingsDraft(stored).rows.map((row) => (row.currency === "INR" ? { ...row, typed: "" } : row)),
+    };
+    expect(emptiedWithFallback(draft)).toEqual(["INR"]);
+    const first = readCeilings(draft);
+    if (!("refused" in first)) {
+      throw new Error("expected a warning");
+    }
+    expect(first.refused).toContain("INR");
+    expect(first.refused).toContain("100,000");
+    expect(first.refused).toContain("Type 0");
+    expect(readCeilings(first.draft)).toEqual({
+      discount_ceilings: [{ currency_code: "VND", amount_minor: 150000 }],
+      discount_ceiling_minor: 100000,
+    });
+    // With no single figure, an emptied box is simply no ceiling there, and nothing is asked.
+    expect(emptiedWithFallback({ ...draft, fallbackMinor: null })).toEqual([]);
   });
 
   it("labels and sorts a role the way a store reads it", () => {
@@ -90,10 +131,13 @@ describe("the ceilings field", () => {
     expect(screen.getByText("Discount ceiling (JPY)")).toBeTruthy();
     const inr = screen.getByDisplayValue("261.45") as HTMLInputElement;
     fireEvent.input(inr, { target: { value: "300.5" } });
-    expect(value().rows[0]).toEqual({ currency: "INR", text: "300.5" });
+    expect(value().rows[0]).toEqual({ currency: "INR", stored: 26145, typed: "300.5" });
     expect(screen.getByText(/Any other currency: 100,000/)).toBeTruthy();
+    // An empty box says it uses the single figure, which stands behind it.
+    expect(screen.getAllByPlaceholderText("empty uses Any other currency: 100,000").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(value().fallbackMinor).toBeNull();
-    expect(screen.queryByText(/Any other currency/)).toBeNull();
+    expect(screen.queryByText(/Any other currency: 100,000/)).toBeNull();
+    expect(screen.getAllByPlaceholderText("leave empty for none").length).toBeGreaterThan(0);
   });
 });

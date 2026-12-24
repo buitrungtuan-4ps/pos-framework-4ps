@@ -16,7 +16,7 @@ use serde::Deserialize;
 use super::if_match::if_match_config;
 use super::redaction::config_redacted_for;
 use super::{load_tree_for_write, strip_tree_version};
-use crate::auth::admin::AdminStore;
+use crate::auth::admin::{AdminRole, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
 use crate::http::setting_refusal::save_if_confirmed;
@@ -369,9 +369,10 @@ where
 /// effective document is re-published as a *new* current version, so nothing in the history is altered
 /// or removed and the store pulls the restored config on its next sync. The setting values the
 /// restored version runs differently from what the settings give the store are written back as the
-/// store's own, so a later settings publish keeps them (ADR-0246 decision 1). The action is audited
+/// store's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting
+/// needing a console permission of its own the role lacks (ADR-0294 decision 3). The action is audited
 /// as `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held
-/// and those the store's scope cannot hold. `404` if the store or the named version is unknown.
+/// and those not held. `404` if the store or the named version is unknown.
 pub(in crate::http) async fn admin_config_rollback<S, R, K, C, A, T, W>(
     State(app): State<CloudApp<S, R, K, C, A, T, W>>,
     headers: HeaderMap,
@@ -446,7 +447,9 @@ where
     if let Err(refusal) = save_if_confirmed(&app.config_trees, saved, &before, &tree).await {
         return refusal;
     }
-    let held = match hold_settings(&app, tenant_id, store_id, tree.current_effective()).await {
+    let role = context.admin.role;
+    let restored = tree.current_effective();
+    let held = match hold_settings(&app, tenant_id, store_id, role, restored).await {
         Ok(held) => held,
         Err(refusal) => return refusal,
     };
@@ -478,6 +481,7 @@ async fn hold_settings<S, R, K, C, A, T, W>(
     app: &CloudApp<S, R, K, C, A, T, W>,
     tenant_id: TenantId,
     store_id: StoreId,
+    role: AdminRole,
     restored: Option<&serde_json::Value>,
 ) -> Result<HeldSettings, Response>
 where
@@ -487,7 +491,7 @@ where
         return Ok(HeldSettings::default());
     };
     settings
-        .hold(tenant_id, store_id, restored, app.clock.now())
+        .hold(tenant_id, store_id, role, restored, app.clock.now())
         .await
         .inspect_err(|_refusal| {
             tracing::error!(%store_id, "a rollback's settings could not be held");

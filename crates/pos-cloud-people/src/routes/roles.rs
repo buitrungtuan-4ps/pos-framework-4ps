@@ -31,7 +31,7 @@ use crate::discount_ceilings::{DiscountCeilingEntry, read_discount_ceilings};
 use crate::people::{
     AssignmentStore, EmployeeStore, NewRoleTemplate, PermissionInfo, RoleTemplate, RoleTemplateId,
     RoleTemplateStore, RoleTemplateUpdate, is_known_permission, is_pin_flagged_permission,
-    permission_catalogue,
+    permission_catalogue, seeded_standard_role,
 };
 use crate::registry::RegistryStore;
 use crate::version::UpdateOutcome;
@@ -94,7 +94,8 @@ where
     ),
     responses(
         (status = 200, body = [Versioned<RoleTemplate>], description = "Every role template of the tenant, as an array. A role names \
-                                      permissions, never a person"),
+                                      permissions, never a person; `standard_role` names the \
+                                      standard role it was seeded as, null for one HQ created"),
         (status = 400, description = "tenant_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -130,7 +131,10 @@ where
         Err(refusal) => return refusal,
     };
     match state.people.list(tenant_id).await {
-        Ok(roles) => (StatusCode::OK, Json(roles)).into_response(),
+        Ok(roles) => {
+            let roles: Vec<_> = roles.into_iter().map(with_standard_role).collect();
+            (StatusCode::OK, Json(roles)).into_response()
+        }
         Err(error) => people_error_response(&error),
     }
 }
@@ -185,10 +189,21 @@ where
             Err(refusal) => return refusal,
         };
     match state.people.get(tenant_id, role_id).await {
-        Ok(Some(role)) => versioned_ok(role.record, &role.etag),
+        Ok(Some(role)) => {
+            let role = with_standard_role(role);
+            versioned_ok(role.record, &role.etag)
+        }
         Ok(None) => not_found("role"),
         Err(error) => people_error_response(&error),
     }
+}
+
+/// `role` as the roles routes return it: naming the standard role it was seeded as, read from its id
+/// ([`seeded_standard_role`]).
+fn with_standard_role(mut role: Versioned<RoleTemplate>) -> Versioned<RoleTemplate> {
+    role.record.standard_role =
+        seeded_standard_role(role.record.tenant_id, role.record.role_template_id);
+    role
 }
 
 /// Validates that every permission id is in the `pos-core` catalogue (§9); returns the first unknown.
@@ -575,7 +590,9 @@ where
 }
 
 /// What `role.update` records: what was written, both permission sets and both ceilings included.
-/// `discount_ceilings` is `null` when the request left the stored list as it was.
+/// `discount_ceilings` is the list the role holds after the write, the stored one when the request
+/// left it out ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)
+/// decision 5).
 fn role_update_after(update: &RoleTemplateUpdate) -> serde_json::Value {
     serde_json::json!({
         "id": update.role_template_id.to_string(),

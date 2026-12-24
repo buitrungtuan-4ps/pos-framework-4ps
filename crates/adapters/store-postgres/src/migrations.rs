@@ -317,6 +317,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0120_catalog_combos"),
     // A channel price rule may name a price list ([ADR-0300](../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)).
     migration!("0121_catalog_price_list_rules"),
+    // A price typed for an item on a price list ([ADR-0302](../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md) decision 1).
+    migration!("0122_catalog_placement_list_prices"),
     // A role's discount ceiling per currency, the old figure kept as the fallback ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
     migration!("0123_role_discount_ceilings"),
 ];

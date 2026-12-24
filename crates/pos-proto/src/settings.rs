@@ -118,6 +118,9 @@ wire_enum! {
     /// The `receipt` node's print bindings, as [`crate::receipt::check_print_bindings`] takes them
     /// (ADR-0297).
     PrintBindings = "PRINT_BINDINGS",
+    /// The `receipt` node's named templates, as [`crate::receipt::check_document_templates`] takes
+    /// them (ADR-0297).
+    DocumentTemplates = "DOCUMENT_TEMPLATES",
 }
 
 wire_enum! {
@@ -214,6 +217,9 @@ pub enum SettingShape {
     /// (ADR-0297 decision 3). Its default is the empty list, which prints every document as before,
     /// and a new store is given that.
     PrintBindings,
+    /// A list of named print templates, as [`crate::receipt::check_document_templates`] takes them
+    /// (ADR-0297 decision 2). Its default is the empty list, which prints every document as before.
+    DocumentTemplates,
 }
 
 /// Why a value is not one a setting takes.
@@ -263,9 +269,10 @@ pub enum ValueRefusal {
     /// ([`crate::receipt::BindingRefusal::SwitchedElsewhere`]).
     #[error("another setting switches that document off")]
     SwitchedElsewhere,
-    /// A print binding names a template, and named templates do not exist yet
-    /// ([`crate::receipt::BindingRefusal::NamesATemplate`]).
-    #[error("it names a print template, which this release does not have")]
+    /// A print binding names a template, or a named template is for, a document kind this release
+    /// prints no named template on ([`crate::receipt::BindingRefusal::NamesATemplate`],
+    /// [`crate::receipt::DocumentTemplateRefusal::KindNotTemplated`]).
+    #[error("it templates a document this release prints no named template on")]
     NamesATemplate,
 }
 
@@ -315,8 +322,13 @@ pub struct Confirm {
 /// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
 /// decision 3). Each id is a permission of the console's catalogue, which the cloud holds this table
 /// against.
-pub const OWN_PERMISSIONS: &[(&str, &str)] =
-    &[("receipt.print_bindings", "console.print_bindings.manage")];
+pub const OWN_PERMISSIONS: &[(&str, &str)] = &[
+    ("receipt.print_bindings", "console.print_bindings.manage"),
+    (
+        "receipt.document_templates",
+        "console.print_templates.manage",
+    ),
+];
 
 impl Setting {
     /// The console permission a write of this setting needs beyond `console.config.publish`, or
@@ -351,6 +363,7 @@ impl Setting {
             SettingShape::Wording => SettingKind::Wording,
             SettingShape::LanguageList { .. } => SettingKind::LanguageList,
             SettingShape::PrintBindings => SettingKind::PrintBindings,
+            SettingShape::DocumentTemplates => SettingKind::DocumentTemplates,
         }
     }
 
@@ -365,7 +378,8 @@ impl Setting {
             SettingShape::UlidList { .. }
             | SettingShape::SaleSources
             | SettingShape::LanguageList { .. }
-            | SettingShape::PrintBindings => serde_json::Value::Array(Vec::new()),
+            | SettingShape::PrintBindings
+            | SettingShape::DocumentTemplates => serde_json::Value::Array(Vec::new()),
             SettingShape::ReceiptTemplates | SettingShape::Wording => {
                 serde_json::Value::Object(serde_json::Map::new())
             }
@@ -391,7 +405,8 @@ impl Setting {
             | SettingShape::SaleSources
             | SettingShape::Wording
             | SettingShape::LanguageList { .. }
-            | SettingShape::PrintBindings => None,
+            | SettingShape::PrintBindings
+            | SettingShape::DocumentTemplates => None,
         }
     }
 
@@ -459,6 +474,9 @@ impl Setting {
             SettingShape::PrintBindings => crate::receipt::check_print_bindings(value)
                 .map(|_| ())
                 .map_err(binding_refusal),
+            SettingShape::DocumentTemplates => crate::receipt::check_document_templates(value)
+                .map(|_| ())
+                .map_err(document_template_refusal),
         }
     }
 
@@ -488,6 +506,7 @@ impl Setting {
                 format!("at most {max} distinct language tags, each 2 or 3 lowercase letters")
             }
             SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
+            SettingShape::DocumentTemplates => DOCUMENT_TEMPLATES_TAKE.to_owned(),
         }
     }
 }
@@ -502,6 +521,21 @@ const fn binding_refusal(refusal: crate::receipt::BindingRefusal) -> ValueRefusa
         crate::receipt::BindingRefusal::OverLimit => ValueRefusal::OutOfRange,
     }
 }
+
+/// A named-template refusal as a setting's.
+const fn document_template_refusal(
+    refusal: crate::receipt::DocumentTemplateRefusal,
+) -> ValueRefusal {
+    match refusal {
+        crate::receipt::DocumentTemplateRefusal::NotATemplate => ValueRefusal::NotATemplate,
+        crate::receipt::DocumentTemplateRefusal::KindNotTemplated => ValueRefusal::NamesATemplate,
+        crate::receipt::DocumentTemplateRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+const DOCUMENT_TEMPLATES_TAKE: &str = "at most 64 named print templates, each a `template_id`, a \
+     `PRINT_DOCUMENT_KIND_*` this release prints a template on (`_KITCHEN_TICKET`) and at most 4 \
+     header and 4 footer translation keys, in at most 16 KiB";
 
 const PRINT_BINDINGS_TAKE: &str = "at most 64 print bindings, each a `binding_id`, the event \
      whose commit prints it, a `PRINT_DOCUMENT_KIND_*` the event may print, a `PRINT_TARGET_*` that \
@@ -590,6 +624,7 @@ pub fn register() -> Vec<Setting> {
         nodes::receipt_template_settings(),
         legal_nodes::receipt_modifier_rows_settings(),
         print_nodes::print_binding_settings(),
+        print_nodes::document_template_settings(),
         nodes::qr_settings(),
         kitchen_nodes::kitchen_release_settings(),
         nodes::locale_settings(),
@@ -683,6 +718,12 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
             }
             SettingShape::PrintBindings => {
                 lines.push(format!("{key}\tmax={}", crate::receipt::BINDINGS_MAX));
+            }
+            SettingShape::DocumentTemplates => {
+                lines.push(format!(
+                    "{key}\tmax={}",
+                    crate::receipt::DOCUMENT_TEMPLATES_MAX
+                ));
             }
         }
         lines.push(format!(
@@ -789,6 +830,7 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::Wording => WORDING_TAKE.to_owned(),
             SettingShape::LanguageList { max } => format!("up to {max} distinct language tags"),
             SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
+            SettingShape::DocumentTemplates => DOCUMENT_TEMPLATES_TAKE.to_owned(),
         };
         let values = match setting.confirm {
             Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
