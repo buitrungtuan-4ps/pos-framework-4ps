@@ -34,7 +34,7 @@ use serde::Serialize;
 
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
-use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::time::Timestamp;
@@ -104,6 +104,45 @@ struct LiveLineResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     note: Option<String>,
+    /// For a combo, each dish still on the line with its share of the line's total now
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),
+    /// in the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided
+    /// dish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is
+    /// the one to send. The shares sum to `line_total`. Omitted for every other line, and on a line
+    /// an older edge recorded before combos.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    component_shares: Vec<ComponentShareResponse>,
+}
+
+/// One dish of a combo line and its share of the line's total now (ADR-0295).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+struct ComponentShareResponse {
+    /// The dish's item.
+    menu_item_id: String,
+    /// The slot it was chosen in. Omitted for a choice recorded without its group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    modifier_group_id: Option<String>,
+    /// How many of it, per one combo.
+    quantity: u16,
+    /// What its own options charge, for the whole line, inside `allocated_amount`.
+    extras_amount: Money,
+    /// Its share of the line's total now, extras included.
+    allocated_amount: Money,
+}
+
+impl ComponentShareResponse {
+    /// One recorded share as the screens read it.
+    fn from_share(share: &ComboComponentShare) -> Self {
+        Self {
+            menu_item_id: share.menu_item_id.to_string(),
+            modifier_group_id: share.modifier_group_id.map(|id| id.to_string()),
+            quantity: share.quantity,
+            extras_amount: share.extras_amount,
+            allocated_amount: share.allocated_amount,
+        }
+    }
 }
 
 /// One open order.
@@ -234,6 +273,11 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                     station_id: line.station_id.map(|id| id.to_string()),
                     note_present: line.note_present,
                     note: line.note.map(|note| note.as_str().to_owned()),
+                    component_shares: line
+                        .component_shares
+                        .iter()
+                        .map(ComponentShareResponse::from_share)
+                        .collect(),
                 })
                 .collect(),
         })

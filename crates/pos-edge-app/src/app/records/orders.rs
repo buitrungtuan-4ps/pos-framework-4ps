@@ -163,6 +163,19 @@ impl LineRecord {
             .collect()
     }
 
+    /// A combo's component shares as a screen reads them: each dish still on the line, its
+    /// `allocated_amount` its share now ([`Self::current_shares`]). Empty for every other line.
+    pub(in crate::app) fn component_shares_now(&self) -> Vec<ComboComponentShare> {
+        self.component_shares
+            .iter()
+            .zip(self.current_shares())
+            .map(|(share, now)| ComboComponentShare {
+                allocated_amount: now,
+                ..share.clone()
+            })
+            .collect()
+    }
+
     /// Takes the `component`-th component off a combo line (ADR-0295 decision 9): its share
     /// (`amount_delta`, negative) leaves the total and its tax part, and its choices leave the
     /// line, so it is neither made nor printed. Every other share stays as it was.

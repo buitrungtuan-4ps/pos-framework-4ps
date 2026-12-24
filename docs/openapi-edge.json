@@ -6984,6 +6984,40 @@
           }
         }
       },
+      "ComponentShareResponse": {
+        "type": "object",
+        "description": "One dish of a combo line and its share of the line's total now (ADR-0295).",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "extras_amount",
+          "allocated_amount"
+        ],
+        "properties": {
+          "allocated_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Its share of the line's total now, extras included."
+          },
+          "extras_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What its own options charge, for the whole line, inside `allocated_amount`."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The dish's item."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The slot it was chosen in. Omitted for a choice recorded without its group."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it, per one combo.",
+            "minimum": 0
+          }
+        }
+      },
       "CorrectionRequestBody": {
         "type": "object",
         "description": "A correction request as a till sends it: the reason, and the approver's code and PIN where the\nperson acting does not hold `billing.bill.void_settled` directly. Both are secrets and are\nnever logged.",
@@ -8228,6 +8262,13 @@
             "type": "boolean",
             "description": "Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired\nonce it is made, and this is what stops a kitchen display re-showing a ticket it has bumped."
           },
+          "component_shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComponentShareResponse"
+            },
+            "description": "For a combo, each dish still on the line with its share of the line's total now\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),\nin the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided\ndish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is\nthe one to send. The shares sum to `line_total`. Omitted for every other line, and on a line\nan older edge recorded before combos."
+          },
           "course_id": {
             "type": "string",
             "description": "The course the line goes out on, absent for a line on none (ADR-0130). Omitted when absent,\nfor the reason `seat` is.\n\nWithout it a till that reloaded mid-service drew every line uncoursed, so the course controls\noffered to send starters the screen no longer knew were starters — the same loss `seat` was\nadded here to stop, one field over."
@@ -8493,6 +8534,10 @@
             },
             "description": "The barcodes a till indexes to resolve a scan without asking the edge\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 2). Absent where the item has none; the edge still prices the line."
           },
+          "combo_component_void": {
+            "type": "string",
+            "description": "For a combo, the rule for voiding one of its dishes, resolved: the combo's own\n`combo_component_void`, else the store's `locale.combo_component_void`, as a\n`COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till\noffers \"void this dish\" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.\nAbsent on every item that is not a combo."
+          },
           "course_id": {
             "$ref": "#/components/schemas/CourseId",
             "description": "The course this item goes out on, or absent for an item on none (ADR-0130).\n\nAn id, not a name: the courses are listed once on the response below, for the reason the\nmodifier groups are. The till reads it to group an order into starters, mains and desserts,\nand to know which lines a fire-by-course will send."
@@ -8500,6 +8545,10 @@
           "display_name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show the guest, already in the store's display language."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose\ngroups are its slots\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).\nAbsent for a standard item, and from an edge older than the field."
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId",
