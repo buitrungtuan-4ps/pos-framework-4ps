@@ -345,10 +345,11 @@ mod channel_prices {
     use std::num::NonZeroU32;
 
     use pos_core::Actor;
-    use pos_edge::OrderLineChoice;
+    use pos_edge::{LineDraft, OrderLineChoice};
     use pos_ports::event_store::{EventQuery, EventStore};
     use pos_proto::events::SalesOrderLineAdded;
-    use pos_proto::ids::{EmployeeId, VendorId};
+    use pos_proto::ids::{EmployeeId, TableId, VendorId};
+    use pos_proto::money::Ratio;
     use pos_proto::vendors::{PublishedVendor, PublishedVendors};
 
     use super::{seeded_session, store};
@@ -471,7 +472,10 @@ mod channel_prices {
     #[test]
     fn a_vendor_s_order_is_priced_from_its_price_list() {
         let code = PriceListCode::parse("APP_A").expect("a code");
+        // The dining room's row is the store's own book, which a QR order and a table's line sell
+        // from.
         let book = MenuBook::new()
+            .with(SalesChannel::DineIn, catalog_at(120_000))
             .with(SalesChannel::Delivery, catalog_at(135_000))
             .with_price_list(SalesChannel::Delivery, code.clone(), catalog_at(140_000));
         let mut session = seeded_session().with_menu_book(book);
@@ -516,21 +520,8 @@ mod channel_prices {
             employee_id: EmployeeId::new(Ulid::from_u128(10)),
             device_id: DeviceId::new(Ulid::from_u128(20)),
         };
-        run_ready(edge.add_line_to_order(
-            actor,
-            listed.order_id,
-            OrderLineChoice {
-                menu_item_id: margherita(),
-                quantity: Quantity::ONE,
-                modifier_menu_item_ids: Vec::new(),
-                seat: None,
-                course_id: None,
-                note_present: false,
-                typed_unit_price: None,
-                weight_source: None,
-            },
-        ))
-        .expect("the till adds a line");
+        run_ready(edge.add_line_to_order(actor, listed.order_id, a_margherita_choice()))
+            .expect("the till adds a line");
         assert_eq!(
             last_unit_price(&log),
             140_000,
@@ -554,12 +545,98 @@ mod channel_prices {
             None,
             "the channel's prices priced it"
         );
-        from(0xA3, "CN3:1", None);
+        let unlisted = from(0xA3, "CN3:1", None);
         assert_eq!(
             last_unit_price(&log),
             135_000,
             "a vendor that names no list"
         );
+        assert_eq!(last_price_list(&log), None, "a vendor that names no list");
+        run_ready(edge.add_line_to_order(actor, unlisted.order_id, a_margherita_choice()))
+            .expect("the till adds a line");
+        assert_eq!(
+            last_price_list(&log),
+            None,
+            "a line the till adds to a channel-priced order names no list"
+        );
+
+        // A guest's QR order and a table's line are priced from the store's own book.
+        run_ready(intake.submit(&one_margherita("QR-9", SalesChannel::Qr)))
+            .expect("the store accepts it");
+        assert_eq!(last_price_list(&log), None, "a QR order names no list");
+        let table_id = TableId::new(Ulid::from_u128(42));
+        run_ready(edge.seat_table(actor, table_id, None)).expect("seat the table");
+        run_ready(edge.add_line(actor, table_id, a_table_line())).expect("a table's line");
+        assert_eq!(last_price_list(&log), None, "a table's line names no list");
+    }
+
+    /// One margherita, as the till asks for it on an order.
+    fn a_margherita_choice() -> OrderLineChoice {
+        OrderLineChoice {
+            menu_item_id: margherita(),
+            quantity: Quantity::ONE,
+            modifier_menu_item_ids: Vec::new(),
+            seat: None,
+            course_id: None,
+            note_present: false,
+            typed_unit_price: None,
+            weight_source: None,
+        }
+    }
+
+    /// One margherita, as a device sends it for a table; the edge prices it again (ADR-0290).
+    fn a_table_line() -> LineDraft {
+        LineDraft {
+            menu_item_id: margherita(),
+            display_name: DisplayName::new("device copy"),
+            quantity: Quantity::ONE,
+            unit_price: Money::new(CurrencyCode::VND, 1),
+            line_total: Money::new(CurrencyCode::VND, 1),
+            tax_class_id: EdgeSession::standard_tax_class(),
+            tax_rate: Ratio::basis_points(1_000).expect("a valid rate"),
+            seat: None,
+            course_id: None,
+            modifier_menu_item_ids: Vec::new(),
+            note_present: false,
+        }
+    }
+
+    /// ADR-0302 decision 4: a malformed code names no list, even where the book and the vendor's
+    /// entry both carry it, so the order is priced from the channel's prices and records none:
+    /// the catalogue and the recorded list are one decision.
+    #[test]
+    fn a_malformed_code_prices_and_records_no_list() {
+        let bad: PriceListCode = serde_json::from_value(serde_json::json!("app-a"))
+            .expect("read from the wire as any string");
+        assert!(!bad.is_valid());
+        let book = MenuBook::new()
+            .with(SalesChannel::Delivery, catalog_at(135_000))
+            .with_price_list(SalesChannel::Delivery, bad.clone(), catalog_at(140_000));
+        let mut session = seeded_session().with_menu_book(book);
+        let mut listing = vendor(0xA4, None);
+        listing.price_list_code = Some(bad);
+        session.vendors = PublishedVendors::new(vec![listing]);
+        let vendor_id = Some(VendorId::new(Ulid::from_u128(0xA4)));
+        let (_, code) = session.pricing_for_order(SalesChannel::Delivery, vendor_id);
+        assert_eq!(code, None);
+        let log = FakeStore::default();
+        let edge = Edge::new(
+            log.clone(),
+            StoreIdentity::for_store(store()),
+            session,
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed the id generator");
+        let intake = EdgeOrderIn::new(
+            Arc::new(edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        );
+        let mut order = one_margherita("CN4:1", SalesChannel::Delivery);
+        order.vendor_id = vendor_id;
+        run_ready(intake.submit(&order)).expect("the store accepts it");
+        assert_eq!(last_unit_price(&log), 135_000, "the channel's price");
+        assert_eq!(last_price_list(&log), None);
     }
 }
 

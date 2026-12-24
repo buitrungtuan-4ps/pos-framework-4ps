@@ -107,7 +107,7 @@ impl<S: EventStore> Edge<S> {
             order_type: session.intake_order_type(order_channel, table_id, vendor_id),
             sale_source: None,
         };
-        let mut prepared = self.prepare_inbound(stamp, &opened, lines, joins)?;
+        let mut prepared = self.prepare_inbound(stamp, &opened, lines, joins, intake)?;
         // What the bill will open at, tax and fees included, is what the caller is answered with and
         // what the ledger keeps for its retries (ADR-0248 decision 4).
         let total = self.inbound_total(order_channel, &prepared.records);
@@ -273,13 +273,15 @@ impl<S: EventStore> Edge<S> {
     /// The inbound order's events, prepared in the order they are written: the order opened, one
     /// `sales.order_line.added` per already-priced line in the order the lines came, and the
     /// table's order it joins when it joins one — with each line's projection record and the
-    /// notes to hold once the order commits.
+    /// notes to hold once the order commits. Each line records the price list `intake` says
+    /// priced it.
     fn prepare_inbound(
         &self,
         stamp: SystemStamp,
         opened: &SalesOrderOpened,
         lines: &[(PricedLine, Option<NoteText>)],
         joins: Option<OrderId>,
+        intake: Option<IntakeIntent<'_>>,
     ) -> Result<PreparedOrder, AppError> {
         let SystemStamp {
             device_id,
@@ -305,10 +307,9 @@ impl<S: EventStore> Edge<S> {
             let order_line_id = OrderLineId::new(self.next_ulid());
             let mut added = line_added(order_id, order_line_id, priced, note.is_some());
             super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
-            // The list the line was priced from, as `menu_for_order` chose it (ADR-0302 decision 4).
-            added.price_list_code = session
-                .price_list_for_order(channel, opened.vendor_id)
-                .cloned();
+            // The list the caller priced the line from, never asked again of this snapshot, which a
+            // config pull may have swapped since (ADR-0302 decision 4).
+            added.price_list_code = intake.and_then(|intent| intent.price_list_code).cloned();
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {

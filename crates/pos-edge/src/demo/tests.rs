@@ -87,9 +87,9 @@ fn the_demo_document_seeds_a_roster_that_signs_in_and_a_menu_that_prices() {
     );
     assert_eq!(
         session.menu.items().len(),
-        8,
+        13,
         "five products plus the three modifiers, which are ordinary priced items (ADR-0066 \
-         entity 4) and so are counted here"
+         entity 4) and so are counted here, and the lunch set with its four dishes"
     );
     let sizes = session
         .menu
@@ -117,6 +117,80 @@ fn the_demo_document_seeds_a_roster_that_signs_in_and_a_menu_that_prices() {
         "a name with tone marks survives the published-config seam, so the till's menu search \
          has something to fold"
     );
+}
+
+/// The lunch set arrives as a combo whose two slots each require one dish, its dishes are offered
+/// only inside it, its names carry English, Vietnamese and Japanese, and its price splits over the
+/// dishes chosen by what each weighs (ADR-0295 decision 4).
+#[test]
+fn the_demo_lunch_set_is_a_combo_that_splits_its_price_over_its_dishes() {
+    use pos_core::menu::{ComboPricing, combo_line};
+    use pos_proto::Quantity;
+    use pos_proto::locale::ComboComponentVoid;
+    use pos_proto::menu::{ItemKind, ModifierChoice};
+    use pos_proto::money::{CurrencyCode, Money};
+    use pos_proto::text::DisplayName;
+
+    let document = config_document().expect("the fixture hashes its PIN");
+    let session = session_from_config(&EdgeSession::bootstrap(), &document);
+    let set = session
+        .menu
+        .get(menu_item(super::combo::LUNCH_SET))
+        .expect("the lunch set is on the menu");
+    assert_eq!(set.kind.known(), ItemKind::Combo);
+    assert_eq!(set.localized_name("ja").as_str(), "ランチセット");
+    assert_eq!(set.localized_name("vi").as_str(), "Suất ăn trưa");
+    assert!(
+        set.combo_component_void.known() == ComboComponentVoid::Unspecified,
+        "the store's rule for voiding a dish applies, as on every other combo"
+    );
+    let slots = session.menu.groups_for(set.menu_item_id);
+    assert_eq!(slots.len(), 2);
+    for slot in &slots {
+        assert!(slot.required(), "a set is sold with a main and a drink");
+        for dish in &slot.member_menu_item_ids {
+            let dish = session.menu.get(*dish).expect("each dish is on the menu");
+            assert!(
+                !dish.standalone,
+                "{} is offered only inside the set",
+                dish.display_name
+            );
+        }
+    }
+    let vnd = |amount| Money::new(CurrencyCode::VND, amount);
+    let choice = |id: u128, slot: usize| ModifierChoice {
+        menu_item_id: menu_item(id),
+        modifier_group_id: Some(slots[slot].modifier_group_id),
+        quantity: 1,
+        parent_index: None,
+        unit_price: vnd(0),
+        display_name: DisplayName::new("dish"),
+    };
+    let line = combo_line(
+        set,
+        &[choice(250, 0), choice(260, 1)],
+        Quantity::ONE,
+        set.unit_price,
+        ComboPricing {
+            menu: &session.menu,
+            rates: &session.tax_rates,
+            sales_channel: SalesChannel::DineIn,
+            store_mode: session.combo_tax_mode,
+        },
+    )
+    .expect("every dish publishes a weight")
+    .expect("a combo");
+    let shares: Vec<i64> = line
+        .component_shares
+        .iter()
+        .map(|share| share.allocated_amount.amount_minor)
+        .collect();
+    assert_eq!(
+        shares.iter().sum::<i64>(),
+        99_000,
+        "the shares make up the set's price"
+    );
+    assert!(shares[0] > shares[1], "the main weighs more than the drink");
 }
 
 /// The floor has to arrive as a *room*: named areas, seat counts, and grid positions with the

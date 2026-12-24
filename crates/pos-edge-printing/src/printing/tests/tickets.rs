@@ -333,8 +333,12 @@ fn a_stations_ticket_language_is_resolved_as_a_receipts_is() {
     assert_eq!(ticket_language(&session, station(9)).as_deref(), Some("en"));
     // A country whose language the edge has no labels in prints in the display language, as a
     // receipt does, rather than in labels and names from two languages.
-    session.country_language = Some("ja".to_owned());
+    session.country_language = Some("th".to_owned());
     assert_eq!(ticket_language(&session, oven()).as_deref(), Some("en"));
+    // Japanese has labels, so a Japanese country's station prints in it.
+    session.country_language = Some("ja".to_owned());
+    assert_eq!(ticket_language(&session, oven()).as_deref(), Some("ja"));
+    session.country_language = Some("th".to_owned());
     // A language from a newer release reads as the display language.
     session.stations = StationPlan::from_parts(
         vec![KitchenStation {

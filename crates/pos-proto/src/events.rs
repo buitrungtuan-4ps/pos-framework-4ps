@@ -165,7 +165,8 @@ event_catalogue! {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tax_parts: Vec<crate::menu::LineTaxPart>,
         /// The price list that priced the line (ADR-0302 decision 4); absent for the channel's own.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Read leniently: anything but a well-formed code reads as absent.
+        #[serde(default, deserialize_with = "crate::menu::lenient_price_list_code", skip_serializing_if = "Option::is_none")]
         price_list_code: Option<crate::menu::PriceListCode>,
     },
     /// A line's quantity or total changed while still editable.
