@@ -8,16 +8,19 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{ConfigTenantQuery, audit_action, require_permission};
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{parse_ulid_fields, permission_denied};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 
 use super::{load_tree_for_write, strip_tree_version};
-use crate::auth::admin::AdminStore;
+use crate::auth::admin::{AdminRole, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
-use crate::config_tree::{CapabilityValidator, ConfigLevel, ConfigTree, ConfigTreeStore};
+use crate::config_tree::{
+    CapabilityValidator, ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore,
+};
 use crate::http::authored_layer::publish_authored_layer;
 use crate::http::config_publish::config_redacted_for;
+use crate::http::settings::missing_own_permission_for_layer;
 use crate::http::{
     CloudApp, Json, PublishedConfig, config_store_error_response, enum_refusal,
     no_published_configuration, parse_config_level,
@@ -51,7 +54,11 @@ use crate::http::{
                                       four; If-Match is absent or malformed; or a value needs a \
                                       recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the layer adds, \
+                                      changes or removes a setting needing a permission of its own \
+                                      the role lacks (console.print_bindings.manage, \
+                                      console.print_templates.manage), named in \
+                                      `missing_permission`", body = crate::openapi_admin::ErrorResponse),
         (status = 412, description = "The store's configuration changed since you read it, or \
                                       If-Match is `*` but the store has been published to: re-read \
                                       it and try again", body = crate::openapi_admin::ErrorResponse),
@@ -112,6 +119,11 @@ where
         Ok(loaded) => loaded,
         Err(refusal) => return refusal,
     };
+    // No way around a setting's own permission (ADR-0294 decision 3).
+    let state = loaded.state.as_ref();
+    if let Some(denied) = own_permission_refusal(context.admin.role, state, level, &document) {
+        return denied;
+    }
     let id = match publish_authored_layer(
         &app.config_trees,
         &app.clock,
@@ -161,6 +173,22 @@ where
                 .into_response()
         }
     }
+}
+
+/// The `403` a layer write answers when the layer adds, changes or removes a setting needing a
+/// console permission of its own beyond `console.config.publish` that `role` lacks, naming it, as
+/// the settings route does
+/// ([ADR-0294](../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 3). `state` is the store's tree before the write; a setting the layer carries unchanged
+/// is no write of it.
+fn own_permission_refusal(
+    role: AdminRole,
+    state: Option<&ConfigTreeState>,
+    level: ConfigLevel,
+    layer: &serde_json::Value,
+) -> Option<Response> {
+    let replaced = state.map_or(serde_json::Value::Null, |state| state.layer(level).clone());
+    missing_own_permission_for_layer(role, &replaced, layer).map(permission_denied)
 }
 
 #[utoipa::path(

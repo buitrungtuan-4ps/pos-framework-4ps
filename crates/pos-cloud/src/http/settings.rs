@@ -65,6 +65,7 @@ pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
 pub use rollback_hold::{HeldSettings, HoldFuture, RollbackSettings, rollback_settings};
+pub(in crate::http) use values::missing_own_permission_for_layer;
 pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
 // their callers keep reaching them through `super` and `crate::http`.

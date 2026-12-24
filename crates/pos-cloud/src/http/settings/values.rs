@@ -96,7 +96,7 @@ pub(super) struct PutSettingRequest {
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage; receipt.document_templates: console.print_templates.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such brand, store group or store", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "The store group is archived, so its values reach no store", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
@@ -307,7 +307,7 @@ pub(super) struct ClearSettingQuery {
                                       setting is written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage; receipt.document_templates: console.print_templates.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "No value is written there", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
                                       config tree is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -414,7 +414,10 @@ fn own_permission_refusal(context: &AdminContext, setting_key: &str) -> Option<R
 }
 
 /// The permission of its own a write of `setting_key` needs that `role` lacks, if any.
-fn missing_own_permission(role: AdminRole, setting_key: &str) -> Option<&'static str> {
+pub(in crate::http) fn missing_own_permission(
+    role: AdminRole,
+    setting_key: &str,
+) -> Option<&'static str> {
     let id = register()
         .into_iter()
         .find(|setting| setting.key() == setting_key)?
@@ -426,11 +429,43 @@ fn missing_own_permission(role: AdminRole, setting_key: &str) -> Option<&'static
     (!granted).then_some(id)
 }
 
+/// The permission of its own that `role` lacks for a register setting `after`, a whole authored
+/// config layer, changes from `before`, the layer it replaces, if any
+/// ([ADR-0294](../../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 3).
+///
+/// A layer is written whole, so a setting the layer carries unchanged is not a write of it: a role
+/// may still edit the rest of a layer that holds a setting it may not change. Adding, changing or
+/// removing the setting's value is a write, and needs the setting's own permission as the settings
+/// route does.
+pub(in crate::http) fn missing_own_permission_for_layer(
+    role: AdminRole,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+) -> Option<&'static str> {
+    register()
+        .into_iter()
+        .filter(|setting| setting.own_permission().is_some())
+        .find_map(|setting| {
+            let read = |layer: &serde_json::Value| {
+                layer
+                    .get(setting.node)
+                    .and_then(|node| node.get(setting.field))
+                    .cloned()
+            };
+            if read(before) == read(after) {
+                return None;
+            }
+            missing_own_permission(role, &setting.key())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use pos_proto::settings::OWN_PERMISSIONS;
+    use serde_json::json;
 
-    use super::missing_own_permission;
+    use super::{missing_own_permission, missing_own_permission_for_layer};
     use crate::auth::admin::AdminRole;
     use crate::auth::console_rbac::ConsolePermission;
 
@@ -455,6 +490,19 @@ mod tests {
         for role in [AdminRole::Owner, AdminRole::Admin, AdminRole::Ops] {
             assert_eq!(missing_own_permission(role, "receipt.print_bindings"), None);
         }
+        // The named templates are Owner's and Admin's, not Ops' (ADR-0297 decision 6).
+        for role in [AdminRole::Ops, AdminRole::Viewer] {
+            assert_eq!(
+                missing_own_permission(role, "receipt.document_templates"),
+                Some("console.print_templates.manage")
+            );
+        }
+        for role in [AdminRole::Owner, AdminRole::Admin] {
+            assert_eq!(
+                missing_own_permission(role, "receipt.document_templates"),
+                None
+            );
+        }
         // A setting with no permission of its own, and a key the register does not hold, ask for
         // nothing beyond the route's.
         assert_eq!(
@@ -463,6 +511,38 @@ mod tests {
         );
         assert_eq!(
             missing_own_permission(AdminRole::Viewer, "no.such_setting"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_layer_that_changes_a_setting_needs_its_own_permission() {
+        let templates =
+            json!({ "receipt": { "document_templates": [{ "template_id": "kitchen_big" }] } });
+        let empty = json!({});
+        // Adding, and removing, the named templates is Owner's and Admin's (ADR-0297 decision 6).
+        for (before, after) in [(&empty, &templates), (&templates, &empty)] {
+            assert_eq!(
+                missing_own_permission_for_layer(AdminRole::Ops, before, after),
+                Some("console.print_templates.manage")
+            );
+            assert_eq!(
+                missing_own_permission_for_layer(AdminRole::Admin, before, after),
+                None
+            );
+        }
+        // A layer that carries the setting unchanged, and one that never names it, ask for
+        // nothing beyond the route's.
+        let unchanged = json!({
+            "receipt": { "document_templates": [{ "template_id": "kitchen_big" }] },
+            "locale": { "language": "vi" }
+        });
+        assert_eq!(
+            missing_own_permission_for_layer(AdminRole::Ops, &templates, &unchanged),
+            None
+        );
+        assert_eq!(
+            missing_own_permission_for_layer(AdminRole::Ops, &empty, &json!({ "locale": {} })),
             None
         );
     }
