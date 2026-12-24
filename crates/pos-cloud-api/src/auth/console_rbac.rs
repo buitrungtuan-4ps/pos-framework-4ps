@@ -121,6 +121,15 @@ console_permissions! {
         roles: [Owner, Admin, Ops],
         description: "Publish configuration, catalog, and layout to stores",
     },
+    /// Write the print bindings: which committed event prints which document, where and how many
+    /// times
+    /// ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+    /// decision 6). Asked beside `console.config.publish`, which every settings write needs.
+    ManagePrintBindings {
+        id: "console.print_bindings.manage",
+        roles: [Owner, Admin, Ops],
+        description: "Choose which act prints which document, at which printer, how many times",
+    },
     /// Correct an issued e-invoice by an adjustment or a replacement
     /// ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)
     /// decision 5).
@@ -338,6 +347,7 @@ mod tests {
             ConsolePermission::ManageDevices,
             ConsolePermission::ManageWebhooks,
             ConsolePermission::PublishConfig,
+            ConsolePermission::ManagePrintBindings,
             ConsolePermission::ManageAlerts,
             ConsolePermission::Read,
         ] {
