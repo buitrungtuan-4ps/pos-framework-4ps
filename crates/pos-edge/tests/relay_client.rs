@@ -371,6 +371,7 @@ fn fake_vendor(staff_confirm: bool) -> PublishedVendors {
         price_difference_bps: 0,
         payment: pos_proto::Open::default(),
         commission_bps: 0,
+        price_list_code: None,
     }])
 }
 
