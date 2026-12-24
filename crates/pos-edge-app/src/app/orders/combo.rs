@@ -8,6 +8,7 @@
 use pos_core::menu::{ComboPricing, combo_line};
 use pos_proto::SalesChannel;
 use pos_proto::events::SalesOrderLineAdded;
+use pos_proto::ids::VendorId;
 use pos_proto::wire_enum::Open;
 
 use crate::app::{AppError, EdgeSession};
@@ -23,9 +24,12 @@ use crate::app::{AppError, EdgeSession};
 pub(in crate::app) fn record_combo(
     session: &EdgeSession,
     channel: SalesChannel,
+    vendor_id: Option<VendorId>,
     added: &mut SalesOrderLineAdded,
 ) -> Result<(), AppError> {
-    let menu = session.menu_for(channel);
+    // The book the line was priced from: a vendor's price list's prices weigh its combo's parts
+    // (ADR-0300 decision 4).
+    let menu = session.menu_for_order(channel, vendor_id);
     let Some(entry) = menu.get(added.menu_item_id) else {
         return Ok(());
     };
