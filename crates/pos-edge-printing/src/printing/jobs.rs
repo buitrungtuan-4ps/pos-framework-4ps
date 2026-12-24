@@ -7,6 +7,7 @@
 use pos_core::billing::BillTotals;
 use pos_core::business_date::local_time;
 use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
+use pos_proto::devices::PublishedDevice;
 use pos_proto::ids::{DeviceId, EventId, StoreId};
 
 use crate::app::{
@@ -89,6 +90,27 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_at(
+            (session, till, device),
+            (store_id, job_id),
+            (receipt_number, invoice),
+            lines,
+            totals,
+            (buyer, template),
+        )
+        .await
+    }
+
+    /// [`Self::print_receipt_with_invoice`] at `device`, which the caller chose.
+    pub(super) async fn receipt_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        (store_id, job_id): (StoreId, EventId),
+        (receipt_number, invoice): (u64, Option<&IssuedInvoiceRef>),
+        lines: &[ReceiptLine],
+        totals: &BillTotals,
+        (buyer, template): (Option<&BuyerDetails>, Option<&TemplatePrint>),
+    ) -> PrintOutcome {
         // The store's own identity, from the `store_profile` node the config pull applies
         // (ADR-0106). Empty until somebody fills it in, and the document is then what it was before.
         // What only the kitchen reads stays off the guest's paper (ADR-0291 decision 8).
@@ -146,6 +168,19 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_copy_at((session, till, device), store_id, copy, buyer, template)
+            .await
+    }
+
+    /// [`Self::print_receipt_copy`] at `device`, which the caller chose.
+    pub(super) async fn receipt_copy_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        store_id: StoreId,
+        copy: &ReceiptCopy,
+        buyer: Option<&BuyerDetails>,
+        template: Option<&TemplatePrint>,
+    ) -> PrintOutcome {
         // An instant always reads as a local time; the empty fallback is for a timestamp outside
         // what the calendar can represent, which a copy printed now cannot have.
         let reprinted = local_time(copy.reprinted_time, &session.timezone)

@@ -6297,6 +6297,13 @@
             "type": "string",
             "description": "What came of that print: `PRINTED`, `NO_PRINTER`, `PRINTER_UNAVAILABLE`, `UNPRINTABLE_TEXT`,\nor absent when the settle asked for no receipt (ADR-0100). Until this field existed the till\nrendered \"Printing receipt…\" over a store with no printer wired at all."
           },
+          "receipt_prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptPaper"
+            },
+            "description": "Each paper the settle printed, where the store's print bindings print more than the one\nreceipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):\nthe binding, which copy of it, and what came of it. The first is the original, which\n`receipt_print` reports. Absent when the settle printed the one receipt, as before."
+          },
           "state": {
             "type": "string",
             "description": "The bill's state (`BILL_STATE_OPEN`, `BILL_STATE_SETTLED`, …)."
@@ -10134,6 +10141,30 @@
             "items": {
               "$ref": "#/components/schemas/ReasonCodeResponse"
             }
+          }
+        }
+      },
+      "ReceiptPaper": {
+        "type": "object",
+        "description": "One paper of a settle's receipt, as the store's print bindings planned it (ADR-0297).",
+        "required": [
+          "copy",
+          "print"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "description": "The binding it came from; absent for the receipt the store always printed."
+          },
+          "copy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which copy of that binding, counted from 1.",
+            "minimum": 0
+          },
+          "print": {
+            "type": "string",
+            "description": "What came of it, as `receipt_print` says it."
           }
         }
       },
