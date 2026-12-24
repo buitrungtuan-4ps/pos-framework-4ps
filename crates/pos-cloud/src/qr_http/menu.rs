@@ -10,8 +10,10 @@
 //! `per_table_limit` and window, so a guest reading the menu never spends the table's order budget.
 //!
 //! The answer is the store's published menu for the QR channel and nothing more: each item's
-//! name in the guest's language, its price, whether it can be sold, and the modifier groups it asks
-//! about. Tax classes, codes and courses are the store's business and stay off the guest's wire.
+//! name in the guest's language, its price, whether it can be sold now, whether it is sold on its
+//! own, and the modifier groups it asks about with the rules and option prices as they stand on that
+//! item (ADR-0291), so the page asks what the store will check and estimates what it will charge.
+//! Tax classes, codes and courses are the store's business and stay off the guest's wire.
 //! The request carries no personal data, and none is read or answered.
 
 use std::collections::BTreeSet;
@@ -21,12 +23,16 @@ use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
+use pos_core::business_date::{StoreTimeZone, schedule_time};
+use pos_core::menu::sold_at;
 use pos_ports::order_in::OrderIn;
 use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{MenuItemId, ModifierGroupId};
+use pos_proto::menu::{GroupPricingMode, ItemKind, MenuEntry, MenuModifierGroup};
 use pos_proto::text::DisplayName;
-use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel};
+use pos_proto::wire_enum::Open;
+use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel, Timestamp};
 
 use super::{QrState, qr_config_from, rejection_response, store_effective};
 use crate::config_tree::ConfigTreeStore;
@@ -66,9 +72,45 @@ struct GuestItem {
     name: DisplayName,
     /// Integer money in the currency's minor unit, as every price is.
     unit_price: Money,
-    /// Whether it can be ordered right now.
+    /// Whether it can be ordered right now: not 86'd in the published menu, and inside one of the
+    /// weekly windows it is sold in, on the store's clock (ADR-0292 decision 3).
     available: bool,
+    /// Whether it may be ordered as a line of its own. `false` for an item the menu carries only as
+    /// an option, such as a combo's dish (ADR-0291 decision 10); the page lists it under the item
+    /// that offers it and never on its own.
+    standalone: bool,
+    /// Whether it is a combo, whose groups are its slots (ADR-0291 decision 6).
+    combo: bool,
     modifier_group_ids: Vec<ModifierGroupId>,
+    /// Each group this item asks about, in [`modifier_group_ids`](Self::modifier_group_ids)'s order,
+    /// with the counts and option prices as they stand on this item.
+    modifier_rules: Vec<GuestModifierRule>,
+}
+
+/// One group as it stands on one item (ADR-0291 decisions 4, 7 and 10): the item's own counts, and
+/// each option at the price it adds on this item, so a combo's dish reads as the set prices it and
+/// not at its own price.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct GuestModifierRule {
+    modifier_group_id: ModifierGroupId,
+    min_select: u16,
+    max_select: u16,
+    /// How the chosen options' prices add up. `SUM` for a group authored before options, whose
+    /// members add their own prices.
+    pricing_mode: Open<GroupPricingMode>,
+    options: Vec<GuestOption>,
+}
+
+/// One option of a group on one item.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct GuestOption {
+    menu_item_id: MenuItemId,
+    /// What one of it adds, before the group's pricing mode.
+    price: Money,
+    /// Chosen before the guest taps.
+    preselected: bool,
+    /// How many of it one line may take.
+    max_quantity: u16,
 }
 
 /// One modifier group as the guest sees it.
@@ -125,12 +167,21 @@ where
         .menu_limiter
         .record(table.store_id, table.table_id, now_ms);
     let document = effective.unwrap_or_default();
-    Json(guest_menu(&document, query.lang.as_deref())).into_response()
+    Json(guest_menu(
+        &document,
+        query.lang.as_deref(),
+        state.clock.now(),
+    ))
+    .into_response()
 }
 
-/// The guest's menu from a store's effective document. A `menu` node that does not parse reads as
-/// an empty book, which offers nothing rather than guessing a price.
-pub(crate) fn guest_menu(effective: &serde_json::Value, asked: Option<&str>) -> GuestMenu {
+/// The guest's menu from a store's effective document at `now`. A `menu` node that does not parse
+/// reads as an empty book, which offers nothing rather than guessing a price.
+pub(crate) fn guest_menu(
+    effective: &serde_json::Value,
+    asked: Option<&str>,
+    now: Timestamp,
+) -> GuestMenu {
     let book: MenuBook = effective
         .get("menu")
         .and_then(|node| serde_json::from_value(node.clone()).ok())
@@ -148,6 +199,14 @@ pub(crate) fn guest_menu(effective: &serde_json::Value, asked: Option<&str>) -> 
         .to_owned();
     let languages = languages_of(catalog, store_language);
     let localized = catalog.localized(&language);
+    // The store's own clock, as the edge reads it to refuse a line outside its windows. A store
+    // whose zone does not parse is taken as always selling, which the edge still checks.
+    let local_now = effective
+        .get("locale")
+        .and_then(|locale| locale.get("timezone"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|name| StoreTimeZone::from_iana_name(name).ok())
+        .and_then(|zone| schedule_time(now, &zone).ok());
     GuestMenu {
         language,
         languages,
@@ -162,8 +221,11 @@ pub(crate) fn guest_menu(effective: &serde_json::Value, asked: Option<&str>) -> 
                 menu_item_id: entry.menu_item_id,
                 name: entry.display_name.clone(),
                 unit_price: entry.unit_price,
-                available: entry.available,
+                available: entry.available && local_now.is_none_or(|at| sold_at(entry, at)),
+                standalone: entry.standalone,
+                combo: entry.kind.known() == ItemKind::Combo,
                 modifier_group_ids: entry.modifier_group_ids.clone(),
+                modifier_rules: rules_on(&localized, entry),
             })
             .collect(),
         modifier_groups: localized
@@ -177,6 +239,68 @@ pub(crate) fn guest_menu(effective: &serde_json::Value, asked: Option<&str>) -> 
                 member_menu_item_ids: group.member_menu_item_ids.clone(),
             })
             .collect(),
+    }
+}
+
+/// The groups `entry` asks about, each with `entry`'s own counts and option prices, resolved as the
+/// store prices a line (`pos_core::menu`): an item's override, else the group's option, else, for a
+/// group authored before options, the member's own price.
+fn rules_on(catalog: &MenuCatalog, entry: &MenuEntry) -> Vec<GuestModifierRule> {
+    catalog
+        .groups_for(entry.menu_item_id)
+        .into_iter()
+        .map(|group| {
+            let own = entry
+                .modifier_assignments
+                .iter()
+                .find(|assignment| assignment.modifier_group_id == group.modifier_group_id);
+            let overrides = own.map_or(&[][..], |own| own.option_overrides.as_slice());
+            let mut every_option_priced = true;
+            let options = group
+                .member_menu_item_ids
+                .iter()
+                .filter_map(|id| {
+                    let option = overrides
+                        .iter()
+                        .chain(group.options.iter())
+                        .find(|option| option.menu_item_id == *id);
+                    if let Some(option) = option {
+                        return Some(GuestOption {
+                            menu_item_id: *id,
+                            price: option.price,
+                            preselected: option.preselected,
+                            max_quantity: option.max_quantity,
+                        });
+                    }
+                    every_option_priced = false;
+                    catalog.get(*id).map(|member| GuestOption {
+                        menu_item_id: *id,
+                        price: member.unit_price,
+                        preselected: false,
+                        max_quantity: 1,
+                    })
+                })
+                .collect();
+            GuestModifierRule {
+                modifier_group_id: group.modifier_group_id,
+                min_select: own.map_or(group.min_select, |own| own.min_select),
+                max_select: own.map_or(group.max_select, |own| own.max_select),
+                pricing_mode: Open::from_known(if every_option_priced {
+                    pricing_mode(group)
+                } else {
+                    GroupPricingMode::Sum
+                }),
+                options,
+            }
+        })
+        .collect()
+}
+
+/// A group's pricing mode, with an absent or unrecognised one read as `SUM`, as the store reads it.
+fn pricing_mode(group: &MenuModifierGroup) -> GroupPricingMode {
+    match group.pricing_mode.known() {
+        GroupPricingMode::Unspecified => GroupPricingMode::Sum,
+        mode => mode,
     }
 }
 
@@ -208,7 +332,13 @@ fn well_formed(tag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{guest_menu, well_formed};
+    use pos_proto::Timestamp;
     use serde_json::json;
+
+    /// 2026-11-18 (a Wednesday) 12:00 in Ho Chi Minh City, 05:00 UTC.
+    fn noon() -> Timestamp {
+        Timestamp::from_milliseconds_since_epoch(1_794_978_000_000).expect("a valid instant")
+    }
 
     fn document() -> serde_json::Value {
         json!({
@@ -248,7 +378,8 @@ mod tests {
 
     #[test]
     fn the_guest_reads_names_in_their_language_and_nothing_the_store_keeps() {
-        let menu = serde_json::to_value(guest_menu(&document(), Some("ja"))).expect("encode");
+        let menu =
+            serde_json::to_value(guest_menu(&document(), Some("ja"), noon())).expect("encode");
         assert_eq!(menu["language"], "ja");
         assert_eq!(menu["languages"], json!(["en", "ja", "vi"]));
         assert_eq!(menu["items"][0]["name"], "マルゲリータ");
@@ -285,7 +416,7 @@ mod tests {
                 "codes": codes
             }));
         }
-        let menu = guest_menu(&effective, None);
+        let menu = guest_menu(&effective, None, noon());
         let offered: Vec<String> = menu
             .items
             .iter()
@@ -300,10 +431,10 @@ mod tests {
     #[test]
     fn a_malformed_or_absent_language_reads_the_stores() {
         for asked in [None, Some(""), Some("<script>"), Some(&*"x".repeat(36))] {
-            let menu = guest_menu(&document(), asked);
+            let menu = guest_menu(&document(), asked, noon());
             assert_eq!(menu.language, "vi", "{asked:?}");
         }
-        let menu = serde_json::to_value(guest_menu(&document(), None)).expect("encode");
+        let menu = serde_json::to_value(guest_menu(&document(), None, noon())).expect("encode");
         assert_eq!(menu["items"][0]["name"], "Bánh Margherita");
         assert_eq!(menu["modifier_groups"][0]["name"], "Thêm");
     }
@@ -311,10 +442,107 @@ mod tests {
     #[test]
     fn a_store_with_no_menu_or_a_broken_one_offers_nothing() {
         for effective in [json!({}), json!({ "menu": 7 }), json!(null)] {
-            let menu = guest_menu(&effective, Some("en"));
+            let menu = guest_menu(&effective, Some("en"), noon());
             assert!(menu.items.is_empty());
             assert_eq!(menu.language, "en");
         }
+    }
+
+    /// A lunch set at 99,000₫ whose one slot offers a dish sold only in the set and a salad also
+    /// sold on its own, each free inside the set; the salad is sold only from 06:00 to 11:00.
+    fn lunch_set() -> serde_json::Value {
+        let vnd = |amount: i64| json!({ "currency_code": "VND", "amount_minor": amount });
+        json!({
+            "locale": { "timezone": "Asia/Ho_Chi_Minh" },
+            "menu": { "channels": [{ "sales_channel": "SALES_CHANNEL_QR", "catalog": {
+                "items": [{
+                    "menu_item_id": "01HZ0000000000000000000010",
+                    "display_name": "Lunch set",
+                    "unit_price": vnd(99_000),
+                    "tax_class_id": "01HZ00000000000000000000T1",
+                    "modifier_group_ids": ["01HZ00000000000000000000G2"],
+                    "kind": "ITEM_KIND_COMBO",
+                    "modifier_assignments": [{
+                        "modifier_group_id": "01HZ00000000000000000000G2",
+                        "min_select": 1,
+                        "max_select": 1
+                    }]
+                }, {
+                    "menu_item_id": "01HZ0000000000000000000011",
+                    "display_name": "Fried rice",
+                    "unit_price": vnd(79_000),
+                    "tax_class_id": "01HZ00000000000000000000T1",
+                    "standalone": false
+                }, {
+                    "menu_item_id": "01HZ0000000000000000000012",
+                    "display_name": "Garden salad",
+                    "unit_price": vnd(59_000),
+                    "tax_class_id": "01HZ00000000000000000000T1",
+                    "availability": [{ "days": 127, "start_minute": 360, "end_minute": 660 }]
+                }],
+                "modifier_groups": [{
+                    "modifier_group_id": "01HZ00000000000000000000G2",
+                    "display_name": "Main",
+                    "min_select": 0,
+                    "max_select": 2,
+                    "member_menu_item_ids": ["01HZ0000000000000000000011", "01HZ0000000000000000000012"],
+                    "options": [
+                        { "menu_item_id": "01HZ0000000000000000000011", "price": vnd(0) },
+                        { "menu_item_id": "01HZ0000000000000000000012", "price": vnd(0), "preselected": true }
+                    ],
+                    "pricing_mode": "GROUP_PRICING_MODE_MAX"
+                }]
+            }}]}
+        })
+    }
+
+    #[test]
+    fn a_combos_slot_reads_as_the_set_prices_it_on_the_set() {
+        let menu =
+            serde_json::to_value(guest_menu(&lunch_set(), Some("en"), noon())).expect("encode");
+        let rule = &menu["items"][0]["modifier_rules"][0];
+        // The set's own counts, not the group's.
+        assert_eq!(
+            (rule["min_select"].clone(), rule["max_select"].clone()),
+            (json!(1), json!(1))
+        );
+        assert_eq!(rule["pricing_mode"], "GROUP_PRICING_MODE_MAX");
+        // Each dish adds what the set says, not its own price.
+        assert_eq!(rule["options"][0]["price"]["amount_minor"], 0);
+        assert_eq!(rule["options"][1]["preselected"], true);
+        assert_eq!(menu["items"][0]["standalone"], true);
+        assert_eq!(menu["items"][0]["combo"], true);
+        assert_eq!(menu["items"][2]["combo"], false);
+        assert_eq!(menu["items"][1]["standalone"], false);
+        assert_eq!(menu["items"][2]["standalone"], true);
+    }
+
+    #[test]
+    fn a_group_authored_before_options_adds_each_members_own_price() {
+        let menu =
+            serde_json::to_value(guest_menu(&document(), Some("en"), noon())).expect("encode");
+        let rule = &menu["items"][0]["modifier_rules"][0];
+        assert_eq!(
+            (rule["min_select"].clone(), rule["max_select"].clone()),
+            (json!(0), json!(2))
+        );
+        assert_eq!(rule["pricing_mode"], "GROUP_PRICING_MODE_SUM");
+        assert_eq!(rule["options"][0]["price"]["amount_minor"], 20_000);
+    }
+
+    #[test]
+    fn an_item_outside_its_windows_on_the_stores_clock_is_not_available() {
+        // Noon in Ho Chi Minh City is past the salad's 11:00.
+        let menu = guest_menu(&lunch_set(), Some("en"), noon());
+        assert!(!menu.items[2].available);
+        // 09:00 there, 02:00 UTC.
+        let morning =
+            Timestamp::from_milliseconds_since_epoch(1_794_967_200_000).expect("a valid instant");
+        assert!(guest_menu(&lunch_set(), Some("en"), morning).items[2].available);
+        // A store whose zone is unknown is not second-guessed: the edge still checks.
+        let mut unknown = lunch_set();
+        unknown["locale"]["timezone"] = json!("Mars/Olympus_Mons");
+        assert!(guest_menu(&unknown, Some("en"), noon()).items[2].available);
     }
 
     #[test]
