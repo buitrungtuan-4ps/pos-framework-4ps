@@ -1064,6 +1064,7 @@ async fn a_role_create_is_refused_in_order_and_records_what_it_grants() {
             "permissions": ["billing.discount.apply"],
             "permissions_with_approval": [],
             "discount_ceiling_minor": 50_000,
+            "discount_ceilings": [],
         }))
     );
 }
