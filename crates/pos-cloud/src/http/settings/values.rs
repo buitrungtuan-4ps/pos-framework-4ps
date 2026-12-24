@@ -8,10 +8,10 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use pos_cloud_api::console::{audit_action, require_permission};
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{parse_ulid_fields, permission_denied};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
-use pos_proto::settings::SettingScope;
+use pos_proto::settings::{SettingScope, register};
 use pos_proto::wire_enum::Open;
 use serde::Deserialize;
 
@@ -21,8 +21,8 @@ use super::{
     SettingsState, parse_setting_scope, publish_results_response, setting_audit_id,
     settings_store_error_response,
 };
-use crate::auth::admin::AdminStore;
-use crate::auth::console_rbac::ConsolePermission;
+use crate::auth::admin::{AdminContext, AdminRole, AdminStore};
+use crate::auth::console_rbac::{ConsolePermission, role_grants};
 use crate::config_tree::ConfigTreeStore;
 use crate::http::setting_refusal::setting_refusal_response;
 use crate::http::{not_found, settings_confirm};
@@ -92,7 +92,7 @@ pub(super) struct PutSettingRequest {
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such brand, store group or store", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "The store group is archived, so its values reach no store", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
@@ -125,6 +125,9 @@ where
         Ok(context) => context,
         Err(denied) => return denied,
     };
+    if let Some(denied) = own_permission_refusal(&context, &request.setting_key) {
+        return denied;
+    }
     let tenant_id = match parse_ulid_fields([("tenant_id", &request.tenant_id)]) {
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
@@ -292,7 +295,7 @@ pub(super) struct ClearSettingQuery {
                                       setting is written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "No value is written there", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
                                       config tree is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -327,6 +330,9 @@ where
     };
     if let Some(refusal) = super::permissions_switch::own_route_refusal(&query.setting_key) {
         return refusal;
+    }
+    if let Some(denied) = own_permission_refusal(&context, &query.setting_key) {
+        return denied;
     }
     let tenant_id = match parse_ulid_fields([("tenant_id", &query.tenant_id)]) {
         Ok([tenant_id]) => TenantId::new(tenant_id),
@@ -383,4 +389,69 @@ where
     )
     .await;
     publish_results_response(&results)
+}
+
+/// The `403` a settings write answers when the setting needs a console permission of its own
+/// beyond `console.config.publish` and the person's role lacks it, naming the permission
+/// ([ADR-0294](../../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decisions 3 and 4, [ADR-0297](../../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+/// decision 6). A permission the console's catalogue does not hold refuses everyone, so a mistyped
+/// id closes the setting rather than opening it.
+fn own_permission_refusal(context: &AdminContext, setting_key: &str) -> Option<Response> {
+    missing_own_permission(context.admin.role, setting_key).map(permission_denied)
+}
+
+/// The permission of its own a write of `setting_key` needs that `role` lacks, if any.
+fn missing_own_permission(role: AdminRole, setting_key: &str) -> Option<&'static str> {
+    let id = register()
+        .into_iter()
+        .find(|setting| setting.key() == setting_key)?
+        .own_permission()?;
+    let granted = ConsolePermission::ALL
+        .iter()
+        .find(|permission| permission.meta().id == id)
+        .is_some_and(|permission| role_grants(role, *permission));
+    (!granted).then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use pos_proto::settings::OWN_PERMISSIONS;
+
+    use super::missing_own_permission;
+    use crate::auth::admin::AdminRole;
+    use crate::auth::console_rbac::ConsolePermission;
+
+    #[test]
+    fn every_permission_a_setting_names_is_in_the_consoles_catalogue() {
+        for (setting, id) in OWN_PERMISSIONS {
+            assert!(
+                ConsolePermission::ALL
+                    .iter()
+                    .any(|permission| permission.meta().id == *id),
+                "{setting} names {id}, which the console's catalogue does not hold"
+            );
+        }
+    }
+
+    #[test]
+    fn a_role_without_the_settings_own_permission_is_refused_by_name() {
+        assert_eq!(
+            missing_own_permission(AdminRole::Viewer, "receipt.print_bindings"),
+            Some("console.print_bindings.manage")
+        );
+        for role in [AdminRole::Owner, AdminRole::Admin, AdminRole::Ops] {
+            assert_eq!(missing_own_permission(role, "receipt.print_bindings"), None);
+        }
+        // A setting with no permission of its own, and a key the register does not hold, ask for
+        // nothing beyond the route's.
+        assert_eq!(
+            missing_own_permission(AdminRole::Viewer, "receipt.templates"),
+            None
+        );
+        assert_eq!(
+            missing_own_permission(AdminRole::Viewer, "no.such_setting"),
+            None
+        );
+    }
 }
