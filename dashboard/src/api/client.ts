@@ -67,7 +67,7 @@ import type {
   CapabilityCatalogue,
   CatalogItem, ItemCodesBody,
   ChainFinding,
-  ChannelPrice,
+  ChannelPrice, ListPrice,
   ConfigBatchReport,
   ConfigNodes,
   ConfigVersion,
@@ -2233,14 +2233,14 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
-    availability?: SaleWindow[],
+    availability?: SaleWindow[], listPrices?: ListPrice[],
   ) =>
     requestVoid("POST", `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements`, {
       tenant_id: tenantId, menu_id: menuId, menu_item_id: menuItemId, menu_section_id: menuSectionId,
-      prices, available, ...(availability ? { availability } : {}),
+      prices, available, ...(availability ? { availability } : {}), ...(listPrices ? { list_prices: listPrices } : {}),
     }),
   // Reprice, re-section, 86 or re-time an item already on the menu, at the version it was read at.
-  // `availability` left out keeps the stored sale windows; `[]` clears them (ADR-0292 decision 3).
+  // `availability` and `listPrices` left out keep the stored ones; `[]` clears them (ADR-0292, ADR-0302).
   updatePlacement: (
     tenantId: string,
     menuId: string,
@@ -2249,13 +2249,13 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
-    availability?: SaleWindow[],
+    availability?: SaleWindow[], listPrices?: ListPrice[],
   ) =>
     requestVoidIfMatch(
       "PUT",
       `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements/${encodeURIComponent(menuItemId)}`,
       etag,
-      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available, ...(availability ? { availability } : {}) },
+      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available, ...(availability ? { availability } : {}), ...(listPrices ? { list_prices: listPrices } : {}) },
     ),
   deletePlacement: (tenantId: string, menuId: string, menuItemId: string) =>
     requestVoid(

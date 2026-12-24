@@ -22,8 +22,8 @@ use pos_proto::wire_enum::Open;
 use crate::catalog::{
     CatalogItem, CatalogStoreError, ChannelPrice, Course, DisplayCategory, DisplaySubcategory,
     GroupAssignment, GroupOption, ItemCategory, ItemCategoryId, ItemCombo, ItemSubcategory,
-    ItemSubcategoryId, LayoutButton, Menu, MenuId, MenuPlacement, MenuPriceRule, MenuSection,
-    MenuSectionId, ModifierGroup, ModifierGroupId, TaxClass,
+    ItemSubcategoryId, LayoutButton, ListPrice, Menu, MenuId, MenuPlacement, MenuPriceRule,
+    MenuSection, MenuSectionId, ModifierGroup, ModifierGroupId, TaxClass,
 };
 use crate::media::MediaId;
 use crate::registry::EntityStatus;
@@ -535,6 +535,12 @@ fn catalog_placement_record(
                 "a placement's stored availability is not valid JSON: {error}"
             ))
         })?;
+    let list_prices: Vec<ListPrice> =
+        serde_json::from_str(&row.list_prices_json).map_err(|error| {
+            CatalogStoreError::new(format!(
+                "a placement's stored list prices are not valid JSON: {error}"
+            ))
+        })?;
     let menu_section_id = match &row.menu_section_id {
         Some(text) => Some(parse_catalog_menu_section_id(text)?),
         None => None,
@@ -549,6 +555,7 @@ fn catalog_placement_record(
             prices,
             available: row.available,
             availability,
+            list_prices,
         },
         Version::new(row.version.clone()),
     ))
