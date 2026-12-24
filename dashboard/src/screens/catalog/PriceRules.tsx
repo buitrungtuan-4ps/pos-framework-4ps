@@ -1,6 +1,8 @@
 // The Channel prices tab (ADR-0292): a channel's prices follow a base channel's on a menu, plus an
-// amount or a percentage, rounded to a step ("Grab = dine-in + 15 %, rounded to 1,000"), so opening
-// a channel or raising prices is one row rather than a price typed per item.
+// amount or a percentage, rounded to a step ("Delivery = dine-in + 15 %, rounded to 1,000"), so
+// opening a channel or raising prices is one row rather than a price typed per item. A rule may
+// instead price a delivery app's own price list under the channel ("Delivery for APP_A = dine-in
+// + 20 %", ADR-0300), which the app's connection names on the Integrations screen.
 //
 // One card lists the menu's rules; a drawer writes one, showing every item's price on the channel
 // as it will be: derived from the base, or the price typed on the placement for that channel, which
@@ -34,11 +36,17 @@ import {
   previewRows,
   type RuleDraft,
   ruleGap,
+  sameKey,
 } from "../../lib/price-rules";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { exponentFor, formatAmount, parseAmount } from "../../state/money";
 import { storeId, tenantId } from "../../state/session";
 import { errorMessage } from "./shared";
+
+/** What a rule prices: "Delivery", or "Delivery for APP_A" for a price list under it (ADR-0300). */
+export function ruleTarget(channel: string, priceList: string): string {
+  return priceList === "" ? channelLabel(channel) : t("priceRules.onList", { channel: channelLabel(channel), list: priceList });
+}
 
 /** "Dine-in + 15 %, rounded to 1,000 VND", the way the list and the drawer name a rule. */
 export function ruleSentence(rule: RuleDraft, currency: string): string {
@@ -69,6 +77,8 @@ function Preview(props: { rows: readonly PreviewRow[]; nameOf: (id: string) => s
         return t("priceRules.source.typed");
       case "noBase":
         return t("priceRules.source.noBase");
+      case "channel":
+        return t("priceRules.source.channel");
       case "refused":
         return refusalReasonWords(row.reason) ?? "";
       case "pending":
@@ -142,6 +152,15 @@ function RuleFields(props: {
           onChange={(channel) => props.set({ channel })}
           disabled={!props.isNew}
         />
+        <Show when={props.isNew}>
+          <TextField
+            label={t("priceRules.priceList")}
+            hint={t("priceRules.priceListHint")}
+            value={props.draft.priceList}
+            onInput={(typed) => props.set({ priceList: typed.trim().toUpperCase() })}
+            data-step="setRulePriceList"
+          />
+        </Show>
         <SelectField
           label={t("priceRules.base")}
           value={props.draft.base}
@@ -211,9 +230,12 @@ function RuleList(props: {
             <ul class="flex flex-col gap-2">
               <For each={props.rules}>
                 {(rule) => (
-                  <li class="flex flex-wrap items-center justify-between gap-2 rounded-token border border-line p-2" data-rule={rule.sales_channel}>
+                  <li
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-token border border-line p-2"
+                    data-rule={rule.price_list_code ? `${rule.sales_channel}/${rule.price_list_code}` : rule.sales_channel}
+                  >
                     <span>
-                      <span class="font-medium text-ink">{channelLabel(rule.sales_channel)}</span>
+                      <span class="font-medium text-ink">{ruleTarget(rule.sales_channel, rule.price_list_code ?? "")}</span>
                       {" = "}
                       <span class="text-ink">{ruleSentence(draftFromRule(rule), props.currency)}</span>
                     </span>
@@ -254,6 +276,7 @@ function RuleEditor(props: {
           store_id: storeId(),
           menu_id: props.menuId,
           sales_channel: props.open.draft.channel as QuoteDraftsRequest["sales_channel"],
+          ...(props.open.draft.priceList === "" ? {} : { price_list_code: props.open.draft.priceList }),
           menu_item_ids: shown().map((placement) => placement.menu_item_id),
           draft_price_rule: {
             sales_channel: props.open.draft.channel,
@@ -327,13 +350,16 @@ function usePriceRules() {
   createEffect(on(menuId, (menu) => void readMenu(menu)));
 
   const currency = createMemo(() => placements()[0]?.prices[0]?.unit_price.currency_code ?? "VND");
-  const free = () => SALES_CHANNELS.filter((channel) => !(rules() ?? []).some((rule) => rule.sales_channel === channel));
+  const free = () =>
+    SALES_CHANNELS.filter((channel) => !(rules() ?? []).some((rule) => sameKey(rule, { channel, priceList: "" })));
 
   const openAddRule = () => {
     const base = "SALES_CHANNEL_DINE_IN";
-    const channel = free().find((candidate) => candidate !== base) ?? "SALES_CHANNEL_TAKEAWAY";
+    const channel = free().find((candidate) => candidate !== base) ?? "SALES_CHANNEL_DELIVERY";
     setEditing({ draft: newRuleDraft(channel, base), isNew: true });
   };
+  // A new channel rule takes a channel with none; a price list's rule may sit under any channel.
+  const offered = (draft: RuleDraft) => (draft.priceList === "" ? free() : SALES_CHANNELS);
   const openEditRule = (rule: MenuPriceRule) => setEditing({ draft: draftFromRule(rule), isNew: false });
 
   const saveRule = async () => {
@@ -344,6 +370,10 @@ function usePriceRules() {
     const gap = ruleGap(open.draft, rules() ?? []);
     if (gap !== null) {
       toast.error(t(gap));
+      return;
+    }
+    if (open.isNew && (rules() ?? []).some((rule) => sameKey(rule, open.draft))) {
+      toast.error(t("priceRules.gap.exists"));
       return;
     }
     setBusy(true);
@@ -366,7 +396,7 @@ function usePriceRules() {
     }
     setBusy(true);
     try {
-      await deletePriceRule(tenantId(), menuId(), rule.sales_channel);
+      await deletePriceRule(tenantId(), menuId(), rule.sales_channel, rule.price_list_code ?? undefined);
       toast.ok(t("priceRules.removed"));
       setRemoving(null);
       await readMenu(menuId());
@@ -379,14 +409,14 @@ function usePriceRules() {
 
   return {
     catalogue, menus, nameOf, menuId, setMenuId, rules, placements, busy, editing, setEditing,
-    removing, setRemoving, lastSaved, currency, free, openAddRule, openEditRule, saveRule, removeRule,
+    removing, setRemoving, lastSaved, currency, offered, openAddRule, openEditRule, saveRule, removeRule,
   };
 }
 
 export function PriceRules() {
   const {
     catalogue, menus, nameOf, menuId, setMenuId, rules, placements, busy, editing, setEditing,
-    removing, setRemoving, lastSaved, currency, free, openAddRule, openEditRule, saveRule, removeRule,
+    removing, setRemoving, lastSaved, currency, offered, openAddRule, openEditRule, saveRule, removeRule,
   } = usePriceRules();
   return (
     <div class="flex flex-col gap-6">
@@ -394,7 +424,7 @@ export function PriceRules() {
       <Card
         title={t("priceRules.title")}
         actions={
-          <Button disabled={busy() || menuId() === "" || free().length < 2} data-step="openAddRule" onClick={openAddRule}>
+          <Button disabled={busy() || menuId() === ""} data-step="openAddRule" onClick={openAddRule}>
             {t("priceRules.add")}
           </Button>
         }
@@ -427,7 +457,11 @@ export function PriceRules() {
 
       <Drawer
         open={editing() !== null}
-        title={editing()?.isNew === false ? channelLabel(editing()?.draft.channel ?? "") : t("priceRules.add")}
+        title={
+          editing()?.isNew === false
+            ? ruleTarget(editing()?.draft.channel ?? "", editing()?.draft.priceList ?? "")
+            : t("priceRules.add")
+        }
         closeLabel={t("action.close")}
         onClose={() => setEditing(null)}
         footer={
@@ -445,7 +479,7 @@ export function PriceRules() {
           {(open) => (
             <RuleEditor
               open={open()}
-              channels={open().isNew ? free() : [open().draft.channel]}
+              channels={open().isNew ? offered(open().draft) : [open().draft.channel]}
               menuId={menuId()}
               placements={placements()}
               currency={currency()}
@@ -458,7 +492,9 @@ export function PriceRules() {
 
       <ConfirmDialog
         open={removing() !== null}
-        title={t("priceRules.removeTitle", { channel: channelLabel(removing()?.sales_channel ?? "") })}
+        title={t("priceRules.removeTitle", {
+          channel: ruleTarget(removing()?.sales_channel ?? "", removing()?.price_list_code ?? ""),
+        })}
         message={t("priceRules.removeMessage")}
         confirmLabel={t("priceRules.remove")}
         cancelLabel={t("action.cancel")}
