@@ -28,7 +28,7 @@ use crate::http::config_nodes::tax_nodes;
 use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
-use crate::http::people::{permissions_nodes, store_country};
+use crate::http::people::{permissions_nodes, store_locale};
 use crate::http::reason_codes::reason_code_nodes;
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
@@ -322,8 +322,8 @@ where
         store_id: StoreId,
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>> {
         Box::pin(async move {
-            let country = store_country(self.config_trees, self.tenant_id, store_id).await?;
-            permissions_nodes(self.people, self.tenant_id, store_id, country)
+            let locale = store_locale(self.config_trees, self.tenant_id, store_id).await?;
+            permissions_nodes(self.people, self.tenant_id, store_id, locale)
                 .await
                 .map(|(nodes, _staff)| nodes)
         })

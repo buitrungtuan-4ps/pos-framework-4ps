@@ -4,14 +4,16 @@
 //! A role's discount ceiling per currency
 //! ([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
 //!
-//! A role is the tenant's and a store is in one currency, so a role names a ceiling per currency.
-//! The older single figure, [`RoleTemplate::discount_ceiling_minor`](crate::people::RoleTemplate),
-//! is the ceiling in any currency the list does not name. Pure: nothing here reads a store, a clock
-//! or a database.
+//! A role is the tenant's and a store is in one currency, so a role names a ceiling per currency and
+//! the people compiler picks the store's ([`RoleTemplate::discount_ceiling_in`]). The older single
+//! figure, [`RoleTemplate::discount_ceiling_minor`], is the ceiling in any currency the list does not
+//! name. Pure: nothing here reads a store, a clock or a database.
 
 use std::collections::BTreeSet;
 
 use pos_proto::money::{CurrencyCode, Money};
+
+use crate::people::RoleTemplate;
 
 /// The most currencies one role names a ceiling in. A list, not an unbounded map: a tenant in every
 /// country this build carries fits well inside it.
@@ -93,17 +95,52 @@ pub fn read_discount_ceilings(
     Ok(ceilings)
 }
 
+impl RoleTemplate {
+    /// The role's ceiling at a store billing in `currency` (ADR-0303 decision 3): the entry for that
+    /// currency, else [`Self::discount_ceiling_minor`], which is also what a store whose currency is
+    /// not known gets. `None` is no ceiling, which the edge reads as zero.
+    #[must_use]
+    pub fn discount_ceiling_in(&self, currency: Option<CurrencyCode>) -> Option<i64> {
+        currency
+            .and_then(|code| {
+                self.discount_ceilings
+                    .iter()
+                    .find(|ceiling| ceiling.currency_code == code)
+            })
+            .map_or(self.discount_ceiling_minor, |ceiling| {
+                Some(ceiling.amount_minor)
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         CeilingsRefusal, DiscountCeilingEntry, MAX_DISCOUNT_CEILINGS, read_discount_ceilings,
     };
+    use crate::people::{RoleTemplate, RoleTemplateId};
+    use crate::registry::EntityStatus;
+    use pos_proto::ids::TenantId;
     use pos_proto::money::{CurrencyCode, Money};
+    use pos_proto::ulid::Ulid;
 
     fn entry(code: &str, amount_minor: i64) -> DiscountCeilingEntry {
         DiscountCeilingEntry {
             currency_code: code.to_owned(),
             amount_minor,
+        }
+    }
+
+    fn role(fallback: Option<i64>, ceilings: Vec<Money>) -> RoleTemplate {
+        RoleTemplate {
+            role_template_id: RoleTemplateId::new(Ulid::from_u128(1)),
+            tenant_id: TenantId::new(Ulid::from_u128(2)),
+            name: "Cashier".to_owned(),
+            permissions: Vec::new(),
+            permissions_with_approval: Vec::new(),
+            discount_ceiling_minor: fallback,
+            discount_ceilings: ceilings,
+            status: EntityStatus::Active,
         }
     }
 
@@ -148,5 +185,37 @@ mod tests {
             .collect();
         assert_eq!(refused(&many), Some(CeilingsRefusal::TooMany));
         assert_eq!(CeilingsRefusal::Repeated.reason(), "DUPLICATE");
+    }
+
+    #[test]
+    fn a_store_takes_its_currencys_entry_else_the_old_figure_else_none() {
+        let both = role(
+            Some(100_000),
+            vec![
+                Money::new(CurrencyCode::INR, 50_000),
+                Money::new(CurrencyCode::VND, 0),
+            ],
+        );
+        assert_eq!(
+            both.discount_ceiling_in(Some(CurrencyCode::INR)),
+            Some(50_000)
+        );
+        assert_eq!(
+            both.discount_ceiling_in(Some(CurrencyCode::VND)),
+            Some(0),
+            "0 is a figure"
+        );
+        assert_eq!(
+            both.discount_ceiling_in(Some(CurrencyCode::JPY)),
+            Some(100_000)
+        );
+        assert_eq!(
+            both.discount_ceiling_in(None),
+            Some(100_000),
+            "currency not known"
+        );
+        let list_only = role(None, vec![Money::new(CurrencyCode::INR, 50_000)]);
+        assert_eq!(list_only.discount_ceiling_in(Some(CurrencyCode::JPY)), None);
+        assert_eq!(role(None, Vec::new()).discount_ceiling_in(None), None);
     }
 }
