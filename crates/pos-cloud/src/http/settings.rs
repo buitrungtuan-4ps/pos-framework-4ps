@@ -44,6 +44,7 @@ mod package_pin;
 mod package_status;
 mod permissions_switch;
 mod presets;
+mod print_bindings;
 mod publish;
 mod receipt;
 mod rollback_hold;
