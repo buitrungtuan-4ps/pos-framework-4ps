@@ -118,6 +118,7 @@ export type ItemCodesBody = Schemas["ItemCodes"];
 export type Menu = Schemas["Versioned_Menu"];
 export type MenuSection = Schemas["Versioned_MenuSection"];
 export type ChannelPrice = Schemas["ChannelPrice"];
+export type ListPrice = Schemas["ListPrice"];
 export type MenuPlacement = Schemas["Versioned_MenuPlacement"];
 export type AdminIdentity = Schemas["AdminUser"];
 

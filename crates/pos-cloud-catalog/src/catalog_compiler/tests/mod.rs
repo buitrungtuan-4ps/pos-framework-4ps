@@ -18,6 +18,7 @@ use crate::catalog::{
 use crate::registry::EntityStatus;
 
 mod combos;
+mod list_prices;
 mod options;
 mod price_lists;
 mod price_rules;
@@ -82,6 +83,7 @@ fn placement(menu: u128, item: u128, prices: Vec<ChannelPrice>, available: bool)
         prices,
         available,
         availability: Vec::new(),
+        list_prices: Vec::new(),
     }
 }
 
