@@ -6,7 +6,7 @@
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
-use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -234,6 +234,9 @@ pub struct CounterOrderView {
 pub struct LiveOrderLine {
     /// The line, so the device can fire, void or bump it.
     pub order_line_id: OrderLineId,
+    /// The item it sells, so a device knows the line's item after a reload as it does from the
+    /// add's event: whether it is a combo, and that combo's rules (ADR-0295).
+    pub menu_item_id: MenuItemId,
     /// The item's name as the store's published menu spells it, falling back to the id for an item
     /// the store has since removed — the same rule [`CounterOrderLine`] follows, and for the same
     /// reason: an order that can no longer be read is worse than one naming an id.
@@ -281,6 +284,12 @@ pub struct LiveOrderLine {
     /// The note's text while the edge still holds it (ADR-0157). `None` with `note_present` set is
     /// a note lost to a restart, which a screen says rather than hides.
     pub note: Option<NoteText>,
+    /// For a combo, each dish still on the line with its share now
+    /// ([ADR-0295](../../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)):
+    /// in the order a component void counts `component_index` in, a voided dish gone from the list
+    /// as it is from the choices, each `allocated_amount` the line's current total split as the
+    /// edge splits it. Empty for every other line.
+    pub component_shares: Vec<ComboComponentShare>,
 }
 
 /// An order still owing money, with its lines — what a device reads to rebuild its screens.
