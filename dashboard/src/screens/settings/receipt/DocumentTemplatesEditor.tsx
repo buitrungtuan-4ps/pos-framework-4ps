@@ -3,20 +3,24 @@
 // header and footer lines picked from the tenant's translations, as a receipt template's are. This
 // release prints named templates on kitchen tickets only. Writing needs
 // `console.print_templates.manage`; without it the cards are shown read-only with what is missing.
+// Removing or renaming a template a print binding still names is warned of before it is saved.
 // Nothing here is personal data.
 
-import { createMemo, createResource, Index, Show } from "solid-js";
+import { createMemo, createResource, Index, Show, untrack } from "solid-js";
 
+import { api } from "../../../api/client";
 import type { Json } from "../../../api/types";
 import { Button, TextField } from "../../../components/ui";
 import { t, tFromServer } from "../../../i18n";
 import { actingAdmin } from "../../../state/session";
 import {
+  boundTemplateIds,
   type NamedFault,
   type NamedTemplate,
   namedFault,
   newTemplate,
   readNamed,
+  stillNamed,
   TEMPLATE_ID_MAX,
   toValue,
 } from "../../../lib/document-templates";
@@ -37,6 +41,8 @@ export function mayAuthorTemplates(): boolean {
 
 function faultText(fault: NamedFault): string {
   switch (fault.kind) {
+    case "too_large":
+      return t("settings.namedTemplates.fault.tooLarge", { max: fault.max });
     case "too_many":
       return t("settings.namedTemplates.fault.tooMany", { max: fault.max });
     case "bad_id":
@@ -59,6 +65,12 @@ export function DocumentTemplatesEditor(props: {
   const [english] = createResource(() => props.tenantId, englishKeys);
   const suggestions = createMemo(() => [...(english.error ? [] : (english() ?? []))].sort().map((value) => ({ value })));
   const templates = () => readNamed(props.value);
+  // What the editor opened with, so removing or renaming an id a binding names can be warned of.
+  const opened = untrack(templates);
+  const [written] = createResource(() => props.tenantId, (tenant) => api.listSettingValues(tenant));
+  const orphaned = createMemo(() =>
+    stillNamed(opened, templates(), boundTemplateIds(written.error ? [] : (written() ?? []))),
+  );
   const disabled = () => props.disabled || !mayAuthorTemplates();
   const write = (next: readonly NamedTemplate[]) => {
     if (!disabled()) props.onChange(toValue(next));
@@ -82,7 +94,7 @@ export function DocumentTemplatesEditor(props: {
       <Index each={templates()}>
         {(named, index) => (
           <div class="flex flex-col gap-3 rounded-token border border-line p-3">
-            <TextField label={t("settings.namedTemplates.id")} value={named().template_id}
+            <TextField label={t("settings.namedTemplates.id")} value={named().template_id} disabled={disabled()}
               hint={t("settings.namedTemplates.idHint", { document: kindLabel(named().document_kind) })}
               onInput={(template_id) => set(index, { ...named(), template_id })} />
             <KeyLines part="header_keys" template={named() as ReceiptTemplate} suggestions={suggestions()}
@@ -100,6 +112,11 @@ export function DocumentTemplatesEditor(props: {
       </Index>
       <Show when={english.error}>
         <p class="text-sm text-ink-muted">{t("settings.receipt.gridUnread")}</p>
+      </Show>
+      <Show when={orphaned().length > 0}>
+        <p class="text-sm text-danger" role="status">
+          {t("settings.namedTemplates.stillNamed", { ids: orphaned().join(", ") })}
+        </p>
       </Show>
       <Show when={namedFault(templates())}>
         {(found) => <p class="text-sm text-danger" role="alert">{faultText(found())}</p>}

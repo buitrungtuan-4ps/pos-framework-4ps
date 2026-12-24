@@ -164,7 +164,7 @@ function RuleFields(props: {
         <SelectField
           label={t("priceRules.base")}
           value={props.draft.base}
-          options={options(SALES_CHANNELS.filter((channel) => channel !== props.draft.channel))}
+          options={options(SALES_CHANNELS.filter((channel) => props.draft.priceList !== "" || channel !== props.draft.channel))}
           onChange={(base) => props.set({ base })}
         />
       </div>

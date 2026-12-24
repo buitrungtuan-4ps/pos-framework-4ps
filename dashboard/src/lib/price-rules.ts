@@ -108,7 +108,8 @@ export function ruleGap(draft: RuleDraft, others: readonly MenuPriceRule[]): Rul
   if (draft.priceList !== "" && !PRICE_LIST_CODE.test(draft.priceList)) {
     return "priceRules.gap.priceList";
   }
-  if (draft.channel === draft.base) {
+  // A price list's rule may start from its own channel's typed price (ADR-0302 decision 3).
+  if (draft.priceList === "" && draft.channel === draft.base) {
     return "priceRules.gap.sameChannel";
   }
   // Only a channel's own rule derives a channel; a price list's rule derives none (ADR-0300).

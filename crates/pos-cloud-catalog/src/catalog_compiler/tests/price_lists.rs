@@ -149,3 +149,41 @@ fn a_menu_with_no_list_compiles_as_before_and_too_many_lists_are_refused() {
         Err(CompileError::TooManyPriceLists(MAX_PRICE_LISTS + 1))
     );
 }
+
+#[test]
+fn a_list_may_start_from_its_own_channels_typed_price() {
+    // ADR-0302 decision 3: "APP_A = Delivery + 2 %", from the typed delivery price.
+    let items = [item(500, "Margherita"), item(501, "Marinara")];
+    let menus = [menu(10, None)];
+    let placements = vec![
+        placement(
+            10,
+            500,
+            vec![
+                price(SalesChannel::DineIn, 150_000),
+                price(SalesChannel::Delivery, 175_000),
+            ],
+            true,
+        ),
+        placement(10, 501, vec![price(SalesChannel::DineIn, 130_000)], true),
+    ];
+    let own = MenuPriceRule {
+        base_sales_channel: pos_proto::wire_enum::Open::from_known(SalesChannel::Delivery),
+        ..list_rule(10, "APP_A", 200)
+    };
+    let book =
+        compile_menu_with_rules(&items, &menus, &placements, (&[], &[]), &[own], menu_id(10))
+            .expect("compile");
+    let list = book
+        .price_list(SalesChannel::Delivery, &code("APP_A"))
+        .expect("the list");
+    // 175,000 + 2 % = 178,500 → 179,000.
+    assert_eq!(
+        list.get(item_id(500)).map(|entry| entry.unit_price),
+        Some(vnd(179_000))
+    );
+    assert!(
+        list.get(item_id(501)).is_none(),
+        "no delivery price: not sold for delivery, not on its list"
+    );
+}

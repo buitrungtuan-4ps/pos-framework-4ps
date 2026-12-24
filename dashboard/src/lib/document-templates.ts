@@ -19,6 +19,12 @@ export const DOCUMENT_TEMPLATES_KEY = "receipt.document_templates";
 export const TEMPLATES_MAX = 64;
 export const TEMPLATE_ID_MAX = 64;
 
+/** The largest value the cloud writes, in bytes of its JSON (`DOCUMENT_TEMPLATES_BYTES_MAX`). */
+export const DOCUMENT_TEMPLATES_BYTES_MAX = 16 * 1024;
+
+/** The key of the bindings setting, whose written values may name a template. */
+export const PRINT_BINDINGS_KEY = "receipt.print_bindings";
+
 /** The document kinds this release prints a named template on (`TEMPLATED_KINDS`). */
 export const TEMPLATED_KINDS: readonly string[] = ["PRINT_DOCUMENT_KIND_KITCHEN_TICKET"];
 
@@ -50,6 +56,7 @@ export function newTemplate(taken: readonly NamedTemplate[]): NamedTemplate {
 
 /** What is wrong with a list of templates, before any write. */
 export type NamedFault =
+  | { kind: "too_large"; max: number }
   | { kind: "too_many"; max: number }
   | { kind: "bad_id"; id: string }
   | { kind: "twice"; id: string }
@@ -59,6 +66,10 @@ export type NamedFault =
 const ID = /^[a-z0-9_]+$/;
 
 export function namedFault(templates: readonly NamedTemplate[]): NamedFault | null {
+  // The register measures the value's compact JSON in UTF-8 bytes before anything else.
+  if (new TextEncoder().encode(JSON.stringify(templates)).length > DOCUMENT_TEMPLATES_BYTES_MAX) {
+    return { kind: "too_large", max: DOCUMENT_TEMPLATES_BYTES_MAX };
+  }
   if (templates.length > TEMPLATES_MAX) return { kind: "too_many", max: TEMPLATES_MAX };
   for (const [index, named] of templates.entries()) {
     const id = named.template_id;
@@ -88,4 +99,31 @@ export function templateIdsFor(
     .filter((named) => named.document_kind === kind)
     .map((named) => named.template_id);
   return [...new Set(ids)].sort();
+}
+
+/** The template ids the print bindings written at any scope name, each once. */
+export function boundTemplateIds(
+  written: readonly { readonly setting_key: string; readonly value: unknown }[],
+): ReadonlySet<string> {
+  const ids = written
+    .filter((setting) => setting.setting_key === PRINT_BINDINGS_KEY && Array.isArray(setting.value))
+    .flatMap((setting) => setting.value as readonly { readonly template_id?: unknown }[])
+    .map((binding) => binding.template_id)
+    .filter((id): id is string => typeof id === "string");
+  return new Set(ids);
+}
+
+/**
+ * The ids a binding still names that were among `opened`, the templates the editor opened with, and
+ * are not among `current`: removed or renamed, sorted. Such a binding prints the document's own
+ * lines once the change is saved, so the editor warns before it is.
+ */
+export function stillNamed(
+  opened: readonly NamedTemplate[],
+  current: readonly NamedTemplate[],
+  bound: ReadonlySet<string>,
+): readonly string[] {
+  const kept = new Set(current.map((named) => named.template_id));
+  const gone = opened.map((named) => named.template_id).filter((id) => bound.has(id) && !kept.has(id));
+  return [...new Set(gone)].sort();
 }

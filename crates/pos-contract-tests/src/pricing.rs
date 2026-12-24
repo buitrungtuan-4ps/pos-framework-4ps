@@ -120,6 +120,11 @@ pub struct PlacementRow {
     /// Whether it is on sale; on sale when absent.
     #[serde(default = "on_sale")]
     pub available: bool,
+    /// Prices typed for price lists
+    /// ([ADR-0302](../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+    /// decision 1), by `SALES_CHANNEL_*` token and then code, in minor units; none when absent.
+    #[serde(default)]
+    pub list_prices: BTreeMap<String, BTreeMap<String, i64>>,
 }
 
 const fn on_sale() -> bool {

@@ -17,7 +17,10 @@ use super::requests::{CreatePlacementRequest, SetPlacementRequest};
 use super::{CatalogState, catalog_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
-use crate::catalog::{CatalogStore, MenuId, MenuPlacement, MenuSectionId, availability_violations};
+use crate::catalog::{
+    CatalogStore, MenuId, MenuPlacement, MenuSectionId, availability_violations,
+    list_price_violations,
+};
 use crate::routes::{
     RegistryTenantQuery, already_exists, if_match, not_found, parse_optional_ulid,
     version_mismatch, versioned_created, versioned_ok,
@@ -87,8 +90,16 @@ where
     }
 }
 
+/// Which of a placement's later fields a request named: its availability windows and its list
+/// prices. An update that leaves one out keeps the stored one, so an older console clears neither.
+#[derive(Clone, Copy)]
+struct Named {
+    availability: bool,
+    list_prices: bool,
+}
+
 /// Assembles a [`MenuPlacement`] from a request plus the menu and item that identify it, and says
-/// whether the request named its availability windows (an update that does not keeps them).
+/// which later fields the request named.
 ///
 /// Shared by the create and update routes, for the same reason as `build_layout_button`.
 #[expect(
@@ -99,7 +110,7 @@ fn build_placement(
     request: SetPlacementRequest,
     menu_id: &str,
     menu_item_id: &str,
-) -> Result<(MenuPlacement, bool), Response> {
+) -> Result<(MenuPlacement, Named), Response> {
     let (tenant_id, menu_id, menu_item_id) = match parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("menu_id", menu_id),
@@ -117,9 +128,14 @@ fn build_placement(
     else {
         return Err(ulid_refusal(&["menu_section_id"]));
     };
-    let named = request.availability.is_some();
+    let named = Named {
+        availability: request.availability.is_some(),
+        list_prices: request.list_prices.is_some(),
+    };
     let availability = request.availability.unwrap_or_default();
-    let violations = availability_violations(&availability);
+    let list_prices = request.list_prices.unwrap_or_default();
+    let mut violations = availability_violations(&availability);
+    violations.extend(list_price_violations(&list_prices));
     if !violations.is_empty() {
         return Err(unprocessable_violations(&violations));
     }
@@ -132,6 +148,7 @@ fn build_placement(
             prices: request.prices,
             available: request.available,
             availability,
+            list_prices,
         },
         named,
     ))
@@ -147,7 +164,7 @@ fn build_placement(
     ),
     request_body(
         content = CreatePlacementRequest, description = "`menu_id`, `menu_item_id` and `tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` \
-                       token and a `unit_price` in the currency's minor units, and `available`. An item is on a menu \
+                       token and a `unit_price` in the currency's minor units, `available`, and optionally `list_prices` (ADR-0302). An item is on a menu \
                        at most once",
         content_type = "application/json",
     ),
@@ -159,6 +176,7 @@ fn build_placement(
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 409, description = "The item is already on this menu: change it with PUT instead", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "An availability window or a list price is refused: a list price is on a known channel, with a well-formed code and a price of zero or more, one per channel and list, at most 16", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "menus",
@@ -230,7 +248,7 @@ where
     ),
     request_body(
         content = SetPlacementRequest, description = "`tenant_id`, then `menu_section_id` (optional), `prices`, one per sales channel, each a `sales_channel` \
-                       token and a `unit_price` in the currency's minor units, and `available`, as they should now stand",
+                       token and a `unit_price` in the currency's minor units, and `available`, as they should now stand; `availability` and `list_prices` (ADR-0302), when absent, keep what the placement has",
         content_type = "application/json",
     ),
     responses(
@@ -243,6 +261,7 @@ where
         (status = 404, description = "The item is not on this menu", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The placement changed since you read it: re-read it and try \
                                       again", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "An availability window or a list price is refused, as on the create", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "menus",
@@ -271,9 +290,15 @@ where
         Err(denied) => return denied,
     };
     let record = match build_placement(request, &menu_id, &menu_item_id) {
-        Ok((record, true)) => record,
-        // An older console sends no windows: the placement keeps the ones it has.
-        Ok((mut record, false)) => {
+        Ok((
+            record,
+            Named {
+                availability: true,
+                list_prices: true,
+            },
+        )) => record,
+        // An older console sends no windows or list prices: the placement keeps the ones it has.
+        Ok((mut record, named)) => {
             match state
                 .catalog
                 .list_placements(record.tenant_id, record.menu_id)
@@ -284,7 +309,12 @@ where
                         .into_iter()
                         .find(|row| row.record.menu_item_id == record.menu_item_id)
                     {
-                        record.availability = stored.record.availability;
+                        if !named.availability {
+                            record.availability = stored.record.availability;
+                        }
+                        if !named.list_prices {
+                            record.list_prices = stored.record.list_prices;
+                        }
                     }
                 }
                 Err(error) => return catalog_error_response(&error),

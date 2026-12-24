@@ -21,6 +21,7 @@ use pos_proto::vendors::PublishedVendors;
 use serde::Deserialize;
 
 use super::connections::connection_error_response;
+use super::unknown_lists::{UnknownPriceList, unknown_price_lists};
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
@@ -111,6 +112,11 @@ struct IntegrationsPublished {
     integrations: usize,
     /// How many delivery vendors the store's `vendors` node now names (ADR-0215 decision 5).
     vendors: usize,
+    /// Each delivery connection naming a price list the store's published menu does not carry
+    /// (ADR-0302 decision 5): its orders are priced at the channel's prices. Left out while none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(nullable = false)]
+    unknown_price_lists: Vec<UnknownPriceList>,
 }
 
 #[utoipa::path(
@@ -126,7 +132,10 @@ struct IntegrationsPublished {
     ),
     responses(
         (status = 200, body = IntegrationsPublished, description = "Published. The body names the config version and how many \
-                                      connections the store now has"),
+                                      connections the store now has, and each delivery connection \
+                                      naming a price list the store's menu does not carry \
+                                      (`unknown_price_lists`, ADR-0302), whose orders are priced at \
+                                      the channel's prices"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
@@ -198,9 +207,41 @@ where
             config_version_id: id.to_string(),
             integrations: summary.connections.len(),
             vendors: vendors.vendors().len(),
+            unknown_price_lists: unknown_lists(&state, tenant_id, store_id, &vendors).await,
         }),
     )
         .into_response()
+}
+
+/// The price lists the store's vendors name that its published menu does not carry (ADR-0302
+/// decision 5), read from the store's configuration as it now stands. A warning: when the
+/// configuration cannot be read, none is named rather than the publish failing.
+async fn unknown_lists<S, Rg, Cfg, A, C>(
+    state: &ConfigIntegrationsState<S, Rg, Cfg, A, C>,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    vendors: &PublishedVendors,
+) -> Vec<UnknownPriceList>
+where
+    Cfg: ConfigTreeStore,
+{
+    if vendors
+        .vendors()
+        .iter()
+        .all(|vendor| vendor.price_list_code.is_none())
+    {
+        return Vec::new();
+    }
+    match state.config_trees.load(tenant_id, store_id).await {
+        Ok(tree) => unknown_price_lists(
+            vendors,
+            &tree.map_or(serde_json::Value::Null, |tree| tree.record.effective()),
+        ),
+        Err(error) => {
+            tracing::warn!(%error, "the store's menu could not be read to check its price lists");
+            Vec::new()
+        }
+    }
 }
 
 impl IntegrationsPublishSummary {
@@ -338,6 +379,7 @@ mod answer_tests {
             config_version_id: "01J0000000000000000000000V".to_owned(),
             integrations: 2,
             vendors: 1,
+            unknown_price_lists: Vec::new(),
         };
         assert_eq!(
             serde_json::to_value(answer).expect("json"),

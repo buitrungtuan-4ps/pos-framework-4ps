@@ -98,6 +98,7 @@ export function KeyLines(props: {
                 label={t("settings.receipt.line", { number: index + 1 })}
                 value={key()}
                 suggestions={props.suggestions}
+                disabled={props.disabled}
                 onInput={(typed) => set(keys().map((old, at) => (at === index ? typed : old)))}
               />
             </div>
