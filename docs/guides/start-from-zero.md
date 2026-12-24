@@ -87,10 +87,22 @@ deployment.
 
 ### Running the cloud locally instead
 
-You usually do **not** run the cloud on your laptop — it is meant to be deployed. If you need to for
-development, it wants PostgreSQL/NATS/Garage (start them with
-`docker compose -f deploy/compose.yml up -d postgres nats garage`) and a config file named by
-`POS_CLOUD_CONFIG`; then `just run-cloud`. The deploy runbook covers the config.
+You usually do **not** run the cloud on your laptop — it is meant to be deployed. For development it
+needs one PostgreSQL and nothing else; NATS and object storage are optional, and the cloud's start-up
+log names each feature that is off without them:
+
+```bash
+docker run -d --name pos-dev-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=pos \
+  -e POSTGRES_PASSWORD=pos -e POSTGRES_DB=poscloud postgres:16.4-bookworm
+just run-cloud
+```
+
+With `POS_CLOUD_CONFIG` unset, `just run-cloud` writes a development config once, with fresh secrets,
+to `target/dev-cloud/cloud.toml`, and prints the setup token for `http://127.0.0.1:8080/setup`. Set
+`POS_DEV_DATABASE_URL` (libpq keyword form) before the first run to use another database, or
+`POS_CLOUD_CONFIG` to use a config of your own. The console is a placeholder page until the dashboard
+is built (`cd dashboard && pnpm install && pnpm build`). If the log says `the cloud database is
+unavailable`, PostgreSQL is not running yet, or the database in `database_url` does not exist.
 
 ---
 
