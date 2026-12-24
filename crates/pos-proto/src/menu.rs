@@ -747,6 +747,12 @@ pub struct MenuBook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, nullable = false))]
     menu_id: Option<Ulid>,
+    /// Each price list's catalog
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 3), at most [`MAX_PRICE_LISTS`]. Omitted while empty, so a book with none
+    /// round-trips byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    price_lists: Vec<PriceListCatalog>,
 }
 
 impl MenuBook {
@@ -758,6 +764,7 @@ impl MenuBook {
             channels: Vec::new(),
             fallback: MenuCatalog::new(),
             menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -768,6 +775,7 @@ impl MenuBook {
             channels,
             fallback: MenuCatalog::new(),
             menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -828,6 +836,59 @@ impl MenuBook {
             .map_or(&self.fallback, |row| &row.catalog)
     }
 
+    /// Adds a price list's catalog under `sales_channel` (ADR-0300 decision 3).
+    #[must_use]
+    pub fn with_price_list(
+        mut self,
+        sales_channel: SalesChannel,
+        price_list_code: PriceListCode,
+        catalog: MenuCatalog,
+    ) -> Self {
+        self.price_lists.push(PriceListCatalog {
+            sales_channel: Open::from_known(sales_channel),
+            price_list_code,
+            catalog,
+        });
+        self
+    }
+
+    /// Every price list's catalog.
+    #[must_use]
+    pub fn price_lists(&self) -> &[PriceListCatalog] {
+        &self.price_lists
+    }
+
+    /// The price list catalog for `price_list_code` under `sales_channel`, if the book carries one.
+    #[must_use]
+    pub fn price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: &PriceListCode,
+    ) -> Option<&MenuCatalog> {
+        self.price_lists
+            .iter()
+            .find(|row| {
+                !row.sales_channel.is_unrecognised()
+                    && row.sales_channel.known() == sales_channel
+                    && row.price_list_code == *price_list_code
+            })
+            .map(|row| &row.catalog)
+    }
+
+    /// The catalog an order on `sales_channel` from a vendor that names `price_list_code` is
+    /// priced from (ADR-0300 decision 4): the list's catalog when the book carries it, otherwise
+    /// the channel's, as [`catalog_for`](Self::catalog_for) answers.
+    #[must_use]
+    pub fn catalog_for_price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: Option<&PriceListCode>,
+    ) -> &MenuCatalog {
+        price_list_code
+            .and_then(|code| self.price_list(sales_channel, code))
+            .unwrap_or_else(|| self.catalog_for(sales_channel))
+    }
+
     /// Whether the book prices nothing at all — no channel row and an empty fallback.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -839,6 +900,8 @@ mod choice;
 pub use choice::ModifierChoice;
 mod combo;
 pub use combo::{ComboComponentShare, LineTaxPart};
+mod price_list;
+pub use price_list::{MAX_PRICE_LIST_CODE_LEN, MAX_PRICE_LISTS, PriceListCatalog, PriceListCode};
 
 #[cfg(test)]
 mod tests;

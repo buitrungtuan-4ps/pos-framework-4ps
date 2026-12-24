@@ -128,6 +128,7 @@ pub fn vendors_for_store(
             price_difference_bps,
             payment: payment_of(connection),
             commission_bps: basis_points(connection, COMMISSION_BPS),
+            price_list_code: None,
         });
     }
     vendors.sort_by_key(|vendor| vendor.vendor_id);

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::VendorId;
 use crate::kitchen_release::KitchenRelease;
+use crate::menu::PriceListCode;
 use crate::text::DisplayName;
 use crate::wire_enum;
 use crate::wire_enum::Open;
@@ -161,6 +162,13 @@ pub struct PublishedVendor {
     /// `0` (the default) when the connection sets none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub commission_bps: u32,
+    /// The price list the vendor's orders are priced from
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 4). Absent, from a cloud before the setting or a connection that sets none, the
+    /// channel's own prices, as before; left off the wire while absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub price_list_code: Option<PriceListCode>,
 }
 
 /// The `vendors` config node: the vendors a store takes orders from.
@@ -205,6 +213,15 @@ impl PublishedVendors {
             })
     }
 
+    /// The price list an order from `vendor_id` is priced from (ADR-0300 decision 4): its entry's,
+    /// and none for a vendor the node does not list or one that names none.
+    #[must_use]
+    pub fn price_list(&self, vendor_id: Option<VendorId>) -> Option<&PriceListCode> {
+        vendor_id
+            .and_then(|vendor_id| self.get(vendor_id))
+            .and_then(|vendor| vendor.price_list_code.as_ref())
+    }
+
     /// Whether an order from `vendor_id` waits for a member of staff. An order from a vendor the
     /// node does not list waits for no one, as every delivery order did before the node.
     #[must_use]
@@ -223,6 +240,10 @@ impl PublishedVendors {
                 (MIN_PREP_MINUTES..=MAX_PREP_MINUTES).contains(&vendor.prep_minutes)
                     && vendor.price_difference_bps <= MAX_PRICE_DIFFERENCE_BPS
                     && vendor.commission_bps <= MAX_PRICE_DIFFERENCE_BPS
+                    && vendor
+                        .price_list_code
+                        .as_ref()
+                        .is_none_or(PriceListCode::is_valid)
                     && !self
                         .vendors
                         .iter()
@@ -236,6 +257,7 @@ impl PublishedVendors {
 mod tests {
     use super::{PublishedVendor, PublishedVendors, VendorPayment, VendorPriceSource};
     use crate::ids::VendorId;
+    use crate::menu::PriceListCode;
     use crate::text::DisplayName;
     use crate::ulid::Ulid;
     use crate::wire_enum::Open;
@@ -251,6 +273,7 @@ mod tests {
             price_difference_bps: 0,
             payment: Open::default(),
             commission_bps: 0,
+            price_list_code: None,
         }
     }
 
@@ -285,6 +308,25 @@ mod tests {
         let mut tolerant = vendor(1, true, 20);
         tolerant.price_difference_bps = 10_001;
         assert!(!PublishedVendors::new(vec![tolerant]).is_valid());
+    }
+
+    /// ADR-0300 decision 4: a vendor's orders are priced from the list its entry names, and an
+    /// unlisted vendor's or one naming none from the channel.
+    #[test]
+    fn a_vendor_names_the_price_list_its_orders_are_priced_from() {
+        let mut listed = vendor(1, false, 20);
+        listed.price_list_code = PriceListCode::parse("APP_A");
+        let node = PublishedVendors::new(vec![listed.clone(), vendor(2, false, 20)]);
+        let code = |n| node.price_list(Some(VendorId::new(Ulid::from_u128(n))));
+        assert_eq!(code(1).map(PriceListCode::as_str), Some("APP_A"));
+        assert_eq!(code(2), None);
+        assert_eq!(code(3), None);
+        assert_eq!(node.price_list(None), None);
+        assert!(node.is_valid());
+        let json = serde_json::to_string(&node).expect("encode");
+        assert_eq!(json.matches("price_list_code").count(), 1, "{json}");
+        listed.price_list_code = serde_json::from_str(r#""app a""#).expect("any string reads");
+        assert!(!PublishedVendors::new(vec![listed]).is_valid());
     }
 
     /// ADR-0248 decision 1: absent or unknown, a vendor's orders are priced at the app's quote;
