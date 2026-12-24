@@ -5,9 +5,9 @@
 //! ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md) decision 2).
 //!
 //! A small front end in the repository's `guest/`, compiled into the binary and served as it is: an
-//! HTML shell, one script, one stylesheet and its English and Vietnamese strings. It reads the menu
-//! from `GET /v1/qr/menu` and sends through `POST /v1/qr/orders`, with the table's token from the
-//! address's fragment, which no request carries. It asks for nothing personal.
+//! HTML shell, one script, one stylesheet and its English, Vietnamese and Japanese strings. It reads
+//! the menu from `GET /v1/qr/menu` and sends through `POST /v1/qr/orders`, with the table's token
+//! from the address's fragment, which no request carries. It asks for nothing personal.
 //!
 //! Every answer carries a content security policy that allows only this origin's own script,
 //! style and requests, and no framing, and a referrer policy that sends nothing on, so the page
@@ -25,6 +25,7 @@ const SCRIPT: &str = include_str!("../../../../guest/app.js");
 const STYLE: &str = include_str!("../../../../guest/style.css");
 const STRINGS_EN: &str = include_str!("../../../../guest/i18n/en.json");
 const STRINGS_VI: &str = include_str!("../../../../guest/i18n/vi.json");
+const STRINGS_JA: &str = include_str!("../../../../guest/i18n/ja.json");
 
 /// What the page may load and where it may send: its own origin, and nothing else.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
@@ -48,11 +49,12 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/qr/i18n/{file}", get(strings))
 }
 
-/// `GET /qr/i18n/{file}`: `en.json` or `vi.json`, and nothing else.
+/// `GET /qr/i18n/{file}`: `en.json`, `vi.json` or `ja.json`, and nothing else.
 async fn strings(Path(name): Path<String>) -> Response {
     match name.as_str() {
         "en.json" => file("application/json", STRINGS_EN),
         "vi.json" => file("application/json", STRINGS_VI),
+        "ja.json" => file("application/json", STRINGS_JA),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -86,7 +88,7 @@ fn file(content_type: &'static str, body: &'static str) -> Response {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{SCRIPT, STRINGS_EN, STRINGS_VI};
+    use super::{SCRIPT, STRINGS_EN, STRINGS_JA, STRINGS_VI};
 
     fn catalogue(text: &str) -> BTreeMap<String, String> {
         serde_json::from_str(text).expect("a string catalogue is a flat JSON object")
@@ -95,9 +97,14 @@ mod tests {
     #[test]
     fn every_language_has_every_string() {
         let en = catalogue(STRINGS_EN);
-        let vi = catalogue(STRINGS_VI);
-        assert_eq!(en.keys().collect::<Vec<_>>(), vi.keys().collect::<Vec<_>>());
-        assert!(vi.values().all(|text| !text.trim().is_empty()));
+        for other in [STRINGS_VI, STRINGS_JA] {
+            let other = catalogue(other);
+            assert_eq!(
+                en.keys().collect::<Vec<_>>(),
+                other.keys().collect::<Vec<_>>()
+            );
+            assert!(other.values().all(|text| !text.trim().is_empty()));
+        }
     }
 
     #[test]

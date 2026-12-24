@@ -136,6 +136,7 @@ async fn the_guest_page_is_served_with_a_policy_that_runs_only_its_own_script() 
         ("/qr/app.js", "text/javascript"),
         ("/qr/style.css", "text/css"),
         ("/qr/i18n/vi.json", "application/json"),
+        ("/qr/i18n/ja.json", "application/json"),
     ] {
         let response = router
             .clone()

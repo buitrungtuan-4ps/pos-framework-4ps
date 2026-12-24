@@ -14,7 +14,7 @@
 (() => {
   const MAX_LINES = 30;
   const MAX_QUANTITY = 20;
-  const LANGUAGES = ["en", "vi"];
+  const LANGUAGES = ["en", "vi", "ja"];
   const app = document.getElementById("app");
 
   let strings = {};

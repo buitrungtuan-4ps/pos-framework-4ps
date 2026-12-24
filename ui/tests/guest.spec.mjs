@@ -24,6 +24,7 @@ const FILES = {
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],
+  "/qr/i18n/ja.json": ["i18n/ja.json", "application/json"],
 };
 
 const PIZZA = "01J000000000000000000000P1";
@@ -123,5 +124,17 @@ test.describe("guest page", () => {
     await page.goto(`${ORIGIN}/qr/`);
     await page.reload();
     await expect(page.getByText("This table code is not recognised.")).toBeVisible();
+  });
+});
+
+test.describe("guest page in Japanese", () => {
+  test.use({ locale: "ja-JP" });
+
+  test("a guest whose phone reads Japanese gets the page's own words in Japanese", async ({ page }) => {
+    await serve(page, []);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "注文を送信" })).toBeDisabled();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   });
 });
