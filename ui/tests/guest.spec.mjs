@@ -24,6 +24,7 @@ const FILES = {
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],
+  "/qr/i18n/ja.json": ["i18n/ja.json", "application/json"],
 };
 
 const PIZZA = "01J000000000000000000000P1";
@@ -78,6 +79,18 @@ async function serve(page, orders, answer = menu) {
   });
 }
 
+test.describe("guest page in Japanese", () => {
+  test.use({ locale: "ja-JP" });
+
+  test("a Japanese browser reads the page in Japanese", async ({ page }) => {
+    await serve(page, [], (language) => ({ ...menu(language), languages: ["en", "ja", "vi"] }));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
+    await expect(page.getByText("売り切れ")).toBeVisible();
+    await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
 test.describe("guest page", () => {
   test.use({ locale: "en-US" });
 
@@ -93,8 +106,8 @@ test.describe("guest page", () => {
     await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible();
     await expect(page.getByText("Sold out")).toBeVisible();
     // The menu answers in `en-US`; its language's button is the pressed one, and nothing stray is drawn.
-    await expect(page.getByRole("button", { name: "en", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "vi", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: "English", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Tiếng Việt", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("main")).not.toContainText("null");
     const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
     await pizza.getByRole("button", { name: "Add" }).click();
@@ -103,6 +116,8 @@ test.describe("guest page", () => {
     await expect(page.getByText("1 × Demo Pizza A + Extra cheese")).toBeVisible();
     await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
     await expect(page.getByText("2 × Demo Pizza A + Extra cheese")).toBeVisible();
+    // The redraw gives the tapped control its focus back.
+    await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeFocused();
 
     await page.getByRole("button", { name: "Send order" }).click();
     await expect(page.getByText("Your order is sent.")).toBeVisible();
@@ -152,8 +167,10 @@ test.describe("guest page", () => {
   test("a guest switches the menu's language, and a page with no table code says so", async ({ page }) => {
     await serve(page, []);
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
-    await page.getByRole("button", { name: "vi", exact: true }).click();
+    await page.getByRole("button", { name: "Tiếng Việt", exact: true }).click();
     await expect(page.getByText("Bánh Demo A")).toBeVisible();
+    // The page's own words follow the menu's language.
+    await expect(page.getByRole("heading", { name: "Thực đơn" })).toBeVisible();
 
     await page.goto(`${ORIGIN}/qr/`);
     await page.reload();
