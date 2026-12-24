@@ -33,6 +33,7 @@ mod gateway_endpoints;
 mod health;
 mod providers;
 mod publish;
+mod unknown_lists;
 mod webhooks;
 
 pub use gateway_endpoints::gateway_endpoint_router;

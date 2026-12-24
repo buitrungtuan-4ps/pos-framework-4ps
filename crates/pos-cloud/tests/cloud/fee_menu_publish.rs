@@ -60,6 +60,7 @@ fn place_fee_item(catalog: &FakeCatalog, menu_id: MenuId, n: u128) {
                 }],
                 available: true,
                 availability: Vec::new(),
+                list_prices: Vec::new(),
             },
             Version::new("1"),
         ));

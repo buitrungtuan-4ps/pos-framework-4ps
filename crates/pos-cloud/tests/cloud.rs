@@ -35,6 +35,8 @@ mod catalog_availability;
 mod catalog_item_codes;
 #[path = "cloud/catalog_items.rs"]
 mod catalog_items;
+#[path = "cloud/catalog_list_prices.rs"]
+mod catalog_list_prices;
 #[path = "cloud/catalog_menus.rs"]
 mod catalog_menus;
 #[path = "cloud/catalog_option_groups.rs"]
@@ -8452,6 +8454,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
                 permissions_with_approval: template.permissions_with_approval.clone(),
                 discount_ceiling_minor: template.discount_ceiling_minor,
                 status: EntityStatus::Active,
+                standard_role: None,
             },
             version.clone(),
         ));

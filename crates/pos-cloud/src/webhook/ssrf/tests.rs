@@ -598,10 +598,109 @@ fn the_rest_of_iana_s_special_purpose_ipv6_blocks_are_reserved() {
             "{address}"
         );
     }
-    // The neighbours stay public: the /48, /28, and /16 end where IANA says they do.
-    for address in ["2620:4f:8001::1", "2001:40::1", "5f01::1"] {
+    // The neighbours stay public: the /48 and /16 end where IANA says they do. (`2001:40::1`, past
+    // the DRIP /28, is still inside 2001::/23 — see below.)
+    for address in ["2620:4f:8001::1", "5f01::1"] {
         assert_eq!(classify_ip(ip(address)), Ok(()), "{address}");
     }
+}
+
+/// Asserts every address is refused as `Reserved`, and every neighbour is allowed.
+fn reserved_with_public_neighbours(reserved: &[&str], public: &[&str]) {
+    for address in reserved {
+        assert_eq!(
+            classify_ip(ip(address)),
+            Err(SsrfRejection::ForbiddenAddress(
+                ip(address),
+                ForbiddenReason::Reserved
+            )),
+            "{address} must be refused"
+        );
+    }
+    for address in public {
+        assert_eq!(
+            classify_ip(ip(address)),
+            Ok(()),
+            "{address} must stay public"
+        );
+    }
+}
+
+#[test]
+fn the_whole_ietf_protocol_assignments_block_is_reserved() {
+    // 2001::/23 (RFC 2928) is 2001:0000:: to 2001:01ff:ffff:..., unassigned gaps included.
+    reserved_with_public_neighbours(
+        &[
+            "2001:6::1",
+            "2001:40::1",
+            "2001:100::1",
+            "2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff",
+        ],
+        &["2001:200::1", "2000:ffff:ffff:ffff::1"],
+    );
+    // Teredo (2001::/32) still decodes its embedded addresses rather than being refused whole.
+    assert_eq!(
+        classify_ip(ip("2001:0:4136:e378:8000:63bf:f7f7:f7f7")),
+        Ok(())
+    );
+}
+
+#[test]
+fn the_returned_6bone_block_is_reserved() {
+    // 3ffe::/16 (RFC 3701, RFC 5156), beside the 3fff::/20 documentation block.
+    reserved_with_public_neighbours(
+        &[
+            "3ffe::1",
+            "3ffe:831f::1",
+            "3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        ],
+        &["3ffd:ffff:ffff:ffff::1", "3fff:1000::1"],
+    );
+}
+
+#[test]
+fn the_ietf_reserved_half_of_fe00_is_reserved() {
+    // fe00::/9 (RFC 4291) is fe00:: to fe7f:...; below it is unique-local, above it link-local.
+    reserved_with_public_neighbours(&["fe00::1", "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff"], &[]);
+    assert_eq!(
+        classify_ip(ip("fdff:ffff:ffff:ffff::1")),
+        Err(SsrfRejection::ForbiddenAddress(
+            ip("fdff:ffff:ffff:ffff::1"),
+            ForbiddenReason::Private
+        ))
+    );
+    assert_eq!(
+        classify_ip(ip("fe80::1")),
+        Err(SsrfRejection::ForbiddenAddress(
+            ip("fe80::1"),
+            ForbiddenReason::LinkLocal
+        ))
+    );
+}
+
+#[test]
+fn v6_subnet_anycast_addresses_are_reserved() {
+    // Subnet-Router anycast (interface identifier zero, RFC 4291 §2.6.1) and the reserved subnet
+    // anycast identifiers fdff:ffff:ffff:ff80..=ffff (RFC 2526), including on a 6to4 subnet.
+    reserved_with_public_neighbours(
+        &[
+            "2606:2800:220:1::",
+            "2606:2800:220:1:fdff:ffff:ffff:ff80",
+            "2606:2800:220:1:fdff:ffff:ffff:fffe",
+            "2606:2800:220:1:fdff:ffff:ffff:ffff",
+            "2002:808:808:1::",
+        ],
+        &[
+            "2606:2800:220:1::1",
+            "2606:2800:220:1:fdff:ffff:ffff:ff7f",
+            "2606:2800:220:1:fdff:ffff:fffe:ffff",
+            "2002:808:808:1::1",
+        ],
+    );
+    // Teredo's identifier carries the inverted client address, so its anycast forms are already
+    // refused by that address's class.
+    assert!(classify_ip(ip("2001:0:4136:e378::")).is_err());
+    assert!(classify_ip(ip("2001:0:4136:e378:fdff:ffff:ffff:ff80")).is_err());
 }
 
 #[test]
