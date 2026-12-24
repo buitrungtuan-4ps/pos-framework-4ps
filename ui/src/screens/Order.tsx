@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/r
 import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
@@ -1077,7 +1078,7 @@ export function Order() {
         */}
         <Show when={waiving()}>
           {(fee) => (
-            <div class="mt-3 rounded-token border border-line bg-surface p-3">
+            <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3">
               <h2 class="font-semibold">{t("order.waive_title", { fee: fee().display_name })}</h2>
               <Show when={waiveAsks()}>
                 <p class="mt-1 text-sm text-ink-muted">{t("order.waive_manager")}</p>
