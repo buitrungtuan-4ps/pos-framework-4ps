@@ -23,6 +23,44 @@ use pos_proto::ids::{EventId, StoreId, TenantId};
 /// How many pooled connections the cloud keeps to PostgreSQL.
 const POOL_SIZE: usize = 16;
 
+/// The statement [`EventStore::append`] writes a whole batch with: one statement a batch rather than
+/// two a row. Each `execute` of a text query is a prepare and an execute, so the old per-row loop
+/// cost four round trips an event, and a 16-connection pool topped out at a few thousand events a
+/// second on loopback (fewer over a network hop). The rows are bound as parallel text arrays and
+/// unnested in batch order, and the semantics are the loop's:
+///
+///  * Idempotent by `(business_date, event_id)`: the stored copy wins and the incoming one is
+///    discarded (`ON CONFLICT DO NOTHING`).
+///  * A key repeated *inside* the batch keeps its first occurrence, as the loop did, because
+///    `firsts` keeps the lowest ordinal of each key before anything is inserted.
+///  * Only a row that was inserted reaches the outbox, and outbox positions follow batch order
+///    (`ORDER BY ord`), so the onward order is the order the store committed in.
+///
+/// The envelope is bound as text and cast `::json` per element, which keeps the exact bytes
+/// (see the migration's note on `json` vs `jsonb`), exactly as the single-row insert did.
+const APPEND_BATCH: &str = "WITH input AS ( \
+     SELECT to_date(i.business_date, 'YYYY-MM-DD') AS business_date, i.event_id, \
+            i.tenant_id, i.envelope, i.ord \
+     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) \
+          WITH ORDINALITY AS i(business_date, event_id, tenant_id, envelope, ord) \
+ ), firsts AS ( \
+     SELECT DISTINCT ON (business_date, event_id) * FROM input \
+     ORDER BY business_date, event_id, ord \
+ ), inserted AS ( \
+     INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
+     SELECT business_date, event_id, tenant_id, $5, envelope::json \
+     FROM firsts ORDER BY ord \
+     ON CONFLICT (business_date, event_id) DO NOTHING \
+     RETURNING business_date, event_id \
+ ), outboxed AS ( \
+     INSERT INTO event_outbox (store_id, envelope) \
+     SELECT $5, f.envelope::json FROM firsts f \
+     JOIN inserted x ON x.business_date = f.business_date AND x.event_id = f.event_id \
+     ORDER BY f.ord \
+     RETURNING 1 \
+ ) \
+ SELECT (SELECT count(*) FROM inserted), (SELECT count(*) FROM outboxed)";
+
 /// An `EventStore` and its onward outbox over PostgreSQL, behind a `deadpool` pool
 /// ([ADR-0016](../../../../docs/adr/0016-postgres-access.md)). Cloneable and shareable: every clone
 /// draws from the same pool.
@@ -504,46 +542,38 @@ impl EventStore for PostgresStore {
             ));
         }
 
-        let mut outcome = AppendOutcome::default();
+        let mut business_dates = Vec::with_capacity(events.len());
+        let mut event_ids = Vec::with_capacity(events.len());
+        let mut tenant_ids = Vec::with_capacity(events.len());
+        let mut envelopes = Vec::with_capacity(events.len());
         for event in events {
-            // Serialised to text and stored in a `json` column, which keeps the exact bytes. The
-            // contract requires a replayed event to read back identical to the first writer's, so
-            // this must not go through anything that normalises — see the migration's note on
-            // `json` vs `jsonb`. The parameter is cast `$5::text::json` rather than `$5::json`
-            // because the latter makes PostgreSQL infer the parameter itself as `json`, which the
-            // text we bind cannot satisfy; the `::text` step pins the inference to `text` first.
-            let envelope = serde_json::to_string(event).map_err(encode)?;
-            let business_date = event.business_date.to_string();
-            let event_id = event.event_id.to_string();
-            let tenant_id = event.tenant_id.to_string();
-            let store_id = event.store_id.to_string();
-
-            // Idempotent by (business_date, event_id) — which is event_id in practice, since a replay
-            // carries the same business_date. The stored copy wins; the incoming one is discarded.
-            let inserted = tx
-                .client()?
-                .execute(
-                    "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-                     VALUES (to_date($1, 'YYYY-MM-DD'), $2, $3, $4, $5::text::json) \
-                     ON CONFLICT (business_date, event_id) DO NOTHING",
-                    &[&business_date, &event_id, &tenant_id, &store_id, &envelope],
-                )
-                .await
-                .map_err(unavailable)?;
-
-            if inserted == 1 {
-                outcome.appended = outcome.appended.saturating_add(1);
-                tx.client()?
-                    .execute(
-                        "INSERT INTO event_outbox (store_id, envelope) VALUES ($1, $2::text::json)",
-                        &[&store_id, &envelope],
-                    )
-                    .await
-                    .map_err(unavailable)?;
-            } else {
-                outcome.duplicates = outcome.duplicates.saturating_add(1);
-            }
+            envelopes.push(serde_json::to_string(event).map_err(encode)?);
+            business_dates.push(event.business_date.to_string());
+            event_ids.push(event.event_id.to_string());
+            tenant_ids.push(event.tenant_id.to_string());
         }
+        let store_id = first.store_id.to_string();
+        let row = tx
+            .client()?
+            .query_one(
+                APPEND_BATCH,
+                &[
+                    &business_dates,
+                    &event_ids,
+                    &tenant_ids,
+                    &envelopes,
+                    &store_id,
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        let inserted: i64 = row.get(0);
+        let appended = u32::try_from(inserted).unwrap_or(u32::MAX);
+        let total = u32::try_from(events.len()).unwrap_or(u32::MAX);
+        let outcome = AppendOutcome {
+            appended,
+            duplicates: total.saturating_sub(appended),
+        };
         Ok(outcome)
     }
 

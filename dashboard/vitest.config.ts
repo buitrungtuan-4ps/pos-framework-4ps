@@ -38,6 +38,8 @@ export default defineConfig({
     // without teaching four scripts about a fifth file naming convention.
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "jsdom",
+    // Every catalogue held before a test runs (`tests/setup.ts`).
+    setupFiles: ["tests/setup.ts"],
     restoreMocks: true,
   },
 });
