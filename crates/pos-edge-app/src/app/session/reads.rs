@@ -26,7 +26,7 @@ use pos_proto::ids::{
 use pos_proto::integrations::PublishedIntegrations;
 use pos_proto::kitchen_release::KitchenRelease;
 use pos_proto::locale::{NumberFormat, TaxRate, TaxRateTable, TaxRounding};
-use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry};
+use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry, PriceListCode};
 use pos_proto::money::CurrencyCode;
 use pos_proto::printing::PublishedPrinting;
 use pos_proto::qr::PublishedQr;
@@ -235,6 +235,24 @@ impl EdgeSession {
             .price_list(vendor_id)
             .and_then(|code| self.menu_book.price_list(channel, code))
             .unwrap_or_else(|| self.menu_for(channel))
+    }
+
+    /// The price list that [`menu_for_order`](Self::menu_for_order) prices an order on `channel`
+    /// from `vendor_id` from: the vendor's list when the book carries it, else `None`, the
+    /// channel's own prices. What a line records it was priced from
+    /// ([ADR-0302](../../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+    /// decision 4).
+    #[must_use]
+    pub fn price_list_for_order(
+        &self,
+        channel: SalesChannel,
+        vendor_id: Option<VendorId>,
+    ) -> Option<&PriceListCode> {
+        self.vendors
+            .price_list(vendor_id)
+            // Only a well-formed code is recorded (ADR-0302 decision 4); a malformed one names
+            // no list the cloud could have compiled anyway.
+            .filter(|code| code.is_valid() && self.menu_book.price_list(channel, code).is_some())
     }
 
     /// The published entry for `menu_item_id` on any channel: the store's own channel first, then

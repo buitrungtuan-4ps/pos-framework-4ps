@@ -305,6 +305,10 @@ impl<S: EventStore> Edge<S> {
             let order_line_id = OrderLineId::new(self.next_ulid());
             let mut added = line_added(order_id, order_line_id, priced, note.is_some());
             super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
+            // The list the line was priced from, as `menu_for_order` chose it (ADR-0302 decision 4).
+            added.price_list_code = session
+                .price_list_for_order(channel, opened.vendor_id)
+                .cloned();
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {
@@ -517,5 +521,6 @@ fn line_added(
         combo_tax_mode: Open::default(),
         component_shares: Vec::new(),
         tax_parts: Vec::new(),
+        price_list_code: None,
     }
 }
