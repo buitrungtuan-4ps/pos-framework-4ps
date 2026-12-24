@@ -925,6 +925,8 @@ test("a spent pairing code says where the next one comes from", async ({ page, b
     const other = await browser.newPage();
     try {
       await other.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+      // The code field is named by the hint above it, so a screen reader says what to type there.
+      await expect(other.getByRole("textbox", { name: /six-digit code|sáu chữ số/ })).toHaveValue(edge.pairingCode);
       await other.locator("#pair-submit").click();
       const refusal = other.getByRole("alert");
       await expect(refusal).toBeVisible();
@@ -3165,6 +3167,56 @@ for (const device of [
     }
   });
 }
+
+// On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
+//
+// A void, a comp, a discount and a bill's void each open their panel under the button that asked
+// for it. On a phone a table's order and the pay screen are taller than the screen, so the panel
+// opened below its bottom edge: the waiter tapped **Void** and saw nothing happen, and the
+// manager's code and PIN were out of sight. Like the choices test above, this does not click its way
+// to the panel, because a click scrolls to what it clicks: it asks whether the panel's first control
+// is on screen as soon as the panel is drawn. The bill's void is then finished with the manager's
+// code and PIN typed where they appeared.
+test("on a phone, a void, a comp, a discount and a bill's void open on screen, where they were asked", async ({
+  page,
+}) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    // A table mid-service: enough dishes that its order runs past the bottom of a phone.
+    for (const query of ["salad", "iced", "water", "pho"]) {
+      await addByName(page, query);
+    }
+    await sendOrder(page);
+
+    await page.locator('[data-step="askVoid"]').first().click();
+    await expect(page.locator('[data-step="voidReason"]').first()).toBeInViewport();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator('[data-step="voidReason"]')).toHaveCount(0);
+
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="askComp"]').click();
+    await expect(page.locator('[data-step="compLine"]').first()).toBeInViewport();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await page.locator('[data-step="askDiscount"]').click();
+    await expect(page.locator("#discount-amount")).toBeInViewport();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await page.locator('[data-step="askVoidBill"]').click();
+    await expect(page.locator("#void-bill-approver-code")).toBeInViewport();
+    await expect(page.locator("#void-bill-approver-pin")).toBeInViewport();
+    await page.locator("#void-bill-approver-code").fill(edge.staffCode);
+    await page.locator("#void-bill-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="voidBillReason"]').first().click();
+    await expect(page.locator('[data-outcome="bill-voided"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
 
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //

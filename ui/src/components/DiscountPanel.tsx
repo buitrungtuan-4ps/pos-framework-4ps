@@ -18,6 +18,7 @@ import { For, Show, createSignal, type Accessor } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { errorMessage } from "../lib/errors";
 import { money } from "../lib/money";
 import { asksApprover, permissionsEnforced } from "../state/permissions";
@@ -138,7 +139,7 @@ export function DiscountPanel(props: {
   "data-step"?: string;
 }) {
   return (
-    <div class="mt-6 rounded-token border border-line bg-surface p-3">
+    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
       <h2 class="font-semibold">{t("pay.discount_title")}</h2>
       <label class="mt-2 block text-sm">
         {t("pay.discount_amount")}
