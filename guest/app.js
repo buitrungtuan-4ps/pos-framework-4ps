@@ -73,12 +73,40 @@
     return menu.items.find((item) => item.menu_item_id === id);
   }
 
+  // The groups an item asks about, as they stand on it (ADR-0291): its own counts and each option's
+  // price on it, so a combo's dish adds what the set says rather than its own price.
+  function rulesOf(item) {
+    return (item.modifier_rules || [])
+      .map((rule) => ({ rule, group: menu.modifier_groups.find((group) => group.modifier_group_id === rule.modifier_group_id) }))
+      .filter((pair) => pair.group);
+  }
+
+  // One group's addition over the prices of its chosen options, as the store adds it: `SUM` adds
+  // them, `MAX` takes the dearest, `AVERAGE_ROUND_UP` the mean rounded up to the minor unit.
+  function groupPrice(mode, prices) {
+    if (prices.length === 0) return 0;
+    const sum = prices.reduce((total, each) => total + each, 0);
+    if (mode === "GROUP_PRICING_MODE_MAX") return Math.max(...prices);
+    if (mode === "GROUP_PRICING_MODE_AVERAGE_ROUND_UP") return Math.ceil(sum / prices.length);
+    return sum;
+  }
+
+  // An estimate in integer minor units; the store prices the order itself.
   function lineTotal(line) {
     const base = itemById(line.menu_item_id);
-    const unit = line.modifier_menu_item_ids.reduce(
-      (sum, id) => sum + (itemById(id)?.unit_price.amount_minor ?? 0),
-      base.unit_price.amount_minor,
-    );
+    let unit = base.unit_price.amount_minor;
+    const left = [...line.modifier_menu_item_ids];
+    for (const { rule } of rulesOf(base)) {
+      const prices = [];
+      for (const option of rule.options) {
+        for (let at = left.indexOf(option.menu_item_id); at !== -1; at = left.indexOf(option.menu_item_id)) {
+          prices.push(option.price.amount_minor);
+          left.splice(at, 1);
+        }
+      }
+      unit += groupPrice(rule.pricing_mode, prices);
+    }
+    unit += left.reduce((sum, id) => sum + (itemById(id)?.unit_price.amount_minor ?? 0), 0);
     return unit * line.quantity;
   }
 
@@ -117,41 +145,63 @@
 
   function choices(item, row) {
     for (const open of app.querySelectorAll(".choices")) open.remove();
-    const groups = item.modifier_group_ids
-      .map((id) => menu.modifier_groups.find((group) => group.modifier_group_id === id))
-      .filter(Boolean);
-    if (groups.length === 0) return add(item, []);
+    const pairs = rulesOf(item);
+    if (pairs.length === 0) return add(item, []);
     const picked = new Set();
     const confirm = el("button", { class: "primary", text: t("guest.add") });
-    const valid = () =>
-      groups.every((group) => {
-        const count = group.member_menu_item_ids.filter((id) => picked.has(id)).length;
-        return count >= group.min_select && count <= group.max_select;
+    const offered = (rule) => rule.options.filter((option) => itemById(option.menu_item_id)?.available);
+    const count = (rule) => rule.options.filter((option) => picked.has(option.menu_item_id)).length;
+    const valid = () => pairs.every(({ rule }) => count(rule) >= rule.min_select && count(rule) <= rule.max_select);
+    const refresh = [];
+    const sets = pairs.map(({ rule, group }, index) => {
+      // Exactly one to choose is a radio group; otherwise boxes, and the unchosen ones rest once the
+      // group has as many as it takes, so a guest cannot choose one too many.
+      const single = rule.min_select === 1 && rule.max_select === 1;
+      const boxes = offered(rule).map((option) => {
+        const member = itemById(option.menu_item_id);
+        const box = el("input", single ? { type: "radio", name: `choice-${index}` } : { type: "checkbox" });
+        if (option.preselected && count(rule) < rule.max_select) {
+          box.checked = true;
+          picked.add(option.menu_item_id);
+        }
+        box.addEventListener("change", () => {
+          if (single) for (const other of rule.options) picked.delete(other.menu_item_id);
+          if (box.checked) picked.add(option.menu_item_id);
+          else picked.delete(option.menu_item_id);
+          for (const update of refresh) update();
+        });
+        const extra = option.price.amount_minor > 0 ? ` +${price(option.price)}` : "";
+        return { box, option, label: el("label", {}, [box, el("span", { text: `${member.name}${extra}` })]) };
       });
-    const sets = groups.map((group) =>
-      el("fieldset", {}, [
-        el("legend", { text: `${group.name} · ${t("guest.choices_count", { min: group.min_select, max: group.max_select })}` }),
-        ...group.member_menu_item_ids
-          .map(itemById)
-          .filter((member) => member && member.available)
-          .map((member) => {
-            const box = el("input", { type: "checkbox" });
-            box.addEventListener("change", () => {
-              if (box.checked) picked.add(member.menu_item_id);
-              else picked.delete(member.menu_item_id);
-              confirm.disabled = !valid();
-            });
-            return el("label", {}, [box, el("span", { text: `${member.name} +${price(member.unit_price)}` })]);
-          }),
-      ]),
-    );
-    confirm.disabled = !valid();
+      refresh.push(() => {
+        if (single) return;
+        const full = count(rule) >= rule.max_select;
+        for (const { box } of boxes) box.disabled = full && !box.checked;
+      });
+      return el("fieldset", {}, [
+        el("legend", { text: `${group.name} · ${t("guest.choices_count", { min: rule.min_select, max: rule.max_select })}` }),
+        ...boxes.map((entry) => entry.label),
+      ]);
+    });
+    refresh.push(() => {
+      confirm.disabled = !valid();
+    });
+    for (const update of refresh) update();
     confirm.addEventListener("click", () => add(item, [...picked]));
     row.after(el("div", { class: "choices" }, [...sets, confirm]));
   }
 
   function render() {
-    const items = menu.items.filter((item) => !menu.modifier_groups.some((group) => group.member_menu_item_ids.includes(item.menu_item_id)));
+    // An item the menu carries only as an option (a combo's dish) is chosen under the item that
+    // offers it, never ordered alone, and so is a modifier such as a topping. A dish a combo's slot
+    // offers that is also sold on its own is listed as well (ADR-0291).
+    const modifiers = new Set(
+      menu.items
+        .filter((item) => !item.combo)
+        .flatMap((item) => item.modifier_group_ids)
+        .flatMap((id) => menu.modifier_groups.find((group) => group.modifier_group_id === id)?.member_menu_item_ids ?? []),
+    );
+    const items = menu.items.filter((item) => item.standalone !== false && !modifiers.has(item.menu_item_id));
     const languages = el("div", { class: "lang" }, menu.languages.map((language) =>
       // The menu answers in the language asked for, such as `en-US`, and offers bare ones, such as
       // `en`: the button of the language the menu is in is the pressed one either way.
