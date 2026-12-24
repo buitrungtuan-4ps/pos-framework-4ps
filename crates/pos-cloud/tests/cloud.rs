@@ -8453,6 +8453,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
                 permissions: template.permissions.clone(),
                 permissions_with_approval: template.permissions_with_approval.clone(),
                 discount_ceiling_minor: template.discount_ceiling_minor,
+                discount_ceilings: template.discount_ceilings.clone(),
                 status: EntityStatus::Active,
                 standard_role: None,
             },
@@ -8515,6 +8516,9 @@ impl RoleTemplateStore for FakeRoleTemplates {
             .permissions_with_approval
             .clone_from(&template.permissions_with_approval);
         row.record.discount_ceiling_minor = template.discount_ceiling_minor;
+        if let Some(ceilings) = &template.discount_ceilings {
+            row.record.discount_ceilings.clone_from(ceilings);
+        }
         row.record.status = template.status;
         row.etag = version.clone();
         Ok(UpdateOutcome::Updated(version))
@@ -8684,6 +8688,7 @@ async fn role_template_store_creates_lists_updates_scoped_by_tenant() {
             ],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         })
         .await
         .expect("create cashier");
@@ -8696,6 +8701,7 @@ async fn role_template_store_creates_lists_updates_scoped_by_tenant() {
             permissions: vec![],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         })
         .await
         .expect("another tenant's Cashier");
@@ -8708,6 +8714,7 @@ async fn role_template_store_creates_lists_updates_scoped_by_tenant() {
                 permissions: vec![],
                 permissions_with_approval: Vec::new(),
                 discount_ceiling_minor: None,
+                discount_ceilings: Vec::new(),
             })
             .await
             .is_err(),
@@ -8729,6 +8736,7 @@ async fn role_template_store_creates_lists_updates_scoped_by_tenant() {
                     permissions: vec!["sales.item.open".to_owned()],
                     permissions_with_approval: Vec::new(),
                     discount_ceiling_minor: None,
+                    discount_ceilings: None,
                     status: EntityStatus::Archived,
                 },
                 &listed[0].etag,
@@ -9078,6 +9086,7 @@ async fn seed_a_cashier(people: &FakePeople, store: StoreId) -> (EmployeeId, Rol
             permissions: vec!["billing.discount.apply".to_owned()],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         },
     )
     .await

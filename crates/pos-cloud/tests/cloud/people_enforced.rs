@@ -60,6 +60,7 @@ async fn seed_archived_person_and_role(people: &FakePeople) -> (EmployeeId, Role
             permissions: Vec::new(),
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         },
     )
     .await
@@ -71,6 +72,7 @@ async fn seed_archived_person_and_role(people: &FakePeople) -> (EmployeeId, Role
         permissions: Vec::new(),
         permissions_with_approval: Vec::new(),
         discount_ceiling_minor: None,
+        discount_ceilings: None,
         status: EntityStatus::Archived,
     };
     RoleTemplateStore::update(people, &retire, &version)
@@ -358,6 +360,7 @@ async fn archiving_a_role_takes_what_it_granted_off_every_store_that_held_it() {
             permissions: vec!["sales.ticket.bump".to_owned()],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         },
     )
     .await
@@ -460,6 +463,7 @@ async fn a_person_with_a_stores_role_and_a_tenant_wide_role_holds_both_there() {
             ],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: Some(50_000),
+            discount_ceilings: Vec::new(),
         },
     )
     .await

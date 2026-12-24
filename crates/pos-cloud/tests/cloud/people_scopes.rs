@@ -554,6 +554,7 @@ async fn an_archive_reaches_the_stores_a_group_or_the_tenant_reaches() {
             permissions: vec!["cash.shift.open".to_owned()],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         },
     )
     .await
@@ -843,6 +844,7 @@ async fn seed_readiness(people: &FakePeople) {
             permissions,
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         };
         RoleTemplateStore::create(people, &new)
             .await

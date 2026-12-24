@@ -8,13 +8,14 @@
 
 use store_postgres::{
     AssignmentRow, EmployeeOrder, EmployeeRow, GrantRow, PeopleRepublishRow, PostgresPeople,
-    PostgresPeopleRepublishes, RoleTemplateRow,
+    PostgresPeopleRepublishes, RoleTemplateRow, RoleTemplateWrite,
 };
 
 use pos_ports::PortError;
 use pos_proto::ErrorStatus;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
+use pos_proto::money::Money;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
@@ -212,6 +213,14 @@ fn role_template_record(
                 "stored role-template permissions with approval are not JSON: {error}"
             ))
         })?;
+    // Read as the route wrote it; a stored entry this build cannot read fails the read rather than
+    // dropping a ceiling silently (ADR-0303).
+    let discount_ceilings: Vec<Money> =
+        serde_json::from_str(&row.discount_ceilings_json).map_err(|error| {
+            RoleTemplateStoreError::new(format!(
+                "stored role-template discount ceilings are not readable: {error}"
+            ))
+        })?;
     let version = Version::new(row.version);
     Ok(Versioned::new(
         RoleTemplate {
@@ -221,6 +230,7 @@ fn role_template_record(
             permissions,
             permissions_with_approval,
             discount_ceiling_minor: row.discount_ceiling_minor,
+            discount_ceilings,
             status: EntityStatus::from_db(&row.status),
             standard_role: None,
         },
@@ -240,13 +250,18 @@ impl RoleTemplateStore for PostgresPeople {
         let permissions_json = permission_ids_json(&template.permissions)?;
         let permissions_with_approval_json =
             permission_ids_json(&template.permissions_with_approval)?;
-        self.insert_role_template(
+        let ceilings_json = ceilings_json(&template.discount_ceilings)?;
+        let write = RoleTemplateWrite {
+            name: &template.name,
+            permissions_json: &permissions_json,
+            permissions_with_approval_json: &permissions_with_approval_json,
+            discount_ceiling_minor: template.discount_ceiling_minor,
+            discount_ceilings_json: Some(&ceilings_json),
+        };
+        self.insert_role(
             &template.role_template_id.to_string(),
             &template.tenant_id.to_string(),
-            &template.name,
-            &permissions_json,
-            &permissions_with_approval_json,
-            template.discount_ceiling_minor,
+            &write,
         )
         .await
         .map(Version::new)
@@ -284,20 +299,36 @@ impl RoleTemplateStore for PostgresPeople {
         let permissions_json = permission_ids_json(&template.permissions)?;
         let permissions_with_approval_json =
             permission_ids_json(&template.permissions_with_approval)?;
-        self.set_role_template(
+        let ceilings_json = template
+            .discount_ceilings
+            .as_deref()
+            .map(ceilings_json)
+            .transpose()?;
+        let write = RoleTemplateWrite {
+            name: &template.name,
+            permissions_json: &permissions_json,
+            permissions_with_approval_json: &permissions_with_approval_json,
+            discount_ceiling_minor: template.discount_ceiling_minor,
+            discount_ceilings_json: ceilings_json.as_deref(),
+        };
+        self.update_role(
             &template.tenant_id.to_string(),
             &template.role_template_id.to_string(),
-            &template.name,
-            &permissions_json,
-            &permissions_with_approval_json,
+            &write,
             template.status.as_str(),
-            template.discount_ceiling_minor,
             expected.as_str(),
         )
         .await
         .map(update_outcome)
         .map_err(|error| RoleTemplateStoreError::new(error.to_string()))
     }
+}
+
+/// A role's ceilings by currency as the JSON array text its `jsonb` column takes.
+fn ceilings_json(ceilings: &[Money]) -> Result<String, RoleTemplateStoreError> {
+    serde_json::to_string(ceilings).map_err(|error| {
+        RoleTemplateStoreError::new(format!("cannot serialize discount ceilings: {error}"))
+    })
 }
 
 /// Parses one stored assignment id, naming the field in the error for the server log.

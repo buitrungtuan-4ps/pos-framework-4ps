@@ -49,6 +49,7 @@ async fn seed_bao_and_manager(people: &FakePeople) -> (EmployeeId, RoleTemplateI
             permissions: vec!["sales.order.void".to_owned()],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: Some(50_000),
+            discount_ceilings: Vec::new(),
         },
     )
     .await
