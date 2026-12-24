@@ -106,7 +106,8 @@ where
             awaiting_staff_confirmation: record.awaiting_staff_confirmation,
         })
     }
-    /// Reprices each line against the store's menu for `channel`, refusing an item staff marked
+    /// Reprices each line against the store's menu for `channel` (the vendor's price list's, when
+    /// it names one), refusing an item staff marked
     /// sold out, and sums what the order owes.
     fn price_lines(
         &self,
@@ -121,6 +122,9 @@ where
         let vendor = order
             .vendor_id
             .and_then(|vendor_id| session.vendors.get(vendor_id));
+        // A vendor's order is priced from the price list its entry names, else the channel's
+        // (ADR-0300 decision 4); its price source applies on top, below.
+        let menu = session.menu_for_order(channel, order.vendor_id);
         for line in &order.lines {
             let requested = RequestedLine {
                 menu_item_id: line.menu_item_id,
@@ -131,24 +135,15 @@ where
                 weight_source: None,
                 modifier_choices: Vec::new(),
             };
-            let mut priced = reprice_line(
-                session.menu_for(channel),
-                &session.tax_rates,
-                channel,
-                &requested,
-            )
-            .map_err(|error| port_error_from_reprice(&error))?;
+            let mut priced = reprice_line(menu, &session.tax_rates, channel, &requested)
+                .map_err(|error| port_error_from_reprice(&error))?;
             // The item's choices are checked exactly as a till's line is (ADR-0127 decision 5): a
             // required group a QR guest, a marketplace or a partner left empty, or a modifier no
             // group offers, is refused rather than made and charged.
-            check_modifier_selection(
-                session.menu_for(channel),
-                line.menu_item_id,
-                &line.modifier_menu_item_ids,
-            )
-            .map_err(|refused| {
-                PortError::invalid_argument(PortName::OrderIn, refused.to_string())
-            })?;
+            check_modifier_selection(menu, line.menu_item_id, &line.modifier_menu_item_ids)
+                .map_err(|refused| {
+                    PortError::invalid_argument(PortName::OrderIn, refused.to_string())
+                })?;
             // A vendor's line sells at the source its connection chose (ADR-0248 decision 1).
             if let Some(vendor) = vendor {
                 priced = price_at_source(

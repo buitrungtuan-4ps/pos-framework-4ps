@@ -304,7 +304,7 @@ impl<S: EventStore> Edge<S> {
         for (priced, note) in lines {
             let order_line_id = OrderLineId::new(self.next_ulid());
             let mut added = line_added(order_id, order_line_id, priced, note.is_some());
-            super::combo::record_combo(&session, channel, &mut added)?;
+            super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {
