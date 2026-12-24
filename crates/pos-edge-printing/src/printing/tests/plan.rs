@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 use crate::app::EdgeSession;
 use crate::printing::tests::tickets::{a_kitchen, fired_at, oven};
 use crate::printing::tests::{device, event_id, recorder, store_id};
-use crate::printing::{FiredTicket, PlannedPrint, PlannedTarget, PrintOutcome, plan};
+use crate::printing::{
+    FiredTicket, PlannedOutcome, PlannedPrint, PlannedTarget, PrintOutcome, SettledReceipt,
+    TillPrinting, plan,
+};
 use pos_proto::printing::ReceiptLanguage;
 
 fn bindings(value: Value) -> Vec<PrintBinding> {
@@ -162,4 +165,116 @@ async fn a_named_printer_prints_there_and_one_not_published_reports_no_printer()
 
     session.devices = PublishedDevices::new(session.devices.devices()[..1].to_vec());
     assert_eq!(print(&session).await, (PrintOutcome::NoPrinter, 1));
+}
+
+fn a_counter(value: Value) -> EdgeSession {
+    EdgeSession {
+        devices: PublishedDevices::new(vec![
+            device(3, DeviceKind::Printer, None),
+            device(9, DeviceKind::Printer, None),
+            device(10, DeviceKind::Printer, Some(oven())),
+        ]),
+        receipt: pos_proto::receipt::PublishedReceipt {
+            print_bindings: bindings(value),
+            ..Default::default()
+        },
+        ..EdgeSession::bootstrap()
+    }
+}
+
+async fn settle(session: &EdgeSession) -> (Vec<PlannedOutcome>, Vec<Vec<u8>>) {
+    let (printers, recorder) = recorder(true);
+    let totals = crate::printing::tests::totals_of(pos_proto::money::Money::new(
+        pos_proto::money::CurrencyCode::VND,
+        90_000,
+    ));
+    let receipt = SettledReceipt {
+        store_id: store_id(),
+        bill_id: pos_proto::ids::BillId::new(pos_proto::ulid::Ulid::from_u128(77)),
+        job_id: event_id(77),
+        receipt: (41, None),
+        lines: &[],
+        totals: &totals,
+        buyer: None,
+        templates: (None, None),
+        channel: SalesChannel::DineIn,
+        printed_time: pos_proto::time::Timestamp::from_milliseconds_since_epoch(1_700_000_000_000)
+            .expect("a time"),
+    };
+    let papers = printers
+        .print_planned_receipts(session, &TillPrinting::STORE, &receipt)
+        .await;
+    let written = recorder.written.lock().expect("the recorder").clone();
+    (papers, written)
+}
+
+fn contains(bytes: &[u8], text: &[u8]) -> bool {
+    bytes.windows(text.len()).any(|window| window == text)
+}
+
+#[tokio::test]
+async fn with_no_binding_the_one_receipt_prints_as_before() {
+    let (papers, written) = settle(&a_counter(json!([]))).await;
+    assert_eq!(
+        papers,
+        vec![PlannedOutcome {
+            binding_id: None,
+            copy: 1,
+            outcome: PrintOutcome::Printed
+        }]
+    );
+    assert_eq!(written.len(), 1);
+    assert!(!contains(&written[0], b"COPY"));
+}
+
+#[tokio::test]
+async fn copies_and_a_second_printer_print_the_original_then_marked_copies() {
+    let session = a_counter(json!([
+        { "binding_id": "twice", "when": "billing.bill.settled",
+          "document_kind": "PRINT_DOCUMENT_KIND_RECEIPT", "target": "PRINT_TARGET_TILL",
+          "copies": 2 },
+        { "binding_id": "bar", "when": "billing.bill.settled",
+          "document_kind": "PRINT_DOCUMENT_KIND_RECEIPT", "target": "PRINT_TARGET_PRINTER",
+          "device_id": "0000000000000000000000000S", "copies": 1 }
+    ]));
+    // The bar's printer is device 9: its id spelled as the fixture spells it.
+    let mut session = session;
+    session.receipt.print_bindings[1].device_id = Some(pos_proto::ids::DeviceId::new(
+        pos_proto::ulid::Ulid::from_u128(9),
+    ));
+    let (papers, written) = settle(&session).await;
+    let ids: Vec<(Option<&str>, u8)> = papers
+        .iter()
+        .map(|paper| (paper.binding_id.as_deref(), paper.copy))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![(Some("twice"), 1), (Some("twice"), 2), (Some("bar"), 1)]
+    );
+    assert!(
+        papers
+            .iter()
+            .all(|paper| paper.outcome == PrintOutcome::Printed)
+    );
+    assert_eq!(written.len(), 3);
+    assert!(
+        !contains(&written[0], b"COPY"),
+        "the first paper is the original"
+    );
+    assert!(contains(&written[1], b"COPY") && contains(&written[2], b"COPY"));
+}
+
+#[tokio::test]
+async fn a_receipt_never_prints_at_a_stations_printer() {
+    let mut session = a_counter(json!([
+        { "binding_id": "kitchen", "when": "billing.bill.settled",
+          "document_kind": "PRINT_DOCUMENT_KIND_RECEIPT", "target": "PRINT_TARGET_PRINTER",
+          "device_id": "0000000000000000000000000S", "copies": 1 }
+    ]));
+    session.receipt.print_bindings[0].device_id = Some(pos_proto::ids::DeviceId::new(
+        pos_proto::ulid::Ulid::from_u128(10),
+    ));
+    let (papers, written) = settle(&session).await;
+    assert_eq!(papers[0].outcome, PrintOutcome::NoPrinter);
+    assert!(written.is_empty());
 }

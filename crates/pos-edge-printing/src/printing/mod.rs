@@ -105,7 +105,7 @@ pub use documents::{
 };
 pub use language::{SecondLanguage, receipt_language, ticket_language};
 pub use plan::{PlannedPrint, PlannedTarget, plan};
-pub use planned::FiredTicket;
+pub use planned::{FiredTicket, PlannedOutcome, SettledReceipt};
 pub use record_slip::record_slip_document;
 pub use template::TemplatePrint;
 pub use tickets::{TicketLine, TicketNote, ticket_at, ticket_document, ticket_line};

@@ -4,7 +4,7 @@
 //! A fired line's kitchen tickets, as the store's print bindings plan them
 //! ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):
 //! today's ticket where no binding names the pair, and otherwise each bound copy at its station or
-//! printer.
+//! printer; and a settled bill's receipt, its original and its configured copies.
 
 use pos_ports::printer::PrintJob;
 use pos_proto::devices::PublishedDevice;
@@ -13,10 +13,17 @@ use pos_proto::events::EventType;
 use pos_proto::ids::{EventId, StationId, StoreId};
 use pos_proto::receipt::PrintDocumentKind;
 
-use crate::app::{EdgeSession, FiredLine};
+use pos_core::billing::BillTotals;
+use pos_proto::ids::BillId;
+use pos_proto::time::Timestamp;
+
+use crate::app::{
+    BuyerDetails, EdgeSession, FiredLine, IssuedInvoiceRef, ReceiptCopy, ReceiptLine,
+};
 use crate::line_notes::NoteText;
-use crate::printing::devices::{is_printer, station_printer};
+use crate::printing::devices::{TillPrinting, guest_printer, is_printer, station_printer};
 use crate::printing::plan::{PlannedTarget, plan};
+use crate::printing::template::TemplatePrint;
 use crate::printing::tickets::ticket_at;
 use crate::printing::{PrintOutcome, Printers};
 
@@ -113,5 +120,163 @@ fn ticket_printer<'a>(
             .map(|device| (device.station_id.unwrap_or(fired.station_id), device)),
         // A kitchen ticket's table takes no till; a binding naming one was skipped by the plan.
         PlannedTarget::Till => None,
+    }
+}
+
+/// A settled bill's receipt as the bindings plan it: the original and the copies.
+#[derive(Debug)]
+pub struct SettledReceipt<'a> {
+    /// The store.
+    pub store_id: StoreId,
+    /// The bill.
+    pub bill_id: BillId,
+    /// The bill's own id: the original's job key, and the base of every copy's.
+    pub job_id: EventId,
+    /// The receipt number and the e-invoice the settle issued.
+    pub receipt: (u64, Option<&'a IssuedInvoiceRef>),
+    /// What was sold.
+    pub lines: &'a [ReceiptLine],
+    /// The bill's totals.
+    pub totals: &'a BillTotals,
+    /// The captured buyer, which only the original prints.
+    pub buyer: Option<&'a BuyerDetails>,
+    /// The original's template, and the copies', which withholds every personal value.
+    pub templates: (Option<&'a TemplatePrint>, Option<&'a TemplatePrint>),
+    /// The order's channel, which a binding may be limited to.
+    pub channel: SalesChannel,
+    /// When the copies are printed.
+    pub printed_time: Timestamp,
+}
+
+/// What came of one planned paper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedOutcome {
+    /// The binding it came from, or `None` for today's print.
+    pub binding_id: Option<String>,
+    /// Which copy of that binding, counted from 1.
+    pub copy: u8,
+    /// What came of it.
+    pub outcome: PrintOutcome,
+}
+
+impl Printers {
+    /// Prints `receipt` as the store's bindings plan `billing.bill.settled` ×
+    /// `PRINT_DOCUMENT_KIND_RECEIPT` (ADR-0297 decisions 3 and 4): with none, exactly the one
+    /// receipt at the till's printer under the bill's id. The first paper is the original; every
+    /// later one, at any printer, is a copy marked COPY that prints no personal value and is not a
+    /// reprint. A printer the store does not publish, or one that serves a station, prints nothing
+    /// and answers [`PrintOutcome::NoPrinter`]. Answers each paper's outcome, in order.
+    pub async fn print_planned_receipts(
+        &self,
+        session: &EdgeSession,
+        till: &TillPrinting,
+        receipt: &SettledReceipt<'_>,
+    ) -> Vec<PlannedOutcome> {
+        let planned = plan(
+            &session.receipt.print_bindings,
+            EventType::BillingBillSettled,
+            PrintDocumentKind::Receipt,
+            receipt.channel,
+        );
+        let mut outcomes = Vec::new();
+        let mut paper: u32 = 0;
+        for print in &planned {
+            let device = match receipt_printer_of(session, till, &print.target) {
+                Ok(device) => device,
+                Err(outcome) => {
+                    outcomes.push(PlannedOutcome {
+                        binding_id: print.binding_id.clone(),
+                        copy: 1,
+                        outcome,
+                    });
+                    continue;
+                }
+            };
+            for copy in 1..=print.copies {
+                paper += 1;
+                let outcome = if paper == 1 {
+                    self.original_at(session, till, device, receipt).await
+                } else {
+                    let job_id = print.job_id(receipt.job_id, copy);
+                    self.copy_at(session, till, device, receipt, (job_id, paper))
+                        .await
+                };
+                outcomes.push(PlannedOutcome {
+                    binding_id: print.binding_id.clone(),
+                    copy,
+                    outcome,
+                });
+            }
+        }
+        outcomes
+    }
+
+    async fn original_at(
+        &self,
+        session: &EdgeSession,
+        till: &TillPrinting,
+        device: &PublishedDevice,
+        receipt: &SettledReceipt<'_>,
+    ) -> PrintOutcome {
+        self.receipt_at(
+            (session, till, device),
+            (receipt.store_id, receipt.job_id),
+            receipt.receipt,
+            receipt.lines,
+            receipt.totals,
+            (receipt.buyer, receipt.templates.0),
+        )
+        .await
+    }
+
+    async fn copy_at(
+        &self,
+        session: &EdgeSession,
+        till: &TillPrinting,
+        device: &PublishedDevice,
+        receipt: &SettledReceipt<'_>,
+        (job_id, paper): (EventId, u32),
+    ) -> PrintOutcome {
+        let copy = ReceiptCopy {
+            bill_id: receipt.bill_id,
+            receipt_number: receipt.receipt.0,
+            copy_number: paper,
+            reprinted_time: receipt.printed_time,
+            lines: receipt.lines.to_vec(),
+            totals: receipt.totals.clone(),
+            buyer_subject_id: None,
+            job_id,
+            voided: false,
+            invoice: receipt.receipt.1.cloned(),
+        };
+        self.receipt_copy_at(
+            (session, till, device),
+            receipt.store_id,
+            &copy,
+            None,
+            receipt.templates.1,
+        )
+        .await
+    }
+}
+
+/// The printer a planned receipt goes to: the till's, or a named printer that serves no station.
+fn receipt_printer_of<'a>(
+    session: &'a EdgeSession,
+    till: &TillPrinting,
+    target: &PlannedTarget,
+) -> Result<&'a PublishedDevice, PrintOutcome> {
+    match target {
+        PlannedTarget::Default | PlannedTarget::Till => guest_printer(&session.devices, till),
+        PlannedTarget::Printer(device_id) => session
+            .devices
+            .devices()
+            .iter()
+            .find(|device| {
+                device.device_id == *device_id && device.station_id.is_none() && is_printer(device)
+            })
+            .ok_or(PrintOutcome::NoPrinter),
+        // Guest paper never prints at a station; the plan skipped any binding that names one.
+        PlannedTarget::LineStation | PlannedTarget::Station(_) => Err(PrintOutcome::NoPrinter),
     }
 }
