@@ -234,6 +234,9 @@ pub struct CounterOrderView {
 pub struct LiveOrderLine {
     /// The line, so the device can fire, void or bump it.
     pub order_line_id: OrderLineId,
+    /// The item it sells, so a device knows the line's item after a reload as it does from the
+    /// add's event: whether it is a combo, and that combo's rules (ADR-0295).
+    pub menu_item_id: MenuItemId,
     /// The item's name as the store's published menu spells it, falling back to the id for an item
     /// the store has since removed — the same rule [`CounterOrderLine`] follows, and for the same
     /// reason: an order that can no longer be read is worse than one naming an id.

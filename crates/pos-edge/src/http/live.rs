@@ -47,6 +47,9 @@ use crate::app::Edge;
 struct LiveLineResponse {
     /// The id a fire, a void or a bump is addressed to.
     order_line_id: String,
+    /// The item it sells. What a device that reloaded reads where it would have read the add's
+    /// event: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295).
+    menu_item_id: String,
     display_name: String,
     quantity: Quantity,
     /// The extended total captured when the line was added — the figure the guest was quoted.
@@ -256,6 +259,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                 .into_iter()
                 .map(|line| LiveLineResponse {
                     order_line_id: line.order_line_id.to_string(),
+                    menu_item_id: line.menu_item_id.to_string(),
                     display_name: line.display_name.as_str().to_owned(),
                     quantity: line.quantity,
                     line_total: line.line_total,

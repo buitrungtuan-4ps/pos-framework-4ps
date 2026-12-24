@@ -246,6 +246,11 @@ fn the_live_read_carries_each_dish_and_its_share_in_the_order_a_void_counts() {
             .map(|share| (share.menu_item_id, share.allocated_amount.amount_minor))
             .collect();
         assert_eq!(shares, vec![(item(500), 50_000), (item(701), 25_000)]);
+        assert_eq!(
+            combo.menu_item_id,
+            item(800),
+            "a reloaded till knows the line's item"
+        );
     });
 }
 

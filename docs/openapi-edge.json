@@ -8249,6 +8249,7 @@
         "description": "One line of an open order, with everything a screen needs to draw it and act on it.",
         "required": [
           "order_line_id",
+          "menu_item_id",
           "display_name",
           "quantity",
           "line_total",
@@ -8283,6 +8284,10 @@
           "line_total": {
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The item it sells. What a device that reloaded reads where it would have read the add's\nevent: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295)."
           },
           "modifier_choices": {
             "type": "array",

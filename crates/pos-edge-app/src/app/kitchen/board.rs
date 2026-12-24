@@ -160,6 +160,7 @@ impl<S: EventStore> Edge<S> {
                     .into_iter()
                     .map(|(order_line_id, record, bumped)| LiveOrderLine {
                         component_shares: record.component_shares_now(),
+                        menu_item_id: record.menu_item_id,
                         order_line_id,
                         display_name: session.menu_entry(record.menu_item_id).map_or_else(
                             || DisplayName::new(record.menu_item_id.to_string()),
