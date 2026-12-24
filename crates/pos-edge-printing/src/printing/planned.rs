@@ -4,7 +4,8 @@
 //! A fired line's kitchen tickets, as the store's print bindings plan them
 //! ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):
 //! today's ticket where no binding names the pair, and otherwise each bound copy at its station or
-//! printer; and a settled bill's receipt, its original and its configured copies.
+//! printer, with the binding's named template where the store holds it (decision 2); and a settled
+//! bill's receipt, its original and its configured copies.
 
 use pos_ports::printer::PrintJob;
 use pos_proto::devices::PublishedDevice;
@@ -21,17 +22,20 @@ use crate::app::{
     BuyerDetails, EdgeSession, FiredLine, IssuedInvoiceRef, ReceiptCopy, ReceiptLine,
 };
 use crate::line_notes::NoteText;
+use crate::paper_labels::PaperLabels;
 use crate::printing::devices::{TillPrinting, guest_printer, is_printer, station_printer};
+use crate::printing::language::ticket_language;
 use crate::printing::plan::{PlannedTarget, plan};
 use crate::printing::template::TemplatePrint;
 use crate::printing::tickets::ticket_at;
 use crate::printing::{PrintOutcome, Printers};
+use pos_edge_app::labels::LabelGrid;
 
 /// The `tracing` target this module logs under.
 const LOG_TARGET: &str = "pos_edge::printing::planned";
 
 /// The ticket of one fired line: the store, the line's own id as the job key, what the kitchen
-/// calls it, the line, its guest note and its order's channel.
+/// calls it, the line, its guest note, its order's channel and the tenant's grid.
 #[derive(Debug)]
 pub struct FiredTicket<'a> {
     /// The store.
@@ -46,13 +50,18 @@ pub struct FiredTicket<'a> {
     pub note: Option<&'a NoteText>,
     /// Its order's channel, which a binding may be limited to.
     pub channel: SalesChannel,
+    /// The tenant's translation grid, which a named template's lines are read from.
+    pub grid: &'a LabelGrid,
 }
 
 impl Printers {
     /// Prints `ticket` as the store's bindings plan `sales.order_line.fired` ×
     /// `PRINT_DOCUMENT_KIND_KITCHEN_TICKET`: with none, exactly [`Self::print_ticket`]'s one
-    /// ticket. Answers the first outcome that is not printed or queued, or else the first; a plan
-    /// that prints nothing answers [`PrintOutcome::NoPrinter`].
+    /// ticket. A binding that names a template the store holds for kitchen tickets prints its header
+    /// lines above the ticket and its footer lines below, in the station's language and then
+    /// English; one the store does not hold prints the ticket as before. Answers the first outcome
+    /// that is not printed or queued, or else the first; a plan that prints nothing answers
+    /// [`PrintOutcome::NoPrinter`].
     pub async fn print_planned_tickets(
         &self,
         session: &EdgeSession,
@@ -72,14 +81,30 @@ impl Printers {
                 outcomes.push(PrintOutcome::NoPrinter);
                 continue;
             };
+            let template = print
+                .template_id
+                .as_deref()
+                .and_then(|id| {
+                    session
+                        .receipt
+                        .document_template(id, PrintDocumentKind::KitchenTicket)
+                })
+                .map(|named| {
+                    let language = ticket_language(session, printing);
+                    let words = PaperLabels::for_store(language.as_deref(), self.can_rasterise());
+                    TemplatePrint::of(&named.as_receipt_template(), ticket.grid, words, &[])
+                });
             for copy in 1..=print.copies {
-                let document = ticket_at(
-                    session,
-                    self.can_rasterise(),
-                    printing,
-                    ticket.reference,
-                    ticket.fired,
-                    ticket.note,
+                let document = TemplatePrint::applied(
+                    template.as_ref(),
+                    ticket_at(
+                        session,
+                        self.can_rasterise(),
+                        printing,
+                        ticket.reference,
+                        ticket.fired,
+                        ticket.note,
+                    ),
                 );
                 let job = PrintJob {
                     job_id: print.job_id(ticket.job_id, copy),
