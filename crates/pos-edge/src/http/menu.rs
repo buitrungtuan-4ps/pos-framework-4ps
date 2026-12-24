@@ -91,6 +91,11 @@ use pos_proto::{SalesChannel, WireEnum as _, locale::TaxRateTable, text::Display
 use crate::app::Edge;
 use crate::http::{bad_request, error_response, parse_ulid};
 
+mod combo;
+mod offered;
+
+use offered::{OfferedOrderType, OfferedSource, offered_sources, offered_types};
+
 /// The store's price book, as the in-store UI reads it.
 ///
 /// The capability flags are flat and stay flat. `struct_excessive_bools` is a good lint about
@@ -325,6 +330,21 @@ pub(crate) struct MenuItemResponse {
     /// edge refuses a line for it as `ITEM_NOT_SELLABLE`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     availability: Vec<PublishedSchedule>,
+    /// What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose
+    /// groups are its slots
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+    /// Absent for a standard item, and from an edge older than the field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    kind: Option<String>,
+    /// For a combo, the rule for voiding one of its dishes, resolved: the combo's own
+    /// `combo_component_void`, else the store's `locale.combo_component_void`, as a
+    /// `COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till
+    /// offers "void this dish" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.
+    /// Absent on every item that is not a combo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    combo_component_void: Option<&'static str>,
 }
 
 /// One course, as the till offers it.
@@ -464,6 +484,8 @@ impl MenuItemResponse {
                 .map(AssignmentResponse::from_assignment)
                 .collect(),
             availability: entry.availability.clone(),
+            kind: combo::kind_of(entry),
+            combo_component_void: None, // the route resolves it against the store's setting
         }
     }
 }
@@ -560,6 +582,7 @@ where
                 (channel, &language),
                 edge.item_sold_out(entry.menu_item_id),
             );
+            item.combo_component_void = combo::void_rule(entry, session.combo_component_void);
             // Outside every window it is sold in, it is shown and refused, as an 86'd item is.
             if edge.entry_off_hours(entry, &session.timezone) {
                 item.available = false;
@@ -718,73 +741,6 @@ where
         .into_response(),
         Err(error) => error_response(&error),
     }
-}
-
-/// An order type as the counter offers it (ADR-0260).
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-struct OfferedOrderType {
-    /// Its `ORDER_TYPE_*` token, which `POST /api/orders` takes as `order_type`.
-    order_type: String,
-    /// Its base kind, `ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`, which sets the channel.
-    base_order_type: String,
-    /// Its names by language; empty for a built-in the store left unnamed.
-    names: std::collections::BTreeMap<String, String>,
-    /// Whether it is the store's default.
-    default: bool,
-}
-
-/// A sale source as the till offers it (ADR-0260).
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-struct OfferedSource {
-    /// Its `SALE_SOURCE_*` token, which `POST /api/orders` takes as `sale_source`.
-    source: String,
-    /// Its names by language.
-    names: std::collections::BTreeMap<String, String>,
-}
-
-fn names_of(
-    names: &std::collections::BTreeMap<String, DisplayName>,
-) -> std::collections::BTreeMap<String, String> {
-    names
-        .iter()
-        .map(|(language, name)| (language.clone(), name.as_str().to_owned()))
-        .collect()
-}
-
-/// The active types, the default first and otherwise in the store's order.
-fn offered_types(
-    lists: &pos_proto::order_channels::PublishedOrderChannels,
-) -> Vec<OfferedOrderType> {
-    let mut types: Vec<_> = lists
-        .order_types()
-        .into_iter()
-        .filter(|kept| kept.active)
-        .map(|kept| OfferedOrderType {
-            order_type: kept.order_type.as_str().to_owned(),
-            base_order_type: kept.base_order_type.as_str().to_owned(),
-            names: names_of(&kept.names),
-            default: kept.default,
-        })
-        .collect();
-    types.sort_by_key(|offered| !offered.default);
-    types
-}
-
-/// The active sources the till may record, in the store's order.
-fn offered_sources(
-    lists: &pos_proto::order_channels::PublishedOrderChannels,
-) -> Vec<OfferedSource> {
-    lists
-        .sources
-        .iter()
-        .filter(|kept| lists.till_may_record(&kept.source))
-        .map(|kept| OfferedSource {
-            source: kept.source.as_str().to_owned(),
-            names: names_of(&kept.names),
-        })
-        .collect()
 }
 
 #[cfg(test)]
