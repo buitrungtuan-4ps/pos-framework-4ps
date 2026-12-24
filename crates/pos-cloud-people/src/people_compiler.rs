@@ -320,6 +320,7 @@ mod tests {
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor,
             status: EntityStatus::Active,
+            standard_role: None,
         }
     }
 

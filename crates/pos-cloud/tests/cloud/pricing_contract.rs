@@ -150,13 +150,25 @@ async fn place_and_derive(authored: &Authored, table: &PricingFixture) {
                 |(channel, minor)| json!({ "sales_channel": channel, "unit_price": money(*minor) }),
             )
             .collect();
+        let list_prices: Vec<Value> = placement
+            .list_prices
+            .iter()
+            .flat_map(|(channel, lists)| {
+                lists.iter().map(move |(code, minor)| {
+                    json!({
+                        "sales_channel": channel, "price_list_code": code,
+                        "unit_price": money(*minor),
+                    })
+                })
+            })
+            .collect();
         created(
             router,
             cookie,
             &format!("/admin/catalog/menus/{menu_id}/placements"),
             &json!({
                 "menu_id": menu_id, "menu_item_id": items[&placement.item], "tenant_id": tenant,
-                "available": placement.available, "prices": prices,
+                "available": placement.available, "prices": prices, "list_prices": list_prices,
             }),
         )
         .await;

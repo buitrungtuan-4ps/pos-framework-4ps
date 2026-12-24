@@ -52,6 +52,17 @@
           },
           {
             "available": true,
+            "display_name": "Cola",
+            "menu_item_id": "0000000000000000000000003D",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 35000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
             "display_name": "Garden salad",
             "menu_item_id": "0000000000000000000000003A",
             "modifier_group_ids": [],
@@ -215,6 +226,17 @@
           },
           {
             "available": true,
+            "display_name": "Cola",
+            "menu_item_id": "0000000000000000000000003D",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 30000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
             "display_name": "Garden salad",
             "menu_item_id": "0000000000000000000000003A",
             "modifier_group_ids": [],
@@ -373,6 +395,17 @@
             "tax_class_id": "00000000000000000000000007",
             "unit_price": {
               "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Cola",
+            "menu_item_id": "0000000000000000000000003D",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 32000,
               "currency_code": "VND"
             }
           },
@@ -544,6 +577,17 @@
             "tax_class_id": "00000000000000000000000007",
             "unit_price": {
               "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Cola",
+            "menu_item_id": "0000000000000000000000003D",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 33000,
               "currency_code": "VND"
             }
           },
