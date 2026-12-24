@@ -227,8 +227,12 @@ they are not a general integration path.
 
 `GET /v1/qr/menu?table_token=…&lang=…` answers the store's published QR-channel menu: each item's
 `menu_item_id`, its `name` in the language asked for (else the store's display language, else
-English), its `unit_price` in integer minor units, whether it is `available`, and the modifier
-groups it asks about, plus the `languages` the menu carries names in. Tax classes and item codes
+English), its `unit_price` in integer minor units, whether it is `available` now (sold out, or
+outside its weekly sale hours on the store's clock, reads `false`), whether it is `standalone`
+(sold on its own) and a `combo`, and the modifier groups it asks about, with `modifier_rules`: each
+group's `min_select`, `max_select` and `pricing_mode` as they stand on that item, and its `options`
+with the `price` each adds on that item, `preselected` and `max_quantity`; plus the `languages` the
+menu carries names in. Tax classes and item codes
 are not on it. Reads count against the table's `per_table_limit` on a counter of their own, so
 reading the menu never spends the table's order budget. Neither endpoint takes personal data.
 

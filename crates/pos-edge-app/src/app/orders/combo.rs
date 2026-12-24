@@ -8,13 +8,32 @@
 use pos_core::menu::{ComboPricing, combo_line};
 use pos_proto::SalesChannel;
 use pos_proto::events::SalesOrderLineAdded;
-use pos_proto::ids::VendorId;
+use pos_proto::menu::{MenuCatalog, PriceListCode};
 use pos_proto::wire_enum::Open;
 
 use crate::app::{AppError, EdgeSession};
 
-/// Fills `added`'s combo fields when its item is a combo on `channel`'s book; leaves every other
-/// line exactly as it was.
+/// What priced a line, decided once on one session snapshot: the snapshot, the catalogue it priced
+/// from, the channel it taxed at and the price list it records
+/// ([ADR-0302](../../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+/// decision 4).
+///
+/// The combo split is recorded from this, never from a session read again: a config pull between
+/// pricing a line and recording it could otherwise weigh the components on a book that did not
+/// price it, and the shares would not be the price's.
+pub(in crate::app) struct PricedBy<'a> {
+    /// The snapshot that priced the line: its tax rates and the store's combo mode.
+    pub session: &'a EdgeSession,
+    /// The catalogue the line was priced from.
+    pub menu: &'a MenuCatalog,
+    /// The channel the line was taxed at.
+    pub channel: SalesChannel,
+    /// The price list that priced it; `None` for the channel's own prices.
+    pub price_list_code: Option<PriceListCode>,
+}
+
+/// Fills `added`'s combo fields when its item is a combo on the book that priced it; leaves every
+/// other line exactly as it was.
 ///
 /// # Errors
 ///
@@ -22,22 +41,18 @@ use crate::app::{AppError, EdgeSession};
 /// publishes no weight for, or one the book does not carry. The cloud refuses to publish such a
 /// menu, so this guards a book from an older cloud.
 pub(in crate::app) fn record_combo(
-    session: &EdgeSession,
-    channel: SalesChannel,
-    vendor_id: Option<VendorId>,
+    priced_by: &PricedBy<'_>,
     added: &mut SalesOrderLineAdded,
 ) -> Result<(), AppError> {
-    // The book the line was priced from: a vendor's price list's prices weigh its combo's parts
-    // (ADR-0300 decision 4).
-    let menu = session.menu_for_order(channel, vendor_id);
+    let menu = priced_by.menu;
     let Some(entry) = menu.get(added.menu_item_id) else {
         return Ok(());
     };
     let pricing = ComboPricing {
         menu,
-        rates: &session.tax_rates,
-        sales_channel: channel,
-        store_mode: session.combo_tax_mode,
+        rates: &priced_by.session.tax_rates,
+        sales_channel: priced_by.channel,
+        store_mode: priced_by.session.combo_tax_mode,
     };
     let combo = combo_line(
         entry,
