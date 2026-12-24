@@ -685,11 +685,11 @@ mod tests {
     fn centring_moves_the_ink_rather_than_changing_it() {
         let Some(renderer) = on_dejavu() else { return };
         let left = renderer
-            .render("4P's", TextStyle::default(), dots(EIGHTY_MM))
+            .render("Joe's", TextStyle::default(), dots(EIGHTY_MM))
             .expect("renders");
         let centred = renderer
             .render(
-                "4P's",
+                "Joe's",
                 TextStyle {
                     centred: true,
                     ..TextStyle::default()

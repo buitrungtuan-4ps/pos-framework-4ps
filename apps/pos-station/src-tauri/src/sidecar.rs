@@ -29,6 +29,7 @@
 //! each job to one claimer — and fixing it needs a Job object on Windows and `PR_SET_PDEATHSIG` on
 //! Linux, both `unsafe` FFI this crate denies.
 
+use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -38,6 +39,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde::Serialize;
+
+use crate::store_root::PinnedRoot;
 
 /// The agent's executable name, without the platform suffix.
 pub(crate) const PROGRAM: &str = "pos_print_agent";
@@ -100,6 +103,9 @@ pub(crate) struct Launch {
     pub(crate) edge_url: String,
     /// This terminal's device token.
     pub(crate) token: String,
+    /// The store-LAN root this app pinned, and where the agent's copy goes: the agent trusts it
+    /// alone for an `https://` edge (ADR-0281).
+    pub(crate) store_root: Option<(PathBuf, PinnedRoot)>,
 }
 
 impl core::fmt::Debug for Launch {
@@ -112,6 +118,13 @@ impl core::fmt::Debug for Launch {
             .field("log_path", &self.log_path)
             .field("edge_url", &self.edge_url)
             .field("token", &"<redacted>")
+            .field(
+                "store_root",
+                &self
+                    .store_root
+                    .as_ref()
+                    .map(|(path, root)| (path, root.fingerprint())),
+            )
             .finish()
     }
 }
@@ -313,22 +326,51 @@ fn write_config(launch: &Launch) -> io::Result<()> {
     if let Some(dir) = launch.log_path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let pinned = match &launch.store_root {
+        Some((path, root)) => {
+            std::fs::write(path, root.der())?;
+            Some((path.as_path(), root.fingerprint_sha256()))
+        }
+        None => None,
+    };
     std::fs::write(
         &launch.config_path,
-        config_text(&launch.edge_url, &launch.state_path),
+        config_text(
+            &launch.edge_url,
+            &launch.state_path,
+            pinned
+                .as_ref()
+                .map(|(path, sha256)| (*path, sha256.as_str())),
+        ),
     )
 }
 
-/// The agent's `print-agent.toml`. No token: that travels in the environment.
-pub(crate) fn config_text(edge_url: &str, state_path: &Path) -> String {
-    format!(
-        "# Written by POS Station at every start; edits are overwritten (ADR-0147).\n\
+/// The agent's `print-agent.toml`. No token: that travels in the environment. With `store_root`
+/// (its file and full SHA-256), the agent trusts that root alone for the `https://` edge.
+pub(crate) fn config_text(
+    edge_url: &str,
+    state_path: &Path,
+    store_root: Option<(&Path, &str)>,
+) -> String {
+    let mut text = format!(
+        "# Written by POS Desktop at every start; edits are overwritten (ADR-0147).\n\
          # The device token is not here: the app passes it in POS_PRINT_AGENT_TOKEN.\n\
          edge_url = {}\n\
          state_path = {}\n",
         toml_string(edge_url),
         toml_string(&state_path.to_string_lossy())
-    )
+    );
+    if let Some((path, sha256)) = store_root {
+        let _ignored = write!(
+            text,
+            "# The store-LAN root this computer trusted at pairing (ADR-0281).\n\
+             store_root_path = {}\n\
+             store_root_sha256 = {}\n",
+            toml_string(&path.to_string_lossy()),
+            toml_string(sha256)
+        );
+    }
+    text
 }
 
 /// A TOML basic string. A JSON string literal is one, except that TOML also forbids a raw DEL.
@@ -371,10 +413,26 @@ mod tests {
         let text = config_text(
             "http://192.168.1.10:8080",
             Path::new("/var/lib/pos-station/print-agent-state.json"),
+            None,
         );
         assert!(text.contains("edge_url = \"http://192.168.1.10:8080\"\n"));
         assert!(text.contains("state_path = \"/var/lib/pos-station/print-agent-state.json\"\n"));
         assert!(!text.contains("device_token"));
+        assert!(!text.contains("store_root"), "no root pinned, none named");
+    }
+
+    #[test]
+    fn a_pinned_root_reaches_the_agent_by_file_and_full_fingerprint() {
+        let text = config_text(
+            "https://192.168.1.10:8443",
+            Path::new("/var/lib/pos-station/print-agent-state.json"),
+            Some((
+                Path::new("/var/lib/pos-station/store-lan-root.der"),
+                "3F:2A",
+            )),
+        );
+        assert!(text.contains("store_root_path = \"/var/lib/pos-station/store-lan-root.der\"\n"));
+        assert!(text.contains("store_root_sha256 = \"3F:2A\"\n"));
     }
 
     #[test]
@@ -382,11 +440,12 @@ mod tests {
         let text = config_text(
             "http://10.0.0.2:8080",
             Path::new(r#"C:\Users\Thu "Ngân"\AppData\Roaming\pos-station\print-agent-state.json"#),
+            None,
         );
         assert!(text.contains(
             r#"state_path = "C:\\Users\\Thu \"Ngân\"\\AppData\\Roaming\\pos-station\\print-agent-state.json""#
         ));
-        let tricky = config_text("http://h\u{7f}", Path::new("/tmp/x"));
+        let tricky = config_text("http://h\u{7f}", Path::new("/tmp/x"), None);
         assert!(
             tricky.contains("edge_url = \"http://h\\u007F\""),
             "{tricky}"
@@ -402,6 +461,7 @@ mod tests {
             log_path: "agent.log".into(),
             edge_url: "http://10.0.0.2:8080".to_owned(),
             token: "not-a-real-token".to_owned(),
+            store_root: None,
         };
         let debug = format!("{launch:?}");
         assert!(!debug.contains("not-a-real-token"), "{debug}");

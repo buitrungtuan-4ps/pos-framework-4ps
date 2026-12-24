@@ -124,9 +124,13 @@ impl<S: EventStore> Edge<S> {
                 open_bill_ids: projection.open_bills_for_order(order_id),
                 sales_channel: projection.order_channel(order_id),
                 guest_count: projection.guest_count(order_id),
+                vendor_id: projection.vendor(order_id),
                 lines: projection
                     .identified_lines_for_order(order_id)
                     .into_iter()
+                    // A line taken off unsent (ADR-0263) was never on the order for anyone: no
+                    // screen shows it, where a void stays struck through with its reason.
+                    .filter(|(_, record)| !record.removed)
                     .map(|(id, record)| {
                         let bumped = projection.bumped_lines.contains(&id);
                         (id, record, bumped)
@@ -150,10 +154,13 @@ impl<S: EventStore> Edge<S> {
                 open_bill_ids: order.open_bill_ids,
                 sales_channel: order.sales_channel,
                 guest_count: order.guest_count,
+                vendor_name: self.vendor_name(order.vendor_id),
                 lines: order
                     .lines
                     .into_iter()
                     .map(|(order_line_id, record, bumped)| LiveOrderLine {
+                        component_shares: record.component_shares_now(),
+                        menu_item_id: record.menu_item_id,
                         order_line_id,
                         display_name: session.menu_entry(record.menu_item_id).map_or_else(
                             || DisplayName::new(record.menu_item_id.to_string()),
@@ -165,6 +172,7 @@ impl<S: EventStore> Edge<S> {
                         bumped,
                         fired_time: record.fired_time,
                         modifier_menu_item_ids: record.modifier_menu_item_ids,
+                        modifier_choices: record.modifier_choices,
                         seat: record.seat,
                         course_id: record.course_id,
                         station_id: record.station_id,

@@ -1,10 +1,12 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createSignal, onMount } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 
 import { ApiError, api } from "../api/client";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { RegionsContext, type Regions } from "../package/regions";
+import { httpsAnswers, moveTo, storeTrustDecision } from "../lib/store-lan-tls";
+import { TrustStep } from "../components/TrustStep";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // What a refused code tells the operator. The edge answers `403` for a code that is wrong, spent or
@@ -34,6 +36,47 @@ export function Pairing() {
   const [code, setCode] = createSignal(initial);
   const [error, setError] = createSignal<string | null>(null);
   const [paired, setPaired] = createSignal(false);
+  // The "Trust this store" step (ADR-0281 decision 3). `checking` until the store's mode is read, so a
+  // store whose node is `OFF` shows the code entry exactly as before and nothing else.
+  const [phase, setPhase] = createSignal<"checking" | "trust" | "code">("checking");
+  const [trust, setTrust] = createSignal<{ origin: string; required: boolean; fingerprint: string | null } | null>(null);
+  const [trustError, setTrustError] = createSignal<string | null>(null);
+
+  onMount(() => {
+    void storeTrustDecision().then(({ decision, trust: facts }) => {
+      if (decision.kind === "move") {
+        // Trusted already (an MDM profile, or a device that trusted the root before): pair over HTTPS.
+        moveTo(decision.origin);
+        return;
+      }
+      if (decision.kind === "trust") {
+        setTrust({ origin: decision.origin, required: decision.required, fingerprint: facts?.fingerprint ?? null });
+        setPhase("trust");
+        return;
+      }
+      setPhase("code");
+    });
+  });
+
+  // "Installed" and "managed device" both end in the same probe: the device either trusts the root
+  // now or it does not. Under `OFFERED` a managed device that does not yet carries the profile pairs
+  // over HTTP, which keeps working; under `REQUIRED` there is no HTTP to fall back to.
+  const checkTrust = async (managed: boolean) => {
+    const step = trust();
+    if (step === null) {
+      return;
+    }
+    setTrustError(null);
+    if (await httpsAnswers(step.origin)) {
+      moveTo(step.origin);
+      return;
+    }
+    if (managed && !step.required) {
+      setPhase("code");
+      return;
+    }
+    setTrustError(t(managed ? "pair.trust.managed_missing" : "pair.trust.not_yet"));
+  };
 
   const submit = async () => {
     setError(null);
@@ -50,7 +93,7 @@ export function Pairing() {
 
   // The regions the default package's `pair` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
-    pair_body: () => <Show
+    pair_body: () => <Show when={phase() !== "checking"}><Show when={phase() !== "trust"} fallback={<TrustStep fingerprint={trust()?.fingerprint ?? null} required={trust()?.required ?? false} error={trustError()} onCheck={(managed) => void checkTrust(managed)} />}><Show
       when={!paired()}
       fallback={
         <div class="rounded-token border border-line bg-surface p-4">
@@ -89,7 +132,7 @@ export function Pairing() {
       >
         {t("pair.submit")}
       </button>
-    </Show>,
+    </Show></Show></Show>,
   };
   return <RegionsContext.Provider value={regions}><PackageScreen screenId="pair" host={NO_ACTS} /></RegionsContext.Provider>;
 }

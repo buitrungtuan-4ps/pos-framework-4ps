@@ -1,29 +1,19 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The event catalogue: the single source for chain reporting, reconciliation, ERP
-//! posting and webhooks.
+//! The event catalogue: the single source for chain reporting, reconciliation, ERP posting and
+//! webhooks.
 //!
-//! Names are `domain.resource.action` with the action in the past tense, sharing one
-//! taxonomy with permission identifiers (`docs/naming-and-api.md` §5). Events already
-//! happened, so they are never named imperatively.
+//! Names are `domain.resource.action` with the action in the past tense, sharing one taxonomy with
+//! permission identifiers (`docs/naming-and-api.md` §5). Events already happened, so they are never
+//! named imperatively.
 //!
-//! # Why there are more than the specification lists
-//!
-//! `docs/pos-spec.md` §18 declares thirty-eight types. Sixteen more are declared here,
-//! each because a stated requirement had no event able to carry it — most sharply
-//! `security.permission.overridden`, since a manager-PIN override above a discount
-//! ceiling is a fraud control and had no auditable record at all.
-//!
-//! The asymmetry is what makes adding them now correct rather than presumptuous:
-//! **adding an event type is additive and free; removing one is forbidden.** So the
-//! cost of declaring a type early is near zero, and the cost of discovering a missing
-//! one after a thousand stores hold offline data is a protocol version bump. Issue #13
-//! records the reasoning per event.
+//! Why it declares more types than the specification lists is told in `events/catalogue.rs`.
 
 use serde::{Deserialize, Serialize};
 
 use crate::chain::ChainHash;
+use crate::einvoice::{CorrectionRequest, DecidedCorrection, FiscalInvoice, InvoiceSchedule};
 use crate::enums::{
     PaymentMethod, PaymentOutcome, ReductionKind, SalesChannel, ShipmentStatus,
     StockLedgerEntryKind,
@@ -32,14 +22,15 @@ use crate::envelope::{DecodeError, EventEnvelope, EventPayload, RawPayload};
 use crate::fees::FrozenFee;
 use crate::ids::{
     BillId, CampaignId, ConfigVersionId, CourseId, CustomRecordId, DeviceId, EmployeeId, FeeId,
-    IngredientId, MenuItemId, ObjectTypeId, OrderId, OrderLineId, PackageVersionId, PaymentId,
-    QrSessionId, ReasonCodeId, ShiftId, ShipmentId, StationId, StockLedgerEntryId, SubjectId,
-    SupplierId, TableId, TaxClassId, VoucherId,
+    IngredientId, MenuItemId, ModifierGroupId, ObjectTypeId, OrderId, OrderLineId,
+    PackageVersionId, PaymentId, QrSessionId, ReasonCodeId, ShiftId, ShipmentId, StationId,
+    StockLedgerEntryId, SubjectId, SupplierId, TableId, TaxClassId, VendorId, VoucherId,
 };
 use crate::money::{Money, Ratio};
 use crate::package::DataObject;
 use crate::quantity::Quantity;
-use crate::text::{DisplayName, PermissionKey, ReleaseTag};
+use crate::sale_channel::SaleToken;
+use crate::text::{ActionKey, DisplayName, PermissionKey, ReleaseTag, TerminalReference};
 use crate::time::Timestamp;
 use crate::ulid::Ulid;
 use crate::wire_enum::Open;
@@ -53,8 +44,7 @@ event_catalogue! {
     SalesOrderOpened => "sales.order.opened", version = 1 {
         /// The order.
         order_id: OrderId,
-        /// Where it came from. Determines the price list and, with the tax class, the
-        /// rate.
+        /// Where it came from. Determines the price list and, with the tax class, the rate.
         channel: Open<SalesChannel>,
         /// The table, for dine-in. Absent for takeaway and marketplace orders.
         table_id: Option<TableId>,
@@ -64,27 +54,59 @@ event_catalogue! {
         /// ([ADR-0192](../../../docs/adr/0192-a-flow-is-a-graph-of-steps-the-edge-re-checks.md)
         /// decision 5). The order's flows and guards are evaluated under it until it closes, so
         /// a version published meanwhile does not change an order's rules half-way.
-        ///
-        /// Absent while the store runs its release's default package, and on every order opened
-        /// before this field. `#[serde(default)]` and left off the wire while absent, so those
-        /// orders replay and their bytes stay the same.
+        /// Absent, and off the wire, while the store runs its release's default package.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         package_version_id: Option<PackageVersionId>,
+        /// The vendor a delivery order came through, an opaque id
+        /// ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 1).
+        /// Absent for any other order and on every order opened before this field; left off the
+        /// wire while absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vendor_id: Option<VendorId>,
+        /// The person a delivery order goes to, as the subject whose record the store keeps apart
+        /// ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3):
+        /// only the id, never a name, a phone number or an address. Absent for any other order and
+        /// on every order opened before this field; left off the wire while absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject_id: Option<SubjectId>,
+        /// The tab number of a bar tab, the business day's next number as a queue number is
+        /// ([ADR-0221](../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)
+        /// decision 1). Never a name: a guest's label stays on the store. Absent for any other
+        /// order and on every order opened before this field; left off the wire while absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab_number: Option<u64>,
+        /// The catalogue act that opened the order (ADR-0244); absent for intake and older orders.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opened_by_action_id: Option<ActionKey>,
+        /// `ORDER_TYPE_*` token (ADR-0260 decision 4), for reporting only: price and tax follow
+        /// `channel`. Absent, on older orders too, or not a token, it reads as ADR-0259 derives.
+        #[serde(default, deserialize_with = "crate::sale_channel::lenient_token", skip_serializing_if = "Option::is_none")]
+        order_type: Option<SaleToken>,
+        /// `SALE_SOURCE_*` token, read as `order_type` is: a kiosk's, or one the store published.
+        #[serde(default, deserialize_with = "crate::sale_channel::lenient_token", skip_serializing_if = "Option::is_none")]
+        sale_source: Option<SaleToken>,
     },
-    /// An order reached a terminal state.
-    ///
-    /// Declared beyond the specification's list: the order lifecycle had no terminal
-    /// event distinct from bill settlement, and an order can also end by being voided.
+    /// An order reached a terminal state (declared beyond the specification's list: an order can
+    /// end other than by a settled bill).
     SalesOrderClosed => "sales.order.closed", version = 1 {
         /// The order.
         order_id: OrderId,
+        /// Why a tableless order nothing was sold on was closed, from the store's reasons for
+        /// `REASON_ACTION_CLOSE_ORDER` (ADR-0221). Absent otherwise and on older closes; left off
+        /// the wire while absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason_code_id: Option<ReasonCodeId>,
     },
-    /// A line was added to an order.
-    ///
-    /// Carries the **line snapshot** required by `docs/pos-spec.md` §14.2: price, tax
-    /// class and the rate in force, and the display name, all captured now. A line
-    /// never references the live menu, so editing or deleting a menu item cannot alter
-    /// an open order or a settled bill.
+    /// A seated table's guest count, recorded on its open order after the seat (ADR-0254). The
+    /// latest count wins over the one `sales.order.opened` carried.
+    SalesOrderGuestsCounted => "sales.order.guests_counted", version = 1 {
+        /// The table's open order.
+        order_id: OrderId,
+        /// How many guests, at least one.
+        guest_count: u16,
+    },
+    /// A line was added to an order, with the **line snapshot** of `docs/pos-spec.md` §14.2: price,
+    /// tax class, rate and display name captured now, so a menu edit never alters an order or bill.
     SalesOrderLineAdded => "sales.order_line.added", version = 1 {
         /// The order.
         order_id: OrderId,
@@ -108,23 +130,15 @@ event_catalogue! {
         seat: Option<u16>,
         /// Course, when courses are enabled.
         course_id: Option<CourseId>,
-        /// The modifiers chosen for this line, each itself a catalog item with its own
-        /// price and its own recipe (`docs/pos-spec.md` §8).
+        /// The modifiers chosen for this line, each itself a catalog item with its own price and
+        /// its own recipe (`docs/pos-spec.md` §8).
         ///
-        /// Captured because **firing consumes them**: a large pizza is the base recipe
-        /// plus the "large" modifier's extra dough, and a line that does not record
-        /// which modifiers it carries cannot deduct them. Until this field existed the
-        /// edge fired every line with an empty modifier list, so every modifier's
-        /// ingredients were sold and never taken off the shelf.
+        /// Captured because **firing consumes them**: a large pizza is the base recipe plus the
+        /// "large" modifier's extra dough, and a line that does not record which modifiers it
+        /// carries cannot deduct them.
         ///
-        /// Their *prices* are already inside `unit_price`, which is the summed figure
-        /// the guest is charged; these ids are what the kitchen and the stock ledger
-        /// need, not a second source of truth for money.
-        ///
-        /// `#[serde(default)]` because this is an additive field on a published payload:
-        /// a store upgrading replays its own log at start-up, and every line written
-        /// before this release has no such key. Without the default that replay fails
-        /// and the box will not boot.
+        /// Their *prices* are already inside `unit_price`, the summed figure the guest is charged;
+        /// these ids are for the kitchen and the stock ledger. A line before them replays with none.
         #[serde(default)]
         modifier_menu_item_ids: Vec<MenuItemId>,
         /// The names the modifiers had when the line was priced, index-aligned with
@@ -132,19 +146,28 @@ event_catalogue! {
         /// ([ADR-0144](../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)).
         ///
         /// What the receipt prints under the line: a receipt shows what the guest agreed
-        /// to, not today's spelling (ADR-0129). Menu text, not personal data.
-        ///
-        /// `#[serde(default)]` for the same reason as the ids: a line written before this
-        /// field replays with none, and its receipt prints no modifiers rather than names
-        /// looked up today.
+        /// to, not today's spelling (ADR-0129). Menu text, not personal data. A line written
+        /// before this field replays with none, and its receipt prints no modifiers.
         #[serde(default)]
         modifier_display_names: Vec<DisplayName>,
-        /// Whether a guest note was written.
-        ///
-        /// The note's **text** deliberately never enters the log — see `crate::text`.
-        /// A note is where a name and a health condition get typed, and an immutable
-        /// log could never erase them.
+        /// Whether a guest note was written. Its **text** never enters the log (`crate::text`): a
+        /// note is where a name and a health condition get typed, and a log could never erase them.
         note_present: bool,
+        /// Where a weighed line's weight (its `quantity`, net grams) came from (ADR-0223), if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weight_source: Option<Open<crate::weighing::WeightSource>>,
+        /// The options as a tree ([`crate::menu::ModifierChoice`], ADR-0291); off the wire if empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        modifier_choices: Vec<crate::menu::ModifierChoice>,
+        /// A combo's tax mode as applied (ADR-0295 decision 7); absent on any other line.
+        #[serde(default, skip_serializing_if = "crate::wire_enum::is_absent")]
+        combo_tax_mode: Open<crate::locale::ComboTaxMode>,
+        /// A combo's components' shares by standalone price, under either mode; else empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        component_shares: Vec<crate::menu::ComboComponentShare>,
+        /// What the bill taxes for a combo; empty, the line is taxed whole at `tax_class_id`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tax_parts: Vec<crate::menu::LineTaxPart>,
     },
     /// A line's quantity or total changed while still editable.
     SalesOrderLineUpdated => "sales.order_line.updated", version = 1 {
@@ -156,6 +179,23 @@ event_catalogue! {
         quantity: Quantity,
         /// New extended total.
         line_total: Money,
+    },
+    /// A line's price was overridden before its bill opened, for a reason and with whoever approved
+    /// it ([ADR-0219](../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)
+    /// decision 2). Tax and promotions follow the new price as from any price.
+    SalesOrderLineRepriced => "sales.order_line.repriced", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The line.
+        order_line_id: OrderLineId,
+        /// The new price of one, above zero.
+        unit_price: Money,
+        /// The price of one before the override.
+        previous_unit_price: Money,
+        /// The new extended total: the new price times the line's quantity.
+        line_total: Money,
+        /// Why.
+        reason_code_id: ReasonCodeId,
     },
     /// A line was cancelled.
     SalesOrderLineVoided => "sales.order_line.voided", version = 1 {
@@ -171,6 +211,33 @@ event_catalogue! {
         /// a void ticket printed at the station.
         was_fired: bool,
     },
+    /// One component of a combo line was voided and the line repriced without it (ADR-0295
+    /// decision 9): its total moves by `amount_delta`, and no other share is re-allocated.
+    SalesOrderLineComponentVoided => "sales.order_line.component_voided", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The combo line.
+        order_line_id: OrderLineId,
+        /// The component's item.
+        menu_item_id: MenuItemId,
+        /// The slot it was chosen in.
+        modifier_group_id: Option<ModifierGroupId>,
+        /// How many of it, per combo.
+        quantity: u16,
+        /// What the line's total changes by: the component's current share, negated.
+        amount_delta: Money,
+        /// The mandatory reason, from the cloud-managed list.
+        reason_code_id: ReasonCodeId,
+        /// Whether the kitchen had already started, so a void ticket prints at its station.
+        was_fired: bool,
+    },
+    /// A line never sent to the kitchen was taken off, with no reason; not a void (ADR-0263).
+    SalesOrderLineRemoved => "sales.order_line.removed", version = 1 {
+        /// The order.
+        order_id: OrderId,
+        /// The line.
+        order_line_id: OrderLineId,
+    },
     /// A line was sent to the kitchen. Stock is consumed at this point, not at payment.
     SalesOrderLineFired => "sales.order_line.fired", version = 1 {
         /// The order.
@@ -184,8 +251,7 @@ event_catalogue! {
     },
     /// A line was deliberately withheld from the kitchen.
     ///
-    /// Declared beyond the specification's list: §3 requires hold and nothing carried
-    /// it.
+    /// Declared beyond the specification's list: §3 requires hold and nothing carried it.
     SalesOrderLineHeld => "sales.order_line.held", version = 1 {
         /// The order.
         order_id: OrderId,
@@ -220,8 +286,7 @@ event_catalogue! {
     },
     /// Two orders were combined.
     ///
-    /// Each line keeps its origin, so the kitchen is not confused about what was
-    /// ordered where.
+    /// Each line keeps its origin, so the kitchen is not confused about what was ordered where.
     SalesTableMerged => "sales.table.merged", version = 1 {
         /// The surviving order.
         target_order_id: OrderId,
@@ -288,33 +353,18 @@ event_catalogue! {
         /// The order lines this bill covers
         /// ([ADR-0128](../../../docs/adr/0128-a-bill-splits-and-merges.md) decisions 1 and 9).
         ///
-        /// A bill covers *lines*, not an order — which is what makes a split a partition of
-        /// something. Recorded here rather than only in the projection because otherwise the log
-        /// says which bills a split produced and never which lines went into which, so the property
-        /// the split event states about itself cannot be checked from the store's own log, and a
-        /// store replaying after a restart could not rebuild which bill owed what.
-        ///
-        /// On `opened` rather than on `split`, because a bill covers lines from the moment it
-        /// exists — a bill born by splitting and a bill born by opening a table are the same kind of
-        /// thing, and putting the partition on the split event would make the same fact true in two
-        /// places. A merge needs no new field: the target's set is its own plus every absorbed
-        /// bill's, and both are already in the log.
-        ///
-        /// `#[serde(default)]` so a bill opened before this field existed still replays — as a bill
-        /// covering no lines it names, which the projection reads as "every unvoided line on the
-        /// order", exactly what such a bill meant when it was written.
+        /// A bill covers *lines*, not an order, which makes a split a partition the store's own log
+        /// can check and a replay can rebuild. A merge's set is the target's plus every absorbed
+        /// bill's. A bill that names none covers every unvoided line on the order.
         #[serde(default)]
         order_line_ids: Vec<OrderLineId>,
         /// The fee rules in force for the bill when it opened, frozen
-        /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 3): active,
-        /// clear of every fault, and applying on the bill's channel. The bill is computed from
-        /// these until it settles, so a publish during the meal does not change what its pre-bill
-        /// showed.
+        /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 3): active, clear
+        /// of every fault, and applying on the bill's channel. The bill is computed from these
+        /// until it settles, so a publish during the meal does not change what its pre-bill showed.
         ///
-        /// Each rule carries what the bill is computed from, its code, and its own name as
-        /// published, frozen as a line's is (ADR-0129), and never a translation. Left out when
-        /// empty, and absent reads as empty: a bill opened before this field existed, or with no
-        /// rule in force, has no fees.
+        /// Each rule carries what the bill is computed from, its code and its published name,
+        /// frozen as a line's is (ADR-0129). Left out when empty: a bill with no rule has no fees.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fee_rules: Vec<FrozenFee>,
     },
@@ -339,8 +389,7 @@ event_catalogue! {
     BillingBillSettled => "billing.bill.settled", version = 1 {
         /// The bill.
         bill_id: BillId,
-        /// The gapless per-store receipt number, allocated in the same transaction as
-        /// the bill.
+        /// The gapless per-store receipt number, allocated in the same transaction as the bill.
         ///
         /// Distinct from a legal invoice number, which the country module issues from a
         /// pre-allocated range. Conflating the two is forbidden.
@@ -363,36 +412,23 @@ event_catalogue! {
         /// The buyer this invoice was issued to, for a B2B tax invoice
         /// ([ADR-0107](../../../docs/adr/0107-the-buyer-is-a-subject.md)).
         ///
-        /// A Japanese qualified invoice and an Indian tax invoice both have to name their
-        /// buyer, and the buyer's name and registration number may not enter this log —
-        /// `crate::pii` makes that a compile error, and `docs/pos-spec.md` §15 explains
-        /// why: the log is immutable, so anything personal in it could never be erased.
+        /// An invoice names its buyer, and the buyer's name and registration number may not enter
+        /// this immutable log (`crate::pii`, `docs/pos-spec.md` §15). So the event carries the
+        /// **identifier**, and the details live in the subject store, written in the settle's own
+        /// transaction: erasing a buyer scrubs one row, and the figures still reconcile.
         ///
-        /// So the event carries the **identifier** and the details live in the store's
-        /// subject store keyed by it, written in the settle's own transaction. Erasing a
-        /// buyer is then scrubbing one row, and this event keeps its subtotal, its tax
-        /// lines and its total — the figures still reconcile with the person gone.
-        ///
-        /// `None` on every ordinary retail sale, which is nearly every bill.
-        /// `#[serde(default)]` for the same reason `modifier_menu_item_ids` carries one:
-        /// a store upgrading replays its own log at start-up, and every bill settled
-        /// before this release has no such key.
+        /// `None` on every ordinary retail sale. `#[serde(default)]` because a store upgrading
+        /// replays its own log at start-up, and a bill settled before this field has no such key.
         #[serde(default)]
         buyer_subject_id: Option<SubjectId>,
-        /// One line per fee the bill was charged, in the order of its rules (ADR-0159 decision 4).
-        /// `service_charge` keeps carrying their sum, so a reader of that one figure stays right
-        /// until it reads these.
-        ///
-        /// Left out when empty, and absent reads as empty: a bill settled before this field
-        /// existed, or charged no fee, has no fee lines.
+        /// One line per fee the bill was charged, in the order of its rules (ADR-0159 decision 4);
+        /// `service_charge` keeps carrying their sum. Left out when empty, and absent reads as
+        /// empty: a bill settled before this field existed, or charged no fee, has none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fee_lines: Vec<BillFeeLine>,
         /// The bill's tax per class, each rounded once on its class's whole base (ADR-0028), and
-        /// summing to `tax_total` (ADR-0159 decision 4, roadmap-v3 B4.1).
-        ///
-        /// Left out when empty. Absent means *not recorded*, not *no tax*: a bill settled before
-        /// this field existed has none, and a reader falls back to `tax_total`, as a reprinted
-        /// copy already does (ADR-0164).
+        /// summing to `tax_total` (ADR-0159 decision 4). Left out when empty, and absent means *not
+        /// recorded*: a reader falls back to `tax_total`, as a reprinted copy does (ADR-0164).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tax_lines: Vec<BillTaxLine>,
     },
@@ -402,15 +438,44 @@ event_catalogue! {
         bill_id: BillId,
         /// Why.
         reason_code_id: ReasonCodeId,
+        /// The `einvoice.correction_kind` the store voided an invoiced bill under (ADR-0256).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        correction_kind: Option<Open<crate::einvoice::EInvoiceKind>>,
     },
-    /// A settled bill's receipt was printed again, as a copy marked COPY
-    /// ([ADR-0164](../../../docs/adr/0164-a-receipt-is-reprinted-as-a-marked-copy-and-every-reprint-is-counted.md)).
+    /// A settled bill's e-invoice was issued, with its settle or when due (ADR-0225, ADR-0229).
+    FiscalInvoiceIssued => "fiscal.invoice.issued", version = 1 {
+        /// The settled bill.
+        bill_id: BillId,
+        /// The invoice: its symbol and sequence, date, total and buyer's subject id.
+        invoice: FiscalInvoice,
+    },
+    /// A manager asked HQ to correct a bill's issued e-invoice (ADR-0245 route b, ADR-0250).
+    FiscalCorrectionRequested => "fiscal.correction.requested", version = 1 {
+        /// The bill, the amount, the kind and the reason; the envelope names the requester.
+        request: CorrectionRequest,
+    },
+    /// HQ's decision on a correction request reached the store on its `einvoice` node (ADR-0250).
+    FiscalCorrectionDecided => "fiscal.correction.decided", version = 1 {
+        /// The bill, approved or declined, by which console user and when.
+        decision: DecidedCorrection,
+    },
+    /// The vendor's number for a bill's invoice issued "number pending" reached the store (ADR-0251).
+    FiscalInvoiceNumbered => "fiscal.invoice.numbered", version = 1 {
+        /// The bill, its invoice's number and the vendor's reference.
+        number: crate::einvoice::VendorNumber,
+    },
+    /// A settled bill's e-invoice will be issued when due, in the settle's transaction (ADR-0229).
+    FiscalInvoiceScheduled => "fiscal.invoice.scheduled", version = 1 {
+        /// The settled bill.
+        bill_id: BillId,
+        /// When it is due, and the buyer it will name.
+        schedule: InvoiceSchedule,
+    },
+    /// A settled bill's receipt was printed again, as a copy marked COPY (ADR-0164).
     ///
-    /// One event per copy, so a reprint rate is a count: the envelope already names the employee
-    /// and the device, which is what `docs/pos-spec.md` §11 item 3 compares against peers. A copy is
-    /// printed under the receipt's own number and never takes a new one, so the gapless series
-    /// (ADR-0025) counts sales, not pieces of paper. No PII: a buyer's details stay in the subject
-    /// store, as they do for the original.
+    /// One event per copy, so a reprint rate is a count (the envelope names the employee and the
+    /// device, `docs/pos-spec.md` §11 item 3). A copy keeps the receipt's own number, so the gapless
+    /// series (ADR-0025) counts sales, not paper. No PII.
     BillingReceiptReprinted => "billing.receipt.reprinted", version = 1 {
         /// The settled bill whose receipt was printed again.
         bill_id: BillId,
@@ -418,6 +483,23 @@ event_catalogue! {
         receipt_number: u64,
         /// Which copy this is, counting from 1 for the first reprint.
         copy_number: u32,
+    },
+    /// A check (pre-bill) was printed: what an order, or one part of its split bill, came to when
+    /// it was shown to the guest
+    /// ([ADR-0218](../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)).
+    ///
+    /// One event per piece of paper, so a check printed many times is a count. It opens no bill and
+    /// takes no receipt number, and carries nothing personal.
+    BillingCheckPrinted => "billing.check.printed", version = 1 {
+        /// The order the check is for.
+        order_id: OrderId,
+        /// The part of a split bill the check is for, where it is one; absent for a check of the
+        /// whole order, before or after its bill opens.
+        bill_id: Option<BillId>,
+        /// What the check printed as owed.
+        total_due: Money,
+        /// Which check of the order (or of the part) this is, counting from 1.
+        copy: u32,
     },
     /// A price reduction was applied.
     BillingDiscountApplied => "billing.discount.applied", version = 1 {
@@ -482,14 +564,19 @@ event_catalogue! {
         tendered: Money,
         /// How much of it settled the bill.
         ///
-        /// Separate from `tendered` because they differ whenever there is change or a
-        /// tip, which is why "payments sum to the bill total" is only true of this
-        /// field.
+        /// Separate from `tendered` because they differ whenever there is change or a tip, which is
+        /// why "payments sum to the bill total" is only true of this field.
         applied_to_bill: Money,
         /// Change returned.
         change_given: Money,
         /// Tip, held apart from the sale amount and outside `total_due`.
         tip_amount: Money,
+        /// The shares of an even split, 2 to 20, when this is one (ADR-0220); else absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        split_ways: Option<u8>,
+        /// The card terminal's reference for an attempt through the port (ADR-0230); else absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal_reference: Option<TerminalReference>,
     },
     /// A tip was adjusted after the card was captured.
     BillingTipAdjusted => "billing.tip.adjusted", version = 1 {
@@ -545,10 +632,9 @@ event_catalogue! {
     },
     /// The cashier entered a counted amount.
     ///
-    /// Declared beyond the specification's list, and it matters: the close is **blind**,
-    /// so the count is recorded *before* the expected amount is revealed. Folding it
-    /// into the close would make the blindness unverifiable afterwards, which defeats
-    /// the control.
+    /// Declared beyond the specification's list, and it matters: the close is **blind**, so the
+    /// count is recorded *before* the expected amount is revealed. Folding it into the close would
+    /// make the blindness unverifiable afterwards, which defeats the control.
     CashShiftCounted => "cash.shift.counted", version = 1 {
         /// The shift.
         counted_shift_id: ShiftId,
@@ -802,19 +888,15 @@ event_catalogue! {
     /// A store published the head of its hash chain
     /// ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md) decision 4).
     ///
-    /// The anchor. A hash chain verifies happily after its tail has been cut off, and after an
-    /// edit whose later links were all re-derived — the algorithm is in the source, so anyone
-    /// holding the file can rebuild a chain that checks out. What a store **cannot** do is rewrite
-    /// what the cloud has already seen, and this is that record.
+    /// The anchor: a chain verifies after its tail is cut or re-derived, but a store **cannot**
+    /// rewrite what the cloud has already seen, and this is that record.
     ///
     /// Published at shift close: a reconciliation point a human already attends to, and one that
     /// bounds how much history a store could rewrite unobserved to a single shift. It follows that
     /// the guarantee reaches back only to the **last anchor**, not to the last event.
     ///
-    /// The head it carries is the chain as it stood **before this event was written**, because a
-    /// record cannot contain its own hash. A sale landing between the read and the commit leaves
-    /// the anchor a record or two behind, which is safe — it still extends the previous anchor, and
-    /// the next one covers the gap.
+    /// The head is the chain **before this event was written** (a record cannot hold its own hash);
+    /// a sale landing in between leaves it a record behind, which the next anchor covers.
     StoreChainAnchored => "store.chain.anchored", version = 1 {
         /// How many records the chain held when this was taken.
         chain_seq: u64,
@@ -832,21 +914,14 @@ event_catalogue! {
     /// A store admitted a device by pairing it
     /// ([ADR-0118](../../../docs/adr/0118-one-credential-per-box-and-the-cloud-learns.md) §4).
     ///
-    /// Declared beyond the specification's list, and the reason is the one ADR-0041 §55-57 rejected
-    /// and this record argued back: a tablet paired during a WAN outage was invisible to the cloud
-    /// **forever**, so the fleet console's picture of a store's tills was literally zero rows. This
-    /// rides the durable outbox, so an admission made with the cable unplugged reaches the cloud
-    /// when the link returns.
+    /// Declared beyond the specification's list (ADR-0118): it rides the durable outbox, so a tablet
+    /// paired during a WAN outage reaches the cloud when the link returns.
     ///
     /// # It names devices and never an employee
     ///
-    /// Deliberately, and it is decision 5 of that record rather than an omission. An employee
-    /// identity here would create a durable, central, cross-border, attributable record of
-    /// managerial activity — needing a lawful basis, a retention period, a DPIA and a transfer basis
-    /// under Decree 13/2023, and failing GDPR's prior question, because the purpose (*the cloud
-    /// knows which tills a store admitted, and can revoke one*) is served in full by device ids.
-    /// Who admitted a device is recorded on the store's own disk. A v2 carrying the actor would be
-    /// its own record, and this one does not pre-authorise it.
+    /// Deliberately (ADR-0118 decision 5): an employee here would be a central, cross-border record
+    /// of managerial activity (Decree 13/2023, GDPR) that device ids make unnecessary. Who admitted
+    /// a device is recorded on the store's own disk.
     DeviceAdmissionGranted => "device.admission.granted", version = 1 {
         /// The device that was admitted — the id the **edge** minted at redemption, which is a
         /// separate identity from the cloud's approved-device registry.
@@ -858,10 +933,8 @@ event_catalogue! {
     /// A store retired a device's admission
     /// ([ADR-0118](../../../docs/adr/0118-one-credential-per-box-and-the-cloud-learns.md) §4).
     ///
-    /// Declared beyond the specification's list, and paired with [`DeviceAdmissionGranted`] because a
-    /// roster that only ever grows is not a roster. One event per device: the break-glass that
-    /// retires every device at once emits one of these each, so a reader has a single shape to
-    /// handle and never has to interpret an absent field as *all of them*.
+    /// Paired with [`DeviceAdmissionGranted`]. One event per device, the break-glass included, so a
+    /// reader never reads an absent field as *all of them*.
     DeviceAdmissionRevoked => "device.admission.revoked", version = 1 {
         /// The device whose token stops authenticating.
         revoked_device_id: DeviceId,
@@ -884,16 +957,14 @@ event_catalogue! {
         object_id: Ulid,
         /// The non-personal values, by field. A personal value is never here.
         values: Vec<CustomFieldValue>,
-        /// The subject record holding the object's personal values, when it has any (ADR-0194
-        /// decision 4).
+        /// The subject record holding the object's personal values, if any (ADR-0194 decision 4).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject_id: Option<SubjectId>,
         /// The package version whose declarations the values follow.
         package_version_id: PackageVersionId,
     },
-    /// A record of a custom object type was created or changed (ADR-0194 decision 3). Only the
-    /// values that changed are listed; a record's first event lists every value it was created
-    /// with.
+    /// A custom object type's record was created or changed (ADR-0194 decision 3): the values that
+    /// changed, or every value it was created with.
     DataCustomRecordChanged => "data.custom_record.changed", version = 1 {
         /// The record.
         custom_record_id: CustomRecordId,
@@ -901,8 +972,7 @@ event_catalogue! {
         object_type_id: ObjectTypeId,
         /// The non-personal values, by field. A personal value is never here.
         values: Vec<CustomFieldValue>,
-        /// The subject record holding the record's personal values, when it has any (ADR-0194
-        /// decision 4).
+        /// The subject record holding the record's personal values, if any (ADR-0194 decision 4).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject_id: Option<SubjectId>,
         /// The package version whose declarations the values follow.

@@ -129,6 +129,27 @@ button {
   cursor: pointer;
 }
 
+button.secondary {
+  margin-top: 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+/* The store-LAN root's fingerprint (ADR-0281): large and monospaced, because a person compares it
+   character by character with POS Console. */
+.fingerprint code {
+  display: block;
+  padding: 12px;
+  font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: progress;

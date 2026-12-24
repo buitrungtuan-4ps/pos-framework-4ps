@@ -19,14 +19,14 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { api, ApiError } from "../api/client";
 import { type MessageKey, t } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
-import { RequireContext } from "../lib/scoped";
 import { storeId, storeName, tenantId } from "../state/session";
 import { Banner, Button, Card, CellField, PageHeader } from "../components/ui";
 import { EmptyState, PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
+import { TaxSections } from "./tax/PriceBasis";
 import { isTaxComponentName } from "../lib/tax-components";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
 import type { TaxClass, TaxComponent, TaxRate } from "../api/schemas";
@@ -323,7 +323,7 @@ export function TaxRates() {
   return (
     <div>
       <PageHeader title={t("taxRates.title")} description={t("taxRates.description")} />
-      <RequireContext need="tenant">
+      <TaxSections>
         <Card title={t("taxRates.grid")}>
           {/* Two failures, two banners: the read's refusal is not the operator's to correct, the
               save's conflict and the grid's own validation are. */}
@@ -420,7 +420,6 @@ export function TaxRates() {
               <PublishBar
                 label={t("taxRates.publishTo", { store: storeName() })}
                 publishedAtMs={published.publishedAtMs("tax")}
-                addToRelease={addToRelease("tax", tenantId())}
                 preview={previewNode("tax", tenantId(), storeId())}
                 editedAtMs={savedAtMs()}
                 describe={describePublish}
@@ -433,7 +432,7 @@ export function TaxRates() {
             </div>
           </Show>
         </Card>
-      </RequireContext>
+      </TaxSections>
     </div>
   );
 }

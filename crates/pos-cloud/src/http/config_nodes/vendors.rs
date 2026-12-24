@@ -2,6 +2,11 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! `/admin/config/vendors`: the vendor policies a store applies, read and publish.
+//!
+//! The policies (ADR-0080) are the `policies` field of the store's `vendors` node. The node's other
+//! field, `vendors`, is ADR-0215's delivery connections, written by the integrations publish and run
+//! by the edge. The read answers only the policies, and a publish keeps the connections
+//! (`pos_cloud_config::vendors_node`), so neither writer overwrites the other.
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -40,8 +45,9 @@ pub(super) struct PublishVendorsRequest {
         ("store_id" = String, Query, description = "The store (a 26-character ULID)"),
     ),
     responses(
-        (status = 200, body = Option<PublishedVendorPolicies>, description = "The store's `vendors` node as the store runs it — its policy for each delivery marketplace — \
-                                      composed from all four layers, or `null` when it has none"),
+        (status = 200, body = Option<PublishedVendorPolicies>, description = "The vendor policies in the store's `vendors` node as the store runs it — its policy for each delivery marketplace — \
+                                      composed from all four layers, or `null` when it has none. The node's delivery connections \
+                                      (ADR-0215), which the integrations publish writes, are left out"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),
@@ -49,7 +55,7 @@ pub(super) struct PublishVendorsRequest {
     ),
     tag = "config nodes",
 )]
-/// A super-admin reads a store's current `vendors` policy node, or `null`.
+/// A super-admin reads a store's current vendor policies, or `null`.
 pub(super) async fn admin_read_vendors<Cfg, A, C>(
     State(state): State<ConfigChannelsState<Cfg, A, C>>,
     headers: HeaderMap,
@@ -78,9 +84,20 @@ where
         Err(refusal) => return refusal,
     };
     match read_store_node_as_run(&state.config_trees, tenant_id, store_id, "vendors").await {
-        Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+        Ok(value) => (StatusCode::OK, Json(policies_of(&value))).into_response(),
         Err(response) => response,
     }
+}
+
+/// The vendor policies in a `vendors` node: `{"policies": [...]}`, or `null` for a node with none.
+///
+/// A node holding only ADR-0215's delivery connections (`{"vendors": [...]}`) has no policies, and
+/// answering it whole handed the console a shape it read as policies and threw on.
+fn policies_of(node: &serde_json::Value) -> serde_json::Value {
+    node.get("policies").map_or(
+        serde_json::Value::Null,
+        |policies| serde_json::json!({ "policies": policies }),
+    )
 }
 
 #[utoipa::path(
@@ -95,7 +112,7 @@ where
     responses(
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `vendors` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
-                                      its next sync. Audited with the node's value"),
+                                      its next sync. The node's delivery connections (ADR-0215) are kept. Audited with the node's value"),
         (status = 400, description = "tenant_id or store_id is not a ULID, an availability is not a recognised value, or a value needs \
                                       a recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
@@ -151,4 +168,26 @@ where
         value,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::policies_of;
+    use serde_json::json;
+
+    #[test]
+    fn the_read_answers_the_policies_and_never_the_delivery_connections() {
+        let connections = json!([{ "vendor_id": "00000000000000000000000001" }]);
+        let policies = json!([{ "vendor": "Sandbox delivery", "enabled": true }]);
+        assert!(policies_of(&json!({ "vendors": connections })).is_null());
+        assert!(policies_of(&serde_json::Value::Null).is_null());
+        assert_eq!(
+            policies_of(&json!({ "vendors": connections, "policies": policies })),
+            json!({ "policies": policies })
+        );
+        assert_eq!(
+            policies_of(&json!({ "policies": [] })),
+            json!({ "policies": [] })
+        );
+    }
 }

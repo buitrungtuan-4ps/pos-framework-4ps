@@ -7,8 +7,8 @@ import { For, Show } from "solid-js";
 
 import { Button, CheckboxField, NumberField, SelectField, TextField } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { ACTIONS, type ActionParam } from "../../../package/actions";
-import type { ActionBinding, ComponentProperty, ParamValue, PropertyValue, ScreenNode } from "../../../package/components";
+import { ACTIONS, type ActionParam } from "../../../../../packages/package-renderer/src/actions";
+import type { ActionBinding, ComponentProperty, ParamValue, PropertyValue, ScreenNode } from "../../../../../packages/package-renderer/src/components";
 import { componentOf } from "../../../lib/screen-tree";
 import { actionName, propertyName, tokenName } from "./names";
 
@@ -153,6 +153,15 @@ function PropertyEditor(props: { property: ComponentProperty } & Omit<InspectorP
           onChange={(number) =>
             props.onSet(name(), number === null ? undefined : Math.max(props.property.min, Math.min(props.property.max, number)))
           }
+        />
+      );
+    case "PROPERTY_KIND_FIELD":
+      return (
+        <TextField
+          label={label()}
+          value={typeof value() === "string" ? (value() as string) : ""}
+          hint={t("designer.screens.fieldHint")}
+          onInput={(text) => props.onSet(name(), text.trim() === "" ? undefined : text.trim())}
         />
       );
     case "PROPERTY_KIND_BOOL":

@@ -13,12 +13,16 @@ use pos_ports::event_store::EventStore;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::{ConfigVersionId, StoreId};
+use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore, SyncOutcome};
+use crate::config_tree::{
+    CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, DeviceReadBeat, DiskBeat,
+    StoreLanBeat, SyncOutcome,
+};
 use crate::fleet::PrintAgentStanding;
 use crate::http::config_publish::strip_tree_version;
 use crate::http::{
@@ -155,8 +159,9 @@ where
     request_body(
         content = HeartbeatBody, description = "Optional: `outbox_depth`, `lease_generation`, `print_agents`, `package` (the \
                        package version the store runs and the configuration it last refused for its \
-                       package, ADR-0189) and `config_wake` (wake or poll, and the wake-to-apply \
-                       times, ADR-0195), each left out when the store cannot say. An empty body is a \
+                       package, ADR-0189), `config_wake` (wake or poll, and the wake-to-apply \
+                       times, ADR-0195) and `devices` (the package version each paired till last \
+                       read, B7.3), each left out when the store cannot say. An empty body is a \
                        bare ping",
         content_type = "application/json",
     ),
@@ -257,15 +262,80 @@ where
         }
         (outcome, _) => outcome,
     };
+    let recorded = match (recorded, &report.devices) {
+        (Ok(()), Some(reads)) => {
+            app.config_trees
+                .record_device_reads_beat(grant.tenant(), store_id, now, reads)
+                .await
+        }
+        (outcome, _) => outcome,
+    };
+    let (at, beats) = (
+        (grant.tenant(), store_id, now),
+        (&report.disk, &report.store_lan_devices),
+    );
+    let recorded = match recorded {
+        Ok(()) => record_machine_beats(&app.config_trees, at, beats).await,
+        outcome => outcome,
+    };
     match recorded {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => config_store_error_response(&error),
     }
 }
 
+/// Records what a heartbeat said about the store server's machine: its disk (ADR-0284) and how
+/// many devices use HTTP and HTTPS (ADR-0281), each only when it said something.
+async fn record_machine_beats<T: ConfigTreeStore>(
+    config_trees: &T,
+    (tenant, store_id, now): (TenantId, StoreId, Timestamp),
+    (disk, store_lan): (&Option<DiskBeat>, &Option<StoreLanBeat>),
+) -> Result<(), ConfigStoreError> {
+    if let Some(beat) = disk {
+        config_trees
+            .record_disk_beat(tenant, store_id, now, beat)
+            .await?;
+    }
+    if let Some(beat) = store_lan {
+        config_trees
+            .record_store_lan_beat(tenant, store_id, now, beat)
+            .await?;
+    }
+    Ok(())
+}
+
 /// The refusal for a report no edge sends: a package report with text longer than an id or a
-/// reason, or a config delivery report past its bounds; `None` for one that fits.
+/// reason, or a config delivery or tills report past its bounds; `None` for one that fits.
 fn unbounded_report(report: &HeartbeatBody) -> Option<Response> {
+    if report
+        .store_lan_devices
+        .as_ref()
+        .is_some_and(|beat| !beat.is_bounded())
+    {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's store-LAN device counts are not ones an edge sends",
+            &[("store_lan_devices", "INVALID_VALUE")],
+        ));
+    }
+    if report.disk.as_ref().is_some_and(|beat| !beat.is_bounded()) {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's disk report is not one an edge sends",
+            &[("disk", "INVALID_VALUE")],
+        ));
+    }
+    if report
+        .devices
+        .as_deref()
+        .is_some_and(|reads| !DeviceReadBeat::are_bounded(reads))
+    {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's tills report is not one an edge sends",
+            &[("devices", "INVALID_VALUE")],
+        ));
+    }
     if report
         .config_wake
         .as_ref()
@@ -539,6 +609,21 @@ struct HeartbeatBody {
     /// when the store said nothing about it, which leaves what was recorded alone.
     #[serde(default)]
     config_wake: Option<pos_cloud_config::config_tree::ConfigWakeBeat>,
+    /// Which package version each paired till last read, and when (roadmap-v3 B7.3), at most
+    /// [`DeviceReadBeat::DEVICES_MAX`], or `None` when the store said nothing about its tills,
+    /// which leaves what was recorded alone.
+    #[serde(default)]
+    devices: Option<Vec<DeviceReadBeat>>,
+    /// The room left on the store's database volume
+    /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
+    /// or `None` when the store said nothing about it, which leaves what was recorded alone.
+    #[serde(default)]
+    disk: Option<DiskBeat>,
+    /// How many paired devices last used HTTP and HTTPS
+    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)),
+    /// or `None` when the store said nothing about them, which leaves what was recorded alone.
+    #[serde(default)]
+    store_lan_devices: Option<StoreLanBeat>,
 }
 
 /// Reads a heartbeat's optional body. An empty body is the older edge and yields the default —

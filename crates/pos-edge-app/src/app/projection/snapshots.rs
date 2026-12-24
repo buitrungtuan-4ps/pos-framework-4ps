@@ -11,6 +11,7 @@ use pos_proto::OrderLineState;
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{FeeId, OrderId, OrderLineId};
 use pos_proto::money::Money;
+use pos_proto::quantity::Quantity;
 
 use crate::app::{AppError, BillRecord, Edge, EdgeSession, LineRecord, OrderSnapshot, ReceiptLine};
 
@@ -92,6 +93,26 @@ impl<S: EventStore> Edge<S> {
         })
     }
 
+    /// A snapshot of lines not yet written, for the total an inbound order answers with before it
+    /// commits (ADR-0248 decision 4).
+    ///
+    /// # Errors
+    ///
+    /// [`AppError`] if a line's amounts cannot be summed.
+    pub(in crate::app) fn snapshot_of_lines(
+        lines: Vec<LineRecord>,
+        sales_channel: pos_proto::SalesChannel,
+    ) -> Result<OrderSnapshot, AppError> {
+        let class_bases = Self::class_bases(&lines)?;
+        let bill_lines = Self::bill_lines(&lines);
+        Ok(OrderSnapshot {
+            lines,
+            class_bases,
+            bill_lines,
+            sales_channel,
+        })
+    }
+
     /// The lines that were actually sold: everything but the voided ones.
     ///
     /// One definition, two readers — [`Self::class_bases`] taxes them and [`Self::receipt_lines`]
@@ -118,6 +139,7 @@ impl<S: EventStore> Edge<S> {
                 line_total: line.line_total,
                 modifier_display_names: line.modifier_display_names.clone(),
                 modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
+                modifier_choices: line.modifier_choices.clone(),
             })
             .collect()
     }
@@ -127,37 +149,43 @@ impl<S: EventStore> Edge<S> {
     /// [`Self::class_bases`] sums, through the same filter, so each class's lines come to its base
     /// and [`billing::assemble`] never finds them another bill's.
     pub(in crate::app) fn bill_lines(lines: &[LineRecord]) -> Vec<BillLine> {
-        Self::sold_lines(lines).map(Self::bill_line).collect()
+        Self::sold_lines(lines).flat_map(Self::bill_line).collect()
     }
 
-    /// One sold line as a fee rule matches it. Its net is the extended total captured at add time,
-    /// the figure [`Self::class_bases`] sums.
-    fn bill_line(line: &LineRecord) -> BillLine {
-        BillLine {
-            menu_item_id: line.menu_item_id,
-            quantity: line.quantity,
-            net: line.line_total,
-            tax_class_id: line.tax_class_id,
-        }
+    /// One sold line as a fee rule matches it: its net is the extended total captured at add time,
+    /// the figure [`Self::class_bases`] sums. A combo is one per tax part (ADR-0295), the line's
+    /// quantity on the first so a rule counting items counts the combo once.
+    fn bill_line(line: &LineRecord) -> Vec<BillLine> {
+        line.taxed_parts()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (tax_class_id, net))| BillLine {
+                menu_item_id: line.menu_item_id,
+                quantity: if index == 0 {
+                    line.quantity
+                } else {
+                    Quantity::from_milli(0)
+                },
+                net,
+                tax_class_id,
+            })
+            .collect()
     }
 
     /// Groups an order's lines into a pre-tax base per tax class, the input [`billing::assemble`]
     /// takes. A voided line is owed nothing, so it contributes nothing.
     fn class_bases(lines: &[LineRecord]) -> Result<Vec<ClassBase>, AppError> {
         let mut bases: Vec<ClassBase> = Vec::new();
-        for line in Self::sold_lines(lines) {
+        for (tax_class_id, amount) in Self::sold_lines(lines).flat_map(LineRecord::taxed_parts) {
             if let Some(base) = bases
                 .iter_mut()
-                .find(|base| base.tax_class_id == line.tax_class_id)
+                .find(|base| base.tax_class_id == tax_class_id)
             {
-                base.amount = base
-                    .amount
-                    .checked_add(line.line_total)
-                    .map_err(DomainError::from)?;
+                base.amount = base.amount.checked_add(amount).map_err(DomainError::from)?;
             } else {
                 bases.push(ClassBase {
-                    tax_class_id: line.tax_class_id,
-                    amount: line.line_total,
+                    tax_class_id,
+                    amount,
                 });
             }
         }
@@ -196,6 +224,7 @@ impl<S: EventStore> Edge<S> {
             sales_channel: order.sales_channel,
             cash_rounding_increment: session.cash_rounding_increment,
             tax_rounding: session.tax_rounding.rounding(),
+            tax_rounding_scope: session.tax_rounding_scope,
             prices_include_tax: session.prices_include_tax,
             fee_rules,
             waived_fee_ids,

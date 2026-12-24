@@ -19,7 +19,7 @@ import en from "../src/i18n/en.json";
 
 const messages = en as Record<string, string>;
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Bến Thành" };
 
 const BAO = {

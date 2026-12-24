@@ -5,9 +5,11 @@
 //! an issued invoice, and the permission with its PIN.
 
 use super::*;
-use crate::decision::{BillDecision, SettledVoid, within_settled_void_window};
+use crate::decision::settled_void::{decide_correction_request, invoiced_needs_request};
+use crate::decision::{BillDecision, InvoicedVoid, SettledVoid, within_settled_void_window};
 use crate::permission::{Role, default_grants};
 use pos_proto::billing::SettledVoidWindow;
+use pos_proto::einvoice::InvoicedCorrection;
 
 fn today() -> BusinessDate {
     BusinessDate::from_ymd(2026, 8, 19).expect("valid date")
@@ -25,6 +27,7 @@ fn today_s_void() -> SettledVoid {
         bill_business_date: today(),
         taking_shift_open: true,
         e_invoice_issued: false,
+        invoiced: InvoicedVoid::default(),
     }
 }
 
@@ -210,4 +213,210 @@ fn what_no_approval_changes_is_refused_before_the_permission_is_asked() {
         void_settled(BillState::Settled, invoiced, &nobody),
         Err(DomainError::EInvoiceIssued)
     );
+}
+
+/// An invoiced bill of 165,000 whose invoice is 10 minutes old, under `route`.
+fn invoiced_under(route: InvoicedCorrection, limit: i64, window: i64) -> SettledVoid {
+    SettledVoid {
+        e_invoice_issued: true,
+        invoiced: InvoicedVoid {
+            route,
+            bill_total_minor: 165_000,
+            manager_limit_minor: limit,
+            invoice_age_minutes: 10,
+            cancel_window_minutes: window,
+            approved_by_hq: false,
+        },
+        ..today_s_void()
+    }
+}
+
+#[test]
+fn an_invoiced_bill_is_voided_at_the_till_only_where_the_stores_route_allows() {
+    let ctx = ctx_granting(&[Permission::VoidSettledBill]);
+    for (void, allowed, why) in [
+        (
+            invoiced_under(InvoicedCorrection::HqOnly, 1_000_000, 60),
+            false,
+            "HQ only, the default",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::Unspecified, 1_000_000, 60),
+            false,
+            "unspecified is HQ only",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::Request, 1_000_000, 60),
+            false,
+            "a request is not a void",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::ManagerUpToLimit, 165_000, 0),
+            true,
+            "at the limit",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::ManagerUpToLimit, 164_999, 0),
+            false,
+            "above the limit",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::ManagerUpToLimit, 0, 0),
+            false,
+            "a limit of 0 allows none",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::CancelWindow, 0, 11),
+            true,
+            "inside the window",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::CancelWindow, 0, 10),
+            false,
+            "the window has closed",
+        ),
+        (
+            invoiced_under(InvoicedCorrection::CancelWindow, 0, 0),
+            false,
+            "a window of 0 allows none",
+        ),
+    ] {
+        let decided = void_settled(BillState::Settled, void, &ctx);
+        if allowed {
+            assert!(decided.is_ok(), "{why}");
+        } else {
+            assert_eq!(decided.err(), Some(DomainError::EInvoiceIssued), "{why}");
+        }
+    }
+}
+
+#[test]
+fn a_route_that_allows_the_till_still_needs_the_permission_and_its_pin() {
+    let nobody = ctx_granting(&[]);
+    let within = SettledVoid {
+        pin_verified: false,
+        ..invoiced_under(InvoicedCorrection::ManagerUpToLimit, 200_000, 0)
+    };
+    assert!(matches!(
+        void_settled(BillState::Settled, within, &nobody),
+        Err(DomainError::PermissionDenied { .. })
+    ));
+}
+
+/// [`invoiced_under`], with HQ's approval as the store's node publishes it (ADR-0250).
+fn approved_under(route: InvoicedCorrection, limit: i64, window: i64) -> SettledVoid {
+    let mut void = invoiced_under(route, limit, window);
+    void.invoiced.approved_by_hq = true;
+    void
+}
+
+#[test]
+fn hqs_approval_lets_the_till_void_under_every_route_that_asks_hq() {
+    let manager = ctx_granting(&[Permission::VoidSettledBill]);
+    for route in [
+        InvoicedCorrection::Request,
+        InvoicedCorrection::ManagerUpToLimit,
+        InvoicedCorrection::CancelWindow,
+    ] {
+        assert!(
+            void_settled(
+                BillState::Settled,
+                approved_under(route, 100_000, 5),
+                &manager
+            )
+            .is_ok(),
+            "{route:?}"
+        );
+        assert_eq!(
+            void_settled(
+                BillState::Settled,
+                invoiced_under(route, 100_000, 5),
+                &manager
+            )
+            .err(),
+            Some(DomainError::EInvoiceIssued),
+            "{route:?} without an approval"
+        );
+    }
+    assert_eq!(
+        void_settled(
+            BillState::Settled,
+            approved_under(InvoicedCorrection::HqOnly, 0, 0),
+            &manager
+        )
+        .err(),
+        Some(DomainError::EInvoiceIssued),
+        "under HQ_ONLY, HQ corrects in the console"
+    );
+}
+
+#[test]
+fn an_approval_arriving_after_the_window_still_lets_the_till_void() {
+    let manager = ctx_granting(&[Permission::VoidSettledBill]);
+    let late = SettledVoid {
+        bill_business_date: yesterday(),
+        ..approved_under(InvoicedCorrection::Request, 0, 0)
+    };
+    assert!(void_settled(BillState::Settled, late, &manager).is_ok());
+    let unapproved_late = SettledVoid {
+        bill_business_date: yesterday(),
+        ..invoiced_under(InvoicedCorrection::ManagerUpToLimit, 200_000, 0)
+    };
+    assert!(matches!(
+        void_settled(BillState::Settled, unapproved_late, &manager),
+        Err(DomainError::SettledVoidWindowClosed { .. })
+    ));
+}
+
+#[test]
+fn a_request_is_taken_only_where_the_route_asks_hq() {
+    let manager = ctx_granting(&[Permission::VoidSettledBill]);
+    let ask = |void: SettledVoid| {
+        decide_correction_request(BillState::Settled, Some(void.invoiced), true, &manager)
+    };
+    assert_eq!(
+        ask(invoiced_under(InvoicedCorrection::Request, 0, 0)),
+        Ok(())
+    );
+    assert_eq!(
+        ask(invoiced_under(
+            InvoicedCorrection::ManagerUpToLimit,
+            100_000,
+            0
+        )),
+        Ok(()),
+        "above the manager's limit"
+    );
+    assert_eq!(
+        ask(invoiced_under(InvoicedCorrection::CancelWindow, 0, 30)),
+        Err(DomainError::CorrectionNotNeeded),
+        "inside the window the till voids it"
+    );
+    assert_eq!(
+        ask(approved_under(InvoicedCorrection::Request, 0, 0)),
+        Err(DomainError::CorrectionNotNeeded),
+        "already approved"
+    );
+    assert_eq!(
+        ask(invoiced_under(InvoicedCorrection::HqOnly, 0, 0)),
+        Err(DomainError::EInvoiceIssued)
+    );
+    assert_eq!(
+        decide_correction_request(BillState::Settled, None, true, &manager),
+        Err(DomainError::CorrectionNotNeeded),
+        "no invoice was issued"
+    );
+    assert_eq!(
+        decide_correction_request(
+            BillState::Settled,
+            Some(invoiced_under(InvoicedCorrection::Request, 0, 0).invoiced),
+            false,
+            &manager
+        ),
+        Err(denied()),
+        "a manager approves it with a PIN"
+    );
+    let window = |minutes| invoiced_under(InvoicedCorrection::CancelWindow, 0, minutes).invoiced;
+    assert!(!invoiced_needs_request(window(30)), "inside the window");
+    assert!(invoiced_needs_request(window(5)), "after the window");
 }

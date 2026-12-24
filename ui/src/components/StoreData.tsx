@@ -8,6 +8,7 @@ import { t, type MessageKey } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { notLoaded, retryFailing, storeReady, unavailable, waitingFor } from "../state/engine";
 import { writesPending } from "../state/edge-write";
+import { reasonsFor } from "../state/store";
 import type { ScreenRead } from "../state/screen-read";
 
 // The screens that draw nothing of the store's: pairing, signing in and activating a box. A device
@@ -23,6 +24,7 @@ const NAMES: Record<string, MessageKey> = {
   layout: "data.name.layout",
   locale: "data.name.locale",
   reason_codes: "data.name.reason_codes",
+  wording: "data.name.wording",
   session: "data.name.session",
   drawers: "data.name.drawers",
   shift: "data.name.shift",
@@ -93,7 +95,7 @@ export function StoreDataBanner() {
     <Show when={missing().length > 0}>
       <div
         role="alert"
-        class="flex flex-wrap items-center gap-3 border-b border-line border-l-4 border-l-awaiting bg-surface-raised px-4 py-2"
+        class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-awaiting bg-surface-raised px-4 py-2"
         data-outcome="store-data-missing"
       >
         <div class="flex-1">
@@ -116,6 +118,29 @@ export function WhyUnavailable(props: { entry: string; id: string }) {
       {(reason) => (
         <span id={props.id} class="text-sm text-ink-muted" data-outcome="why-unavailable">
           {t(reason(), { name: nameOf(props.entry) })}
+        </span>
+      )}
+    </Show>
+  );
+}
+
+// Why a button that cites a reason for `action` is disabled (UX Phase 1, ux-store #4, #11, #17): the
+// store's reason list is still loading or could not be loaded, as `WhyUnavailable` says, or it has
+// loaded and names no reason for this act — the case that used to say nothing at all, so a cashier
+// saw "Void" or "Open drawer" greyed out with no way to learn that a manager has to add a reason.
+export function WhyNoReason(props: { action: string; id: string }) {
+  const why = (): string | null => {
+    const missing = unavailable("reason_codes");
+    if (missing !== null) {
+      return t(missing, { name: nameOf("reason_codes") });
+    }
+    return reasonsFor(props.action).length === 0 ? t("data.no_reason") : null;
+  };
+  return (
+    <Show when={why()}>
+      {(text) => (
+        <span id={props.id} class="text-sm text-ink-muted" data-outcome="why-unavailable">
+          {text()}
         </span>
       )}
     </Show>

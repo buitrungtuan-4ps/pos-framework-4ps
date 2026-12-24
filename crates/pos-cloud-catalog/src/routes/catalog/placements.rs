@@ -8,6 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, require_permission};
+use pos_cloud_api::refusal::unprocessable_violations;
 use pos_cloud_api::response::{parse_ulid_fields, ulid_refusal};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{MenuItemId, TenantId};
@@ -16,7 +17,7 @@ use super::requests::{CreatePlacementRequest, SetPlacementRequest};
 use super::{CatalogState, catalog_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
-use crate::catalog::{CatalogStore, MenuId, MenuPlacement, MenuSectionId};
+use crate::catalog::{CatalogStore, MenuId, MenuPlacement, MenuSectionId, availability_violations};
 use crate::routes::{
     RegistryTenantQuery, already_exists, if_match, not_found, parse_optional_ulid,
     version_mismatch, versioned_created, versioned_ok,
@@ -86,7 +87,8 @@ where
     }
 }
 
-/// Assembles a [`MenuPlacement`] from a request plus the menu and item that identify it.
+/// Assembles a [`MenuPlacement`] from a request plus the menu and item that identify it, and says
+/// whether the request named its availability windows (an update that does not keeps them).
 ///
 /// Shared by the create and update routes, for the same reason as `build_layout_button`.
 #[expect(
@@ -97,7 +99,7 @@ fn build_placement(
     request: SetPlacementRequest,
     menu_id: &str,
     menu_item_id: &str,
-) -> Result<MenuPlacement, Response> {
+) -> Result<(MenuPlacement, bool), Response> {
     let (tenant_id, menu_id, menu_item_id) = match parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("menu_id", menu_id),
@@ -115,14 +117,24 @@ fn build_placement(
     else {
         return Err(ulid_refusal(&["menu_section_id"]));
     };
-    Ok(MenuPlacement {
-        tenant_id,
-        menu_id,
-        menu_item_id,
-        menu_section_id,
-        prices: request.prices,
-        available: request.available,
-    })
+    let named = request.availability.is_some();
+    let availability = request.availability.unwrap_or_default();
+    let violations = availability_violations(&availability);
+    if !violations.is_empty() {
+        return Err(unprocessable_violations(&violations));
+    }
+    Ok((
+        MenuPlacement {
+            tenant_id,
+            menu_id,
+            menu_item_id,
+            menu_section_id,
+            prices: request.prices,
+            available: request.available,
+            availability,
+        },
+        named,
+    ))
 }
 
 #[utoipa::path(
@@ -180,7 +192,7 @@ where
     };
     let (menu_id, menu_item_id) = (request.menu_id.clone(), request.menu_item_id.clone());
     let record = match build_placement(request.into_write(), &menu_id, &menu_item_id) {
-        Ok(record) => record,
+        Ok((record, _named)) => record,
         Err(refusal) => return refusal,
     };
     match state.catalog.create_placement(&record).await {
@@ -259,7 +271,26 @@ where
         Err(denied) => return denied,
     };
     let record = match build_placement(request, &menu_id, &menu_item_id) {
-        Ok(record) => record,
+        Ok((record, true)) => record,
+        // An older console sends no windows: the placement keeps the ones it has.
+        Ok((mut record, false)) => {
+            match state
+                .catalog
+                .list_placements(record.tenant_id, record.menu_id)
+                .await
+            {
+                Ok(rows) => {
+                    if let Some(stored) = rows
+                        .into_iter()
+                        .find(|row| row.record.menu_item_id == record.menu_item_id)
+                    {
+                        record.availability = stored.record.availability;
+                    }
+                }
+                Err(error) => return catalog_error_response(&error),
+            }
+            record
+        }
         Err(refusal) => return refusal,
     };
     let expected = match if_match(&headers) {

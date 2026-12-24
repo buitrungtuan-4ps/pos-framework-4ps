@@ -216,6 +216,9 @@ triggers! {
         /// A self-transition rather than a move: the line is the same line, and its place in the
         /// merge order (ADR-0029) must not shift because somebody typed a different number.
         Amend => "amend",
+        /// Take a line that never reached the kitchen off the order, with no reason (ADR-0263).
+        /// From `Added` or `Held` only: a fired line is voided, with its reason.
+        Remove => "remove",
     }
 }
 
@@ -268,6 +271,11 @@ impl StateMachine for OrderLine {
             // fresh line, which is what the machine forces by refusing this.
             (OrderLineState::Added, LineTrigger::Amend) => OrderLineState::Added,
             (OrderLineState::Held, LineTrigger::Amend) => OrderLineState::Held,
+            // A line the kitchen never saw comes off the order as an edit, not a void (ADR-0263).
+            // It ends where a void does, so the merge order still lets nothing resurrect it.
+            (OrderLineState::Added | OrderLineState::Held, LineTrigger::Remove) => {
+                OrderLineState::Voided
+            }
             _ => return None,
         })
     }

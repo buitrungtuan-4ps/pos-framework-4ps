@@ -54,7 +54,9 @@
 //! `tip_percents` and `split_ways_max` are published settings rather than flags, and arrived under
 //! the same rule: the pay screen's tip row and its even split read them in the changes that added them
 //! ([ADR-0160](../../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)).
-//! So did `walk_in_channel`, which the counter reads to know which book a walk-in is sold from.
+//! So did `walk_in_channel`, which the counter reads to know which book a walk-in is sold from, and
+//! `check_before_payment`, which the pay screen reads to refuse a payment the edge would refuse,
+//! and `part_payments`, which it reads to offer taking a bill in parts.
 //!
 //! Empty until the cloud publishes a menu — a store never guesses a price (ADR-0063).
 //!
@@ -78,13 +80,21 @@ use serde::{Deserialize, Serialize};
 use pos_core::capability::Capability;
 use pos_core::decision::Actor;
 use pos_ports::event_store::EventStore;
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
-use pos_proto::menu::{MenuCourse, MenuEntry, MenuModifierGroup};
+use pos_proto::menu::{
+    MenuCourse, MenuEntry, MenuModifierAssignment, MenuModifierGroup, MenuOption,
+};
 use pos_proto::money::{CurrencyCode, Money, Ratio};
 use pos_proto::{SalesChannel, WireEnum as _, locale::TaxRateTable, text::DisplayName};
 
 use crate::app::Edge;
 use crate::http::{bad_request, error_response, parse_ulid};
+
+mod combo;
+mod offered;
+
+use offered::{OfferedOrderType, OfferedSource, offered_sources, offered_types};
 
 /// The store's price book, as the in-store UI reads it.
 ///
@@ -169,6 +179,55 @@ pub(crate) struct MenuResponse {
     /// ignores it, and a till reading an edge older than the field shows the takeaway book, the
     /// channel that edge opens every walk-in on.
     walk_in_channel: &'static str,
+    /// The active order types the counter offers on a new order, the store's `default` first, from
+    /// its `order_channels` node
+    /// ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)):
+    /// the three built-ins until it lists its own. A till older than the field ignores it, and a
+    /// till reading an edge older than the field offers eat in and take away as before.
+    order_types: Vec<OfferedOrderType>,
+    /// The sources the till may record beyond its own, `SALE_SOURCE_POS`: the store's active
+    /// custom sources, empty until it lists one.
+    sale_sources: Vec<OfferedSource>,
+    /// Whether the store takes payment only once a check showing what the bill now comes to has
+    /// been printed, from its `billing` node
+    /// ([ADR-0218](../../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)): `false`
+    /// until a store turns it on. The pay screen refuses such a payment before it paints, with the
+    /// edge's own `CHECK_REQUIRED`; a till reading an edge older than the field takes it as `false`
+    /// and the edge still refuses.
+    check_before_payment: bool,
+    /// The most milliseconds between two keystrokes of one barcode scan, from the `scan` node
+    /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
+    /// decision 2): 50 until a store sets it. A till reading an edge older than the field uses 50.
+    scan_keystroke_window_ms: i64,
+    /// Whether a weighed item's weight may be typed by hand, from the `weighing` node
+    /// ([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)): `false`
+    /// until the store's country pack or the store turns it on, and on a till reading an older edge.
+    weighing_manual_entry: bool,
+    /// The least net grams a weighed line may carry: 1 until a store sets it.
+    weighing_min_grams: u32,
+    /// Whether the store sells by barcode (`barcode_enabled`), which turns on the till's scan
+    /// listener and its code index (decision 7).
+    barcode_enabled: bool,
+    /// Whether the store pays first (`pay_first_enabled`): settling an order with no table sends
+    /// its unsent lines to the kitchen
+    /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
+    /// decision 6), so the till does not ask to send them before payment.
+    pay_first_enabled: bool,
+    /// Whether the store keeps bar tabs (`tabs_enabled`), which shows the till's tabs list
+    /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)).
+    tabs_enabled: bool,
+    /// Whether staff may type a guest's label on a tab: tabs on and the store's `tabs.guest_label`
+    /// on, which the cloud writes only with a recorded confirmation (ADR-0221 decision 2).
+    tab_guest_label: bool,
+    /// Whether staff may type a delivery order's recipient: the store's `counter.delivery_recipient`
+    /// on (ADR-0265). The till then asks for a name, phone and address on a delivery order, kept on
+    /// the store only.
+    delivery_recipient: bool,
+    /// Whether the store takes a bill in parts, one payment at a time, from its `billing` node
+    /// ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md)): `true`
+    /// until a store turns it off. The pay screen offers its even split only where it is on; a till
+    /// reading an edge older than the field offers none, since that edge takes no part payment.
+    part_payments: bool,
     /// Every modifier group any item above attaches, listed once
     /// ([ADR-0127](../../../../docs/adr/0127-modifier-groups-reach-the-edge.md)).
     ///
@@ -199,6 +258,11 @@ pub(crate) struct MenuResponse {
 }
 
 /// One sellable item, priced and taxed as this store sells it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a serialized response whose flags are independent facts named on the wire, and whose \
+              published ones cannot be regrouped without removing them, as `MenuResponse`'s"
+)]
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct MenuItemResponse {
@@ -236,6 +300,51 @@ pub(crate) struct MenuItemResponse {
     /// Carried apart so a till can offer to restore it: an item the console published as
     /// unavailable is not the till's to bring back.
     sold_out: bool,
+    /// The barcodes a till indexes to resolve a scan without asking the edge
+    /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
+    /// decision 2). Absent where the item has none; the edge still prices the line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    barcodes: Vec<String>,
+    /// The PLU a cashier keys for it, one to five digits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    plu: Option<String>,
+    /// The bounds of the price a cashier types for an open-price item (decision 4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    open_price: Option<pos_proto::item_codes::OpenPrice>,
+    /// Whether it is sold by the kilogram, its price per kilogram and its line in net grams
+    /// ([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)): the till
+    /// weighs it rather than adding one. `false` on a till reading an edge older than the field.
+    sold_by_weight: bool,
+    /// Whether it sells as a line of its own. `false` for an item offered only as an option, which
+    /// the edge refuses as a line (`ITEM_NOT_SELLABLE`), so the till keeps it off the grid.
+    standalone: bool,
+    /// This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the
+    /// options it prices or preselects differently. A group not listed keeps its own rule.
+    modifier_assignments: Vec<AssignmentResponse>,
+    /// The weekly windows it is sold in, in the store's local time
+    /// ([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may
+    /// wrap past midnight. Absent means always. Outside every window `available` is `false` and the
+    /// edge refuses a line for it as `ITEM_NOT_SELLABLE`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    availability: Vec<PublishedSchedule>,
+    /// What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose
+    /// groups are its slots
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+    /// Absent for a standard item, and from an edge older than the field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    kind: Option<String>,
+    /// For a combo, the rule for voiding one of its dishes, resolved: the combo's own
+    /// `combo_component_void`, else the store's `locale.combo_component_void`, as a
+    /// `COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till
+    /// offers "void this dish" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.
+    /// Absent on every item that is not a combo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    combo_component_void: Option<&'static str>,
 }
 
 /// One course, as the till offers it.
@@ -272,6 +381,71 @@ pub(crate) struct ModifierGroupResponse {
     /// The items offered as choices. Each is an ordinary item in `items` above, with its own price
     /// — which is how a large pizza costs more than a small one without a second pricing concept.
     member_menu_item_ids: Vec<MenuItemId>,
+    /// The options with what belongs to each link, in display order, each priced for this channel
+    /// already ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a group authored before options, whose members price as their items.
+    options: Vec<OptionResponse>,
+    /// How the chosen options add up: a `GROUP_PRICING_MODE_*` token (`SUM`, `MAX`,
+    /// `AVERAGE_ROUND_UP`); `UNSPECIFIED` reads as `SUM`.
+    pricing_mode: String,
+    /// Each choice is 1/N of one item (half-and-half): the ticket prints "½".
+    split: bool,
+    /// Preset notes, printed for the kitchen and not on the guest receipt.
+    kitchen_only: bool,
+}
+
+/// One option of a group, priced for the channel the menu was read for (ADR-0291).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct OptionResponse {
+    /// The option's item, named in `items` above.
+    menu_item_id: MenuItemId,
+    /// What one of it adds, before the group's pricing mode.
+    price: Money,
+    /// Chosen before anyone taps.
+    preselected: bool,
+    /// How many of it one line may take.
+    max_quantity: u16,
+}
+
+impl OptionResponse {
+    fn from_option(option: &MenuOption) -> Self {
+        Self {
+            menu_item_id: option.menu_item_id,
+            price: option.price,
+            preselected: option.preselected,
+            max_quantity: option.max_quantity,
+        }
+    }
+}
+
+/// One item's own rule for one of its groups (ADR-0291 decision 4).
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct AssignmentResponse {
+    /// The group.
+    modifier_group_id: ModifierGroupId,
+    /// The fewest choices on this item.
+    min_select: u16,
+    /// The most choices on this item.
+    max_select: u16,
+    /// Options priced or preselected differently on this item, in place of the group's.
+    option_overrides: Vec<OptionResponse>,
+}
+
+impl AssignmentResponse {
+    fn from_assignment(assignment: &MenuModifierAssignment) -> Self {
+        Self {
+            modifier_group_id: assignment.modifier_group_id,
+            min_select: assignment.min_select,
+            max_select: assignment.max_select,
+            option_overrides: assignment
+                .option_overrides
+                .iter()
+                .map(OptionResponse::from_option)
+                .collect(),
+        }
+    }
 }
 
 impl MenuItemResponse {
@@ -299,6 +473,19 @@ impl MenuItemResponse {
             available: entry.available && tax_rate.is_some() && !sold_out,
             sold_out,
             tax_rate,
+            barcodes: entry.codes.barcodes.clone(),
+            plu: entry.codes.plu.clone(),
+            open_price: entry.codes.open_price,
+            sold_by_weight: entry.codes.sold_by_weight(),
+            standalone: entry.standalone,
+            modifier_assignments: entry
+                .modifier_assignments
+                .iter()
+                .map(AssignmentResponse::from_assignment)
+                .collect(),
+            availability: entry.availability.clone(),
+            kind: combo::kind_of(entry),
+            combo_component_void: None, // the route resolves it against the store's setting
         }
     }
 }
@@ -323,6 +510,14 @@ impl ModifierGroupResponse {
             min_select: group.min_select,
             max_select: group.max_select,
             member_menu_item_ids: group.member_menu_item_ids.clone(),
+            options: group
+                .options
+                .iter()
+                .map(OptionResponse::from_option)
+                .collect(),
+            pricing_mode: group.pricing_mode.as_wire().to_owned(),
+            split: group.split,
+            kitchen_only: group.kitchen_only,
         }
     }
 }
@@ -339,6 +534,7 @@ pub(crate) struct MenuQuery {
     get,
     path = "/api/menu",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published menu every till sells from"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
         ("channel" = Option<String>, Query, description = "A sales channel's wire token. Absent means the store's own channel"),
@@ -380,12 +576,18 @@ where
         .items()
         .iter()
         .map(|entry| {
-            MenuItemResponse::from_entry(
+            let mut item = MenuItemResponse::from_entry(
                 entry,
                 &session.tax_rates,
                 (channel, &language),
                 edge.item_sold_out(entry.menu_item_id),
-            )
+            );
+            item.combo_component_void = combo::void_rule(entry, session.combo_component_void);
+            // Outside every window it is sold in, it is shown and refused, as an 86'd item is.
+            if edge.entry_off_hours(entry, &session.timezone) {
+                item.available = false;
+            }
+            item
         })
         .collect();
     (
@@ -404,6 +606,20 @@ where
             tip_percents: session.tender_keys.tip_percents(),
             split_ways_max: session.tender_keys.split_ways_max(),
             walk_in_channel: session.counter.walk_in_channel().as_wire(),
+            order_types: offered_types(&session.order_channels),
+            sale_sources: offered_sources(&session.order_channels),
+            check_before_payment: session.billing.check_before_payment(),
+            scan_keystroke_window_ms: session.scan.keystroke_window_ms(),
+            weighing_manual_entry: edge.manual_weight_allowed(),
+            weighing_min_grams: session.weighing.min_grams(),
+            barcode_enabled: session.capabilities.enabled(Capability::Barcode),
+            pay_first_enabled: session.capabilities.enabled(Capability::PayFirst),
+            tabs_enabled: session.capabilities.enabled(Capability::Tabs),
+            tab_guest_label: session.capabilities.enabled(Capability::Tabs)
+                && session.tabs.guest_label() == pos_proto::tabs::GuestLabel::On,
+            delivery_recipient: session.counter.delivery_recipient()
+                == pos_proto::counter::DeliveryRecipient::On,
+            part_payments: session.billing.part_payments(),
             // The same resolution the reason-code and QR routes use: the store's language, or the
             // empty string, which every `localized_name` treats as "no translation, use the base".
             modifier_groups: menu
@@ -537,7 +753,7 @@ mod tests {
     use pos_proto::text::DisplayName;
     use pos_proto::ulid::Ulid;
 
-    use super::MenuItemResponse;
+    use super::{MenuItemResponse, ModifierGroupResponse};
 
     fn class() -> TaxClassId {
         TaxClassId::new(Ulid::from_u128(1))
@@ -545,14 +761,13 @@ mod tests {
 
     fn entry(available: bool) -> MenuEntry {
         MenuEntry {
-            menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
-            display_name: DisplayName::new("Margherita"),
-            display_name_translations: std::collections::BTreeMap::new(),
-            unit_price: Money::new(CurrencyCode::VND, 150_000),
-            tax_class_id: class(),
-            modifier_group_ids: Vec::new(),
-            course_id: None,
             available,
+            ..MenuEntry::new(
+                MenuItemId::new(Ulid::from_u128(500)),
+                DisplayName::new("Margherita"),
+                Money::new(CurrencyCode::VND, 150_000),
+                class(),
+            )
         }
     }
 
@@ -638,5 +853,93 @@ mod tests {
         assert_eq!(name("vi"), DisplayName::new("Pizza Margherita kiểu Ý"));
         assert_eq!(name("ja"), DisplayName::new("Margherita"));
         assert_eq!(name(""), DisplayName::new("Margherita"));
+    }
+
+    #[test]
+    fn a_group_carries_its_options_priced_for_the_channel_and_an_item_its_own_rule() {
+        use pos_proto::ids::ModifierGroupId;
+        use pos_proto::menu::{
+            GroupPricingMode, MenuModifierAssignment, MenuModifierGroup, MenuOption,
+        };
+        use pos_proto::wire_enum::Open;
+
+        let group_id = ModifierGroupId::new(Ulid::from_u128(9));
+        let large = MenuItemId::new(Ulid::from_u128(601));
+        let option = MenuOption {
+            menu_item_id: large,
+            price: Money::new(CurrencyCode::VND, 50_000),
+            preselected: true,
+            max_quantity: 2,
+        };
+        let mut group =
+            MenuModifierGroup::new(group_id, DisplayName::new("Size"), (1, 1), vec![large]);
+        group.options = vec![option.clone()];
+        group.pricing_mode = Open::from_known(GroupPricingMode::Max);
+        group.split = true;
+        let served = serde_json::to_value(ModifierGroupResponse::from_group(&group, ""))
+            .expect("serialises");
+        assert_eq!(served["pricing_mode"], "GROUP_PRICING_MODE_MAX");
+        assert_eq!(served["split"], true);
+        assert_eq!(served["kitchen_only"], false);
+        assert_eq!(served["options"][0]["price"]["amount_minor"], 50_000);
+        assert_eq!(served["options"][0]["preselected"], true);
+        assert_eq!(served["options"][0]["max_quantity"], 2);
+
+        let rates =
+            TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
+        let mut pizza = entry(true);
+        pizza.modifier_assignments = vec![MenuModifierAssignment {
+            modifier_group_id: group_id,
+            min_select: 0,
+            max_select: 1,
+            option_overrides: vec![MenuOption {
+                price: Money::new(CurrencyCode::VND, 70_000),
+                ..option
+            }],
+            allocation_weights: Vec::new(),
+        }];
+        let item = serde_json::to_value(MenuItemResponse::from_entry(
+            &pizza,
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert_eq!(item["standalone"], true);
+        assert_eq!(item["modifier_assignments"][0]["min_select"], 0);
+        assert_eq!(
+            item["modifier_assignments"][0]["option_overrides"][0]["price"]["amount_minor"],
+            70_000
+        );
+    }
+
+    #[test]
+    fn an_items_sale_windows_reach_the_till_and_are_absent_without_any() {
+        let rates =
+            TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
+        let plain = serde_json::to_value(MenuItemResponse::from_entry(
+            &entry(true),
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert!(plain.get("availability").is_none());
+        let mut breakfast = entry(true);
+        breakfast.availability = vec![pos_proto::campaign::PublishedSchedule {
+            days: 0b001_1111,
+            start_minute: 360,
+            end_minute: 660,
+        }];
+        let served = serde_json::to_value(MenuItemResponse::from_entry(
+            &breakfast,
+            &rates,
+            (SalesChannel::DineIn, ""),
+            false,
+        ))
+        .expect("serialises");
+        assert_eq!(served["availability"][0]["days"], 31);
+        assert_eq!(served["availability"][0]["start_minute"], 360);
+        assert_eq!(served["availability"][0]["end_minute"], 660);
     }
 }

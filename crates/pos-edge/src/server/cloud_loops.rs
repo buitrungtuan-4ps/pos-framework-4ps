@@ -76,6 +76,8 @@ where
         origins,
         revocations,
         backup,
+        delivery,
+        store_lan_devices,
     } = wiring;
     let client = sync_client(cloud_url, cloud_roots, sync_key)?;
     let config_client = config_client(
@@ -93,8 +95,21 @@ where
         Some(wake) => tokio::spawn(config_client.run_waking(wake, CONFIG_POLL_INTERVAL, shutdown)),
         None => tokio::spawn(config_client.run(CONFIG_POLL_INTERVAL, shutdown)),
     };
-    let heartbeat = spawn_heartbeat(&client, store_id, edge, lease, agents, shutdown_rx, drained);
-    spawn_relay(&client, store_id, edge, queue, shutdown_rx);
+    // The grid file sits in the store's state directory, beside the database whose volume the
+    // heartbeat reports the free space of (ADR-0284).
+    let state_dir = grid_file.parent().map_or_else(
+        || std::path::PathBuf::from("."),
+        std::path::Path::to_path_buf,
+    );
+    let heartbeat = spawn_heartbeat(
+        &client,
+        store_id,
+        edge,
+        (lease, agents, state_dir, store_lan_devices),
+        shutdown_rx,
+        drained,
+    );
+    spawn_relay(&client, store_id, edge, queue, delivery, shutdown_rx);
     // The tenant's labels, pulled whole beside the configuration (ADR-0043).
     tokio::spawn(
         crate::grid_client::GridClient::new(
@@ -193,8 +208,12 @@ fn spawn_heartbeat<S, L, P>(
     client: &CloudHttpClient,
     store_id: StoreId,
     edge: &Arc<Edge<S>>,
-    lease: L,
-    agents: P,
+    (lease, agents, state_dir, devices): (
+        L,
+        P,
+        std::path::PathBuf,
+        Arc<crate::store_lan::devices::DeviceTransports>,
+    ),
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     drained: tokio::sync::oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()>
@@ -205,7 +224,9 @@ where
 {
     let heartbeat_client = HeartbeatClient::reporting(
         HeartbeatHttpTransport::new(client.clone(), store_id),
-        StoreReport::new(Arc::clone(edge), lease, agents),
+        StoreReport::new(Arc::clone(edge), lease, agents)
+            .with_disk(state_dir)
+            .with_store_lan_devices(devices),
         HEARTBEAT_INTERVAL,
     );
     // A dropped sender resolves the receiver too, so a caller that never signals still gets the last
@@ -226,16 +247,36 @@ fn spawn_relay<S, Q>(
     store_id: StoreId,
     edge: &Arc<Edge<S>>,
     queue: Q,
+    delivery: Option<crate::delivery_slips::Delivery>,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) where
-    S: EventStore + IntakeLedger + Send + Sync + 'static,
+    S: EventStore + IntakeLedger + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
+    let transport = RelayHttpTransport::new(client.clone(), store_id);
     let relay_client = RelayClient::new(
-        RelayHttpTransport::new(client.clone(), store_id),
+        transport.clone(),
         EdgeOrderIn::new(Arc::clone(edge), queue, system_device_id(store_id)),
     );
-    tokio::spawn(relay_client.run(wait_for_shutdown(shutdown_rx.clone())));
+    let shutdown = wait_for_shutdown(shutdown_rx.clone());
+    // A store's delivery slip prints, and its vendor is accepted, when it takes the order; its
+    // answers go to the cloud from their own queue (ADR-0215 decisions 3 and 4).
+    match delivery {
+        Some(delivery) => {
+            tokio::spawn(crate::delivery_answers::run(
+                delivery.queue,
+                transport,
+                wait_for_shutdown(shutdown_rx.clone()),
+            ));
+            let slips = crate::delivery_slips::DeliverySlips::new(
+                Arc::clone(edge),
+                delivery.printers,
+                delivery.answers,
+            );
+            tokio::spawn(relay_client.telling(slips).run(shutdown))
+        }
+        None => tokio::spawn(relay_client.run(shutdown)),
+    };
 }
 
 /// The store's own off-box backup (ADR-0124): a `VACUUM INTO` snapshot, sealed at the till under

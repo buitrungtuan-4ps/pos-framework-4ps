@@ -27,18 +27,10 @@ import {
   toggleGrant,
 } from "../lib/role-grants";
 import { onScopedContext, RequireContext } from "../lib/scoped";
-import { actingAdmin, storeId, tenantId } from "../state/session";
-import {
-  Banner,
-  Button,
-  Card,
-  CheckboxField,
-  PageHeader,
-  SelectField,
-  Skeleton,
-  StatusBadge,
-  TextField,
-} from "../components/ui";
+import { GrantResolutionCard } from "../components/GrantResolutionCard";
+import { PermissionsRollout } from "../components/PermissionsRollout";
+import { actingAdmin, storeId, tenantId, tenantName } from "../state/session";
+import { Banner, Button, Card, CheckboxField, PageHeader, SelectField, Skeleton, StatusBadge, TextField } from "../components/ui";
 import {
   type Column,
   CLIENT_PAGE_SIZE,
@@ -49,19 +41,14 @@ import {
   FormField,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import type {
-  Assignment,
-  Employee,
-  PermissionInfo,
-  PermissionsPublishReport,
-  RoleTemplate,
-  StoreGroup,
-  WrittenSetting,
-} from "../api/schemas";
+import type { Assignment, Employee, PermissionInfo, PermissionsPublishReport, RoleTemplate, StoreGroup, WrittenSetting } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
+import { groupName, roleColumns } from "../components/role-columns";
+import { RolePresetsButton } from "../components/RolePresets";
+import { PersonGrants } from "../components/PersonGrants";
 
 /** The most digits a PIN may have, and the fewest while the tenant asks for no more (ADR-0160). */
 const PIN_MOST_DIGITS = 8;
@@ -701,59 +688,7 @@ export function People() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.employee_id}
-        </TechnicalDetails>
-      ),
-    },
-  ];
-
-  const roleColumns = (): Column<RoleTemplate>[] => [
-    {
-      key: "name",
-      header: t("people.roleName"),
-      sortValue: (row) => row.name,
-      cell: (row) => <span>{row.name}</span>,
-    },
-    {
-      key: "permissions",
-      header: t("people.permissionCount"),
-      sortValue: (row) => grantsOf(row).granted.length,
-      cell: (row) => (
-        <span class="text-ink-muted">
-          {grantsOf(row).granted.length}
-          <Show when={grantsOf(row).withApproval.length > 0}>
-            {" · "}
-            {t("people.permissionCountWithApproval", {
-              count: grantsOf(row).withApproval.length,
-            })}
-          </Show>
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      header: t("people.status"),
-      cell: (row) => (
-        <StatusBadge
-          tone={row.status === "archived" ? "archived" : "active"}
-          label={row.status === "archived" ? t("status.archived") : t("status.active")}
-        />
-      ),
-    },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.role_template_id}
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.employee_id),
   ];
 
   return (
@@ -764,10 +699,7 @@ export function People() {
           <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={unpublished().length > 0}>
             <div class="flex flex-col gap-2">
-              <Banner
-                tone="danger"
-                message={t("people.unpublishedStores", { count: unpublished().length })}
-              />
+              <Banner tone="danger" message={t("people.unpublishedStores", { count: unpublished().length })} />
               <div>
                 <Button variant="secondary" disabled={busy()} onClick={() => void publishAgain()}>
                   {t("people.publishAgain")}
@@ -775,7 +707,8 @@ export function People() {
               </div>
             </div>
           </Show>
-
+          <PermissionsRollout tenant={tenantId()} />
+          <GrantResolutionCard tenant={tenantId()} canManage={canManage()} onPublished={reportFailedStores} />
           <Card
             title={t("people.employees")}
             actions={
@@ -826,13 +759,11 @@ export function People() {
                   empty={<EmptyState title={t("people.employeesEmpty")} />}
                   actionsHeader={t("common.actions")}
                   actions={(row) => (
-                    <Show when={canManage()}>
-                      <div class="flex flex-wrap gap-2">
-                        <Button
-                          variant="secondary"
-                          disabled={busy()}
-                          onClick={() => openPin(row)}
-                        >
+                    <div class="flex flex-wrap gap-2">
+                      {/* Roles at a scope opens for a reader too; it offers no write without manage. */}
+                      <PersonGrants tenant={tenantId()} tenantLabel={tenantName()} employee={row} roles={roles()} groups={groups()} canManage={canManage()} onPublished={reportFailedStores} />
+                      <Show when={canManage()}>
+                        <Button variant="secondary" disabled={busy()} onClick={() => openPin(row)}>
                           {t("people.setPin")}
                         </Button>
                         <Show
@@ -857,8 +788,8 @@ export function People() {
                             {t("people.restore")}
                           </Button>
                         </Show>
-                      </div>
-                    </Show>
+                      </Show>
+                    </div>
                   )}
                 />
               )}
@@ -869,6 +800,7 @@ export function People() {
             title={t("people.roles")}
             actions={
               <Show when={canManage()}>
+                <RolePresetsButton tenantId={tenantId()} disabled={busy()} onAdded={() => void load()} onError={setError} />
                 <Button disabled={busy()} onClick={openNewRole}>
                   {t("people.addRole")}
                 </Button>
@@ -876,7 +808,7 @@ export function People() {
             }
           >
             <DataTable
-              columns={roleColumns()}
+              columns={roleColumns(catalogue)}
               rows={roles()}
               searchText={(row) => row.name}
               pageSize={12}
@@ -1114,9 +1046,7 @@ export function People() {
           onClose={() => setRoleOpen(false)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setRoleOpen(false)}>
-                {t("action.cancel")}
-              </Button>
+              <Button variant="secondary" onClick={() => setRoleOpen(false)}>{t("action.cancel")}</Button>
               <Button disabled={busy()} onClick={() => void saveRole()}>
                 {t("action.save")}
               </Button>
@@ -1143,7 +1073,7 @@ export function People() {
                   {(bucket) => (
                     <div>
                       <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                        {bucket.group}
+                        {groupName(bucket.group)}
                       </p>
                       <div class="flex flex-col gap-1">
                         <For each={bucket.items}>

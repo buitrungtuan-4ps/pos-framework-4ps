@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ACTIONS } from "../src/package/actions";
+import { ACTIONS } from "../../packages/package-renderer/src/actions";
 
 /** Edge writes the till does not send through `editWrite`, and why. */
 const EXEMPT: Readonly<Record<string, string>> = {
@@ -16,9 +16,12 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "admin.print_agent.claim": "store administration on Devices: which terminal is held is the edge's to say",
   "admin.print_agent.revoke": "store administration on Devices: which terminal is held is the edge's to say",
   "admin.printer.test": "store administration on Devices: the test page's outcome is the printer's to say",
-  "data.custom_field.set": "no till screen sends it yet: fields on an order or a bill come with their own panel (ADR-0206)",
+  "data.custom_field.set":
+    "the bill's Details panel waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
   "data.custom_record.create":
     "the records screen waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
+  "sales.recipient.set":
+    "the order's recipient waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0265)",
   "data.custom_record.change":
     "the records screen waits for the edge's answer: a personal value is never drawn before the edge has kept it (ADR-0206)",
 };

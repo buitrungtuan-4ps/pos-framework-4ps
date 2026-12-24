@@ -17,8 +17,8 @@ use pos_ports::event_store::{AppendOutcome, EventQuery, EventStore, OutboxPositi
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
-use pos_proto::chain::ChainStatus;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreId, SubjectId};
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
@@ -26,9 +26,9 @@ use pos_proto::ulid::Ulid;
 use crate::migrations;
 use crate::tx::SqliteTx;
 use crate::writer::{
-    self, CHAIN_CHUNK, ChainChunk, ChainCursor, ClaimedPrintJob, Command, DeviceSessionRow,
-    IntakeWrite, PairedDeviceRow, PrintAgentBacklog, PrintAgentClaim, PrintAgentStanding,
-    PrintEnqueue, QueuedPrintJob, RegistryCommand, SelfTestRow, SubjectWrite,
+    self, ClaimedPrintJob, Command, DeviceSessionRow, IntakeWrite, PairedDeviceRow,
+    PrintAgentBacklog, PrintAgentClaim, PrintAgentStanding, PrintEnqueue, QueuedPrintJob,
+    RegistryCommand, SelfTestRow, SubjectWrite,
 };
 
 /// How many commands may queue for the writer thread before senders wait — back-pressure, so a
@@ -538,7 +538,7 @@ impl SqliteStore {
         .await
     }
 
-    async fn ask<T, F>(&self, port: PortName, make: F) -> Result<T, PortError>
+    pub(crate) async fn ask<T, F>(&self, port: PortName, make: F) -> Result<T, PortError>
     where
         T: Send,
         F: FnOnce(oneshot::Sender<Result<T, PortError>>) -> Command,
@@ -600,59 +600,6 @@ impl Transactional for SqliteStore {
 }
 
 impl SqliteStore {
-    /// Walks this store's hash chain and reports the first break
-    /// ([ADR-0131](../../../../docs/adr/0131-a-chained-event-log.md)).
-    ///
-    /// Inherent rather than on `EventStore`, because it is a diagnostic a store runs on itself at
-    /// startup and not a capability every caller of the port needs. It reads with no internet, per
-    /// [ADR-0001](../../../../docs/adr/0001-offline-first-store-autonomy.md): a store that cannot
-    /// reach the cloud must still be able to detect its own corruption.
-    ///
-    /// A break is a **report**, not a refusal. Nothing here stops the store trading — a till that
-    /// refused to sell because yesterday's log is damaged would turn a record-keeping fault into a
-    /// closed shop, which is the worse failure.
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the store cannot be reached.
-    pub async fn verify_chain(&self, store_id: StoreId) -> Result<ChainStatus, PortError> {
-        // A loop of bounded commands rather than one long one. The walk is a read, but it is
-        // served by the single writer thread (ADR-0015), so a whole-log walk in one command would
-        // hold that thread for as long as the walk takes — nearly four seconds at ninety days of
-        // trading, sixteen at a year — and every sale queued behind it would wait. Chunked, the
-        // worst a bill can be delayed is one chunk, and the chain is still checked link by link
-        // across the whole log: `ChainCursor` carries the hash across each boundary.
-        // From the retention checkpoint when there is one (ADR-0145): the records before it were
-        // deleted on purpose, and the first kept record must link to the last deleted one.
-        let checkpoint = self
-            .ask(PortName::EventStore, move |reply| {
-                Command::ChainCheckpoint { store_id, reply }
-            })
-            .await?;
-        let mut cursor = checkpoint.map_or_else(ChainCursor::start, |(seq, hash)| {
-            ChainCursor::resume(seq, hash)
-        });
-        loop {
-            let chunk = self
-                .ask(PortName::EventStore, {
-                    let cursor = cursor.clone();
-                    move |reply| Command::VerifyChainChunk {
-                        store_id,
-                        cursor,
-                        limit: CHAIN_CHUNK,
-                        reply,
-                    }
-                })
-                .await?;
-            match chunk {
-                ChainChunk::Finished(status) => return Ok(status),
-                ChainChunk::More(next) => cursor = next,
-            }
-        }
-    }
-}
-
-impl SqliteStore {
     /// Deletes this store's events that are synced and older than `before`, oldest first, and
     /// returns how many went ([ADR-0145](../../../../docs/adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)).
     ///
@@ -693,7 +640,7 @@ impl SqliteStore {
 }
 
 /// How many events one retention chunk deletes before handing the writer thread back: about the
-/// cost of one ordinary write, as [`CHAIN_CHUNK`] is for the chain walk.
+/// cost of one ordinary write, as [`writer::CHAIN_CHUNK`] is for the chain walk.
 const PRUNE_CHUNK: u32 = 2_000;
 
 impl EventStore for SqliteStore {
@@ -786,11 +733,15 @@ impl EventStore for SqliteStore {
     }
 
     async fn outbox_depth(&self, store_id: StoreId) -> Result<u64, PortError> {
-        self.ask(PortName::EventStore, move |reply| Command::OutboxDepth {
-            store_id,
-            reply,
-        })
-        .await
+        self.count_outbox(store_id, None).await
+    }
+
+    async fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
+    ) -> Result<u64, PortError> {
+        self.count_outbox(store_id, Some(event_type)).await
     }
 }
 

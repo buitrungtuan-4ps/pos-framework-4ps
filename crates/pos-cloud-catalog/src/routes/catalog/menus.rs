@@ -20,7 +20,7 @@ use super::{CatalogState, catalog_entropy_unavailable, catalog_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::catalog::{CatalogStore, Menu, MenuId, MenuSection, MenuSectionId};
-use crate::catalog_compiler::would_cycle;
+use crate::catalog_compiler::{MAX_MENU_DEPTH, would_be_too_deep, would_cycle};
 use crate::registry::EntityStatus;
 use crate::routes::{
     RegistryTenantQuery, entity_status_refusal, if_match, not_found, parse_entity_status,
@@ -95,6 +95,7 @@ where
         (status = 400, description = "tenant_id or parent_menu_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "The parent would make the inheritance chain hold more than eight menus", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "menus",
@@ -133,6 +134,17 @@ where
     else {
         return catalog_entropy_unavailable();
     };
+    if let Some(parent) = parent_menu_id {
+        match state.catalog.list_menus(tenant_id).await {
+            Ok(rows) => {
+                let menus: Vec<Menu> = rows.into_iter().map(|row| row.record).collect();
+                if would_be_too_deep(&menus, menu_id, parent) {
+                    return too_deep(menu_id, parent);
+                }
+            }
+            Err(error) => return catalog_error_response(&error),
+        }
+    }
     let record = Menu {
         menu_id,
         tenant_id,
@@ -185,7 +197,7 @@ where
         (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no menu with that id", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The menu changed since you read it: re-read it and try again", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 422, description = "The parent would make the inheritance chain loop", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "The parent would make the inheritance chain loop, or hold more than eight menus", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "menus",
@@ -237,6 +249,9 @@ where
                     return unprocessable_violations(&[format!(
                         "menu {menu_id} cannot inherit from {parent}: that would make the inheritance chain loop"
                     )]);
+                }
+                if would_be_too_deep(&menus, menu_id, parent) {
+                    return too_deep(menu_id, parent);
                 }
             }
             Err(error) => return catalog_error_response(&error),
@@ -511,4 +526,11 @@ where
         Ok(UpdateOutcome::NotFound) => not_found("menu section"),
         Err(error) => catalog_error_response(&error),
     }
+}
+
+/// The `422` for a parent that would make an inheritance chain longer than [`MAX_MENU_DEPTH`].
+fn too_deep(menu_id: MenuId, parent: MenuId) -> Response {
+    unprocessable_violations(&[format!(
+        "menu {menu_id} cannot inherit from {parent}: a chain may hold at most {MAX_MENU_DEPTH} menus"
+    )])
 }

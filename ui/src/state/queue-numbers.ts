@@ -3,6 +3,7 @@
 // retried with the engine's backoff (ADR-0173).
 
 import { api } from "../api/client";
+import { noteOrderVendors } from "./order-vendors";
 import { createRetry } from "./screen-read";
 import { setQueueNumbers, state } from "./store";
 
@@ -47,7 +48,19 @@ export async function refreshQueueNumbers(onBoard: readonly string[]): Promise<v
         next[order.order_id] = order.queue_number;
       }
     }
+    // A counter order is paid before it is cooked, so the one on the kitchen board has usually left
+    // the open list: its number is on today's settled bills. Without this the board called it by
+    // the order's last characters ("…AQ08") while the counter and the receipt said "No. 8"
+    // (UX Phase 1, ux-store #10). A failed read keeps the reference, as before.
+    if ([...wanted].some((orderId) => next[orderId] === undefined)) {
+      for (const bill of await api.settledBills().catch(() => [])) {
+        if (bill.queue_number !== undefined && wanted.has(bill.order_id) && next[bill.order_id] === undefined) {
+          next[bill.order_id] = bill.queue_number;
+        }
+      }
+    }
     setQueueNumbers(next);
+    noteOrderVendors(counter, false);
   } catch (caught) {
     queueNumbersRetry.after(caught, () => {
       queueNumbersReadAt = 0;

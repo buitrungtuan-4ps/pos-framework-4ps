@@ -342,8 +342,16 @@ fn assert_well_formed(setting: &Setting) {
             assert!(min <= max, "{key}: its bounds are the wrong way round");
             assert_ne!(*unit, SettingUnit::Unspecified, "{key} counts nothing");
         }
-        SettingShape::Bool { .. } | SettingShape::Ulid | SettingShape::ReceiptTemplates => {}
-        SettingShape::UlidList { max } => assert!(*max > 0, "{key} holds nothing"),
+        SettingShape::Bool { .. }
+        | SettingShape::Ulid
+        | SettingShape::ReceiptTemplates
+        | SettingShape::OrderTypes
+        | SettingShape::SaleSources
+        | SettingShape::Wording
+        | SettingShape::PrintBindings => {}
+        SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
+            assert!(*max > 0, "{key} holds nothing");
+        }
     }
     assert!(!setting.scopes.is_empty(), "{key} can be set nowhere");
     assert!(
@@ -483,6 +491,62 @@ fn samples(setting: &Setting) -> Vec<Value> {
                 "channels": { "SALES_CHANNEL_TAKEAWAY": { "footer_keys": ["receipt.footer.go"] } }
             }),
         ],
+        // Fake configuration only (ADR-0260).
+        SettingShape::OrderTypes => vec![
+            setting.default_value(),
+            json!([
+                { "order_type": "ORDER_TYPE_TAKEAWAY", "base_order_type": "ORDER_TYPE_TAKEAWAY",
+                  "default": true },
+                { "order_type": "ORDER_TYPE_PICKUP", "base_order_type": "ORDER_TYPE_TAKEAWAY",
+                  "names": { "en": "Pick-up", "vi": "Tự đến lấy" },
+                  "applies_to_sources": ["SALE_SOURCE_APP"] },
+                { "order_type": "ORDER_TYPE_DINE_IN", "base_order_type": "ORDER_TYPE_DINE_IN",
+                  "active": false }
+            ]),
+        ],
+        // Fake wording only (ADR-0273).
+        SettingShape::Wording => vec![
+            json!({}),
+            json!({
+                "ja": { "pay.total": "合計", "floor.seats": "{count, plural, other {# 名様}}" },
+                "vi": { "pay.total": "Tổng cộng" }
+            }),
+        ],
+        SettingShape::LanguageList { .. } => vec![json!([]), json!(["ja"])],
+        // Fake identifiers only (ADR-0297).
+        SettingShape::PrintBindings => vec![
+            json!([]),
+            json!([
+                { "binding_id": "tickets_twice", "when": "sales.order_line.fired",
+                  "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+                  "target": "PRINT_TARGET_LINE_STATION", "copies": 2 },
+                { "binding_id": "bill_check_at_bar", "when": "billing.check.printed",
+                  "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL",
+                  "target": "PRINT_TARGET_PRINTER", "device_id": V1, "copies": 1 }
+            ]),
+        ],
+        SettingShape::SaleSources => vec![
+            json!([]),
+            json!([
+                { "source": "SALE_SOURCE_HOTLINE", "names": { "en": "Hotline", "vi": "Tổng đài" } },
+                { "source": "SALE_SOURCE_KIOSK", "names": { "en": "Kiosk" }, "active": false }
+            ]),
+        ],
+    }
+}
+
+/// What the `qr` node's reader runs for `field`, from `document` ([`read_back`]'s QR arm).
+fn qr_read_back(document: Value, field: &str) -> Option<Value> {
+    let qr: PublishedQr = serde_json::from_value(document).ok()?;
+    match field {
+        "table_order" => Some(json!(qr.table_order().as_wire())),
+        "kitchen_release" => Some(json!(qr.kitchen_release().as_wire())),
+        "auto_fire_from_minute" => Some(json!(qr.auto_fire_window().0)),
+        "auto_fire_until_minute" => Some(json!(qr.auto_fire_window().1)),
+        "kitchen_release_outside_hours" => {
+            Some(json!(qr.kitchen_release_outside_hours().as_wire()))
+        }
+        _ => None,
     }
 }
 
@@ -491,6 +555,30 @@ fn samples(setting: &Setting) -> Vec<Value> {
 ///
 /// A setting on a node this function has no arm for fails the tests below, so a new node cannot
 /// join the register without the reader that proves the register right about it.
+/// The `counter` node's fields, read the way the edge reads them (ADR-0160, ADR-0265).
+fn read_back_counter(field: &str, document: Value) -> Option<Value> {
+    let counter: PublishedCounter = serde_json::from_value(document).ok()?;
+    match field {
+        "walk_in_channel" => Some(json!(counter.walk_in_channel().as_wire())),
+        "delivery_recipient" => Some(json!(counter.delivery_recipient().as_wire())),
+        "delivery_recipient_retention_days" => {
+            Some(json!(counter.delivery_recipient_retention_days()))
+        }
+        _ => None,
+    }
+}
+
+/// The `wording` node's fields, read the way the edge reads them (ADR-0273).
+fn read_back_wording(field: &str, document: Value) -> Option<Value> {
+    let node: crate::wording::PublishedWording = serde_json::from_value(document).ok()?;
+    match field {
+        "till" => serde_json::to_value(node.till).ok(),
+        "console" => serde_json::to_value(node.console).ok(),
+        "reviewed_languages" => Some(json!(node.reviewed_languages)),
+        _ => None,
+    }
+}
+
 fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
     let document = value.map_or_else(|| json!({}), |value| json!({ field: value }));
     match node {
@@ -549,17 +637,13 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
                 _ => None,
             }
         }
-        PublishedQr::NODE => {
-            let qr: PublishedQr = serde_json::from_value(document).ok()?;
-            match field {
-                "table_order" => Some(json!(qr.table_order().as_wire())),
-                _ => None,
-            }
-        }
+        PublishedQr::NODE => qr_read_back(document, field),
         LocaleSettings::NODE => {
             let locale: LocaleSettings = serde_json::from_value(document).ok()?;
             match field {
                 "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
+                "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
+                "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
                 _ => None,
             }
         }
@@ -573,20 +657,63 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
                 _ => None,
             }
         }
-        PublishedCounter::NODE => {
-            let counter: PublishedCounter = serde_json::from_value(document).ok()?;
+        crate::order_channels::PublishedOrderChannels::NODE => {
+            let node: crate::order_channels::PublishedOrderChannels =
+                serde_json::from_value(document).ok()?;
             match field {
-                "walk_in_channel" => Some(json!(counter.walk_in_channel().as_wire())),
+                "order_types" => serde_json::to_value(node.order_types()).ok(),
+                "sources" => serde_json::to_value(node.sources).ok(),
                 _ => None,
             }
         }
+        PublishedCounter::NODE => read_back_counter(field, document),
+        crate::wording::PublishedWording::NODE => read_back_wording(field, document),
+        crate::tabs::PublishedTabs::NODE
+        | crate::scan::PublishedScan::NODE
+        | crate::weighing::PublishedWeighing::NODE
+        | crate::kiosk::PublishedKiosk::NODE => read_back_counter_tools(node, field, document),
         PublishedPackage::NODE => read_back_package(field, document),
         PublishedReceipt::NODE => read_back_receipt(field, document),
-        PublishedBilling::NODE if field == "settled_void_window" => {
-            let billing: PublishedBilling = serde_json::from_value(document).ok()?;
-            Some(json!(billing.settled_void_window().as_wire()))
-        }
+        PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
+        crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
+        crate::store_lan::PublishedStoreLanTls::NODE => {
+            let node: crate::store_lan::PublishedStoreLanTls =
+                serde_json::from_value(document).ok()?;
+            (field == "mode").then(|| json!(node.mode().as_wire()))
+        }
+        _ => None,
+    }
+}
+
+/// [`read_back`] for the `billing` node: each field through its accessor, defaults applied.
+fn read_back_billing(field: &str, document: Value) -> Option<Value> {
+    let billing: PublishedBilling = serde_json::from_value(document).ok()?;
+    match field {
+        "settled_void_window" => Some(json!(billing.settled_void_window().as_wire())),
+        "check_before_payment" => Some(json!(billing.check_before_payment())),
+        "part_payments" => Some(json!(billing.part_payments())),
+        "price_override_max_multiple" => Some(json!(billing.price_override_max_multiple())),
+        "card_confirm_approval" => Some(json!(billing.card_confirm_approval().as_wire())),
+        _ => None,
+    }
+}
+
+/// [`read_back`] for the `einvoice` node (ADR-0229): each field through its accessor.
+fn read_back_einvoice(field: &str, document: Value) -> Option<Value> {
+    let einvoice: crate::einvoice::PublishedEInvoice = serde_json::from_value(document).ok()?;
+    match field {
+        "issue_moment" => Some(json!(einvoice.issue_moment().as_wire())),
+        "combo_rows" => Some(json!(einvoice.combo_rows().as_wire())),
+        "delay_minutes" => Some(json!(einvoice.delay_minutes())),
+        "batch_minute" => Some(json!(einvoice.batch_minute())),
+        "symbol_allocation" => Some(json!(einvoice.symbol_allocation().as_wire())),
+        "correction_kind" => Some(json!(einvoice.correction_kind().as_wire())),
+        "invoiced_correction" => Some(json!(einvoice.invoiced_correction().as_wire())),
+        "manager_correction_limit" => Some(json!(einvoice.manager_correction_limit())),
+        "cancel_window_minutes" => Some(json!(einvoice.cancel_window_minutes())),
+        "correction_reason_required" => Some(json!(einvoice.correction_reason_required())),
+        "number_source" => Some(json!(einvoice.number_source().as_wire())),
         _ => None,
     }
 }
@@ -609,11 +736,40 @@ fn read_back_receipt(field: &str, document: Value) -> Option<Value> {
     let receipt: PublishedReceipt = serde_json::from_value(document).ok()?;
     match field {
         "templates" => serde_json::to_value(receipt.templates.unwrap_or_default()).ok(),
+        "modifier_rows" => Some(json!(receipt.modifier_rows().as_wire())),
+        "print_bindings" => serde_json::to_value(receipt.print_bindings).ok(),
         _ => None,
     }
 }
 
 /// [`read_back`] for the `package` node (ADR-0189): an absent id reads as `null`.
+/// What the edge reads back from the `tabs`, `scan`, `weighing` and `kiosk` nodes (ADR-0221,
+/// ADR-0222, ADR-0223, ADR-0224).
+fn read_back_counter_tools(node: &str, field: &str, document: Value) -> Option<Value> {
+    if node == crate::tabs::PublishedTabs::NODE {
+        let tabs: crate::tabs::PublishedTabs = serde_json::from_value(document).ok()?;
+        return (field == "guest_label").then(|| json!(tabs.guest_label().as_wire()));
+    }
+    if node == crate::kiosk::PublishedKiosk::NODE {
+        let kiosk: crate::kiosk::PublishedKiosk = serde_json::from_value(document).ok()?;
+        return (field == "abandon_seconds").then(|| json!(kiosk.abandon_seconds()));
+    }
+    if node == crate::weighing::PublishedWeighing::NODE {
+        let weighing: crate::weighing::PublishedWeighing = serde_json::from_value(document).ok()?;
+        return match field {
+            "manual_entry" => Some(json!(weighing.manual_entry())),
+            "min_grams" => Some(json!(weighing.min_grams())),
+            _ => None,
+        };
+    }
+    let scan: crate::scan::PublishedScan = serde_json::from_value(document).ok()?;
+    match field {
+        "keystroke_window_ms" => Some(json!(scan.keystroke_window_ms())),
+        "variable_measure_layout" => Some(json!(scan.variable_measure_layout().as_wire())),
+        _ => None,
+    }
+}
+
 fn read_back_package(field: &str, document: Value) -> Option<Value> {
     let package: PublishedPackage = serde_json::from_value(document).ok()?;
     let id = |id: Option<crate::ids::PackageVersionId>| json!(id.map(|id| id.to_string()));
@@ -657,4 +813,32 @@ fn the_default_is_what_an_empty_node_reads_as() {
             setting.key()
         );
     }
+}
+
+#[test]
+fn every_own_permission_names_a_setting_and_a_console_permission() {
+    let keys: Vec<String> = register().iter().map(Setting::key).collect();
+    for (setting, permission) in super::OWN_PERMISSIONS {
+        assert!(
+            keys.iter().any(|key| key == setting),
+            "{setting} is not in the register"
+        );
+        assert!(
+            permission.starts_with("console.") && *permission != "console.config.publish",
+            "{setting}: {permission} is not a permission beyond console.config.publish"
+        );
+    }
+    let bindings = register()
+        .into_iter()
+        .find(|setting| setting.key() == "receipt.print_bindings")
+        .expect("in the register");
+    assert_eq!(
+        bindings.own_permission(),
+        Some("console.print_bindings.manage")
+    );
+    let templates = register()
+        .into_iter()
+        .find(|setting| setting.key() == "receipt.templates")
+        .expect("in the register");
+    assert_eq!(templates.own_permission(), None);
 }

@@ -28,6 +28,7 @@ use core::num::NonZeroU32;
 
 use pos_proto::chain::ChainHash;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 use pos_proto::ids::{EventId, StoreId};
 use serde::{Deserialize, Serialize};
 
@@ -268,6 +269,22 @@ pub trait EventStore: Transactional {
     fn outbox_depth(
         &self,
         store_id: StoreId,
+    ) -> impl Future<Output = Result<u64, PortError>> + Send;
+
+    /// How many events of `event_type` are waiting
+    /// ([ADR-0264](../../../docs/adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)).
+    ///
+    /// The number behind the status bar's "N hóa đơn chờ gửi", counted with
+    /// `billing.bill.settled`. Exact for what the outbox holds at the moment of the read, never more
+    /// than [`outbox_depth`](Self::outbox_depth), and bounded in cost at any depth.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the store cannot be reached.
+    fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
     ) -> impl Future<Output = Result<u64, PortError>> + Send;
 }
 

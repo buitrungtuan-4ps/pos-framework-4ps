@@ -6,12 +6,13 @@
 
 use pos_core::billing::BillTotals;
 use pos_core::business_date::local_time;
-use pos_ports::printer::{PrintDocument, PrintJob};
+use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
+use pos_proto::devices::PublishedDevice;
 use pos_proto::ids::{DeviceId, EventId, StoreId};
 
 use crate::app::{
-    BuyerDetails, CombinedReport, EdgeSession, FiredLine, HandoverSlip, PreBill, ReceiptCopy,
-    ReceiptLine, ShiftReport,
+    BuyerDetails, CombinedReport, EdgeSession, FiredLine, HandoverSlip, IssuedInvoiceRef, PreBill,
+    ReceiptCopy, ReceiptLine, ShiftReport,
 };
 use crate::line_notes::NoteText;
 use crate::printing::blocks::{MoneyStyle, printed_totals};
@@ -21,6 +22,7 @@ use crate::printing::documents::{
     VoidSlip, combined_shift_report_document, pre_bill_document, receipt_copy_document,
     receipt_document, shift_report_document, test_page_document, void_slip_document,
 };
+use crate::printing::guest::{guest_lines, portioned};
 use crate::printing::language::receipt_lines_in;
 use crate::printing::template::TemplatePrint;
 use crate::printing::tickets::ticket_at;
@@ -58,16 +60,66 @@ impl Printers {
         totals: &BillTotals,
         (buyer, template): (Option<&BuyerDetails>, Option<&TemplatePrint>),
     ) -> PrintOutcome {
+        self.print_receipt_with_invoice(
+            session,
+            till,
+            (store_id, job_id),
+            (receipt_number, None),
+            lines,
+            totals,
+            (buyer, template),
+        )
+        .await
+    }
+
+    /// [`Self::print_receipt`], with the e-invoice the settle issued printed under the totals: its
+    /// number and the code a guest looks it up by
+    /// ([ADR-0242](../../../../docs/adr/0242-a-receipt-prints-its-invoice-number-and-lookup-code.md)
+    /// decision 3). The template cannot leave them out.
+    pub async fn print_receipt_with_invoice(
+        &self,
+        session: &EdgeSession,
+        till: &TillPrinting,
+        (store_id, job_id): (StoreId, EventId),
+        (receipt_number, invoice): (u64, Option<&IssuedInvoiceRef>),
+        lines: &[ReceiptLine],
+        totals: &BillTotals,
+        (buyer, template): (Option<&BuyerDetails>, Option<&TemplatePrint>),
+    ) -> PrintOutcome {
         let device = match guest_printer(&session.devices, till) {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_at(
+            (session, till, device),
+            (store_id, job_id),
+            (receipt_number, invoice),
+            lines,
+            totals,
+            (buyer, template),
+        )
+        .await
+    }
+
+    /// [`Self::print_receipt_with_invoice`] at `device`, which the caller chose.
+    pub(super) async fn receipt_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        (store_id, job_id): (StoreId, EventId),
+        (receipt_number, invoice): (u64, Option<&IssuedInvoiceRef>),
+        lines: &[ReceiptLine],
+        totals: &BillTotals,
+        (buyer, template): (Option<&BuyerDetails>, Option<&TemplatePrint>),
+    ) -> PrintOutcome {
         // The store's own identity, from the `store_profile` node the config pull applies
         // (ADR-0106). Empty until somebody fills it in, and the document is then what it was before.
-        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, lines));
+        // What only the kitchen reads stays off the guest's paper (ADR-0291 decision 8).
+        let lines = guest_lines(session, lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, totals);
         let second = self
-            .second_language_for(session, till, device, lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = receipt_document(
             &session.profile,
@@ -79,7 +131,11 @@ impl Printers {
             buyer,
             second.as_ref(),
         );
-        let document = TemplatePrint::applied(template, document);
+        let mut document = TemplatePrint::applied(template, document);
+        if let Some(invoice) = invoice {
+            let labels = self.receipt_labels_for(session, till);
+            with_invoice(&mut document, labels, invoice);
+        }
         self.dispatch(
             session,
             device,
@@ -112,15 +168,30 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
+        self.receipt_copy_at((session, till, device), store_id, copy, buyer, template)
+            .await
+    }
+
+    /// [`Self::print_receipt_copy`] at `device`, which the caller chose.
+    pub(super) async fn receipt_copy_at(
+        &self,
+        (session, till, device): (&EdgeSession, &TillPrinting, &PublishedDevice),
+        store_id: StoreId,
+        copy: &ReceiptCopy,
+        buyer: Option<&BuyerDetails>,
+        template: Option<&TemplatePrint>,
+    ) -> PrintOutcome {
         // An instant always reads as a local time; the empty fallback is for a timestamp outside
         // what the calendar can represent, which a copy printed now cannot have.
         let reprinted = local_time(copy.reprinted_time, &session.timezone)
             .map(|time| time.to_string())
             .unwrap_or_default();
-        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &copy.lines));
+        let lines = guest_lines(session, &copy.lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, &copy.totals);
         let second = self
-            .second_language_for(session, till, device, &copy.lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = receipt_copy_document(
             &session.profile,
@@ -133,7 +204,15 @@ impl Printers {
             buyer,
             second.as_ref(),
         );
-        let document = TemplatePrint::applied(template, document);
+        let mut document = TemplatePrint::applied(template, document);
+        // The copy prints the invoice as the receipt did (ADR-0242 decision 3).
+        if let Some(invoice) = &copy.invoice {
+            with_invoice(
+                &mut document,
+                self.receipt_labels_for(session, till),
+                invoice,
+            );
+        }
         self.dispatch(
             session,
             device,
@@ -201,11 +280,12 @@ impl Printers {
             Ok(device) => device,
             Err(outcome) => return outcome,
         };
-        let printed =
-            TemplatePrint::rows(template, receipt_lines_in(session, till, &pre_bill.lines));
+        let lines = guest_lines(session, &pre_bill.lines);
+        let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
+        let printed = portioned(session, printed);
         let totals = printed_totals(session, till, &pre_bill.totals);
         let second = self
-            .second_language_for(session, till, device, &pre_bill.lines, &printed, &totals)
+            .second_language_for(session, till, device, &lines, &printed, &totals)
             .filter(|_| TemplatePrint::second_language(template));
         let document = pre_bill_document(
             &session.profile,
@@ -423,5 +503,98 @@ impl Printers {
             },
         )
         .await
+    }
+}
+
+/// Puts the e-invoice's number and lookup code before the document's closing feed and cut.
+fn with_invoice(
+    document: &mut PrintDocument,
+    labels: &crate::paper_labels::PaperLabels,
+    invoice: &IssuedInvoiceRef,
+) {
+    let at = document
+        .blocks
+        .iter()
+        .rposition(|block| !matches!(block, PrintBlock::Feed { .. } | PrintBlock::Cut))
+        .map_or(document.blocks.len(), |last| last + 1);
+    let line = |text: String| PrintBlock::Text {
+        line: text,
+        style: TextStyle::default(),
+    };
+    document.blocks.splice(
+        at..at,
+        [
+            line(format!(
+                "{}: {}",
+                labels.einvoice_number,
+                invoice
+                    .number
+                    .as_deref()
+                    .unwrap_or(labels.einvoice_number_pending)
+            )),
+            line(format!(
+                "{}: {}",
+                labels.einvoice_lookup, invoice.lookup_code
+            )),
+        ],
+    );
+}
+
+#[cfg(test)]
+mod invoice_lines {
+    use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
+
+    use super::with_invoice;
+    use crate::app::IssuedInvoiceRef;
+    use crate::paper_labels::VIETNAMESE;
+
+    fn text(line: &str) -> PrintBlock {
+        PrintBlock::Text {
+            line: line.to_owned(),
+            style: TextStyle::default(),
+        }
+    }
+
+    #[test]
+    fn the_invoice_is_printed_before_the_closing_feed_and_cut() {
+        let mut document = PrintDocument {
+            blocks: vec![
+                text("TOTAL 165.000"),
+                PrintBlock::Feed { lines: 3 },
+                PrintBlock::Cut,
+            ],
+        };
+        let invoice = IssuedInvoiceRef::new("1C26MAA", 42, "01KABCDEFGH0123456789XYZWQ");
+        with_invoice(&mut document, &VIETNAMESE, &invoice);
+        assert_eq!(
+            document.blocks,
+            vec![
+                text("TOTAL 165.000"),
+                text("Số HĐĐT: 1C26MAA/00000042"),
+                text("Mã tra cứu: 56789XYZWQ"),
+                PrintBlock::Feed { lines: 3 },
+                PrintBlock::Cut,
+            ]
+        );
+    }
+
+    /// An invoice the vendor has not yet numbered prints "number pending" and its lookup code
+    /// (ADR-0251 decision 2).
+    #[test]
+    fn an_invoice_waiting_for_the_vendors_number_prints_number_pending() {
+        let mut document = PrintDocument {
+            blocks: vec![text("TOTAL 165.000"), PrintBlock::Cut],
+        };
+        let invoice = IssuedInvoiceRef::pending("01KABCDEFGH0123456789XYZWQ");
+        with_invoice(&mut document, &VIETNAMESE, &invoice);
+        assert_eq!(
+            document.blocks,
+            vec![
+                text("TOTAL 165.000"),
+                text("Số HĐĐT: Chờ cấp số"),
+                text("Mã tra cứu: 56789XYZWQ"),
+                PrintBlock::Cut,
+            ]
+        );
     }
 }

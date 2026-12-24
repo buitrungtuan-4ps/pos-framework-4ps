@@ -3,6 +3,7 @@ import { useSearchParams } from "@solidjs/router";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { PageHeader } from "../components/ui";
+import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
@@ -14,7 +15,7 @@ import {
   kitchenTickets,
   lateAfterSeconds,
   loadLiveOrders,
-  modifierNames,
+  lineChoiceRows,
   noteLost,
   state,
   type KitchenTicket,
@@ -23,8 +24,10 @@ import { createBumper } from "../state/kitchen-writes";
 import { WriteRefused } from "../components/WriteRefused";
 import { setItemSoldOut } from "../state/floor-writes";
 import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
-import { Children } from "../package/render";
-import { RegionsContext, type Regions } from "../package/regions";
+import { orderVendor } from "../state/order-vendors";
+import { VendorBadge } from "../components/VendorBadge";
+import { Children } from "../../../packages/package-renderer/src/render";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // The kitchen display: fired lines gathered into tickets — one per order, station and course, the
@@ -115,6 +118,19 @@ function counterLabel(orderId: string): string {
   return number === undefined
     ? t("kds.counter_order", { ref: orderId.slice(-4) })
     : t("counter.queue_number", { number });
+}
+
+// A ticket's heading: its table, or a counter order's number with the vendor's badge on a delivery
+// order (ADR-0248 decision 5).
+function TicketHeading(props: { ticket: KitchenTicket }) {
+  return (
+    <>
+      {props.ticket.tableLabel === ""
+        ? counterLabel(props.ticket.orderId)
+        : t("common.table", { label: props.ticket.tableLabel })}
+      <VendorBadge vendor={orderVendor(props.ticket.orderId)} />
+    </>
+  );
 }
 
 // A ticket a person may not bump answers no tap (ADR-0158); without this line a cashier who opened
@@ -448,9 +464,7 @@ export function Kds() {
                 >
                   <span class="flex w-full items-baseline justify-between gap-3">
                     <span class="text-sm text-ink-muted">
-                      {current().tableLabel === ""
-                        ? counterLabel(current().orderId)
-                        : t("common.table", { label: current().tableLabel })}
+                      <TicketHeading ticket={current()} />
                       <Show when={station() === "" && stationName(current().stationId) !== ""}>
                         {" · "}
                         {stationName(current().stationId)}
@@ -478,7 +492,7 @@ export function Kds() {
                         const line = () => state.lines[lineId];
                         const modifiers = () => {
                           const held = line();
-                          return held === undefined ? [] : modifierNames(held);
+                          return held === undefined ? [] : lineChoiceRows(held);
                         };
                         const lost = () => {
                           const held = line();
@@ -501,9 +515,7 @@ export function Kds() {
                                 a cook scanning the board still reads *what* before *how* — the
                                 same order the printed ticket uses. */}
                             <Show when={modifiers().length > 0}>
-                              <ul class="text-base text-ink-muted" data-outcome="ticket-modifiers">
-                                <For each={modifiers()}>{(modifier) => <li>+ {modifier}</li>}</For>
-                              </ul>
+                              <TicketChoices rows={modifiers()} />
                             </Show>
                             {/* The guest's note, last and the loudest thing under the dish, because
                                 it is the part of a ticket most often about somebody's health

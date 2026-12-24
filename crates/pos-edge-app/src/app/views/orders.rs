@@ -6,10 +6,12 @@
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
 use pos_proto::time::{BusinessDate, Timestamp};
+use pos_proto::weighing::WeightSource;
 use pos_proto::{OrderLineState, SalesChannel, TableState};
 
 use crate::line_notes::NoteText;
@@ -45,9 +47,9 @@ pub struct TransferView {
     pub to: TableView,
 }
 
-/// A line as the caller wants it added — the amounts captured from the menu the device holds
-/// (`sales.order_line.added` §: a line never references the live menu, so these are recorded now and
-/// never looked up later). The edge does not invent prices; it records what the device supplies.
+/// A line as the caller wants it added (`sales.order_line.added` §: a line never references the
+/// live menu, so its amounts are recorded now and never looked up later). On the table path the edge
+/// replaces the amounts, name and tax rate with its own pricing before recording them (ADR-0290).
 #[derive(Debug, Clone)]
 pub struct LineDraft {
     /// The menu item, for reporting.
@@ -91,6 +93,10 @@ pub struct OrderLineChoice {
     pub course_id: Option<CourseId>,
     /// Whether the line carries a free-text note (the note itself never enters an event).
     pub note_present: bool,
+    /// The price of one the cashier typed, for an open-price item (ADR-0222 decision 4).
+    pub typed_unit_price: Option<Money>,
+    /// Where a weighed item's weight came from, `quantity` being its net grams (ADR-0223).
+    pub weight_source: Option<WeightSource>,
 }
 
 /// A counter order the till has just opened (ADR-0146).
@@ -100,6 +106,33 @@ pub struct CounterOrderOpened {
     pub order_id: OrderId,
     /// The trading day it opened on, which the queue number is counted within.
     pub business_date: BusinessDate,
+}
+
+/// What the till records about an order it opens beside its channel
+/// ([ADR-0260](../../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
+/// decision 4): the type staff picked and the source, either absent. Checked against the store's
+/// lists before it reaches here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderRecording {
+    /// An `ORDER_TYPE_*` token the store offers.
+    pub order_type: Option<pos_proto::sale_channel::SaleToken>,
+    /// A `SALE_SOURCE_*` token: a kiosk's, or one the store lists.
+    pub sale_source: Option<pos_proto::sale_channel::SaleToken>,
+}
+
+/// An open bar tab, as every till lists it (ADR-0221 decision 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TabView {
+    /// The tab's order.
+    pub order_id: OrderId,
+    /// The business day's number the tab was given when it opened.
+    pub tab_number: u64,
+    /// What the tab owes so far.
+    pub total_due: Money,
+    /// When its last round went to the kitchen, if one has.
+    pub last_round_time: Option<Timestamp>,
+    /// A bill already open on it, which the till settles rather than opening a second.
+    pub bill_id: Option<BillId>,
 }
 
 /// What a line looks like to a caller after a command.
@@ -132,6 +165,10 @@ pub struct FiredLine {
     pub quantity: Quantity,
     /// The modifiers chosen, in the order they were added.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The same choices as a tree, each with its group, quantity and the choice it was made for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a line added without one, which `modifier_menu_item_ids` describes.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whether a guest note was written for the line, so a ticket whose note the edge no longer
     /// holds says one was lost rather than printing nothing (ADR-0157).
     pub note_present: bool,
@@ -179,6 +216,12 @@ pub struct CounterOrderView {
     /// reloaded. The screen settles **this** bill rather than opening a second one, which the
     /// domain would refuse ([`AppError::BillAlreadyOpen`](crate::app::AppError::BillAlreadyOpen)).
     pub bill_id: Option<BillId>,
+    /// What the store calls the delivery vendor the order came through, for the counter's badge
+    /// (ADR-0248 decision 5). `None` for any other order.
+    pub vendor_name: Option<DisplayName>,
+    /// Whether the app's quoted price differed from the store's menu past the vendor's tolerance
+    /// (ADR-0248 decision 1).
+    pub price_differs: bool,
 }
 
 /// One line of an open order, as a device rebuilding its screens reads it.
@@ -191,6 +234,9 @@ pub struct CounterOrderView {
 pub struct LiveOrderLine {
     /// The line, so the device can fire, void or bump it.
     pub order_line_id: OrderLineId,
+    /// The item it sells, so a device knows the line's item after a reload as it does from the
+    /// add's event: whether it is a combo, and that combo's rules (ADR-0295).
+    pub menu_item_id: MenuItemId,
     /// The item's name as the store's published menu spells it, falling back to the id for an item
     /// the store has since removed — the same rule [`CounterOrderLine`] follows, and for the same
     /// reason: an order that can no longer be read is worse than one naming an id.
@@ -215,6 +261,10 @@ pub struct LiveOrderLine {
     /// mid-service, which is exactly what this read exists for, rebuilt every ticket with no
     /// modifiers on it, so a cook could not tell a 25cm from a 30cm.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, each under the item or the option it was chosen for, with its group,
+    /// quantity, price and the name it had when the line was added (ADR-0291 decision 10): what a
+    /// kitchen board indents and a halves group prints as "½". Empty for a line without them.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whose dish it is, or `None` for the table's — the same omission, one field over.
     ///
     /// A server assigns seats so that the food can be put in front of the right person; a till that
@@ -234,6 +284,12 @@ pub struct LiveOrderLine {
     /// The note's text while the edge still holds it (ADR-0157). `None` with `note_present` set is
     /// a note lost to a restart, which a screen says rather than hides.
     pub note: Option<NoteText>,
+    /// For a combo, each dish still on the line with its share now
+    /// ([ADR-0295](../../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)):
+    /// in the order a component void counts `component_index` in, a voided dish gone from the list
+    /// as it is from the choices, each `allocated_amount` the line's current total split as the
+    /// edge splits it. Empty for every other line.
+    pub component_shares: Vec<ComboComponentShare>,
 }
 
 /// An order still owing money, with its lines — what a device reads to rebuild its screens.
@@ -265,9 +321,14 @@ pub struct LiveOrderView {
     /// ([ADR-0160](../../../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
     /// decision 2).
     pub sales_channel: Option<SalesChannel>,
-    /// How many guests it was opened for, or `None` when whoever opened it gave no count: what a
+    /// How many guests it was opened for, or the latest count recorded since (ADR-0254); `None`
+    /// when nobody gave one: what a
     /// flow's guest-count step reads (ADR-0192), so a till that reloads knows it as the edge does.
     pub guest_count: Option<u16>,
+    /// What the store calls the delivery vendor the order came through, for the kitchen's badge
+    /// ([ADR-0248](../../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
+    /// decision 5). `None` for any other order, or a vendor the store no longer lists.
+    pub vendor_name: Option<DisplayName>,
     /// Its lines, in id order.
     pub lines: Vec<LiveOrderLine>,
 }

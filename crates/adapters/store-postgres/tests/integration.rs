@@ -143,15 +143,17 @@ impl EventStoreHarness for StoreHarness {
                  catalog_display_categories, \
                  catalog_display_subcategories, catalog_item_categories, catalog_item_subcategories, \
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
+                 catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
                  catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
                  employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
-                 integration_connections, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
+                 gateway_calls, gateway_endpoints, \
+                 integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
                  reason_codes, releases, role_templates, rollups, scheduled_publishes, setting_values, station_routing_rules, \
                  store_group_members, store_groups, store_lease, \
              store_liveness, stores, \
-                 subjects, super_admin, task_health, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
+                 subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
             )
             .await
             .map_err(db_err)?;
@@ -209,15 +211,17 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_display_categories, \
              catalog_display_subcategories, catalog_item_categories, catalog_item_subcategories, \
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
+                 catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
              catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
              employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
-             integration_connections, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
+             gateway_calls, gateway_endpoints, \
+             integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
              reason_codes, releases, role_templates, rollups, scheduled_publishes, setting_values, station_routing_rules, \
                  store_group_members, store_groups, store_lease, \
              store_liveness, stores, \
-             subjects, super_admin, task_health, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
+             subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
         )
         .await
         .map_err(db_err)?;
@@ -741,6 +745,9 @@ mod people_republishes_queue;
 #[path = "integration/subjects_store.rs"]
 mod subjects_store;
 
+#[path = "integration/delivery_order_refs.rs"]
+mod delivery_order_refs;
+
 // ---------------------------------------------------------------------------
 // The webhook-endpoint store (ADR-0032): registration facts, the admin CRUD's
 // tenant-scoped listing, and the delivery task's fleet-wide enabled load.
@@ -780,6 +787,10 @@ mod inventory_authoring;
 #[path = "integration/conditional_writes.rs"]
 mod conditional_writes;
 
+// An area inside another (ADR-0211): the parent column, and the store lock the tree check runs in.
+#[path = "integration/floor_tree.rs"]
+mod floor_tree;
+
 // ---------------------------------------------------------------------------
 // Catalog placements and layout buttons: the two caller-keyed rows, on the insert/update-at split
 // (ADR-0095). Both were single upserts, and both have their whole write path here for the first
@@ -796,6 +807,12 @@ mod catalog_item_pages;
 
 #[path = "integration/catalog_keyed_rows.rs"]
 mod catalog_keyed_rows;
+
+#[path = "integration/catalog_option_groups.rs"]
+mod catalog_option_groups;
+
+#[path = "integration/catalog_price_rules.rs"]
+mod catalog_price_rules;
 
 /// The lease bump against the real column, real default and real `CHECK`
 /// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md), migration 0052).
@@ -851,6 +868,34 @@ mod chain_window;
 /// `WHERE` and, as the query role, by the migration's policy — and a delete takes the row.
 #[path = "integration/integration_connections.rs"]
 mod integration_connections;
+
+/// The gateway endpoint table (ADR-0198, migration 0098): the same per-record shape and tenant
+/// isolation as the connections above.
+#[path = "integration/gateway_endpoints_store.rs"]
+mod gateway_endpoints_store;
+
+/// The gateway's idempotency record (ADR-0198, migration 0099): a key recalled for a day, never
+/// overwritten inside it, and forgotten after it.
+#[path = "integration/gateway_calls_store.rs"]
+mod gateway_calls_store;
+
+/// The e-invoice symbol ledger (ADR-0240, migration 0105): a symbol stays with its first store.
+#[path = "integration/einvoice_symbols_store.rs"]
+mod einvoice_symbols_store;
+
+/// The e-invoice submissions (ADR-0241, migration 0106): recorded once, moved through their states.
+#[path = "integration/einvoice_submissions_store.rs"]
+mod einvoice_submissions_store;
+
+#[path = "integration/einvoice_correction_requests_store.rs"]
+mod einvoice_correction_requests_store;
+
+/// Tenant keys (ADR-0217, migration 0100): a version is stored once, read oldest first, kept
+/// apart per tenant, and out of reach of the tenant-scoped role.
+#[path = "integration/store_lan_ca_store.rs"]
+mod store_lan_ca_store;
+#[path = "integration/tenant_keys_store.rs"]
+mod tenant_keys_store;
 
 // ---------------------------------------------------------------------------
 // A tenant's fee rules (ADR-0159, migration 0075).

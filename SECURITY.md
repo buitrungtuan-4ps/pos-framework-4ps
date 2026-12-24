@@ -1,6 +1,6 @@
 # Security policy
 
-**Status** Accepted · **Owner** @maintainers-security · **Last reviewed** 2026-08-18
+**Status** Accepted · **Owner** @maintainers-security · **Last reviewed** 2026-12-16
 
 ## Reporting a vulnerability
 
@@ -16,10 +16,10 @@ Report privately to the maintainers listed in [`MAINTAINERS.md`](MAINTAINERS.md)
 
 ## Boundaries that must never be crossed
 
-1. **Signing keys never touch CI or a server.** Releases are signed manually from an offline key ([ADR-0009](docs/adr/0009-licence.md), engineering-guide §6).
+1. **Signing keys never touch CI or a server.** Two named key holders sign releases offline, on an air-gapped machine or a hardware key, and rotate their keys yearly ([ADR-0275](docs/adr/0275-releases-are-signed-offline-by-two-named-key-holders.md), engineering-guide §6). **Known exception until the owner changes the release workflow:** `release.yml` still signs on the runner with the `MINISIGN_SECRET_KEY` secret; ADR-0275 decision 6 is the change, and the risk is R01 in [`docs/isms/03-risk-register.md`](docs/isms/03-risk-register.md).
 2. **Operational secrets are generated on the host** and never travel back to GitHub (engineering-guide §11).
 3. **PII lives outside the event log**, referenced by `subject_id`, so erasure never requires rewriting history.
-4. **Agents and automation run without secrets** and cannot merge.
+4. **Agents and automation run without secrets.** An AI agent may merge only under the repository owner's written authorisation and only on green CI; a pull request that changes keys, signing, cryptography or permissions needs a human reviewer's approval before it merges (AGENTS.md §6).
 
 ## Handling a suspected breach
 

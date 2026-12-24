@@ -32,10 +32,50 @@
 
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 
 import { TASKS } from "../scripts/step-tasks.mjs";
-import { startEdge } from "./edge.mjs";
+import { freePort, startEdge } from "./edge.mjs";
+
+/**
+ * A stub that forwards to the edge can still be running when its test's `finally` stops that edge:
+ * the till's own reads do not stop with the test's last step. The forward then meets a closed
+ * port, and the stub would throw that as the test's error. Answer it as what it is, a refused
+ * connection, which is what the till would have met with no stub at all. Only a refused
+ * connection is answered this way; any other error a stub throws still fails its test, and an
+ * edge that dies while a test is running still fails the steps that need it.
+ */
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const route = page.route.bind(page);
+    const unroute = page.unroute.bind(page);
+    // A test that takes off one handler names the one it gave, so each is mapped to its wrapper.
+    const wrapped = new Map();
+    page.route = (url, handler, options) => {
+      const wrapper = async (intercepted, request) => {
+        try {
+          await handler(intercepted, request);
+        } catch (error) {
+          if (!String(error?.message ?? error).includes("ECONNREFUSED")) throw error;
+          await intercepted.abort("connectionrefused").catch(() => {});
+        }
+      };
+      wrapped.set(handler, wrapper);
+      return route(url, wrapper, options);
+    };
+    page.unroute = (url, handler) =>
+      handler === undefined ? unroute(url) : unroute(url, wrapped.get(handler) ?? handler);
+    // The edge lets the till connect to itself alone (ADR-0198 decision 1, `connect-src`). Chromium
+    // reports a connection the policy refused on the console; any one fails the test, so a flow that
+    // quietly lost its socket or a read cannot pass.
+    const refused = [];
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) refused.push(message.text());
+    });
+    await use(page);
+    expect(refused, "connections the till's content security policy refused").toEqual([]);
+  },
+});
 
 /**
  * The edge's whole answer to an intercepted request, for a stub that rewrites it. The till names
@@ -131,6 +171,15 @@ async function signIn(page, edge) {
  * against a blank board rather than against the flow. Clicking the link keeps the session, which is
  * also what the operator's tap does.
  */
+/**
+ * Waits until the till has loaded the store, after a reload or on a fresh page. The screen drawn
+ * before the store's load starts is replaced while the load runs (`StoreGate`), and anything typed
+ * into it goes with it: on a loaded machine a search typed straight after a reload was cleared.
+ */
+async function untilStoreLoaded(page) {
+  await expect(page.locator('main[data-store="loaded"]')).toHaveCount(1);
+}
+
 async function navigateTo(page, path) {
   await page.locator(`a[href="${path}"]`).first().click();
   await page.waitForURL((url) => url.pathname === path);
@@ -268,12 +317,36 @@ async function sendOrder(page) {
  * rather than answering it. The question has its own test.
  */
 async function sendThenTakePayment(page) {
+  // The till must be talking to its edge before the send is decided on. While its link is down the
+  // status bar reads "Reconnecting…", the order screen does not offer Send, and a check made then
+  // skipped the send: Take payment stayed on the table with the line "Not sent", and the pay screen
+  // a test was about never opened. Waiting for the link, as a cashier would, is the precondition the
+  // product itself has; nothing about paying is asserted any less.
+  await expect(page.locator("[data-link]")).toHaveAttribute("data-link", "open");
   await expect(page.locator('[data-outcome="writes-pending"]')).toHaveCount(0);
-  const send = page.locator('[data-step="fireOrder"]');
-  if ((await send.count()) > 0 && (await send.isEnabled())) {
+  // Whether there is anything to send is read off the lines, which say it for as long as it is
+  // true, and never off the Send button's state at one instant: the button is briefly disabled
+  // while a line is still waiting for its event or the till is reading the store again after its
+  // link came back, and a check that landed then skipped the send. Take payment then opened the
+  // "send it first?" dialog instead of the pay screen. `sendOrder`'s click waits for the button.
+  const unsent = page.locator('[data-outcome="line-unsent"], [data-outcome="line-sending"]');
+  if ((await unsent.count()) > 0 && (await page.locator('[data-step="fireOrder"]').count()) > 0) {
     await sendOrder(page);
   }
   await page.locator('[data-step="takePayment"]').click();
+  // The check above reads the lines at one instant, and a link that drops after it leaves a line the
+  // till has not yet heard committed in neither state: the send is skipped, and Take payment asks
+  // "send it first?" over a line still unsent. That question is the product's own guard, and a
+  // cashier answers it with **Send and pay**, which sends the lines and goes on to the pay screen.
+  // So the pay screen is reached either way and asserted, and the lines are sent either way.
+  const sendFirst = page.locator('[data-outcome="send-first"]');
+  await expect
+    .poll(async () => (await sendFirst.isVisible()) || new URL(page.url()).pathname.endsWith("/pay"))
+    .toBe(true);
+  if (await sendFirst.isVisible()) {
+    await page.locator('[data-step="sendAndPay"]').click();
+  }
+  await expect(page).toHaveURL(/\/pay$/);
 }
 
 /**
@@ -297,6 +370,14 @@ async function openShift(page) {
   await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 }
 
+// An open shift shows one card at a time (ux-store #17). Picks the count's or the handover's card
+// where the screen offers a choice; a person who may use one card only is shown it without one.
+async function pickShiftCard(page, step) {
+  const tab = page.locator(`[data-step="${step}"]`);
+  if ((await page.locator('[data-outcome="shift-cards"]').count()) > 0) {
+    await tab.click();
+  }
+}
 // How the harness reaches each flow's starting line. Every entry ends with the browser on the
 // route the task's first step declares, with that tap available. A task with no entry starts on the
 // floor, which is where signing in leaves the device. A flow that takes payment starts from an order
@@ -426,7 +507,7 @@ const PRECONDITIONS = {
   },
   // A line to void. Unfired on purpose: that is the flow this task declares, and the fired one is
   // skipped for a reason the declaration states.
-  "Void an unfired line": async (page) => {
+  "Remove a line the kitchen has not been sent": async (page) => {
     await seatTable(page);
     await addItem(page);
   },
@@ -452,16 +533,14 @@ const PRECONDITIONS = {
     await navigateTo(page, "/shift");
     await page.locator("#float").fill("100000");
   },
-  "Enter the blind cash count": async (page) => {
-    await openShift(page);
-    await page.locator("#count").fill("100000");
-  },
+  "Enter the blind cash count": openShift,
   "Pay cash out of the drawer, for a supplier": async (page) => {
     await openShift(page);
     await page.locator("#movement-amount").fill("50000");
   },
   "Close the shift and reveal the variance": async (page) => {
     await openShift(page);
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -471,6 +550,12 @@ const PRECONDITIONS = {
     await page.locator("#signin-code").fill(edge.staffCode);
     await page.locator("#signin-pin").fill(edge.staffPin);
   },
+};
+
+// What is typed after a declared tap and before the next, by task and the tap's index: typing is not
+// a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
+const TYPED_AFTER = {
+  "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
 };
 
 const replayed = TASKS.filter((declared) => declared.unreplayable === undefined);
@@ -499,6 +584,7 @@ for (const declared of replayed) {
           `step ${index + 1} of "${declared.task}" taps \`${step.action}\`, and nothing on ${step.route} offers it — the flow grew a step, or the declaration is stale`,
         ).toBeVisible();
         await tap.click();
+        await TYPED_AFTER[declared.task]?.[index]?.(page);
       }
 
       await expectRoute(page, declared.outcome.route, `the end of "${declared.task}"`);
@@ -619,36 +705,73 @@ test("a send whose answer is lost is read again, and the lines show fired, sent 
   }
 });
 
-// A void paints first too: the line shows voided at once. A void that never reached the edge is put
-// back, read again and found not made; a refusal (substituted: this unsent line needs no manager, so
-// the real edge would not refuse it) puts it back with the refusal's sentence.
-test("a void paints at once, a refusal and a void never made put the line back", async ({ page }) => {
+// Taking a line off changes what the table owes, and the figure follows once the edge has made it
+// (found in the phase-10 demo, for a void): the paint read the figure before the act reached the
+// edge, and nothing read it again, so the total kept the line until the screen was reloaded. A line
+// never sent comes off with no reason (ADR-0263), here by "−" at one.
+test("a removed line leaves the table's figure once the edge has removed it", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
     await addStarter(page);
-    await page.route("**/api/lines/*/void", (route) => route.abort("connectionreset"));
-    await page.locator('[data-step="askVoid"]').first().click();
-    await page.locator('[data-step="voidReason"]').first().click();
+    await addByName(page, "Iced tea");
+    const total = page.locator('[data-outcome="check-total"]');
+    await expect(total).toContainText("141,350₫");
+    const held = await holdPost(page, "**/api/lines/*/remove");
+    await page.getByRole("button", { name: /^Remove Iced tea/ }).click();
+    await held.sent;
+    held.release();
+    // It leaves the order rather than showing struck through as a void: nothing was made.
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remove Iced tea/ })).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-removed"]')).toHaveText("Removed Iced tea");
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
+    await expect(total).toContainText("97,900₫");
+    // No reason was asked, and the edge recorded a removal, not a void.
+    await expect(page.locator('[data-step="voidReason"]')).toHaveCount(0);
+    // A reload rebuilds from the edge's live read, which leaves the removed line out as well.
+    await page.reload();
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await expect(total).toContainText("97,900₫");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A removal paints first too: the line leaves the order at once. One that never reached the edge
+// is put back, read again and found not made; a refusal (substituted: the real edge would not refuse
+// this unsent line) puts it back with the refusal's sentence.
+test("a removal paints at once, a refusal and a removal never made put the line back", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addStarter(page);
+    await page.route("**/api/lines/*/remove", (route) => route.abort("connectionreset"));
+    await page.locator('[data-step="removeLine"]').first().click();
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(page.getByRole("alert").first()).toBeVisible();
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
-    await page.unroute("**/api/lines/*/void");
+    await page.unroute("**/api/lines/*/remove");
 
-    await refusePost(page, "**/api/lines/*/void", "APPROVAL_REQUIRED");
-    await page.locator('[data-step="voidReason"]').first().click();
+    await refusePost(page, "**/api/lines/*/remove", "TRANSITION_REFUSED");
+    await page.locator('[data-step="removeLine"]').first().click();
     await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
-    await page.unroute("**/api/lines/*/void");
+    await page.unroute("**/api/lines/*/remove");
 
-    const held = await holdPost(page, "**/api/lines/*/void");
-    await page.locator('[data-step="voidReason"]').first().click();
+    const held = await holdPost(page, "**/api/lines/*/remove");
+    await page.locator('[data-step="removeLine"]').first().click();
     await held.sent;
-    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
     held.release();
-    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
   } finally {
     await edge.stop();
@@ -791,8 +914,9 @@ test("a refusal does not wipe the PIN the operator has already started retyping"
 // A pairing code is single-use and lives five minutes, so the one an operator is holding is often
 // spent: a second tablet given the same code, or a device sent back to pairing after it lost its
 // token. The screen used to show the edge's English sentence and nothing about where the next code
-// comes from, and the operator retyped the dead one. Asserted by text both languages carry, so
-// the test does not depend on which one the browser picks.
+// comes from, and the operator retyped the dead one. Then it named a service restart and a file on
+// the store server, which nobody at the counter can do (ux-store #21): it names the manager's
+// screen. Asserted in either language, so the test does not depend on which one the browser picks.
 test("a spent pairing code says where the next one comes from", async ({ page, browser }) => {
   const edge = await startEdge();
   try {
@@ -807,14 +931,188 @@ test("a spent pairing code says where the next one comes from", async ({ page, b
       await expect(
         refusal,
         "a refused code should say how to get a new one, not show the edge's own sentence",
-      ).toContainText("pairing-url.txt");
+      ).toContainText(/Devices → Get a pairing code|Thiết bị → Lấy mã ghép nối/);
       await expect(refusal).not.toContainText("unknown or expired");
+      await expect(refusal, "a cashier cannot restart a service or read a file").not.toContainText("pairing-url.txt");
     } finally {
       await other.close();
     }
   } finally {
     await edge.stop();
   }
+});
+
+// HTTPS on the store LAN (ADR-0281 decisions 3 and 5). minimal-edge's node is `OFF`, so these stub the
+// store server's half as the A7 contract publishes it: `GET /api/pair/ca?format=json` with a mode and
+// a port, the `connect-src` the HTTP page then carries, and the HTTPS port's `/healthz`, which
+// answers when the device trusts the root and fails the handshake when it does not.
+const HTTPS_PORT = 9443;
+const STUB_FINGERPRINT = "3F2A 9C01 77B0 0D1E 5A6C 2B90 11FE 4C3D";
+async function offerHttps(page, edge, mode, { trusted }) {
+  const httpsOrigin = `https://127.0.0.1:${HTTPS_PORT}`;
+  await page.route(
+    (url) => url.origin === edge.baseURL && url.pathname === "/api/pair/ca" && url.searchParams.get("format") === "json",
+    (route) =>
+      route.fulfill({
+        json: {
+          mode,
+          https_port: HTTPS_PORT,
+          root_pem: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+          fingerprint: STUB_FINGERPRINT,
+          fingerprint_sha256: "3F:2A",
+        },
+      }),
+  );
+  await page.route(
+    (url) => url.origin === edge.baseURL,
+    async (route) => {
+      if (route.request().resourceType() !== "document") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch();
+      const headers = { ...response.headers() };
+      const policy = headers["content-security-policy"];
+      if (policy !== undefined) {
+        headers["content-security-policy"] = `${policy} ${httpsOrigin} wss://127.0.0.1:${HTTPS_PORT}`;
+      }
+      await route.fulfill({ response, headers });
+    },
+  );
+  await page.route(`${httpsOrigin}/**`, (route) => {
+    if (!trusted) {
+      return route.abort("failed");
+    }
+    return route.request().resourceType() === "document"
+      ? route.fulfill({ contentType: "text/html", body: "<!doctype html><title>https</title>" })
+      : route.fulfill({ status: 200, body: "ok" });
+  });
+  return httpsOrigin;
+}
+
+test("trust this store: an untrusted device under OFFERED sees the step and may still pair over HTTP", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await offerHttps(page, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: false });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect(page.locator("#pair-trust-fingerprint"), "the person compares this with the Console").toHaveText(
+      STUB_FINGERPRINT,
+    );
+    await expect(page.locator("#pair-trust-android")).toHaveAttribute("href", "/api/pair/ca?format=der");
+    await expect(page.locator("#pair-trust-ios")).toHaveAttribute("href", "/api/pair/ca?format=mobileconfig");
+    await expect(page.locator("#pair-submit"), "the code waits until the trust step is passed").toHaveCount(0);
+
+    await page.locator("#pair-trust-check").click();
+    await expect(page.getByRole("alert"), "an untrusted root is said so, not passed over").toBeVisible();
+
+    // A managed device whose profile has not arrived: OFFERED keeps HTTP, so it pairs as before.
+    await page.locator("#pair-trust-managed").click();
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("trust this store: under REQUIRED an untrusted device has no way round the step", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await offerHttps(page, edge, "STORE_LAN_TLS_MODE_REQUIRED", { trusted: false });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await page.locator("#pair-trust-managed").click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.locator("#pair-submit")).toHaveCount(0);
+    await expect(page.locator("#pair-trust")).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("trust this store: a device that trusts the root pairs over HTTPS, and a paired till moves with its token", async ({
+  page,
+  browser,
+}) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    const token = await page.evaluate(() => localStorage.getItem("pos-edge.device-token"));
+    expect(token, "the till paired over HTTP while the store was OFF").not.toBeNull();
+
+    const httpsOrigin = await offerHttps(page, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: true });
+    // A paired till boots, finds HTTPS trusted, and moves there carrying its token once.
+    await page.goto(`${edge.baseURL}/signin`);
+    await page.waitForURL((url) => url.origin === httpsOrigin);
+    const moved = new URL(page.url());
+    expect(moved.pathname).toBe("/signin");
+    expect(decodeURIComponent(moved.hash)).toBe(`#handover=${token}`);
+
+    // An unpaired device that already trusts the root (an MDM profile) redeems its code on HTTPS.
+    const context = await browser.newContext();
+    const fresh = await context.newPage();
+    try {
+      await offerHttps(fresh, edge, "STORE_LAN_TLS_MODE_OFFERED", { trusted: true });
+      await fresh.goto(`${edge.baseURL}/pair?code=123456`);
+      await fresh.waitForURL((url) => url.origin === httpsOrigin);
+      expect(new URL(fresh.url()).pathname + new URL(fresh.url()).search).toBe("/pair?code=123456");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The same against the real store server: minimal-edge serves HTTPS beside HTTP under a throwaway
+// root when `POS_EDGE_DEMO_HTTPS_BIND` is set, with its node `OFFERED`. A browser context with
+// `ignoreHTTPSErrors` stands in for a device that installed the root; one without it, for a device
+// that has not. What is real here: the CA route's answer and fingerprint, the HTTP page's widened
+// `connect-src`, the HTTPS listener, the move, the token carried across, and the till selling over
+// `https://` and `wss://`.
+test("trust this store, against the store server: an untrusted till keeps HTTP, a trusting one moves with its pairing and sells over wss", async ({
+  browser,
+}) => {
+  const httpsPort = await freePort();
+  const edge = await startEdge(undefined, { POS_EDGE_DEMO_HTTPS_BIND: `127.0.0.1:${httpsPort}` });
+  const refused = [];
+  const watch = (page) =>
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) refused.push(message.text());
+    });
+  const untrusted = await browser.newContext();
+  try {
+    const page = await untrusted.newPage();
+    watch(page);
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect(page.locator("#pair-trust-fingerprint"), "the store server's own root, short form").toHaveText(
+      /^[0-9A-F]{4}( [0-9A-F]{4}){7}$/,
+    );
+    // OFFERED: a device that cannot trust the root yet still pairs and signs in over HTTP.
+    await page.locator("#pair-trust-managed").click();
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/signin$/);
+    const state = await untrusted.storageState();
+
+    // The same device once it trusts the root: it moves, keeps its pairing, and sells over HTTPS.
+    const trusting = await browser.newContext({ storageState: state, ignoreHTTPSErrors: true });
+    try {
+      const moved = await trusting.newPage();
+      watch(moved);
+      const sockets = [];
+      moved.on("websocket", (socket) => sockets.push(socket.url()));
+      await moved.goto(`${edge.baseURL}/signin`);
+      await moved.waitForURL((url) => url.protocol === "https:" && url.pathname === "/signin");
+      expect(new URL(moved.url()).hash, "the carried token leaves the address at once").toBe("");
+      await signIn(moved, edge);
+      expect(new URL(moved.url()).origin).toBe(`https://127.0.0.1:${httpsPort}`);
+      await expect.poll(() => sockets.some((url) => url.startsWith(`wss://127.0.0.1:${httpsPort}/`))).toBe(true);
+    } finally {
+      await trusting.close();
+    }
+  } finally {
+    await untrusted.close();
+    await edge.stop();
+  }
+  expect(refused, "connections the till's content security policy refused").toEqual([]);
 });
 
 // A store the console has not staffed yet: the device pairs, and every code it tries is refused as
@@ -1698,6 +1996,7 @@ test("an item marked sold out on one till stops selling on every till, until it 
 
     const other = await context.newPage();
     await other.goto(`${edge.baseURL}/`);
+    await untilStoreLoaded(other);
     await expect(other.locator('[data-outcome="floor"]').first()).toBeVisible();
     await other.locator('[data-step="onCard"]').nth(1).click();
     await answerGuests(other);
@@ -1718,6 +2017,7 @@ test("an item marked sold out on one till stops selling on every till, until it 
 
     // The edge's fact, not the screen's: a reload still has it.
     await other.reload();
+    await untilStoreLoaded(other);
     await other.locator("#menu-search").fill("iced");
     await expect(other.locator('[data-step="onItem"]')).toBeDisabled();
 
@@ -1792,6 +2092,127 @@ test("a chosen modifier's price is charged on the line and the check", async ({ 
     const line = page.locator('[data-outcome="line-added"]').first();
     await expect(line.locator('[data-outcome="line-modifiers"]')).toHaveText("Size — 30cm");
     await expect(line).toContainText("189,000₫");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Option groups with their rules on the link (`POS_DEMO_PROFILE=options`, ADR-0291): a half-and-half
+// pizza asks two halves, each named "½", charged at the dearer one; extra cheese can be taken up to
+// three times and says how many; a kitchen note says it is for the kitchen only. The Add button
+// says what the line comes to, and the edge, pricing it with `pos-core`, records the same figure.
+test("a half-and-half pizza is charged at the dearer half, with cheese twice and a kitchen note", async ({ page }) => {
+  const edge = await startEdge("options");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+
+    await page.locator("#menu-search").fill("half");
+    await page.locator('[data-step="onItem"]').click();
+    const choice = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+    const add = page.locator('[data-step="confirmItem"]');
+    await expect(page.locator('[data-option-group]').first()).toContainText("charged at the dearer half");
+    await expect(choice("½ Margherita")).toBeVisible();
+    await expect(add, "two halves are required").toBeDisabled();
+
+    await choice("½ Margherita").click();
+    await choice("½ Pepperoni").click();
+    await choice("Extra cheese").click();
+    await choice("Extra cheese").click();
+    await expect(choice("Extra cheese").locator('[data-outcome="option-quantity"]')).toHaveText("×2");
+    await expect(page.locator('[data-option-group]', { hasText: "Notes" })).toContainText("for the kitchen only");
+    await choice("No onion").click();
+
+    // The dearer half, 169,000₫, and two cheeses at 25,000₫.
+    await expect(add).toBeEnabled();
+    await expect(add).toContainText("219,000₫");
+    await add.click();
+    const line = page.locator('[data-outcome="line-added"]').first();
+    await expect(line).toContainText("219,000₫");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// An option that is an item with groups of its own asks them under it (ADR-0291 decision 5): the
+// pizza's drink, a lemonade, asks its ice, preselected, indented under it, and taking the lemonade
+// off takes its ice with it.
+test("an option's own groups open under it, preselected, and leave with it", async ({ page }) => {
+  const edge = await startEdge("options");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+
+    await page.locator("#menu-search").fill("half");
+    await page.locator('[data-step="onItem"]').click();
+    const choice = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+    await choice("Lemonade").click();
+    const nested = page.locator('[data-nested-under]');
+    await expect(nested).toContainText("For Lemonade");
+    await expect(nested.locator('[data-step="chooseModifier"]', { hasText: "Normal ice" })).toHaveAttribute("aria-pressed", "true");
+    await nested.locator('[data-step="chooseModifier"]', { hasText: "No ice" }).click();
+    await expect(nested.locator('[data-step="chooseModifier"]', { hasText: "No ice" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-step="confirmItem"]')).toContainText("20,000₫");
+
+    await choice("Lemonade").click();
+    await expect(nested).toHaveCount(0);
+
+    // Chosen again, with the halves, the line goes to the edge as a tree (`modifier_choices`), the
+    // ice under the lemonade, and the edge takes and prices it: the dearer half and the lemonade.
+    await choice("Lemonade").click();
+    await nested.locator('[data-step="chooseModifier"]', { hasText: "No ice" }).click();
+    await choice("½ Margherita").click();
+    await choice("½ Pepperoni").click();
+    const sent = page.waitForRequest((request) => request.method() === "POST" && /\/api\/tables\/[^/]+\/lines$/.test(new URL(request.url()).pathname));
+    await page.locator('[data-step="confirmItem"]').click();
+    const body = (await sent).postDataJSON();
+    expect(body.modifier_choices.map((each) => each.parent_index ?? null)).toEqual([null, 0, null, null]);
+    const line = page.locator('[data-outcome="line-added"]').first();
+    await expect(line).toContainText("189,000₫");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A line's options read as a tree wherever the line is (ADR-0291): on the order screen and the kitchen
+// board, a half reads "½", a second cheese "×2", the lemonade's ice is indented under the lemonade,
+// and the preset note is marked as the kitchen's. The board reads them from the line the edge
+// recorded, so it holds after the till reads the open orders again.
+test("the order screen and the kitchen board show a line's options nested, halves as ½", async ({ page }) => {
+  const edge = await startEdge("options");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+
+    await page.locator("#menu-search").fill("half");
+    await page.locator('[data-step="onItem"]').click();
+    const choice = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+    await choice("½ Margherita").click();
+    await choice("½ Pepperoni").click();
+    await choice("Extra cheese").click();
+    await choice("Extra cheese").click();
+    await choice("Lemonade").click();
+    await page.locator('[data-nested-under] [data-step="chooseModifier"]', { hasText: "No ice" }).click();
+    await choice("No onion").click();
+    await page.locator('[data-step="confirmItem"]').click();
+
+    const rows = page.locator('[data-outcome="line-modifiers"]').first();
+    await expect(rows).toContainText("½ Margherita");
+    await expect(rows).toContainText("Extra cheese ×2");
+    await expect(rows.locator('[data-choice-depth="2"]')).toHaveText("› No ice");
+    await expect(rows.locator('[data-outcome="choice-kitchen-only"]')).toHaveCount(1);
+
+    await sendOrder(page);
+    await page.reload();
+    await navigateTo(page, "/kds");
+    const ticket = page.locator('[data-outcome="ticket-modifiers"]').first();
+    await expect(ticket).toContainText("½ Pepperoni");
+    await expect(ticket).toContainText("Extra cheese ×2");
+    await expect(ticket.locator('[data-choice-depth="2"]')).toContainText("No ice");
+    await expect(ticket.locator('[data-outcome="choice-kitchen-only"]')).toHaveCount(1);
   } finally {
     await edge.stop();
   }
@@ -1942,8 +2363,9 @@ test("a free table asks how many guests, the count rides the seat, and Skip seat
 
 // A package can make the guest count required (`POS_DEMO_PROFILE=guests-required`): the pad offers
 // no Skip, and the first line waits for the count. A table seated with none by another device is
-// held on this till, which names the step, and by the edge, which refuses the line and names it.
-test("a required guest count is asked with no Skip, and a table seated without one takes no first line", async ({
+// held on this till, which names the step and asks for the count in place (ADR-0254), and by the edge,
+// which refuses the line and names it; the count given there lets the first dish go.
+test("a required guest count is asked with no Skip, and a table seated without one is asked its count in place", async ({
   page,
 }) => {
   const edge = await startEdge("guests-required");
@@ -1989,15 +2411,84 @@ test("a required guest count is asked with no Skip, and a table seated without o
     await expect(card(2)).toContainText("Occupied");
     await card(2).click();
     await expect(header).toHaveText("Table 2");
-    await expect(page.locator('[data-outcome="flow-waits"]')).toContainText("This table has no guest count");
+    // The till asks for the count in place (ADR-0254) rather than "give the table back".
+    const asked = page.locator('[data-outcome="guests-asked"]');
+    await expect(asked).toContainText("This table has no guest count");
+    await expect(asked).toContainText("How many guests?");
+    await expect(page.locator('[data-outcome="flow-waits"]')).toHaveCount(0);
     await expect(page.locator('[data-step="onItem"]').first()).toBeDisabled();
 
-    // A till that does not know the count, after a reload, holds nothing back; the edge refuses.
+    // A till that reloads learns from the floor read that the table was seated without a count
+    // (`guest_counts`, beside `seated_times`), and asks for it in place at once.
+    await page.reload();
+    await expect(header).toHaveText("Table 2");
+    await expect(asked).toContainText("How many guests?");
+    await expect(page.locator('[data-step="onItem"]').first()).toBeDisabled();
+
+    // A till reading an edge older than `guest_counts` does not know the count, so it holds nothing
+    // back; the edge refuses, naming the step in words, and the till then asks for the count in place.
+    await page.route(/\/api\/floor$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      delete body.guest_counts;
+      await route.fulfill({ response, json: body, headers: { ...response.headers(), etag: "" } });
+    });
     await page.reload();
     await expect(header).toHaveText("Table 2");
     await page.locator('[data-step="onItem"]').first().click();
-    await expect(page.getByRole("alert")).toContainText("puts another step first (guests)");
+    await expect(page.getByRole("alert")).toContainText("puts another step first (the guest count)");
     await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(0);
+    await expect(asked).toContainText("How many guests?");
+
+    // One tap on the count records it on the table's order, and the first dish goes.
+    await asked.locator('[data-step="countGuests"]').nth(3).click();
+    await expect(asked).toHaveCount(0);
+    await addItem(page);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A till's live link is refused until the device pairs, and each refusal doubles its wait, up to five
+// seconds. It used to wait that out after pairing, so a till that signed in quickly could seat a
+// table inside the wait; the read its first connect made could not say how many guests sat at a table
+// with nothing ordered yet, and the count the flow requires was never asked (CI run 51268888963).
+// The link now connects the moment the device pairs. Here the pair screen is left open until the
+// link has been refused four times (its next try five seconds away), so the window is reliably open.
+test("a till that pairs after its link has backed off hears a table seated at once", async ({ page }) => {
+  const edge = await startEdge("guests-required");
+  try {
+    let sockets = 0;
+    page.on("websocket", () => {
+      sockets += 1;
+    });
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await expect.poll(() => sockets, { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
+    await page.locator("#pair-submit").click();
+    await expect(page).toHaveURL(/\/signin$/);
+    await signIn(page, edge);
+
+    const tableTwo = await page.evaluate(() =>
+      fetch("/api/floor", {
+        headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+      })
+        .then((response) => response.json())
+        .then((body) => body.floor.areas.flatMap((area) => area.tables).find((table) => table.label === "2").table_id),
+    );
+    const seated = await page.evaluate(
+      (tableId) =>
+        fetch(`/api/tables/${tableId}/seat`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+        }).then((response) => response.status),
+      tableTwo,
+    );
+    expect(seated).toBe(200);
+    const card = page.locator('[data-step="onCard"]', { hasText: "Table 2" });
+    await expect(card).toContainText("Occupied");
+    await card.click();
+    await expect(page.locator('[data-outcome="order-open"]')).toHaveText("Table 2");
+    await expect(page.locator('[data-outcome="guests-asked"]')).toContainText("This table has no guest count");
   } finally {
     await edge.stop();
   }
@@ -2412,9 +2903,9 @@ test("a table seated by mistake is released, and every till follows", async ({ c
     await addItem(till);
     await expect(release).toHaveCount(0);
     await expect(takePayment).toBeVisible();
-    await till.locator('[data-step="askVoid"]').first().click();
-    await till.locator('[data-step="voidReason"]').first().click();
-    await expect(till.locator('[data-outcome="line-voided"]')).toHaveCount(1);
+    await till.locator('[data-step="removeLine"]').first().click();
+    await expect(till.locator('[data-outcome="line-unsent"]')).toHaveCount(0);
+    await expect(till.locator('[data-outcome="line-voided"]')).toHaveCount(0);
     await expect(release).toBeVisible();
 
     await release.click();
@@ -2517,6 +3008,24 @@ test("a pre-bill says it is printing at once, holds no payment, a refusal says w
     await expect.poll(() => prints).toBe(1);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A printed check is the edge's record (ADR-0218): the order screen shows when it printed, and once
+// the order changes, that the paper is out of date.
+test("a printed check shows on the order screen and turns out of date when a line is added", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await page.locator('[data-step="printPreBill"]').click();
+    await expect(page.locator('[data-outcome="check-printed"]')).toContainText("copy 1");
+    await addItem(page);
+    await expect(page.locator('[data-outcome="check-printed-stale"]')).toContainText("out of date");
   } finally {
     await edge.stop();
   }
@@ -2931,6 +3440,60 @@ test("a store that sets nothing, and an edge too old to send the settings, offer
   }
 });
 
+/**
+ * Scans `code` as a keyboard-wedge scanner does: its digits and Enter, each key stamped with the
+ * time the scanner sent it, 5 ms apart. The till tells a scan from typing by those stamps
+ * (`src/state/scan-reader.ts`). `page.keyboard.type` stamps each key when the browser receives it,
+ * so under parallel workers a busy machine could space two keys past the store's 50 ms window and
+ * the till rightly read the rest as typing, losing the first digits; a hardware scanner's keys keep
+ * the times they were sent.
+ */
+async function scanCode(page, code) {
+  const cdp = await page.context().newCDPSession(page);
+  const sent = Date.now() / 1000;
+  const keys = [...code, "Enter"];
+  for (const [index, key] of keys.entries()) {
+    const enter = key === "Enter";
+    const stamp = {
+      key,
+      code: enter ? "Enter" : `Digit${key}`,
+      windowsVirtualKeyCode: enter ? 13 : key.charCodeAt(0),
+      timestamp: sent + index * 0.005,
+    };
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", text: enter ? "\r" : key, ...stamp });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...stamp });
+  }
+  await cdp.detach();
+}
+
+// A barcode scan adds the item (ADR-0222 decisions 2 and 7). The edge here sells by no barcode, so
+// its menu read is given one, as a bakery's would carry: the scanner's digits and Enter, typed
+// faster than a person, add the item whose barcode it is, and a code the menu does not carry says so.
+test("a scan adds the item whose barcode it is, and an unknown code says so", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/menu*", async (route) => {
+      const response = await fetchWhole(route);
+      const book = await response.json();
+      book.barcode_enabled = true;
+      book.items[0].barcodes = ["40000015"];
+      await route.fulfill({ response, json: book });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(0);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await scanCode(page, "40000015");
+    await expectLineAdded(page);
+
+    await scanCode(page, "40000022");
+    await expect(page.locator('[data-outcome="scan-unknown"]')).toContainText("40000022");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A store that splits a bill more ways keeps the split in one row (ADR-0160 decision 2).
 //
 // `POS_DEMO_PROFILE=tender-keys` lets an even split go up to twelve guests, the most a store may
@@ -3165,11 +3728,7 @@ test("a bill split three ways settles with each guest's own tender, and the cash
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(1);
     await expect(share).toHaveText("218,533₫");
-    await page.getByRole("button", { name: "Undo" }).click();
-    await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(0);
-    await expect(share).toHaveText("218,534₫");
 
-    await page.locator('[data-step="payQr"]').click();
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(2);
     await expect(share).toHaveText("218,533₫");
@@ -3235,10 +3794,11 @@ test("the change to hand back is the largest figure once cash settles", async ({
   }
 });
 
-// An even split is kept for its bill (UX-5): a reload, or leaving and coming back, finds the share
-// already taken still taken, and only the rest owed. It used to be forgotten, and the reopened bill
-// was taken whole after a guest had paid their half. Leaving with a share taken asks first.
-test("an even split survives a reload and leaving the screen, and leaving asks first", async ({
+// An even split's shares are the edge's (ADR-0220, UX-5): each is recorded as it is taken, so a
+// reload, leaving and coming back, or another till finds the share already taken, what is paid and
+// only the rest owed. It used to live in the tab's storage, and before that only on the screen, and
+// a reopened bill was taken whole after a guest had paid their half.
+test("an even split's shares are recorded as they are taken, and a reload or another tab sees them", async ({
   page,
 }) => {
   const edge = await startEdge();
@@ -3254,17 +3814,25 @@ test("an even split survives a reload and leaving the screen, and leaving asks f
     await expect(share).toBeVisible();
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="paid-so-far"]')).toBeVisible();
     const rest = await share.textContent();
 
     await page.reload();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(1);
     await expect(share).toHaveText(rest ?? "");
 
-    // Leaving asks; staying keeps the screen, leaving keeps the split for when the bill is back.
-    page.once("dialog", (dialog) => void dialog.dismiss());
-    await page.getByRole("link", { name: "← Order" }).click();
-    await expect(page).toHaveURL(/\/pay$/);
-    page.once("dialog", (dialog) => void dialog.accept());
+    // A tab with none of this one's storage reads the same bill from the edge: what is paid and
+    // the share left.
+    const other = await page.context().newPage();
+    try {
+      await other.goto(page.url());
+      await expect(other.locator('[data-outcome="share-taken"]')).toHaveCount(1);
+      await expect(other.locator('[data-outcome="share-due"]')).toHaveText(rest ?? "");
+    } finally {
+      await other.close();
+    }
+
+    // Leaving needs no warning now: nothing is held on this till.
     await page.getByRole("link", { name: "← Order" }).click();
     await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
     await page.locator('[data-step="takePayment"]').click();
@@ -3273,6 +3841,33 @@ test("an even split survives a reload and leaving the screen, and leaving asks f
 
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A part-paid bill is voided whole and gives each payment back (ADR-0220 decision 4): a guest's
+// share taken by card, then the bill voided with the manager's PIN, and the screen says what was
+// given back rather than that no money was taken.
+test("a part-paid bill can be voided, and the screen says each payment was given back", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await page.getByRole("button", { name: "Split between 2 guests" }).click();
+    await page.locator('[data-step="payCard"]').click();
+    await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(1);
+
+    await page.locator('[data-step="askVoidBill"]').click();
+    await page.locator("#void-bill-approver-code").fill(edge.staffCode);
+    await page.locator("#void-bill-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="voidBillReason"]').first().click();
+    await expect(page.locator('[data-outcome="bill-voided"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="void-gave-back"]')).toContainText("given back");
   } finally {
     await edge.stop();
   }
@@ -3314,6 +3909,109 @@ test("a discounted bill shows its subtotal, the discount and the tax, and they a
     );
     expect(discount).toBe(10000);
     expect(subtotal - discount + tax).toBe(total);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A price changed before the bill opens, and a line given away on the bill (ADR-0219): each cites a
+// reason the store publishes for it, with a manager's badge and PIN where the store asks for one, and
+// the edge's figures replace the till's: the line's new total, then the bill with the comp off it.
+test("a line is repriced before the bill opens, and another is comped on the bill", async ({ page }) => {
+  const edge = await startEdge();
+  const approve = async (prefix) => {
+    const code = page.locator(`#${prefix}-approver-code`);
+    if ((await code.count()) > 0) {
+      await code.fill(edge.staffCode);
+      await page.locator(`#${prefix}-approver-pin`).fill(edge.staffPin);
+    }
+  };
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await addItem(page);
+
+    await page.locator('[data-step="askReprice"]').first().click();
+    const keypad = page.locator('[data-step="repriceKeypad"]');
+    for (const digit of ["5", "0", "0", "0", "0"]) {
+      await keypad.getByRole("button", { name: digit, exact: true }).click();
+    }
+    await approve("reprice");
+    await page.locator('[data-step="repriceReason"]').first().click();
+    await expect(page.locator('[data-outcome="reprice-panel"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-added"]').first()).toContainText("50,000₫");
+
+    await sendThenTakePayment(page);
+    await expect(page.locator('[data-step="askReprice"]')).toHaveCount(0);
+    await page.locator('[data-step="askComp"]').click();
+    await page.locator('[data-step="compLine"]').first().click();
+    await approve("comp");
+    await page.locator('[data-step="compReason"]').first().click();
+    await expect(page.locator('[data-outcome="line-comped"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="bill-subtotal"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A read of what is open, landing while a line's price is being typed, leaves the keypad where it is.
+// The live read used to put a new object in place of every line, and the order screen, which lists
+// lines by object, rebuilt every row and closed the open keypad (CI job 158341596348, once the debug
+// edge answered faster). Here the read is made to land at that moment: the second line's own event is
+// held back, so the till reads what is open after waiting for it (`state/optimistic.ts`), and that
+// read is held until a digit has been typed.
+test("a live read that lands while a price is typed keeps the keypad open", async ({ page }) => {
+  const edge = await startEdge();
+  let holding = false;
+  await page.routeWebSocket(
+    (url) => url.pathname === "/ws",
+    (link) => {
+      const edgeSide = link.connectToServer();
+      edgeSide.onMessage((message) => {
+        if (holding && String(message).includes("sales.order_line.added")) {
+          return;
+        }
+        link.send(message);
+      });
+    },
+  );
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+
+    // The read the till makes for the held-back line is itself held until a digit is typed, so it
+    // lands with the keypad open, every time.
+    holding = true;
+    let release = () => {};
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    let asked = () => {};
+    const readAsked = new Promise((resolve) => {
+      asked = resolve;
+    });
+    await page.route("**/api/orders/live", async (route) => {
+      asked();
+      await released;
+      await route.continue();
+    });
+    await page.locator('[data-step="onItem"]').first().click();
+    await page.locator('[data-step="askReprice"]').first().click();
+    const keypad = page.locator('[data-step="repriceKeypad"]');
+    await keypad.getByRole("button", { name: "5", exact: true }).click();
+    await readAsked;
+    const liveRead = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/orders/live");
+    release();
+    await liveRead;
+
+    await expect(page.locator('[data-outcome="reprice-panel"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="reprice-typed"]')).toHaveText("5");
+    await keypad.getByRole("button", { name: "0", exact: true }).click();
+    await expect(page.locator('[data-outcome="reprice-typed"]')).toHaveText("50");
   } finally {
     await edge.stop();
   }
@@ -3764,7 +4462,7 @@ test("a guest's QR order shows its table by the floor's label, and the queue ref
     const card = page.locator('[data-outcome="guest-order"]');
     await expect(card).toHaveCount(1);
     await expect(card.locator("h3")).toHaveText("Table 1");
-    const accept = card.getByRole("button", { name: "Send to kitchen" });
+    const accept = card.getByRole("button", { name: "Accept order" });
     const box = await accept.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
   } finally {
@@ -3776,6 +4474,41 @@ test("a guest's QR order shows its table by the floor's label, and the queue ref
 // queue on the tap. A refusal puts it back with its sentence; an answer that is lost puts it back and
 // reads the queue again, which finds whether the store made it. The demo store takes no QR orders,
 // so the queue and both acts are answered here, and each act is counted to show it is sent once.
+// A delivery order whose app price differs from the menu past the vendor's tolerance is flagged on
+// the guests' queue and the counter list before staff take it (ADR-0248 decision 1). minimal-edge
+// takes no delivery order, so both reads are answered with a flagged one.
+test("a delivery order priced off the menu is flagged on the guests' queue and the counter", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    const money = (amount) => ({ amount_minor: amount, currency_code: "VND" });
+    const order = {
+      order_id: "01J0000000000000000000DEL1",
+      items: [{ display_name: "Margherita", quantity: { milli: 1000 } }],
+      vendor_name: "Sandbox delivery",
+      price_differs: true,
+    };
+    await page.route("**/api/orders/awaiting-confirmation", (route) =>
+      route.fulfill({
+        json: {
+          orders: [{ ...order, table_id: "", items: [{ ...order.items[0], line_total: money(100_000) }], total: money(110_000), confirm_fires: false }],
+          reject_reasons: [],
+        },
+      }),
+    );
+    await page.route("**/api/orders/open", (route) => route.fulfill({ json: [{ ...order, total_due: money(110_000) }] }));
+    await navigateTo(page, "/guests");
+    await expect(page.locator('[data-outcome="price-differs"]')).toHaveText(
+      "The app's price differs from the menu. Check the order before accepting.",
+    );
+    await navigateTo(page, "/counter");
+    await expect(page.locator('[data-step="charge"]').first()).toContainText("App price differs from the menu");
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a guest's order confirmed or refused leaves the queue at once, and a refusal or a lost answer is read", async ({
   page,
 }) => {
@@ -3805,7 +4538,7 @@ test("a guest's order confirmed or refused leaves the queue at once, and a refus
     await navigateTo(page, "/guests");
     const cards = page.locator('[data-outcome="guest-order"]');
     await expect(cards).toHaveCount(2);
-    const accept = () => cards.first().getByRole("button", { name: "Send to kitchen" });
+    const accept = () => cards.first().getByRole("button", { name: "Accept order" });
 
     // Refused: the order is back, with the refusal's sentence.
     await refusePost(page, "**/api/orders/*/confirm", "TRANSITION_REFUSED");
@@ -3979,7 +4712,7 @@ test("a guest's line that joins the table's order is on the table's order as it 
 //
 // The void, the fired-line void and the discount each asked for the manager's badge and PIN in
 // plain inputs, which a fixed terminal with its on-screen keyboard switched off cannot fill — so on a
-// POS Station or Terminal touch screen none of the three could be approved. The panels now share
+// POS Desktop touch screen none of the three could be approved. The panels now share
 // `ApproverFields`, whose credential pad appears when a field takes focus and follows it: letters
 // and digits for the badge, digits for the PIN.
 //
@@ -4070,6 +4803,7 @@ test("cash paid in and out moves what the close expects, and a reload keeps it",
     await expect(page.locator('[data-outcome="cash-totals"]')).toBeVisible();
 
     // 100,000 float + 20,000 in - 5,000 out, and no sales.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("115000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4104,6 +4838,7 @@ test("a shift whose cash bill was voided closes balanced on its float and says s
     await expect(page.locator('[data-outcome="paid-bill-voided"]')).toBeVisible();
 
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4154,6 +4889,7 @@ test("a store's float is filled in, the cashier changes it, and the count shows 
     );
 
     // The variance is still the close's alone.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("547900");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -4238,6 +4974,7 @@ test("a store that sets no float fills in nothing, and its count stays blind", a
     await page.locator("#float").fill("100000");
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await pickShiftCard(page, "showCount");
     await expect(page.locator("#count")).toBeVisible();
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveCount(0);
   } finally {
@@ -4307,6 +5044,7 @@ test("a pay screen says when another till paid or voided its bill, and offers th
     // Voided on another till: the order is still on the table, so the way back is the order.
     const other = await context.newPage();
     await other.goto(payUrl);
+    await untilStoreLoaded(other);
     await other.locator('[data-step="askVoidBill"]').click();
     await other.locator("#void-bill-approver-code").fill(edge.staffCode);
     await other.locator("#void-bill-approver-pin").fill(edge.staffPin);
@@ -4349,12 +5087,73 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await signIn(page, edge);
     await startWalkIn(page);
     await addItem(page);
+    // The order screen's heading names the order the same way (UX Phase 1, ux-store #9).
+    await expect(page.locator('[data-outcome="order-open"]')).toContainText("No. 1");
     await sendOrder(page);
 
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A counter order is paid before it is cooked, so by the time the kitchen has it the order has left
+// the open list, and the board called it "…AQ08" while the counter said "No. 8" (ux-store #10). The
+// board finds its number on today's settled bills. Here the open list is answered empty and the
+// order's own number is moved onto the settled list, which is where a paid order's number lives.
+test("a paid counter order on the kitchen board is still called by the guest's number", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+    let open = [];
+    await page.route(/\/api\/orders\/open$/, async (route) => {
+      open = await (await route.fetch()).json();
+      await route.fulfill({ json: [] });
+    });
+    await page.route(/\/api\/bills\/settled$/, async (route) => {
+      await route.fulfill({
+        json: open.map((order) => ({ order_id: order.order_id, queue_number: order.queue_number })),
+      });
+    });
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A delivery order is badged with its vendor on the counter and the kitchen board (ADR-0248
+// decision 5). The edge names the vendor on its reads; minimal-edge takes no delivery order, so the
+// reads are answered with the vendor's name added to the counter order the test opened.
+test("a delivery order shows its vendor on the counter list and the kitchen board", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+    await page.route(/\/api\/orders\/(open|live|kitchen)$/, async (route) => {
+      const answer = await route.fetch();
+      const orders = (await answer.json()).map((order) => ({ ...order, vendor_name: "Sandbox delivery" }));
+      await route.fulfill({ response: answer, json: orders });
+    });
+
+    await navigateTo(page, "/counter");
+    await expect(page.locator('[data-step="charge"]').first()).toContainText("Delivery: Sandbox delivery");
+    await navigateTo(page, "/kds");
+    await expect(page.locator('[data-step="onBump"]').first()).toContainText("Delivery: Sandbox delivery");
+    // The board keeps polling through the route: wait for any fetch in flight before the edge stops.
+    await page.unrouteAll({ behavior: "wait" });
   } finally {
     await edge.stop();
   }
@@ -4455,6 +5254,31 @@ test("a counter tip on a bill that is not a round number still settles", async (
     await page.locator('[data-step="payCash"]').click();
 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The counter's paid panel shows the e-invoice the settle issued, as the table's does (ADR-0242
+// decision 1; found in the phase-10 demo). The demo store issues none, so the edge's answer is given
+// an invoice here: a fake number and lookup code.
+test("the counter's paid panel shows the e-invoice number and lookup code", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/bills/*/settle", async (route) => {
+      const response = await fetchWhole(route);
+      const bill = await response.json();
+      await route.fulfill({ response, json: { ...bill, invoice_number: "1C26MAA/00000042", invoice_lookup_code: "FAKECODE01" } });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    await page.locator('[data-step="charge"]').first().click();
+    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="einvoice"]')).toContainText("1C26MAA/00000042");
+    await expect(page.locator('[data-outcome="einvoice"]')).toContainText("FAKECODE01");
   } finally {
     await edge.stop();
   }
@@ -4805,6 +5629,7 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
 
     await opensOn("eatIn", "Eat in", "89,000₫", "97,900₫");
     await page.reload();
+    await untilStoreLoaded(page);
     await expect(answer).toHaveText("Eat in");
     await page.locator("#menu-search").fill("salad");
     await expect(page.locator('[data-step="onItem"]')).toContainText("89,000₫");
@@ -4813,7 +5638,8 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
     await opensOn("takeAway", "Take away", "79,000₫", "86,900₫");
     await navigateTo(page, "/counter");
     await expect(page.locator('[data-step="charge"]')).toHaveCount(2);
-    await expect(page.getByText("No. 2", { exact: true })).toBeVisible();
+    // The list names each order by what the guest answered, then its number (UX Phase 4).
+    await expect(page.getByText("Take away · No. 2", { exact: true })).toBeVisible();
 
     let older = 0;
     await page.route("**/api/menu*", async (route) => {
@@ -4966,7 +5792,49 @@ test("a till trading in đồng types thousands with one key, and adds a note wi
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The count's pad offers them too.
+    await pickShiftCard(page, "showCount");
     await expect(page.locator('[data-step="countKeypad"] [data-outcome="keypad-notes"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A float of nothing where the drawer starts with one is asked again, not recorded (found in the
+// phase-10 demo): an untouched note counter totals 0, and a shift opened on 0 that holds its float
+// closes over by the float. The second tap opens on 0, which the cashier then meant.
+test("opening a shift with nothing counted asks first, and the second tap opens on nothing", async ({ page }) => {
+  const edge = await startEdge("shift-settings");
+  try {
+    await page.route("**/api/locale", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      const counting = [1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000];
+      await route.fulfill({ response, json: { ...body, cash_count_denominations: counting } });
+    });
+    const sent = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/shifts$/.test(request.url())) sent.push(request.postDataJSON());
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/shift");
+    await expect(page.locator('[data-outcome="denomination-counter"]')).toBeVisible();
+
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-outcome="float-empty"]')).toContainText("500,000₫");
+    await expect(page.locator('[data-outcome="shift-open"]')).toHaveCount(0);
+    expect(sent).toHaveLength(0);
+    // Counting clears the question.
+    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One more 500,000₫" }).click();
+    await expect(page.locator('[data-outcome="float-empty"]')).toHaveCount(0);
+    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One 500,000₫ fewer" }).click();
+
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-step="openShift"]')).toHaveText("Open with nothing counted");
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].opening_float.amount_minor).toBe(0);
   } finally {
     await edge.stop();
   }
@@ -5024,6 +5892,7 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
     ]);
 
     // The count: 800,000₫ left, one note on +, two typed, and 100,000₫ loose that the list does not name.
+    await pickShiftCard(page, "showCount");
     await counter.getByRole("button", { name: "One more 500,000₫" }).click();
     await counter.getByRole("textbox", { name: "How many 100,000₫" }).fill("2");
     await counter.locator('[data-outcome="counter-uncounted"]').fill("100000");
@@ -5070,11 +5939,19 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await page.locator('[data-step="readX"]').click();
     await expect(page.locator('[data-outcome="x-figures"]')).toBeVisible();
     await expect(page.locator('[data-outcome="x-expected"]')).toHaveText("100,000₫");
+    // At a glance, as the console's X/Z: sales, cash, card, voids and discounts; the rest under
+    // "Details", closed until asked for (ux-store #18).
+    const headline = page.locator('[data-outcome="x-headline"] dt');
+    await expect(headline).toHaveText(["Sales", "Cash", "Card", "Voids", "Discounts", "Expected in drawer"]);
+    await expect(page.locator('[data-outcome="x-details"] dl')).toBeHidden();
+    await page.locator('[data-outcome="x-details"] summary').click();
+    await expect(page.locator('[data-outcome="x-details"] dl dt').first()).toHaveText("Bills");
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The cash in and out keypad shows at once (UX-14).
     await expect(page.locator('[data-step="movementKeypad"]')).toBeVisible();
 
+    await pickShiftCard(page, "showHandover");
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
@@ -5101,6 +5978,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
 
     // The day's last drawer closes: the till says every till is closed, with the store's figures.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("90000");
     await page.locator('[data-step="countShift"]').click();
     await page.locator('[data-step="closeShift"]').click();
@@ -5173,6 +6051,7 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
     expect(drops[1].reason_code_id ?? null).toBeNull();
 
     // 100,000 float - 80,000 dropped.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("20000");
     await page.locator('[data-step="countShift"]').click();
     await page.locator('[data-step="closeShift"]').click();
@@ -5318,6 +6197,23 @@ async function destinations(page) {
 // the bill, and opens the drawer alone. With a manager's approval they void a bill, and they go above
 // a discount ceiling, but they hold no discount itself. They also move guests "with approval", which
 // no act takes, so it lets them do nothing.
+// A cook's bar is the kitchen and the pass, and a cook lands on the kitchen (ux-store #1, UX Phase 3):
+// the bar keys on what a person may do, never on a role's name.
+test("a cook signs in to the kitchen, and the bar offers the kitchen and the pass only", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await aSessionThatSays(page, true, () => ["sales.ticket.bump", "sales.item.mark_unavailable"], []);
+    await pair(page, edge);
+    await page.locator("#signin-code").fill(edge.staffCode);
+    await page.locator("#signin-pin").fill(edge.staffPin);
+    await page.locator('[data-step="submit"]').click();
+    await page.waitForURL((url) => url.pathname === "/kds");
+    await expect.poll(() => destinations(page)).toEqual(["/kds", "/expo"]);
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a store that enforces each person's own permissions hides what they may not do", async ({
   page,
 }) => {
@@ -5338,7 +6234,9 @@ test("a store that enforces each person's own permissions hides what they may no
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
     await signIn(page, edge);
-    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/today", "/shift", "/pair"]);
+    // A paired device is not offered Pairing again (UX Phase 1, ux-store #20). Today is for whoever
+    // takes payments or acts on the day's bills (UX Phase 3), and this person does neither.
+    await expect.poll(() => destinations(page)).toEqual(["/", "/counter", "/shift"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
     // Void follows the line: a cancel before the kitchen has it, `sales.line.void_fired` after.
@@ -5348,7 +6246,9 @@ test("a store that enforces each person's own permissions hides what they may no
     await expect(page.locator('[data-step="askVoid"]')).toHaveCount(0);
     await addItem(page);
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
-    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(1);
+    // One the kitchen never saw comes off with no reason (ADR-0263).
+    await expect(page.locator('[data-step="removeLine"]')).toHaveCount(1);
+    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(0);
     for (const hidden of ["openMove", "startMarking"]) {
       await expect(page.locator(`[data-step="${hidden}"]`)).toHaveCount(0);
     }
@@ -5410,13 +6310,13 @@ test("a store that does not enforce each person's own permissions hides nothing"
       "/expo",
       "/today",
       "/shift",
-      "/pair",
+      // No "/pair": the device is paired, and pairing is a once-per-device job (ux-store #20).
       "/devices",
     ]);
 
     await seatTable(page);
     await addItem(page);
-    for (const shown of ["fireOrder", "openMove", "startMarking", "askVoid"]) {
+    for (const shown of ["fireOrder", "openMove", "startMarking", "removeLine"]) {
       await expect(page.locator(`[data-step="${shown}"]`).first()).toBeVisible();
     }
     await sendThenTakePayment(page);
@@ -5735,7 +6635,7 @@ test("a store that publishes no till says where tills are created", async ({ pag
     await navigateTo(page, "/devices");
     const card = page.locator('[data-outcome="till"]');
     await expect(card.locator('[data-outcome="till-empty"]')).toHaveText(
-      "The store has no tills yet: they are created in the console under Devices → Terminals.",
+      "The store has no tills yet: they are created in POS Console under Devices → Tills.",
     );
     await expect(card.locator("button")).toHaveCount(0);
     await expect(card.locator('[data-outcome="till-status"]')).toHaveCount(0);
@@ -5872,7 +6772,7 @@ test("a device that is no till says so, offers no drawer of its own, and is refu
     await signIn(page, edge);
     await navigateTo(page, "/shift");
     await expect(page.locator('[data-outcome="no-till"]')).toHaveText(
-      "This device is not one of the store's tills, so it has no drawer of its own: cash is taken at a till. A manager binds a device to a till on the Devices screen, under This device. A store with no tills yet creates them in the console, under Devices → Terminals, and publishes them to the store.",
+      "This device is not one of the store's tills, so it has no drawer of its own: cash is taken at a till. A manager binds a device to a till on the Devices screen, under This device. A store with no tills yet creates them in POS Console, under Devices → Tills, and publishes them to the store.",
     );
     await expect(page.locator('[data-outcome="own-drawer"]')).toHaveCount(0);
     await expect(page.locator('[data-step="openShift"]')).toHaveCount(0);
@@ -6012,6 +6912,7 @@ test("two counted drawers close together, and each shows its figures", async ({ 
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
 
     // Counted blind, drawer by drawer: this till's at the top, the bar's from the list.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("500000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6077,6 +6978,7 @@ test("a close beyond the store's limit shows the variance and closes with the re
     await bindTill(page, "Counter till");
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("450000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6135,6 +7037,7 @@ test("a start and a batch close from the list whose answers are lost are checked
     expect(starts).toHaveLength(1);
     await page.unroute("**/api/shifts", lose);
 
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("500000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6206,6 +7109,7 @@ test("a handover whose answers are lost goes on with the edge's count, never re-
       await route.fetch({ postData: JSON.stringify(body) });
       await route.abort("connectionreset");
     });
+    await pickShiftCard(page, "showHandover");
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
@@ -6262,6 +7166,7 @@ test("drawers closed together each take the reason the store asks, under the one
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
 
     // The counter's 30,000₫ short and the bar's 50,000₫ short, each beyond the limit.
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("470000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -6317,7 +7222,9 @@ test("every till's drawer is listed only for a person who may act on another til
 }) => {
   const edge = await startEdge("drawers");
   try {
-    const granted = ["cash.shift.open", "cash.shift.close", "admin.device.manage"];
+    // A cashier takes orders too, so they sign in on the floor (UX Phase 3: a person who may do
+    // nothing there lands on their first screen instead).
+    const granted = ["cash.shift.open", "cash.shift.close", "admin.device.manage", "sales.line.add"];
     const withApproval = [];
     await aSessionThatSays(page, true, () => granted, withApproval);
     await pair(page, edge);
@@ -6728,6 +7635,9 @@ test("reason codes that will not load leave the till selling, say so, and say wh
     await expect(banner).toContainText("Reason codes");
     await seatTable(page);
     await addItem(page);
+    // A line never sent comes off with no reason, so it waits for nothing (ADR-0263).
+    await expect(page.locator('[data-step="removeLine"]').first()).toBeEnabled();
+    await sendOrder(page);
     const voidLine = page.locator('[data-step="askVoid"]').first();
     await expect(voidLine).toBeDisabled();
     await expect(page.locator("#why-reasons")).toHaveText("Could not load: Reason codes");
@@ -6859,8 +7769,11 @@ async function snapshotRecords(page) {
   );
 }
 
-/** The configuration entries the snapshot may hold on the demo store, whose walk-ins are takeaway. */
-const KEPT = ["layout", "locale", "menu", "menu_takeaway", "reason_codes"];
+/**
+ * The configuration entries the snapshot may hold on the demo store, whose walk-ins are takeaway:
+ * HQ's wording among them (ADR-0273), so the sign-in screens after a reload are worded too.
+ */
+const KEPT = ["layout", "locale", "menu", "menu_takeaway", "reason_codes", "wording"];
 
 test("the snapshot holds the store's configuration and nothing about anyone", async ({ page }) => {
   const edge = await startEdge();
@@ -6940,17 +7853,41 @@ test("signing out clears the snapshot, and a new pairing never reads the old one
     await signIn(page, edge);
     await expect.poll(async () => (await snapshotRecords(page)).length).toBe(KEPT.length);
 
-    // Another pairing: whatever the snapshot holds is not this one's, and no tag of it is sent.
+    // Another pairing: whatever the snapshot holds is not this one's, and no tag of it is sent. A
+    // tag the edge gave this page is its own: once the live link subscribes, its resync reads the
+    // store again naming the tags of the page's first reads, and that may come before the floor
+    // shows. So each tag sent must be one the edge answered this page with, for that read, earlier;
+    // a tag taken from the snapshot is sent before any answer and fails here.
     await page.evaluate(() => localStorage.setItem("pos-edge.pairing-id", "a-later-pairing"));
-    const tags = [];
+    const given = new Map();
+    const firsts = new Map();
+    const unearned = [];
+    const read = (url) => {
+      const { pathname, search } = new URL(url);
+      return pathname.startsWith("/api/") ? pathname + search : null;
+    };
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) {
-        tags.push(request.headers()["if-none-match"]);
+      const key = read(request.url());
+      const tag = request.headers()["if-none-match"];
+      if (key !== null && !firsts.has(key)) {
+        firsts.set(key, tag ?? null);
+      }
+      if (key !== null && tag !== undefined && !(given.get(key) ?? new Set()).has(tag)) {
+        unearned.push(`${key} ${tag}`);
+      }
+    });
+    page.on("response", (response) => {
+      const key = read(response.url());
+      const tag = response.headers()["etag"];
+      if (key !== null && tag !== undefined) {
+        given.set(key, (given.get(key) ?? new Set()).add(tag));
       }
     });
     await page.reload();
     await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
-    expect(tags.filter((tag) => tag !== undefined)).toEqual([]);
+    // The first read of each after the reload names no tag: nothing of the old pairing is offered.
+    expect([...firsts].filter(([, tag]) => tag !== null)).toEqual([]);
+    expect(unearned).toEqual([]);
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/signin$/);
@@ -7043,6 +7980,39 @@ test("a free table opens its order at once, and its lines and payment wait for t
     await expect(page.locator('[data-step="takePayment"]')).toBeDisabled();
     held.release();
 
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(1);
+    await expect(page.locator('[data-step="takePayment"]')).toBeEnabled();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A line added while its table's seat is still on its way stays on the order, sending, once the seat
+// is confirmed and before the edge has the line: the till learns the table's order between the two,
+// and the line it painted under no order yet is still this table's.
+test("a line added before the seat is confirmed stays sending on the order until the edge has it", async ({
+  page,
+}) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    const seat = await holdPost(page, "**/api/tables/*/seat");
+    const line = await holdPost(page, "**/api/tables/*/lines");
+    await page.locator('[data-step="onCard"]').first().click();
+    await answerGuests(page);
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await page.locator('[data-step="onItem"]').first().click();
+    await expect(page.locator('[data-outcome="line-sending"]')).toHaveText("Sending…");
+    await seat.sent;
+    seat.release();
+    await line.sent;
+    // The seat has landed and the line is with the edge, unanswered.
+    await expect(page.locator('[data-outcome="line-sending"]')).toHaveText("Sending…");
+    await expect(page.locator('[data-step="takePayment"]')).toBeDisabled();
+    line.release();
+
+    await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(1);
     await expect(page.locator('[data-step="takePayment"]')).toBeEnabled();
   } finally {
@@ -7185,6 +8155,7 @@ test("a double tap on any act on the till's own drawer sends one request", async
     const noSale = "**/api/drawer/open";
     expect(await doubleTap(page, "drawerReason", noSale, { painted: "no-sale-pending" }, "drawer-opened")).toBe(1);
 
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("120000");
     const count = "**/api/shifts/*/count";
     expect(await doubleTap(page, "countShift", count, { painted: "count-pending" }, "shift-counted")).toBe(1);
@@ -7348,7 +8319,9 @@ test("the order's total recovers after one read of it fails", async ({ page }) =
     });
     await seatTable(page);
     await addItem(page);
-    expect(failures).toBe(0);
+    // The till reads the check after the line lands, not before addItem returns: wait until the
+    // one failing read has been served, so the recovery below follows a read that really failed.
+    await expect.poll(() => failures).toBe(0);
     const total = page.locator('[data-outcome="check-total"] .text-2xl');
     await expect(total).toHaveText(/\d/);
   } finally {
@@ -7691,6 +8664,7 @@ test("a count and a close whose answers are lost show the edge's count, not the 
       await route.fetch({ postData: JSON.stringify(body) });
       await route.abort("connectionreset");
     });
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="count-pending"]')).toContainText("Checking with the store server");
@@ -7722,6 +8696,7 @@ test("a close that never reached the store server is found not made, and the shi
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -7815,6 +8790,7 @@ test("a count the store server refuses as not adding up says why and stays open"
     await signIn(page, edge);
     await openShift(page);
     await refusePost(page, "**/api/shifts/*/count", "COUNT_DOES_NOT_ADD_UP");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText(
@@ -7921,6 +8897,7 @@ test("a paid bill's void out of a counted drawer is refused by the store server,
     await navigateTo(page, "/");
     await aSettledTable(page);
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -7939,6 +8916,60 @@ test("a paid bill's void out of a counted drawer is refused by the store server,
     expect(answer.headers()["pos-error-reason"]).toBe("DRAWER_COUNTED");
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText("This drawer is being closed.");
     await expect(page.locator('[data-outcome="paid-bill-voided"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0250: a paid bill whose e-invoice was issued is refused at the till; where the store's route
+// sends it to HQ, the manager asks HQ from the same panel, with the reason and PIN the void was tried
+// with, and nothing is voided. The store server's answers are stubbed: this store issues no invoice.
+test("a manager asks HQ to correct a paid bill whose invoice was issued, and nothing is voided", async ({
+  page,
+}) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await openShift(page);
+    await navigateTo(page, "/");
+    await aSettledTable(page);
+    await page.route("**/api/bills/*/void_settled", (route) =>
+      route.fulfill({
+        status: 409,
+        headers: { "pos-error-reason": "E_INVOICE_ISSUED", "content-type": "text/plain" },
+        body: "the bill's e-invoice was issued",
+      }),
+    );
+    let asked = null;
+    await page.route("**/api/bills/*/correction_request", (route) => {
+      asked = route.request().postDataJSON();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          bill_id: route.request().url().split("/").at(-2),
+          amount: { currency_code: "VND", amount_minor: 165000 },
+          kind: "EINVOICE_KIND_ADJUSTMENT",
+          requested_time: 1795564800000,
+        }),
+      });
+    });
+
+    await navigateTo(page, "/today");
+    await page.locator('[data-step="chooseBill"]').click();
+    await page.locator('[data-step="askVoidPaidBill"]').click();
+    await page.locator("#void-paid-bill-approver-code").fill(edge.staffCode);
+    await page.locator("#void-paid-bill-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="voidPaidBillReason"]').first().click();
+    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("HQ corrects it");
+    await page.locator('[data-step="askHqToCorrect"]').click();
+    await expect(page.locator('[data-outcome="asked-hq"]')).toContainText("Asked HQ to correct");
+    expect(asked?.reason_code_id).toBeTruthy();
+    expect(asked?.approver_code).toBe(edge.staffCode);
+    await expect(page.locator('[data-outcome="paid-bill-voided"]')).toHaveCount(0);
+    await page.unroute("**/api/bills/*/void_settled");
+    await page.unroute("**/api/bills/*/correction_request");
   } finally {
     await edge.stop();
   }
@@ -7983,6 +9014,7 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
     await addItem(page);
     await sendOrder(page);
     await navigateTo(page, "/shift");
+    await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
@@ -8261,6 +9293,324 @@ test("a void the store asks a manager for waits for one at the till, and the edg
     await page.locator("#void-bill-approver-pin").fill(edge.managerPin);
     await reason.click();
     await expect(page.locator('[data-outcome="bill-voided"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A bar's tabs (ADR-0221), on the demo store that keeps them with a guest's label
+// (`POS_DEMO_PROFILE=bar`): a tab opens with the day's number and takes a round, the Tabs screen
+// lists it by that number, it is paid at the counter as any counter order and leaves the list; a
+// second tab is labelled, and closed empty with the store's reason. The label is fake.
+test("a bar opens a tab, lists it by its number, pays it, labels another and closes it empty", async ({ page }) => {
+  const edge = await startEdge("bar");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/tabs");
+    await page.locator('[data-outcome="tab-open"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await addItem(page);
+    await sendOrder(page);
+
+    await navigateTo(page, "/tabs");
+    const tab = page.locator('[data-outcome="tab"]');
+    await expect(tab).toHaveCount(1);
+    await expect(tab.first()).toContainText("Tab 1");
+    await expect(tab.locator('[data-outcome="tab-close"]')).toHaveCount(0);
+
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="charge"]').first().click();
+    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+
+    await navigateTo(page, "/tabs");
+    await expect(page.locator('[data-outcome="tab"]')).toHaveCount(0);
+    await page.locator('[data-outcome="tab-open"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await navigateTo(page, "/tabs");
+    await expect(tab).toHaveCount(1);
+    await expect(tab.first()).toContainText("Tab 2");
+
+    await tab.first().getByRole("button", { name: "Label" }).click();
+    await tab.first().getByRole("textbox").fill("Fake Guest");
+    const labelled = page.waitForResponse((response) => /\/api\/tabs\/[^/]+\/label$/.test(new URL(response.url()).pathname));
+    await tab.first().getByRole("button", { name: "Save" }).click();
+    expect((await labelled).status()).toBe(200);
+    await expect(tab.first()).toContainText("Fake Guest");
+
+    await tab.locator('[data-outcome="tab-close"]').click();
+    const closed = page.waitForResponse((response) => /\/api\/orders\/[^/]+\/close$/.test(new URL(response.url()).pathname));
+    await tab.first().getByRole("button", { name: "Customer changed their mind" }).click();
+    expect((await closed).status()).toBe(200);
+    await expect(page.locator('[data-outcome="tab"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Quick sale (ADR-0222 decisions 4 and 5). The edge here sells by no barcode, so its menu read is
+// given a PLU and an open price, as a bakery's would carry: on a walk-in, the PLU pad keys the first
+// item's PLU and Add sells it; the second item, open-priced, asks its price within its bounds first,
+// and Add at this price sells it.
+test("the PLU pad sells an item by its PLU, and an open-price item asks its price first", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/menu*", async (route) => {
+      const response = await fetchWhole(route);
+      const book = await response.json();
+      book.barcode_enabled = true;
+      book.items[0].plu = "42";
+      book.items[1].open_price = {
+        minimum: { ...book.items[1].unit_price, amount_minor: 10_000 },
+        maximum: { ...book.items[1].unit_price, amount_minor: 90_000 },
+      };
+      await route.fulfill({ response, json: book });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    const pad = page.locator('[data-outcome="plu-keypad"]');
+    await pad.getByRole("button", { name: "4", exact: true }).click();
+    await pad.getByRole("button", { name: "2", exact: true }).click();
+    await pad.getByRole("button", { name: "Add", exact: true }).click();
+    await expectLineAdded(page);
+
+    await page.locator('[data-step="onItem"]').nth(1).click();
+    const prompt = page.locator('[data-outcome="open-price"]');
+    await expect(prompt).toBeVisible();
+    const add = prompt.getByRole("button", { name: "Add at this price" });
+    await prompt.getByRole("button", { name: "5", exact: true }).click();
+    await expect(add).toBeDisabled();
+    for (const digit of ["0", "0", "0", "0"]) {
+      await prompt.getByRole("button", { name: digit, exact: true }).click();
+    }
+    await add.click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(2);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A weighed item (ADR-0223) asks for its weight: the weight display shows the scale's settled
+// reading, here the example's fake scale at 375 g, and Add sells the item by that weight through
+// `sales.line.weigh`, priced by the edge per kilogram. The `weighed` profile sells a rye loaf by
+// weight; this store takes no typed weight, so no keypad is offered.
+test("a weighed item may be the first item of a walk-in, and its line has no stepper", async ({ page }) => {
+  const edge = await startEdge("weighed");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await page.locator('[data-step="onItem"]').filter({ hasText: "Rye by weight" }).click();
+    const display = page.locator('[data-outcome="weight-display"]');
+    await expect(display.locator('[data-outcome="scale-reading"]')).toHaveText("0.375 kg");
+    await expect(display.getByRole("button", { name: "Add at this weight" })).toBeEnabled();
+    await display.getByRole("button", { name: "Add at this weight" }).click();
+    await expect(display).toHaveCount(0);
+    // The draft opened as an order on the weigh, and its one line is the weighed one.
+    await expect(page).toHaveURL(/\/order\/[0-9A-HJKMNP-TV-Z]{26}$/);
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(1);
+    // Its quantity is the scale's weight, shown and not stepped.
+    await expect(page.locator('[data-outcome="line-quantity"]')).toHaveCount(0);
+    await expect(page.locator('[data-step="setQuantity"]')).toHaveCount(0);
+    await expect(page.getByText("0.375", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a weighed item is weighed on the scale and sold by its weight", async ({ page }) => {
+  const edge = await startEdge("weighed");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await expectLineAdded(page);
+    await page.locator('[data-step="onItem"]').filter({ hasText: "Rye by weight" }).click();
+    const display = page.locator('[data-outcome="weight-display"]');
+    await expect(display).toBeVisible();
+    await expect(display.locator('[data-outcome="scale-reading"]')).toHaveText("0.375 kg");
+    await expect(display.getByRole("button", { name: "5", exact: true })).toHaveCount(0);
+    await display.getByRole("button", { name: "Add at this weight" }).click();
+    await expect(display).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(2);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// New order is one choice (ux-store #8, ADR-0260): the store's active order types as large buttons,
+// and the source folded to one line under them, "At the counter" until staff change it. A store's
+// lists are substituted in the price book; nothing is opened, since the real edge lists none.
+test("new order offers the store's order types at once, with the source folded under them", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/menu*", async (route) => {
+      const response = await fetchWhole(route);
+      const book = await response.json();
+      book.order_types = [
+        { order_type: "ORDER_TYPE_TAKEAWAY", base_order_type: "ORDER_TYPE_TAKEAWAY", default: true, names: {} },
+        { order_type: "ORDER_TYPE_DELIVERY", base_order_type: "ORDER_TYPE_DELIVERY", default: false, names: {} },
+        { order_type: "PICKUP_DEMO", base_order_type: "ORDER_TYPE_TAKEAWAY", default: false, names: { en: "Pickup (demo)" } },
+      ];
+      book.sale_sources = [{ source: "PHONE_DEMO", names: { en: "Phone (demo)" } }];
+      await route.fulfill({ response, json: book });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await expect(page.locator('[data-step="pickType"]')).toHaveText(["Take away", "Delivery", "Pickup (demo)"]);
+    await expect(page.getByRole("radiogroup")).toHaveCount(0);
+    const change = page.locator('[data-step="changeSource"]');
+    await expect(change).toHaveText("Source: At the counter · Change");
+    await change.click();
+    await expect(page.locator('[data-step="pickSource"]')).toHaveText(["At the counter", "Phone (demo)"]);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A delivery order the counter takes keeps its recipient on the store (ADR-0265, ux-store #9), where
+// the store has turned it on, as the `delivery-recipient` demo profile has. Fake data only. The
+// fields appear once the order exists, are saved to the edge, and read back after a reload.
+test("a delivery order keeps its recipient on the store, and reads it back", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await expect(page.locator('[data-outcome="recipient"]')).toHaveCount(0);
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await page.locator("#recipient-name").fill("Fake Recipient 9");
+    await page.locator("#recipient-phone").fill("0900 000 000");
+    await page.locator("#recipient-address").fill("1 Fake Street, Demo Ward");
+    const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/recipient"));
+    await page.locator('[data-step="saveRecipient"]').click();
+    expect((await posted).postDataJSON()).toEqual({
+      name: "Fake Recipient 9",
+      phone: "0900 000 000",
+      address: "1 Fake Street, Demo Ward",
+    });
+    await expect(page.locator('[data-outcome="recipient-saved"]')).toBeVisible();
+    await page.reload();
+    await expect(page.locator("#recipient-name")).toHaveValue("Fake Recipient 9");
+    await expect(page.locator("#recipient-address")).toHaveValue("1 Fake Street, Demo Ward");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A recipient typed while the store's read of it is still on its way stays as typed: the read that
+// answers afterwards used to empty the fields, so a cashier quick on the keys saved blanks.
+test("a recipient typed before the store's read answers is kept", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    let release = () => {};
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/orders/*/recipient", async (route) => {
+      if (route.request().method() === "GET") await held;
+      await route.continue();
+    });
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await page.locator("#recipient-name").fill("Fake Recipient 9");
+    await page.locator("#recipient-phone").fill("0900 000 000");
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().endsWith("/recipient"),
+    );
+    release();
+    await answered;
+    await expect(page.locator("#recipient-name")).toHaveValue("Fake Recipient 9");
+    const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/recipient"));
+    await page.locator('[data-step="saveRecipient"]').click();
+    expect((await posted).postDataJSON()).toEqual({ name: "Fake Recipient 9", phone: "0900 000 000", address: "" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A delivery order on the counter list and its pay screen says what it is, "Delivery · No. 1", and
+// the pay screen's way back names the screen it returns to (UX Phase 4): it read "← Counter orders"
+// above a bare "No. 1", which called a delivery order a counter order.
+test("a delivery order at the counter is named as one on its pay screen", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_DELIVERY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await sendOrder(page);
+    await page.locator('a[href="/counter"]').first().click();
+    await page.waitForURL((url) => url.pathname === "/counter");
+    const heading = page.locator('[data-outcome="counter-order-heading"]');
+    await expect(heading.first()).toHaveText("Delivery · No. 1");
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(page.getByRole("button", { name: "← Counter" })).toBeVisible();
+    await expect(heading).toHaveText("Delivery · No. 1");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Only a delivery order asks for its recipient: a takeaway at the same store asks for none.
+test("a takeaway order asks for no recipient", async ({ page }) => {
+  const edge = await startEdge("delivery-recipient");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/counter");
+    await page.locator('[data-step="newOrder"]').click();
+    await page.locator('[data-order-type="ORDER_TYPE_TAKEAWAY"]').click();
+    await addByName(page, "salad");
+    await page.waitForURL((url) => /^\/order\/[0-9A-Z]{26}$/.test(url.pathname));
+    await expect(page.locator('[data-outcome="recipient"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// What waits to be sent is counted in bills, not events (ADR-0264, ux-store #19). The edge's answer
+// is substituted for an offline store with three bills among its waiting events, then for one with
+// events and no bill, which says only that it is sending.
+test("the status bar counts the bills waiting to be sent, never events", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    let bills = 3;
+    await page.route("**/api/sync", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...body, cloud_link: "CLOUD_LINK_OFFLINE", outbox_depth: 37, outbox_bills: bills },
+      });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    // The bar reads the cloud link as it is drawn, and a read before sign-in is refused.
+    await page.reload();
+    const waiting = page.locator('[data-outcome="cloud-waiting"]');
+    await expect(waiting).toHaveText("· 3 bills waiting to send");
+    bills = 0;
+    await page.reload();
+    await expect(waiting).toHaveText("· Sending…");
   } finally {
     await edge.stop();
   }

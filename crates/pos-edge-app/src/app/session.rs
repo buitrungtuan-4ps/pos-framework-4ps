@@ -117,6 +117,17 @@ pub struct EdgeSession {
     /// bill did before the setting existed. A bill is computed with the mode the session holds when
     /// it is computed; the cash rounding of its total is half-up whatever this says.
     pub tax_rounding: TaxRounding,
+    /// Whether tax rounds once per class or once per rate: the law of the country this binary
+    /// serves (ADR-0226), applied with the `locale` node.
+    pub tax_rounding_scope: pos_proto::locale::TaxRoundingScope,
+    /// What a combo line's tax is computed on, before a combo's own override: the `locale` node's
+    /// `combo_tax_mode`
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 3), allocation by standalone price wherever the node does not say otherwise.
+    pub combo_tax_mode: pos_proto::locale::ComboTaxMode,
+    /// What voiding one component of a combo does, before a combo's own override: the `locale`
+    /// node's `combo_component_void` (ADR-0295 decision 9), refused wherever it does not say.
+    pub combo_component_void: pos_proto::locale::ComboComponentVoid,
     /// How long the store keeps a personal record before the retention sweep scrubs it, in days —
     /// the `default_retention_days` a `LocalePack` has carried since
     /// [ADR-0027](../../../../docs/adr/0027-country-modules.md) and which, until
@@ -222,6 +233,9 @@ pub struct EdgeSession {
     /// and never could: a store never talks to an internet vendor itself, and the node has no field
     /// a credential could travel in.
     pub integrations: PublishedIntegrations,
+    /// The delivery vendors this store takes orders from (ADR-0215 decision 5): the `vendors`
+    /// node. Empty until one is published, which holds no delivery order and answers no vendor.
+    pub vendors: pos_proto::vendors::PublishedVendors,
     /// Who this store legally is, as the receipt prints it
     /// ([ADR-0106](../../../../docs/adr/0106-the-store-is-a-legal-person.md)): its registered name, its
     /// address, and the tax registration number a Japanese qualified invoice or an Indian tax
@@ -289,6 +303,38 @@ pub struct EdgeSession {
     /// decision 2): the channel it takes when the till names none. Takeaway, as every walk-in was
     /// before the setting, in the bootstrap and wherever the node sets none.
     pub counter: PublishedCounter,
+    /// The order types and sale sources the store lists, from the `order_channels` node
+    /// ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)):
+    /// the three built-in types and no source beyond the built-ins until the store lists its own.
+    pub order_channels: pos_proto::order_channels::PublishedOrderChannels,
+    /// HQ's corrections to the till's words and the languages it marked reviewed, from the
+    /// `wording` node ([ADR-0273](../../../../docs/adr/0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md)):
+    /// none in the bootstrap and wherever the node sets none. The console's texts are never kept.
+    pub wording: pos_proto::wording::PublishedWording,
+    /// How quickly a barcode scanner's keystrokes arrive, from the `scan` node
+    /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
+    /// decision 2): 50 ms in the bootstrap and wherever the node sets none.
+    pub scan: pos_proto::scan::PublishedScan,
+    /// Whether a weight may be typed by hand and the least a weighed line may carry, from the
+    /// `weighing` node ([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)):
+    /// no hand entry and one gram in the bootstrap and wherever the node sets none.
+    pub weighing: pos_proto::weighing::PublishedWeighing,
+    /// The `einvoice` node
+    /// ([ADR-0225](../../../../docs/adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)):
+    /// when a settle issues an e-invoice, and the symbol it numbers under.
+    pub einvoice: pos_proto::einvoice::PublishedEInvoice,
+    /// How long an untouched kiosk order waits before the kiosk voids it, from the `kiosk` node
+    /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)): 120
+    /// seconds in the bootstrap and wherever the node sets none.
+    pub kiosk: pos_proto::kiosk::PublishedKiosk,
+    /// Whether the store server serves HTTPS on the LAN, from the `store_lan_tls` node
+    /// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+    /// decision 5): `OFF` in the bootstrap and wherever the node sets none.
+    pub store_lan_tls: pos_proto::store_lan::PublishedStoreLanTls,
+    /// Whether a bar tab may carry a guest's label, from the `tabs` node
+    /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)):
+    /// off in the bootstrap and wherever the node sets none.
+    pub tabs: pos_proto::tabs::PublishedTabs,
     /// How long after it was paid a bill may still be voided, from the `billing` node
     /// ([ADR-0184](../../../../docs/adr/0184-a-settled-bill-is-voided-whole-not-refunded.md)
     /// decision 7). The bill's business date in the bootstrap and wherever the node sets none.

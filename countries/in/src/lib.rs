@@ -29,6 +29,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(deny(warnings))))]
 
+pub mod gst;
+
 use pos_country::CountryModule;
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
@@ -107,6 +109,16 @@ impl CountryModule for India {
         "India"
     }
 
+    /// What the seller's tax registration is called on this country's paper (ADR-0269).
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        Some("GSTIN")
+    }
+
+    /// The country's one civil time (ADR-0269).
+    fn civil_timezone(&self) -> Option<&'static str> {
+        Some("Asia/Kolkata")
+    }
+
     fn is_valid_tax_code(&self, tax_code: &str) -> bool {
         is_valid_gstin(tax_code)
     }
@@ -117,6 +129,15 @@ impl CountryModule for India {
     /// second language are not required.
     fn receipt_required_sections(&self) -> Vec<ReceiptSection> {
         vec![ReceiptSection::Modifiers]
+    }
+
+    /// A weight typed by hand is refused (ADR-0223 decision 3): only a scale or a scale's label
+    /// sets a weight sold by it until phase 7's legal suite decides the country's trade law.
+    fn forbidden_settings(&self) -> Vec<pos_country::SettingDefault> {
+        vec![pos_country::SettingDefault {
+            setting_key: "weighing.manual_entry",
+            value: pos_country::SettingDefaultValue::Bool(true),
+        }]
     }
 }
 
@@ -176,7 +197,7 @@ fn rate_table() -> TaxRateTable {
 /// verified here for the same reason the format is checked at all: this is a typo guard, and a
 /// wrongly-rejected valid number would be worse than a wrongly-accepted invalid one, which the portal
 /// catches at filing.
-fn is_valid_gstin(tax_code: &str) -> bool {
+pub(crate) fn is_valid_gstin(tax_code: &str) -> bool {
     let bytes = tax_code.as_bytes();
     let Ok(code) = <&[u8; 15]>::try_from(bytes) else {
         return false;

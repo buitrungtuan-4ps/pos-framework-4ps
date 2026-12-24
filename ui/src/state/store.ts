@@ -11,9 +11,14 @@ import { editWrite } from "./edge-write";
 import { load, reload } from "./engine";
 import { ownOverride } from "./drawer-access";
 import { recordAllGuests, recordGuests } from "./flows";
+import { type ComponentShare, foldDishVoided, parseShares } from "./combo";
+import { DEFAULT_SPLIT_WAYS_MAX, DEFAULT_TIP_PERCENTS, readSplitWaysMax, readTipPercents } from "./tender-keys";
+import { type ChoiceRow, choiceRows, type LineChoice, parseChoices } from "./line-choices";
 import { keptShift, shiftInfo } from "./shift-info";
-import { afterLastVoid, closeBill, forgetLines, settleBill, voidBillClosed } from "./closing";
+import { afterLastVoid, closeBill, forgetLine, forgetLines, settleBill, voidBillClosed } from "./closing";
+import { applyPayFirst } from "./pay-first";
 import { noteWalkInOpened, walkInsOpenedSince, type LiveOrdersRead } from "./live-orders-read";
+import { applyOrderChannels, type OrderRecording } from "./order-channels";
 import type { LinkStatus, ServerEvent } from "../api/live";
 import type {
   ApproverRequest,
@@ -37,8 +42,13 @@ import {
 } from "../lib/money";
 import type { BillCheckResponse, BuyerRequest, CheckResponse, CourseResponse } from "../api/schemas";
 import type { DiscountResponse, FloorResponse, LayoutCategory, LayoutResponse } from "../api/schemas";
+import { applyAreaPlaces } from "./floor-tree";
+import { indexCodes } from "./codes";
+import { applyTabFlags } from "./tabs";
+import { applyRecipientFlag } from "./recipient";
+import { applyWeighing } from "./weigh";
 import type { MenuItemResponse, ModifierGroup, PaymentRequest } from "../api/schemas";
-import type { CountBreakdown, ReasonCodeEntry, ReasonCodesResponse } from "../api/schemas";
+import type { CountBreakdown, ReasonCodeEntry, ReasonCodesResponse, VoidBillResponse } from "../api/schemas";
 
 export interface OrderLine {
   // The edge's id, or a provisional one beginning `PENDING` while the edge has not answered.
@@ -58,6 +68,10 @@ export interface OrderLine {
   // — so a line read "Margherita" whether the server picked 25cm or 30cm, on the order screen and on
   // the kitchen board alike. The price was right and the caption said nothing.
   modifierMenuItemIds: string[];
+  // The same choices as a tree (ADR-0291), when the line carries one: each with its group, its
+  // quantity and the choice it was made for (`./line-choices`). Absent on a line from an edge or a
+  // device older than the tree, which `modifierMenuItemIds` still describes.
+  modifierChoices?: LineChoice[];
   // When the line went to the kitchen, as the edge recorded it. Absent while it is still on the pad.
   //
   // The edge takes it from the firing event's own envelope, so a kitchen board that reloads
@@ -80,6 +94,12 @@ export interface OrderLine {
   note?: string;
   // The item it sells, where this device added it: how the edge's event finds the line it confirms.
   menuItemId?: string;
+  // For a combo, each dish still on the line and its share of the total, as the edge split it
+  // (ADR-0295, `./combo`). Absent on every other line, and from an edge that does not send them.
+  componentShares?: ComponentShare[];
+  // The dish (its `component_index`) whose void is on its way to the edge: painted at the tap, gone
+  // with the edge's answer or the next read.
+  voidingDish?: number;
   // Painted before the edge confirmed it (ADR-0173 decision 4): no amount is shown, and payment
   // waits, until the edge's event or a read of the open orders brings the line's own figures.
   pending?: boolean;
@@ -241,6 +261,12 @@ export interface StoreShape {
   // `WALK_IN_CHANNEL_TAKEAWAY`, `_DINE_IN` or `_ASK`. `null` until the read lands, and from an edge
   // older than the setting, which opens every walk-in for takeaway.
   walkInChannel: string | null;
+  // Whether the store takes payment only against a fresh printed check, from the same read
+  // (ADR-0218): `false` until it lands, and from an edge older than the setting, whose own settle
+  // still refuses.
+  checkBeforePayment: boolean;
+  // Whether the store takes a bill in parts, one payment at a time (ADR-0220): the even split.
+  partPayments: boolean;
   // The sales channel of each walk-in whose channel the till knows: the one this till opened it on,
   // or the one the edge's live read names. A walk-in it has no channel for is on the store's.
   walkInChannels: Record<string, string>;
@@ -350,6 +376,8 @@ const [state, setState] = createStore<StoreShape>({
   tipPercents: null,
   splitWaysMax: null,
   walkInChannel: null,
+  checkBeforePayment: false,
+  partPayments: false,
   walkInChannels: {},
   cashDenominations: null,
   cashRoundingIncrement: null,
@@ -424,6 +452,7 @@ export function applyFloor(response: FloorResponse): void {
     produce((draft) => {
       if (tables.length > 0) {
         draft.floor = tables;
+        applyAreaPlaces(response.floor.areas);
         // Rebuild the table-state map for the synced tables, preserving any live state already folded
         // from the fan-out and defaulting new tables to free.
         // The edge's own view wins where it has one, because on the boot that matters this device
@@ -456,7 +485,14 @@ export function applyFloor(response: FloorResponse): void {
         lateAfterSeconds: station.late_after_seconds ?? DEFAULT_LATE_AFTER_SECONDS,
       }));
     }),
-  );
+  );  // Each seated table's guest count, or that it was seated without one (in `seated_times`, absent
+  // from `guest_counts`): the live read lists only orders with lines, so a till that reloads or
+  // resyncs over a table seated with nothing ordered learns its count here, as one that heard the
+  // seat did (`./flows.ts`). An edge too old to send the counts leaves what the till knows.
+  if (response.seated_times !== undefined && response.guest_counts !== undefined) {
+    const counts = response.guest_counts;
+    recordAllGuests(Object.keys(response.seated_times).map((table) => [table, counts[table]] as const));
+  }
 }
 
 // ---- reading ----------------------------------------------------------------
@@ -475,9 +511,12 @@ export function tableState(tableId: string): string {
 }
 
 export function linesForTable(tableId: string): OrderLine[] {
-  // A line added before the table's order was known waits under a provisional order of its own.
-  const orderId = state.tableOrder[tableId] ?? `${PENDING}order:${tableId}`;
-  return Object.values(state.lines).filter((line) => line.orderId === orderId);
+  // A line added before the table's order was known waits under a provisional order of its own,
+  // and is still this table's once the seat lands and the order is known, until the edge has it:
+  // read by the order alone, it left the screen between the two, and payment with it.
+  const ghost = `${PENDING}order:${tableId}`;
+  const orderId = state.tableOrder[tableId] ?? ghost;
+  return Object.values(state.lines).filter((line) => line.orderId === orderId || line.orderId === ghost);
 }
 
 // The prefix of a provisional id: a line, or an order, this device painted before the edge answered
@@ -605,12 +644,27 @@ export function setLink(status: LinkStatus): void {
 
 // A table's order says how many guests sat down, if whoever seated them said: what a flow's
 // guest-count step reads (`./flows.ts`). A walk-in's names no table and is no step's.
-function foldGuests(payload: Record<string, unknown>): void {
-  const table = str(payload, "table_id");
-  if (table !== null) {
-    const count = payload["guest_count"];
-    recordGuests(table, typeof count === "number" ? count : undefined);
-  }
+// An opened order: its guests, and for a delivery order a read of what is open, which names the
+// vendor its badge shows (ADR-0248 decision 5). A count given after the seat names only its order
+// (`sales.order.guests_counted`, ADR-0254): the latest wins, on every till.
+function foldOpened(payload: Record<string, unknown>): void {
+  const table = str(payload, "table_id") ?? state.orderTable[str(payload, "order_id") ?? ""] ?? null;
+  const count = payload["guest_count"];
+  if (table !== null) recordGuests(table, typeof count === "number" ? count : undefined);
+  if (str(payload, "vendor_id") !== null) void loadLiveOrders();
+}
+
+// A line taken off before the kitchen saw it, on whichever till (ADR-0263): it leaves every screen,
+// where a void stays struck through with its reason.
+function foldRemoved(payload: Record<string, unknown>): void {
+  const lineId = str(payload, "order_line_id");
+  if (lineId !== null) setState(produce((draft) => forgetLine(draft, lineId)));
+}
+
+// A line taken off unsent, or one dish taken off a combo (`./combo`).
+function foldLineOff(eventType: string, payload: Record<string, unknown>): void {
+  if (eventType === "sales.order_line.removed") foldRemoved(payload);
+  else updateStore((draft) => foldDishVoided(draft.lines, payload));
 }
 
 export function fold(event: ServerEvent): void {
@@ -635,7 +689,8 @@ export function fold(event: ServerEvent): void {
       break;
     }
     case "sales.order.opened":
-      foldGuests(payload);
+    case "sales.order.guests_counted":
+      foldOpened(payload);
       break;
     case "sales.order.closed": {
       // An order that ended owing nothing: a table released with nothing sold on it (ADR-0163), or
@@ -719,7 +774,7 @@ export function fold(event: ServerEvent): void {
         setState(
           produce((draft) => {
             confirmProvisional(draft, line);
-            draft.lines[line.orderLineId] = line;
+            keepLine(draft, line);
             draft.liveOrders[line.orderId] = true;
           }),
         );
@@ -753,6 +808,7 @@ export function fold(event: ServerEvent): void {
     // A quantity somebody changed — on this device or another one. Folded for the same reason a
     // void is: two servers on one table must not disagree about how many, and the running total on
     // the order screen is derived from these lines.
+    case "sales.order_line.repriced": // A new price (ADR-0219): the line's new total, as for a quantity.
     case "sales.order_line.updated": {
       const lineId = str(payload, "order_line_id");
       const quantity = record(payload["quantity"]);
@@ -777,6 +833,8 @@ export function fold(event: ServerEvent): void {
       }
       break;
     }
+    // A line off unsent (ADR-0263), or one dish off a combo (ADR-0295 decision 9), from any till.
+    case "sales.order_line.removed": case "sales.order_line.component_voided": return foldLineOff(event.eventType, payload);
     // A voided bill releases its table back to occupied: the money was never taken, and the order
     // is still sitting there to be charged again. Only once nothing else on the table is open — a
     // voided part of a split leaves the other parts owing.
@@ -960,6 +1018,8 @@ function readLine(payload: Record<string, unknown>): OrderLine | null {
     // Absent on every line written before the field existed, and on every device that sends none.
     // An absent list is no modifiers, which is what the edge means by it too.
     modifierMenuItemIds: Array.isArray(chosen) ? chosen.filter(isString) : [],
+    modifierChoices: parseChoices(payload["modifier_choices"]),
+    componentShares: parseShares(payload["component_shares"]),
     // The course the adding device stamped, folded here for the reason the seat is: this is what a
     // *second* till has instead of the add it did not make, and without it that till's course
     // controls would not know which of its lines are starters.
@@ -994,6 +1054,20 @@ export function modifierNames(line: OrderLine): string[] {
         .find((item) => item.menu_item_id === id)
     )?.display_name;
   return line.modifierMenuItemIds.map((id) => named(id) ?? id);
+}
+
+// The rows a line's options read as, nested and with halves and kitchen notes marked
+// (`./line-choices`), against the live price book and the published groups.
+export function lineChoiceRows(line: OrderLine): ChoiceRow[] {
+  const named = (id: string) =>
+    (
+      state.menu.find((item) => item.menu_item_id === id) ??
+      Object.values(state.walkInMenu)
+        .flat()
+        .find((item) => item.menu_item_id === id)
+    )?.display_name;
+  const groups = [...state.modifierGroups, ...Object.values(state.walkInModifierGroups).flat()];
+  return choiceRows(line.modifierChoices, line.modifierMenuItemIds, named, groups);
 }
 
 // Replaces the queue numbers the boards show (`./queue-numbers`).
@@ -1043,7 +1117,7 @@ export function firedLines(): KitchenLine[] {
       orderId: line.orderId,
       name: line.name,
       tableLabel: orderTableLabel(line.orderId),
-      modifiers: modifierNames(line),
+      modifiers: lineChoiceRows(line).map((row) => row.text),
       firedTime: line.firedTime,
     }));
 }
@@ -1208,17 +1282,27 @@ export function holdWalkIn(orderId: string): void {
 //
 // An edge write (ADR-0196 decision 1): the draft walk-in on screen is its paint (`./draft-walk-in`),
 // a refusal leaves the draft as it was, and no answer reads the open orders again.
-export async function startWalkIn(channel?: string): Promise<string> {
+export async function startWalkIn(channel?: string, recording?: OrderRecording): Promise<string> {
   const opened = await editWrite("sales.order.open", {
-    send: () => api.openOrder(channel),
+    send: () => api.openOrder(channel, recording),
     reread: () => void loadLiveOrders(),
   });
   holdWalkIn(opened.order_id);
+  // The number the guest is called by, for the order screen's heading (UX Phase 1, ux-store #9).
+  if (typeof opened.queue_number === "number") {
+    setState("queueNumbers", opened.order_id, opened.queue_number);
+  }
   if (channel !== undefined) {
     setState("walkInChannels", opened.order_id, channel);
     noteWalkInOpened(opened.order_id);
   }
   return opened.order_id;
+}
+
+// Records the channel the cashier opened a tableless order on, so its order screen shows that
+// channel's book: a tab opened on the guest's answer, as a walk-in is above.
+export function noteOrderChannel(orderId: string, channel: string): void {
+  setState("walkInChannels", orderId, channel);
 }
 
 // A line on a walk-in: the guest's choice goes to the edge, which prices it itself (ADR-0146). The
@@ -1302,46 +1386,21 @@ export function tipsEnabled(): boolean {
   return state.tipsEnabled;
 }
 
-// The tip keys the pay screen offered before a store could set its own: five, ten and fifteen
-// percent of the bill.
-const DEFAULT_TIP_PERCENTS: readonly number[] = [5, 10, 15];
-
 // The tip keys the pay screen offers, as whole percentages of the bill in the store's order: what
 // the edge sent, or the three it always offered where it sent nothing.
 export function tipPercents(): readonly number[] {
   return state.tipPercents ?? DEFAULT_TIP_PERCENTS;
 }
 
-// The keys an edge sent, or `null` where it sent none the till can use: at most three, the most the
-// row has room for, each a whole percentage from 1 to 100. Anything else and the till offers its
-// own three.
-function readTipPercents(sent: unknown): number[] | null {
-  if (!Array.isArray(sent) || sent.length > DEFAULT_TIP_PERCENTS.length) {
-    return null;
-  }
-  const keys = sent.filter(
-    (percent): percent is number => Number.isInteger(percent) && percent > 0 && percent <= 100,
-  );
-  return keys.length === sent.length ? keys : null;
-}
-
-// The most guests the even split offered before a store could set its own, and the most a store
-// may set.
-const DEFAULT_SPLIT_WAYS_MAX = 6;
-const SPLIT_WAYS_LIMIT = 12;
-
 // The guest counts the pay screen's even split offers: every number from two up to the store's
-// most, or up to six where the edge sent none.
+// most, or up to six where the edge sent none. None where the store takes a bill in one payment
+// (ADR-0220), since every share but the last is a payment of its own.
 export function splitWays(): readonly number[] {
+  if (!state.partPayments) {
+    return [];
+  }
   const most = state.splitWaysMax ?? DEFAULT_SPLIT_WAYS_MAX;
   return Array.from({ length: most - 1 }, (_, index) => index + 2);
-}
-
-// The most an edge sent, or `null` where it sent none the till can use: a whole number from 2 to 12.
-function readSplitWaysMax(sent: unknown): number | null {
-  return Number.isInteger(sent) && (sent as number) >= 2 && (sent as number) <= SPLIT_WAYS_LIMIT
-    ? (sent as number)
-    : null;
 }
 
 // Whether the store accepts `method` (a `PAYMENT_METHOD_*` wire name).
@@ -1358,6 +1417,8 @@ export function tenderAccepted(method: string): boolean {
 // before a store could choose, and the dining room, for a store whose walk-ins are eaten in.
 export const TAKEAWAY = "SALES_CHANNEL_TAKEAWAY";
 export const DINE_IN = "SALES_CHANNEL_DINE_IN";
+// A delivery order the counter opens, where the store offers a delivery order type (ADR-0260).
+export const DELIVERY = "SALES_CHANNEL_DELIVERY";
 
 // What a store may set its walk-ins to (ADR-0160 decision 2).
 const WALK_IN_CHANNELS: readonly string[] = [
@@ -1418,6 +1479,10 @@ export function applyMenu(response: MenuResponse): void {
   // button: an item brought back reads the price book again, and a till mid-tap in marking mode
   // must not have every button on the screen swapped under the next tap.
   setState("menu", reconcile(response.items, { key: "menu_item_id" }));
+  indexCodes(response.items, response.scan_keystroke_window_ms, response.barcode_enabled);
+  applyTabFlags(response);
+  applyRecipientFlag(response);
+  applyWeighing(response);
   setState("currency", response.currency);
   setState("tipsEnabled", response.tips_enabled);
   setState("seatsEnabled", response.seats_enabled);
@@ -1428,6 +1493,10 @@ export function applyMenu(response: MenuResponse): void {
   setState("tipPercents", readTipPercents(response.tip_percents));
   setState("splitWaysMax", readSplitWaysMax(response.split_ways_max));
   setState("walkInChannel", readWalkInChannel(response.walk_in_channel));
+  applyOrderChannels(response);
+  setState("checkBeforePayment", response.check_before_payment === true);
+  setState("partPayments", response.part_payments === true);
+  applyPayFirst(response);
   setState("coursesEnabled", response.courses_enabled);
   setState("courses", response.courses);
 }
@@ -1535,6 +1604,24 @@ export function loadLiveOrders(): Promise<void> {
   return load("live_orders");
 }
 
+// Writes a line the live read or its added event answers, into the object already held for it when
+// there is one. The
+// order screen lists lines by object, so a read that put a new object in place of every line rebuilt
+// every row, and closed whatever a row had open (a reprice keypad mid-entry, found in CI once the
+// debug edge answered faster). Fields the read does not carry are dropped, as a replacement did.
+function keepLine(draft: StoreShape, next: OrderLine): void {
+  const held = draft.lines[next.orderLineId];
+  if (held === undefined) {
+    draft.lines[next.orderLineId] = next;
+    return;
+  }
+  const fields = held as unknown as Record<string, unknown>;
+  for (const field of Object.keys(fields)) {
+    if (!(field in next)) delete fields[field];
+  }
+  Object.assign(held, next);
+}
+
 // Applies the live orders read (`./live-orders-read`).
 export function applyLiveOrders(read: LiveOrdersRead): void {
   const { orders, kitchen } = read;
@@ -1581,7 +1668,7 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
           }
         }
         for (const line of order.lines) {
-          draft.lines[line.order_line_id] = {
+          keepLine(draft, {
             orderLineId: line.order_line_id,
             orderId: order.order_id,
             name: line.display_name,
@@ -1591,6 +1678,10 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             // `?? []` for an edge that predates the field, not for one that sends an empty list:
             // both mean the line carries no modifiers, and the till draws the same row either way.
             modifierMenuItemIds: line.modifier_menu_item_ids ?? [],
+            modifierChoices: parseChoices(line.modifier_choices),
+            // `?? undefined` for an edge older than either field: the line then reads as before.
+            menuItemId: line.menu_item_id ?? undefined,
+            componentShares: parseShares(line.component_shares),
             seat: line.seat,
             // `?? undefined` because the wire omits it rather than sending null, and an absent
             // course is a line on none — the state every line is in until a store authors one.
@@ -1601,7 +1692,7 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             stationId: line.station_id ?? undefined,
             notePresent: line.note_present ?? false,
             note: line.note ?? undefined,
-          };
+          });
           if (line.bumped) {
             draft.bumped[line.order_line_id] = true;
           }
@@ -1774,13 +1865,21 @@ export async function waiveFee(
   return api.waiveFee(billId, feeId, { reason_code_id: reasonCodeId, ...approval });
 }
 
+// A line's price the edge changed (ADR-0219): its new total, before the fan-out says so too.
+export function applyRepriced(orderLineId: string, lineTotal: Money): void {
+  if (state.lines[orderLineId] !== undefined) {
+    setState("lines", orderLineId, { pending: false, lineTotal });
+  }
+}
+
 export async function voidBill(
   billId: string,
   reasonCodeId: string,
   approval?: ApproverRequest,
-): Promise<void> {
-  await api.voidBill(billId, { reason_code_id: reasonCodeId, ...approval });
+): Promise<VoidBillResponse> {
+  const voided = await api.voidBill(billId, { reason_code_id: reasonCodeId, ...approval });
   applyVoided(billId);
+  return voided;
 }
 
 // A void the edge committed, whether it answered or a re-read found it later (ADR-0204).

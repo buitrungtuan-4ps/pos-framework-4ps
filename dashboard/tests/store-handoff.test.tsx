@@ -24,10 +24,10 @@ import { Stores } from "../src/screens/Stores";
 import { selectTenant } from "../src/state/session";
 import en from "../src/i18n/en.json";
 
-const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = {
   store_id: "01M221BB8BB5SESQDB895SJHJS",
-  name: "4P's Bến Thành",
+  name: "Demo Pizza Bến Thành",
   brand_id: null,
   status: "active",
   etag: "v1",

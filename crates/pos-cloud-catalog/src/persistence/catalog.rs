@@ -7,11 +7,12 @@
 use std::collections::BTreeMap;
 
 use store_postgres::{
-    CatalogCourseRow, CatalogItemRow, CatalogLayoutButtonRow, CatalogMenuRow,
-    CatalogMenuSectionRow, CatalogModifierGroupRow, CatalogPlacementRow, CatalogTaxClassRow,
-    CatalogTaxonomyRow,
+    CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
+    CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
+    CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow, CatalogTaxonomyRow,
 };
 
+use pos_proto::campaign::PublishedSchedule;
 use pos_proto::display::GridPosition;
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, TaxClassId};
@@ -20,8 +21,9 @@ use pos_proto::wire_enum::Open;
 
 use crate::catalog::{
     CatalogItem, CatalogStoreError, ChannelPrice, Course, DisplayCategory, DisplaySubcategory,
-    ItemCategory, ItemCategoryId, ItemSubcategory, ItemSubcategoryId, LayoutButton, Menu, MenuId,
-    MenuPlacement, MenuSection, MenuSectionId, ModifierGroup, ModifierGroupId, TaxClass,
+    GroupAssignment, GroupOption, ItemCategory, ItemCategoryId, ItemCombo, ItemSubcategory,
+    ItemSubcategoryId, LayoutButton, Menu, MenuId, MenuPlacement, MenuPriceRule, MenuSection,
+    MenuSectionId, ModifierGroup, ModifierGroupId, TaxClass,
 };
 use crate::media::MediaId;
 use crate::registry::EntityStatus;
@@ -109,6 +111,9 @@ fn catalog_item_record(row: CatalogItemRow) -> Result<Versioned<CatalogItem>, Ca
         .as_deref()
         .and_then(|text| text.parse::<Ulid>().ok())
         .map(MediaId::new);
+    // The codes are an object this crate wrote; one that does not parse degrades to no codes, as the
+    // names above do, rather than taking the store's menu away (ADR-0222).
+    let codes = serde_json::from_str(&row.codes).unwrap_or_default();
     let version = Version::new(row.version);
     Ok(Versioned::new(
         CatalogItem {
@@ -123,6 +128,12 @@ fn catalog_item_record(row: CatalogItemRow) -> Result<Versioned<CatalogItem>, Ca
             course_id,
             image_ref,
             status: EntityStatus::from_db(&row.status),
+            codes,
+            combo: ItemCombo::from_columns(
+                &row.kind,
+                row.combo_tax_mode.as_deref(),
+                row.combo_component_void.as_deref(),
+            ),
         },
         version,
     ))
@@ -211,6 +222,11 @@ fn catalog_display_category_record(
             display_category_id: parse_catalog_display_category(&row.id)?,
             tenant_id: parse_registry_tenant(&row.tenant_id)
                 .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+            parent_display_category_id: row
+                .parent_id
+                .as_deref()
+                .map(parse_catalog_display_category)
+                .transpose()?,
             name: row.name,
             status: EntityStatus::from_db(&row.status),
         },
@@ -320,6 +336,8 @@ fn catalog_course_record(row: CatalogCourseRow) -> Result<Versioned<Course>, Cat
 
 fn catalog_modifier_group_record(
     row: CatalogModifierGroupRow,
+    options: &[CatalogGroupOptionRow],
+    assignments: &[CatalogGroupAssignmentRow],
 ) -> Result<Versioned<ModifierGroup>, CatalogStoreError> {
     let min_select = u16::try_from(row.min_select).map_err(|_ignored| {
         CatalogStoreError::new("a modifier group's min_select is out of range")
@@ -328,29 +346,142 @@ fn catalog_modifier_group_record(
         CatalogStoreError::new("a modifier group's max_select is out of range")
     })?;
     let version = Version::new(row.version);
-    Ok(Versioned::new(
-        ModifierGroup {
-            modifier_group_id: row
-                .modifier_group_id
-                .parse::<Ulid>()
-                .map(ModifierGroupId::new)
-                .map_err(|_ignored| {
-                    CatalogStoreError::new(format!(
-                        "a modifier group id is not a ULID: {}",
-                        row.modifier_group_id
-                    ))
-                })?,
-            tenant_id: parse_registry_tenant(&row.tenant_id)
-                .map_err(|error| CatalogStoreError::new(error.to_string()))?,
-            name: row.name,
-            min_select,
-            max_select,
-            member_item_ids: parse_catalog_item_id_list(&row.member_item_ids_json)?,
-            attached_item_ids: parse_catalog_item_id_list(&row.attached_item_ids_json)?,
-            status: EntityStatus::from_db(&row.status),
-        },
-        version,
-    ))
+    let modifier_group_id = row
+        .modifier_group_id
+        .parse::<Ulid>()
+        .map(ModifierGroupId::new)
+        .map_err(|_ignored| {
+            CatalogStoreError::new(format!(
+                "a modifier group id is not a ULID: {}",
+                row.modifier_group_id
+            ))
+        })?;
+    let mut group = ModifierGroup::legacy(
+        modifier_group_id,
+        parse_registry_tenant(&row.tenant_id)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+        row.name,
+        (min_select, max_select),
+        parse_catalog_item_id_list(&row.member_item_ids_json)?,
+        parse_catalog_item_id_list(&row.attached_item_ids_json)?,
+        EntityStatus::from_db(&row.status),
+    );
+    group.pricing_mode = Open::parse(&row.pricing_mode);
+    group.split = row.split;
+    group.kitchen_only = row.kitchen_only;
+    group.name_translations =
+        serde_json::from_str(&row.name_translations_json).map_err(|error| {
+            CatalogStoreError::new(format!(
+                "a modifier group's translations are not valid JSON: {error}"
+            ))
+        })?;
+    group.options = options
+        .iter()
+        .map(group_option_record)
+        .collect::<Result<_, _>>()?;
+    group.assignments = assignments
+        .iter()
+        .map(group_assignment_record)
+        .collect::<Result<_, _>>()?;
+    Ok(Versioned::new(group, version))
+}
+
+fn group_option_record(row: &CatalogGroupOptionRow) -> Result<GroupOption, CatalogStoreError> {
+    Ok(GroupOption {
+        menu_item_id: parse_catalog_item_id(&row.menu_item_id)?,
+        price_mode: Open::parse(&row.price_mode),
+        price_amount: row.price_amount,
+        price_bps: row.price_bps,
+        preselected: row.preselected,
+        max_quantity: u16::try_from(row.max_quantity).map_err(|_ignored| {
+            CatalogStoreError::new("an option's max_quantity is out of range")
+        })?,
+        sort: row.sort,
+        allocation_price: row.allocation_price,
+    })
+}
+
+fn group_assignment_record(
+    row: &CatalogGroupAssignmentRow,
+) -> Result<GroupAssignment, CatalogStoreError> {
+    let select = |value: Option<i32>| {
+        value
+            .map(u16::try_from)
+            .transpose()
+            .map_err(|_ignored| CatalogStoreError::new("an assignment's selection is out of range"))
+    };
+    Ok(GroupAssignment {
+        menu_item_id: parse_catalog_item_id(&row.menu_item_id)?,
+        min_select: select(row.min_select)?,
+        max_select: select(row.max_select)?,
+        sort: row.sort,
+        option_overrides: serde_json::from_str(&row.option_overrides_json).map_err(|error| {
+            CatalogStoreError::new(format!(
+                "an assignment's overrides are not valid JSON: {error}"
+            ))
+        })?,
+    })
+}
+
+/// The row a group's own columns are written as; its `version` is not read on a write.
+fn modifier_group_row(group: &ModifierGroup) -> Result<CatalogModifierGroupRow, CatalogStoreError> {
+    let mut synced = group.clone();
+    synced.sync_legacy_lists();
+    Ok(CatalogModifierGroupRow {
+        modifier_group_id: group.modifier_group_id.to_string(),
+        tenant_id: group.tenant_id.to_string(),
+        name: group.name.clone(),
+        min_select: i32::from(group.min_select),
+        max_select: i32::from(group.max_select),
+        member_item_ids_json: item_id_list_json(&synced.member_item_ids)?,
+        attached_item_ids_json: item_id_list_json(&synced.attached_item_ids)?,
+        status: group.status.as_str().to_owned(),
+        version: String::new(),
+        pricing_mode: group.pricing_mode.as_wire().to_owned(),
+        split: group.split,
+        kitchen_only: group.kitchen_only,
+        name_translations_json: serde_json::to_string(&group.name_translations)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+    })
+}
+
+/// The rows a group's options and assignments are written as.
+fn group_link_rows(
+    group: &ModifierGroup,
+) -> Result<(Vec<CatalogGroupOptionRow>, Vec<CatalogGroupAssignmentRow>), CatalogStoreError> {
+    let options = group
+        .options
+        .iter()
+        .map(|option| CatalogGroupOptionRow {
+            modifier_group_id: group.modifier_group_id.to_string(),
+            menu_item_id: option.menu_item_id.to_string(),
+            price_mode: option.price_mode.as_wire().to_owned(),
+            price_amount: option.price_amount,
+            price_bps: option.price_bps,
+            preselected: option.preselected,
+            max_quantity: i32::from(option.max_quantity),
+            sort: option.sort,
+            allocation_price: option.allocation_price,
+        })
+        .collect();
+    let assignments = group
+        .assignments
+        .iter()
+        .map(|assignment| {
+            Ok(CatalogGroupAssignmentRow {
+                modifier_group_id: group.modifier_group_id.to_string(),
+                menu_item_id: assignment.menu_item_id.to_string(),
+                min_select: assignment.min_select.map(i32::from),
+                max_select: assignment.max_select.map(i32::from),
+                sort: assignment.sort,
+                option_overrides_json: serde_json::to_string(&assignment.option_overrides)
+                    .map_err(|error| {
+                        CatalogStoreError::new(format!("could not serialise overrides: {error}"))
+                    })?,
+            })
+        })
+        .collect::<Result<_, CatalogStoreError>>()?;
+    Ok((options, assignments))
 }
 
 fn catalog_menu_record(row: CatalogMenuRow) -> Result<Versioned<Menu>, CatalogStoreError> {
@@ -398,6 +529,12 @@ fn catalog_placement_record(
             "a placement's stored prices are not valid JSON: {error}"
         ))
     })?;
+    let availability: Vec<PublishedSchedule> = serde_json::from_str(&row.availability_json)
+        .map_err(|error| {
+            CatalogStoreError::new(format!(
+                "a placement's stored availability is not valid JSON: {error}"
+            ))
+        })?;
     let menu_section_id = match &row.menu_section_id {
         Some(text) => Some(parse_catalog_menu_section_id(text)?),
         None => None,
@@ -411,7 +548,25 @@ fn catalog_placement_record(
             menu_section_id,
             prices,
             available: row.available,
+            availability,
         },
         Version::new(row.version.clone()),
     ))
+}
+
+/// Converts a stored price rule into the domain [`MenuPriceRule`] (ADR-0292).
+fn price_rule_record(row: &CatalogPriceRuleRow) -> Result<MenuPriceRule, CatalogStoreError> {
+    Ok(MenuPriceRule {
+        tenant_id: parse_registry_tenant(&row.tenant_id)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?,
+        menu_id: parse_catalog_menu_id(&row.menu_id)?,
+        sales_channel: Open::parse(&row.sales_channel),
+        // Stored as `''` for the channel's own rule (ADR-0300 decision 2), which parses as none.
+        price_list_code: pos_proto::menu::PriceListCode::parse(&row.price_list_code),
+        base_sales_channel: Open::parse(&row.base_sales_channel),
+        adjust_mode: Open::parse(&row.adjust_mode),
+        amount: row.amount,
+        bps: row.bps,
+        rounding_step: row.rounding_step,
+    })
 }

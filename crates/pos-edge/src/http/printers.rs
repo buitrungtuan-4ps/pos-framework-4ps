@@ -57,6 +57,7 @@ pub(crate) struct TestPrintResponse {
     get,
     path = "/api/printers",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published printers a till routes to"))),
     responses(
         (status = 200, body = Vec<PrinterResponse>, description = "The printers this store published, in publication order"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),

@@ -25,7 +25,48 @@
 use crate::wire_enum;
 use crate::wire_enum::WireEnum;
 
+mod correction_nodes;
+mod einvoice_nodes;
+mod kitchen_nodes;
+mod legal_nodes;
 mod nodes;
+mod print_nodes;
+mod recipient_nodes;
+mod store_lan_nodes;
+mod wording_nodes;
+
+/// The settings on the `order_channels` node (ADR-0260), in the register's order.
+fn order_channel_settings() -> Vec<Setting> {
+    use crate::order_channels::PublishedOrderChannels;
+    vec![
+        Setting {
+            node: PublishedOrderChannels::NODE,
+            field: "order_types",
+            shape: SettingShape::OrderTypes,
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "The order types the till offers and the reports name, each mapped onto a \
+                      base kind (dine-in, takeaway, delivery) that alone sets the order's sales \
+                      channel, price and tax. HQ adds types such as pick-up or catering, names \
+                      them in English and Vietnamese, marks one the default, and lets QR, API or \
+                      app orders of a type's base kind take it. A type is deactivated, never \
+                      removed: a write that drops a token this scope held is refused.",
+        },
+        Setting {
+            node: PublishedOrderChannels::NODE,
+            field: "sources",
+            shape: SettingShape::SaleSources,
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "The sale sources beyond the built-ins (the till, QR, API, a kiosk and each \
+                      delivery app by its connection), such as a hotline or a website, which the \
+                      till may record on an order it opens; listing a built-in renames it. A \
+                      source is deactivated, never removed.",
+        },
+    ]
+}
 
 /// Where the rendered snapshot is committed, relative to the repository root.
 pub const SNAPSHOT_PATH: &str = "docs/snapshots/settings.txt";
@@ -62,6 +103,21 @@ wire_enum! {
     /// The `receipt` node's templates: a base template and at most one per sales channel, as
     /// [`crate::receipt::ReceiptTemplates`] holds them (ADR-0207).
     ReceiptTemplates = "RECEIPT_TEMPLATES",
+    /// The `order_channels` node's order types, as
+    /// [`crate::order_channels::check_order_types`] takes them (ADR-0260).
+    OrderTypes = "ORDER_TYPES",
+    /// The `order_channels` node's sale sources, as [`crate::order_channels::check_sources`] takes
+    /// them (ADR-0260).
+    SaleSources = "SALE_SOURCES",
+    /// The `wording` node's texts by language and message key, as
+    /// [`crate::wording::check_texts`] takes them (ADR-0273). Merged per language and key across
+    /// scopes rather than taken whole.
+    Wording = "WORDING",
+    /// A list of distinct language tags, up to a maximum (ADR-0273).
+    LanguageList = "LANGUAGE_LIST",
+    /// The `receipt` node's print bindings, as [`crate::receipt::check_print_bindings`] takes them
+    /// (ADR-0297).
+    PrintBindings = "PRINT_BINDINGS",
 }
 
 wire_enum! {
@@ -84,6 +140,12 @@ wire_enum! {
     Percent = "PERCENT",
     /// Hours.
     Hours = "HOURS",
+    /// Milliseconds.
+    Milliseconds = "MILLISECONDS",
+    /// Grams.
+    Grams = "GRAMS",
+    /// Days.
+    Days = "DAYS",
 }
 
 /// What a setting's value is, and what the register holds it to.
@@ -132,6 +194,26 @@ pub enum SettingShape {
     /// which is structure and never free text (ADR-0207 decision 3). Its default is the empty set,
     /// which prints every receipt as before, and a new store is given that.
     ReceiptTemplates,
+    /// A list of order types, each a token, its base kind, its names, whether it is active, whether
+    /// it is the default and the sources it applies to (ADR-0260). Its default is the three
+    /// built-ins, and a new store is given that.
+    OrderTypes,
+    /// A list of sale sources, each a token, its names and whether it is active (ADR-0260). Its
+    /// default is the empty list, the built-ins only, and a new store is given that.
+    SaleSources,
+    /// Texts by language and message key, as [`crate::wording::check_texts`] takes them
+    /// (ADR-0273). Its default is none, the shipped catalogues, and a new store is given that. A
+    /// store runs, for each language and key, the most specific scope's text.
+    Wording,
+    /// Distinct language tags, at most `max` of them. Its default is the empty list.
+    LanguageList {
+        /// The most the list holds.
+        max: usize,
+    },
+    /// A list of print bindings, as [`crate::receipt::check_print_bindings`] takes them
+    /// (ADR-0297 decision 3). Its default is the empty list, which prints every document as before,
+    /// and a new store is given that.
+    PrintBindings,
 }
 
 /// Why a value is not one a setting takes.
@@ -158,6 +240,33 @@ pub enum ValueRefusal {
     /// [`Self::OutOfRange`].
     #[error("it is not a set of receipt templates")]
     NotATemplate,
+    /// An order-types or sale-sources value is not a list of sound entries
+    /// ([`crate::order_channels::ListRefusal::NotAList`]). One over its limits is
+    /// [`Self::OutOfRange`].
+    #[error("it is not a list of order types or sale sources")]
+    NotAList,
+    /// A wording value is not texts by language and key, or a language list is not distinct
+    /// language tags ([`crate::wording::WordingRefusal::NotWording`]). One over its limits is
+    /// [`Self::OutOfRange`].
+    #[error("it is not wording a store can show")]
+    NotWording,
+    /// A print-bindings value is not a list of sound bindings
+    /// ([`crate::receipt::BindingRefusal::NotABinding`]). One over its limits is
+    /// [`Self::OutOfRange`].
+    #[error("it is not a list of print bindings")]
+    NotPrintBindings,
+    /// A print binding pairs an event with a document the table does not, or sends a document where
+    /// it may not print ([`crate::receipt::BindingRefusal::NotPrintable`]).
+    #[error("it binds a document to an event or a printer it may not print at")]
+    NotPrintable,
+    /// A print binding prints none of a document another setting switches off
+    /// ([`crate::receipt::BindingRefusal::SwitchedElsewhere`]).
+    #[error("another setting switches that document off")]
+    SwitchedElsewhere,
+    /// A print binding names a template, and named templates do not exist yet
+    /// ([`crate::receipt::BindingRefusal::NamesATemplate`]).
+    #[error("it names a print template, which this release does not have")]
+    NamesATemplate,
 }
 
 /// One setting: a field on a published node.
@@ -201,7 +310,26 @@ pub struct Confirm {
     pub notice: &'static str,
 }
 
+/// The settings whose write needs a console permission beyond `console.config.publish`, which the
+/// settings routes already ask for, by key
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 3). Each id is a permission of the console's catalogue, which the cloud holds this table
+/// against.
+pub const OWN_PERMISSIONS: &[(&str, &str)] =
+    &[("receipt.print_bindings", "console.print_bindings.manage")];
+
 impl Setting {
+    /// The console permission a write of this setting needs beyond `console.config.publish`, or
+    /// `None` when that is all it needs ([`OWN_PERMISSIONS`]).
+    #[must_use]
+    pub fn own_permission(&self) -> Option<&'static str> {
+        let key = self.key();
+        OWN_PERMISSIONS
+            .iter()
+            .find(|(setting, _)| *setting == key)
+            .map(|(_, permission)| *permission)
+    }
+
     /// The setting's key, `node.field`, which names it in the register and in the console.
     #[must_use]
     pub fn key(&self) -> String {
@@ -218,6 +346,11 @@ impl Setting {
             SettingShape::Ulid => SettingKind::Ulid,
             SettingShape::UlidList { .. } => SettingKind::UlidList,
             SettingShape::ReceiptTemplates => SettingKind::ReceiptTemplates,
+            SettingShape::OrderTypes => SettingKind::OrderTypes,
+            SettingShape::SaleSources => SettingKind::SaleSources,
+            SettingShape::Wording => SettingKind::Wording,
+            SettingShape::LanguageList { .. } => SettingKind::LanguageList,
+            SettingShape::PrintBindings => SettingKind::PrintBindings,
         }
     }
 
@@ -229,8 +362,17 @@ impl Setting {
             SettingShape::Int { default, .. } => serde_json::Value::from(*default),
             SettingShape::Bool { default, .. } => serde_json::Value::from(*default),
             SettingShape::Ulid => serde_json::Value::Null,
-            SettingShape::UlidList { .. } => serde_json::Value::Array(Vec::new()),
-            SettingShape::ReceiptTemplates => serde_json::Value::Object(serde_json::Map::new()),
+            SettingShape::UlidList { .. }
+            | SettingShape::SaleSources
+            | SettingShape::LanguageList { .. }
+            | SettingShape::PrintBindings => serde_json::Value::Array(Vec::new()),
+            SettingShape::ReceiptTemplates | SettingShape::Wording => {
+                serde_json::Value::Object(serde_json::Map::new())
+            }
+            SettingShape::OrderTypes => {
+                serde_json::to_value(crate::order_channels::built_in_types())
+                    .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
+            }
         }
     }
 
@@ -242,9 +384,14 @@ impl Setting {
             SettingShape::Choice { preset, .. } => preset.map(serde_json::Value::from),
             SettingShape::Int { preset, .. } => preset.map(serde_json::Value::from),
             SettingShape::Bool { preset, .. } => preset.map(serde_json::Value::from),
-            SettingShape::Ulid | SettingShape::UlidList { .. } | SettingShape::ReceiptTemplates => {
-                None
-            }
+            SettingShape::Ulid
+            | SettingShape::UlidList { .. }
+            | SettingShape::ReceiptTemplates
+            | SettingShape::OrderTypes
+            | SettingShape::SaleSources
+            | SettingShape::Wording
+            | SettingShape::LanguageList { .. }
+            | SettingShape::PrintBindings => None,
         }
     }
 
@@ -297,6 +444,21 @@ impl Setting {
                     crate::receipt::TemplateRefusal::NotATemplate => ValueRefusal::NotATemplate,
                     crate::receipt::TemplateRefusal::OverLimit => ValueRefusal::OutOfRange,
                 }),
+            SettingShape::OrderTypes => {
+                crate::order_channels::check_order_types(value).map_err(list_refusal)
+            }
+            SettingShape::SaleSources => {
+                crate::order_channels::check_sources(value).map_err(list_refusal)
+            }
+            SettingShape::Wording => crate::wording::check_texts(value)
+                .map(|_| ())
+                .map_err(wording_refusal),
+            SettingShape::LanguageList { max } => {
+                crate::wording::check_languages(value, *max).map_err(wording_refusal)
+            }
+            SettingShape::PrintBindings => crate::receipt::check_print_bindings(value)
+                .map(|_| ())
+                .map_err(binding_refusal),
         }
     }
 
@@ -319,9 +481,65 @@ impl Setting {
             SettingShape::Ulid => "an identifier or null".to_owned(),
             SettingShape::UlidList { max } => format!("at most {max} distinct identifiers"),
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
+            SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),
+            SettingShape::SaleSources => SALE_SOURCES_TAKE.to_owned(),
+            SettingShape::Wording => WORDING_TAKE.to_owned(),
+            SettingShape::LanguageList { max } => {
+                format!("at most {max} distinct language tags, each 2 or 3 lowercase letters")
+            }
+            SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
         }
     }
 }
+
+/// A wording refusal as a setting's.
+const fn binding_refusal(refusal: crate::receipt::BindingRefusal) -> ValueRefusal {
+    match refusal {
+        crate::receipt::BindingRefusal::NotABinding => ValueRefusal::NotPrintBindings,
+        crate::receipt::BindingRefusal::NotPrintable => ValueRefusal::NotPrintable,
+        crate::receipt::BindingRefusal::SwitchedElsewhere => ValueRefusal::SwitchedElsewhere,
+        crate::receipt::BindingRefusal::NamesATemplate => ValueRefusal::NamesATemplate,
+        crate::receipt::BindingRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+const PRINT_BINDINGS_TAKE: &str = "at most 64 print bindings, each a `binding_id`, the event \
+     whose commit prints it, a `PRINT_DOCUMENT_KIND_*` the event may print, a `PRINT_TARGET_*` that \
+     kind may print at (a station's id for `_STATION`, a printer's for `_PRINTER`), 0 to 5 copies \
+     and at most 16 sales channels, in at most 16 KiB";
+
+const fn wording_refusal(refusal: crate::wording::WordingRefusal) -> ValueRefusal {
+    match refusal {
+        crate::wording::WordingRefusal::NotWording => ValueRefusal::NotWording,
+        crate::wording::WordingRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+/// What a wording setting takes, for a refusal and for the register.
+const WORDING_TAKE: &str = "texts by language (at most 8, each 2 or 3 lowercase letters) and \
+     message key, at most 400 in all, each 1 to 300 characters with no `<`, `>` or control \
+     character, a sound ICU message using exactly its English message's arguments, for a key the \
+     front end's catalogue has";
+
+/// A list's refusal as a setting's.
+const fn list_refusal(refusal: crate::order_channels::ListRefusal) -> ValueRefusal {
+    match refusal {
+        crate::order_channels::ListRefusal::NotAList => ValueRefusal::NotAList,
+        crate::order_channels::ListRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+/// What an order-types setting takes, for a refusal and for the register.
+const ORDER_TYPES_TAKE: &str = "at most 32 order types, each an `ORDER_TYPE_*` token of at most 48 \
+     characters, its base kind (`ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`; a built-in's is \
+     itself), names in at most 4 languages (`en` required for a new token), whether it is active, \
+     whether it is the one default, and at most 3 of `SALE_SOURCE_QR`, `_API` and `_APP` it \
+     applies to";
+
+/// What a sale-sources setting takes, for a refusal and for the register.
+const SALE_SOURCES_TAKE: &str = "at most 64 sale sources, each a `SALE_SOURCE_*` token of at most \
+     48 characters other than `SALE_SOURCE_APP`, names in at most 4 languages (`en` required for a \
+     new token) and whether it is active";
 
 /// What a receipt-templates setting takes, for a refusal and for the register.
 const RECEIPT_TEMPLATES_TAKE: &str = "a base receipt template and at most one per sales channel, \
@@ -370,13 +588,27 @@ pub fn register() -> Vec<Setting> {
         nodes::permission_settings(),
         nodes::printing_settings(),
         nodes::receipt_template_settings(),
+        legal_nodes::receipt_modifier_rows_settings(),
+        print_nodes::print_binding_settings(),
         nodes::qr_settings(),
+        kitchen_nodes::kitchen_release_settings(),
         nodes::locale_settings(),
         nodes::tender_key_settings(),
         nodes::counter_settings(),
+        order_channel_settings(),
+        nodes::scan_settings(),
+        nodes::weighing_settings(),
+        nodes::kiosk_settings(),
+        nodes::tabs_settings(),
         nodes::backup_settings(),
         nodes::billing_settings(),
+        einvoice_nodes::einvoice_settings(),
+        legal_nodes::einvoice_combo_rows_settings(),
+        einvoice_nodes::card_confirm_settings(),
+        correction_nodes::correction_settings(),
         nodes::package_settings(),
+        wording_nodes::wording_settings(),
+        store_lan_nodes::store_lan_settings(),
     ]
     .into_iter()
     .flatten()
@@ -436,7 +668,22 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
                 lines.push(format!("{key}\tvalue=true"));
             }
             SettingShape::Ulid | SettingShape::ReceiptTemplates => {}
-            SettingShape::UlidList { max } => lines.push(format!("{key}\tmax={max}")),
+            SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
+                lines.push(format!("{key}\tmax={max}"));
+            }
+            SettingShape::OrderTypes => lines.push(format!(
+                "{key}\tmax={}",
+                crate::order_channels::MAX_ORDER_TYPES
+            )),
+            SettingShape::SaleSources => {
+                lines.push(format!("{key}\tmax={}", crate::order_channels::MAX_SOURCES));
+            }
+            SettingShape::Wording => {
+                lines.push(format!("{key}\tmax={}", crate::wording::MAX_TEXTS));
+            }
+            SettingShape::PrintBindings => {
+                lines.push(format!("{key}\tmax={}", crate::receipt::BINDINGS_MAX));
+            }
         }
         lines.push(format!(
             "{key}\tdefault={}",
@@ -451,6 +698,9 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
         if let Some(confirm) = setting.confirm {
             lines.push(format!("{key}\tconfirm={}", confirm.value));
         }
+        if let Some(permission) = setting.own_permission() {
+            lines.push(format!("{key}\tpermission={permission}"));
+        }
         lines.push(format!("{key}\tsince={}", setting.since));
     }
     lines.sort();
@@ -464,7 +714,9 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
          # since, a whole number's min, max and unit lines, and an identifier list's max line may\n\
          # change. ADR-0160 decision 9.\n\
          # A REMOVED confirm line fails CI too: it is a value written only with a recorded\n\
-         # confirmation, and dropping that takes an ADR. ADR-0169.\n",
+         # confirmation, and dropping that takes an ADR. ADR-0169.\n\
+         # A permission line names the console permission a write needs beyond\n\
+         # console.config.publish. ADR-0294 decision 3, ADR-0297.\n",
     );
     for line in lines {
         out.push_str(&line);
@@ -532,6 +784,11 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::Ulid => "an identifier, or `null` for none".to_owned(),
             SettingShape::UlidList { max } => format!("up to {max} distinct identifiers"),
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
+            SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),
+            SettingShape::SaleSources => SALE_SOURCES_TAKE.to_owned(),
+            SettingShape::Wording => WORDING_TAKE.to_owned(),
+            SettingShape::LanguageList { max } => format!("up to {max} distinct language tags"),
+            SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
         };
         let values = match setting.confirm {
             Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
@@ -575,6 +832,9 @@ fn unit_phrase(unit: SettingUnit) -> &'static str {
         SettingUnit::MinorUnits => "an amount in the store currency's minor unit",
         SettingUnit::Percent => "a whole percentage",
         SettingUnit::Hours => "a whole number of hours",
+        SettingUnit::Milliseconds => "a whole number of milliseconds",
+        SettingUnit::Grams => "a whole number of grams",
+        SettingUnit::Days => "a whole number of days",
     }
 }
 

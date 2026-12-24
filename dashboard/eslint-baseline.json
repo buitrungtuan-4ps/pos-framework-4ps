@@ -3,10 +3,10 @@
     "max-depth": 5
   },
   "src/api/client.ts": {
-    "max-lines": 2082
+    "max-lines": 2051
   },
   "src/components/AccountMenu.tsx": {
-    "max-lines-per-function": 135
+    "max-lines-per-function": 125
   },
   "src/components/CommandPalette.tsx": {
     "max-lines-per-function": 191
@@ -21,19 +21,19 @@
     "max-lines-per-function": 115
   },
   "src/components/PermissionsReadiness.tsx": {
-    "max-lines-per-function": 107
+    "max-lines-per-function": 104
   },
   "src/components/ProviderFields.tsx": {
-    "max-lines-per-function": 108
+    "max-lines-per-function": 104
   },
   "src/components/Shell.tsx": {
-    "max-lines-per-function": 229
+    "max-lines-per-function": 182
   },
   "src/components/Toast.tsx": {
     "max-lines-per-function": 101
   },
   "src/components/kit.tsx": {
-    "max-lines-per-function": 191
+    "max-lines-per-function": 190
   },
   "src/components/ui.tsx": {
     "max-lines-per-function": 156
@@ -43,10 +43,10 @@
     "max-lines-per-function": 427
   },
   "src/screens/Activation.tsx": {
-    "max-lines-per-function": 350
+    "max-lines-per-function": 343
   },
   "src/screens/Admins.tsx": {
-    "max-lines-per-function": 316
+    "max-lines-per-function": 313
   },
   "src/screens/Alerts.tsx": {
     "max-lines-per-function": 285
@@ -55,10 +55,10 @@
     "max-lines-per-function": 220
   },
   "src/screens/Audit.tsx": {
-    "max-lines-per-function": 172
+    "max-lines-per-function": 171
   },
   "src/screens/Campaigns.tsx": {
-    "max-lines-per-function": 752
+    "max-lines-per-function": 743
   },
   "src/screens/ChainFindings.tsx": {
     "max-lines-per-function": 113
@@ -67,29 +67,29 @@
     "max-lines-per-function": 536
   },
   "src/screens/Config.tsx": {
-    "max-lines-per-function": 546
+    "max-lines-per-function": 545
   },
   "src/screens/Devices.tsx": {
-    "max-lines-per-function": 840
+    "max-lines-per-function": 810
   },
   "src/screens/Fees.tsx": {
     "max-lines": 1643,
     "max-lines-per-function": 1436
   },
   "src/screens/Fleet.tsx": {
-    "max-lines-per-function": 697
+    "max-lines-per-function": 691
   },
   "src/screens/Floor.tsx": {
-    "max-lines-per-function": 649
+    "max-lines-per-function": 630
   },
   "src/screens/Integrations.tsx": {
-    "max-lines-per-function": 364
+    "max-lines-per-function": 360
   },
   "src/screens/Inventory.tsx": {
-    "max-lines-per-function": 675
+    "max-lines-per-function": 656
   },
   "src/screens/Layout.tsx": {
-    "max-lines-per-function": 938
+    "max-lines-per-function": 895
   },
   "src/screens/Media.tsx": {
     "max-lines-per-function": 152
@@ -98,69 +98,67 @@
     "max-lines-per-function": 159
   },
   "src/screens/MySessions.tsx": {
-    "max-lines-per-function": 144
+    "max-lines-per-function": 138
   },
   "src/screens/NewStore.tsx": {
-    "max-lines-per-function": 273
+    "max-lines-per-function": 142
   },
   "src/screens/Ota.tsx": {
-    "max-lines-per-function": 559
+    "max-lines-per-function": 553
   },
   "src/screens/People.tsx": {
-    "max-lines": 1067,
-    "max-lines-per-function": 1004
+    "max-lines-per-function": 949
   },
   "src/screens/ReasonCodes.tsx": {
-    "max-lines-per-function": 344
+    "max-lines-per-function": 337
   },
   "src/screens/Reconcile.tsx": {
     "max-lines-per-function": 143
   },
   "src/screens/Releases.tsx": {
-    "max-lines-per-function": 450
+    "max-lines-per-function": 370
   },
   "src/screens/Reports.tsx": {
-    "max-lines-per-function": 477
+    "max-lines-per-function": 164
   },
   "src/screens/Settings.tsx": {
     "max-lines-per-function": 804
   },
   "src/screens/Stations.tsx": {
-    "max-lines-per-function": 557
+    "max-lines-per-function": 551
   },
   "src/screens/StoreGroups.tsx": {
-    "max-lines-per-function": 502
+    "max-lines-per-function": 340
   },
   "src/screens/StoreHub.tsx": {
-    "max-lines-per-function": 283
+    "max-lines-per-function": 281
   },
   "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 431
+    "max-lines-per-function": 416
   },
   "src/screens/Stores.tsx": {
-    "max-lines-per-function": 696
+    "max-lines-per-function": 684
   },
   "src/screens/Subjects.tsx": {
-    "max-lines-per-function": 211
+    "max-lines-per-function": 207
   },
   "src/screens/TaxRates.tsx": {
-    "max-lines-per-function": 265
+    "max-lines-per-function": 264
   },
   "src/screens/Translations.tsx": {
     "max-lines-per-function": 290
   },
   "src/screens/Webhooks.tsx": {
-    "max-lines-per-function": 196
+    "max-lines-per-function": 178
   },
   "src/screens/catalog/Items.tsx": {
-    "max-lines-per-function": 548
+    "max-lines-per-function": 543
   },
   "src/screens/catalog/Menus.tsx": {
-    "max-lines": 1007,
-    "max-lines-per-function": 973
+    "max-lines-per-function": 825
   },
   "src/screens/catalog/Modifiers.tsx": {
-    "max-lines-per-function": 276
+    "max-lines-per-function": 272
   },
   "src/screens/catalog/TaxClasses.tsx": {
     "max-lines-per-function": 183

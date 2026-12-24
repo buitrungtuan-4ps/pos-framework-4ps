@@ -1,6 +1,6 @@
 # Data residency: where the data rests, and when it crosses a border
 
-**Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-10-28
+**Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-11-24
 
 > **This is not legal advice.** This page describes what the code does: where each class of data
 > rests and when it leaves the country of the store it belongs to. Whether a given flow is a
@@ -33,8 +33,10 @@ the configuration described.
 | Sales events (outbox, event log) | No, by construction: a name in an event payload is a compile error (`crates/pos-proto/src/pii.rs`); events carry a `subject_id` | Store SQLite, then the cell's PostgreSQL and NATS | The cell runs outside the store's country |
 | Buyer record for a B2B invoice (name, tax code, address) | Yes | The store's `subjects` table only; never published to the cloud ([ADR-0107](adr/0107-the-buyer-is-a-subject.md)) | Only inside a sealed store archive (below) |
 | Custom data values ([ADR-0194](adr/0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)) | No: only non-personal typed values (numbers, yes or no, list entries, dates, quantities) and the `subject_id` of an object's personal record; free text and every personal value stay on the store ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) decision 3) | The store's event log, then the cell's `custom_values` table; the cell's `custom_subjects` table holds only which store holds which `subject_id` | The cell runs outside the store's country |
-| Cloud subject records (marketplace or delivery contact) | Yes | The cell's `subjects` table, with the masking sweep and the request tool ([ADR-0076](adr/0076-subject-request-tooling.md)) | The cell runs outside the store's country |
+| Cloud subject records (marketplace or delivery contact) | Yes | The cell's `subjects` table, with the masking sweep and the request tool ([ADR-0076](adr/0076-subject-request-tooling.md)). A delivery order's recipient is one: kept for the store that makes the order and read only by it, until the store's retention ends ([below](#a-delivery-orders-recipient-dpia-note)) | The cell runs outside the store's country |
 | Personal custom values entered at a till | Yes | The store's `subjects` table only, expiring on each field's own period. The request tool reaches them by id: an erasure travels to the store on its `erasures` config node, and the store confirms with `data.subject.masked`, which carries only the id and the time ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) decision 4) | Only inside a sealed store archive |
+| A delivery recipient typed at the till ([ADR-0265](adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)) | Yes: a name, a phone and an address | The store's `subjects` table only, under the delivery order's id, where the store has turned `counter.delivery_recipient` on ([below](#a-delivery-recipient-typed-at-the-till-dpia-note)) | Only inside a sealed store archive |
+| A bar tab's guest label ([ADR-0221](adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)) | Yes: usually a name | The store's `subjects` table only, under the tab's order id, where the store has turned `tabs.guest_label` on ([below](#a-bar-tabs-guest-label-dpia-note)) | Only inside a sealed store archive |
 | Employees (name, staff code) and PIN hashes | Yes | The cell; the config pull sends id, code, permissions and the Argon2id PIN hash to the store | The cell, or a hosted edge, runs outside the store's country |
 | Console admins (email) and the audit trail | Yes | The cell's PostgreSQL | The cell runs outside the admin's country |
 | Store archive (the whole store database) | Yes, sealed (XChaCha20-Poly1305) | The cell's object store, and the off-box backup tier ([ADR-0124](adr/0124-a-store-that-can-be-restored.md)) | The object store or the off-box destination is abroad |
@@ -48,6 +50,139 @@ the configuration described.
 | E-invoice submission (buyer fields) | Yes | Sent from the cell to the e-invoice provider ([ADR-0156](adr/0156-a-store-issues-its-e-invoice-and-the-cloud-submits-it.md)) | The provider processes abroad |
 | Hosted edge placement (the whole store) | Yes | Wherever the admin chose; the region is recorded and shown beside the store's country ([ADR-0114](adr/0114-region-is-required-recorded-visible.md)) | The region differs from the store's country |
 | HQ reporting across cells | No: only daily aggregates cross a cell boundary, never personal data | Each cell; HQ reads rollups through `/v1` | Always, by design, and only aggregates |
+
+## A delivery order's recipient: DPIA note
+
+[ADR-0215](adr/0215-a-delivery-order-names-its-vendor.md) decision 3. This records what the software
+does, as input to the tenant's data protection impact assessment; it is not that assessment.
+
+- **What is collected.** When a delivery vendor's order names who it goes to, three fields: `name`,
+  `phone` and `address`, each trimmed and bounded (120, 32 and 500 characters). Nothing else about
+  the person, and nothing the vendor sends beyond its order format.
+- **Purpose and lawful basis.** Getting the order to the person who placed it with the vendor. The
+  basis is the tenant's decision: under Vietnam's PDPD (Decree 13/2023/NĐ-CP) and, where it applies,
+  the GDPR, performance of the contract the person made through the vendor is the likely one, and
+  the vendor's own notice is where the person was told. The tenant confirms it, and whether the
+  vendor's agreement covers it, before a live store takes delivery orders (gate L1/L2 in
+  [`gate-register.md`](gate-register.md)).
+- **Where it rests.** The cell's `subjects` table (store-postgres migration 0101 adds the store and
+  the expiry), never the order relay's queue, an event, a log, a `Debug` print or a webhook. The
+  relayed order carries only the `subject_id`. The id is derived from the tenant and the order's
+  key, so a vendor's retry keeps no second copy.
+- **Who reads it.** The store the order is for, with its `relay_orders` credential, one subject at a
+  time (`GET /sync/stores/{store_id}/subjects/{subject_id}`; each read is logged by store and
+  subject id, never by value); and the Data Protection contact through the subject-request tool
+  ([ADR-0076](adr/0076-subject-request-tooling.md)), which reads, exports and erases it.
+- **Retention.** The store's own personal-data retention: the `default_retention_days` its locale
+  publishes, from its country pack (365 days in every pack today, each marked a starting value the
+  operator must confirm), counted from when the cloud kept the record. The masking cron masks it
+  then, whether or not the cloud has a `retention_days` of its own; a store that publishes no
+  retention leaves the record to the cloud's period ([ADR-0035](adr/0035-retention-and-pii-masking.md)).
+  A shorter period for delivery recipients would be a new setting and the owner's decision.
+- **The store's copy.** The store the order is for reads the record once, when it pulls the order, and keeps it in its own `subjects` table with the same `retain_until`, written in the order's transaction; its sweep masks it then. The order's event names only the `subject_id`.
+- **What prints it.** Only the delivery slip, once, on the store's receipt printer when the store takes the order. Nothing reprints it.
+- **Erasure.** Through the request tool, which masks the cloud's record and puts the `subject_id` on the `erasures` node of the store it was kept for; the store masks its copy and confirms with `data.subject.masked`, and the console shows the erasure pending until it does ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md) decision 4).
+- **Crossing a border.** Only if the cell runs outside the store's country (the table above); a
+  Vietnamese store's cell is hosted in Vietnam (gate L6). A cell abroad needs a data transfer
+  agreement or the person's explicit consent.
+
+## A delivery recipient typed at the till: DPIA note
+
+[ADR-0265](adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md). Input to the
+tenant's DPIA, not that assessment. **The owner confirms the DPIA and the legal review before any
+production store turns this on.**
+
+- **What is collected.** For a delivery order the store takes itself (by phone at the counter): the
+  recipient's `name`, `phone` and `address`, each optional, trimmed, with no control character and
+  at most 120, 32 and 500 characters. Nothing else; a note for the rider stays in the order note.
+- **When.** Only on a store whose `counter.delivery_recipient` is `DELIVERY_RECIPIENT_ON`, which the
+  cloud writes only with a recorded confirmation of a notice naming the lawful basis, this DPIA
+  entry and the legal review ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)).
+  No template or preset turns it on.
+- **Purpose and lawful basis.** Getting the order to the person who asked for it. The likely basis
+  is performance of the contract the person asked for (Decree 13/2023/NĐ-CP Art. 17; GDPR
+  Art. 6(1)(b)); consent is not assumed. The tenant states the basis in its customer notice, and the
+  legal review confirms it.
+- **Where it rests.** The store's `subjects` table, under a subject whose id is the order's id:
+  never an event, the outbox, a log, a `Debug` print, a kitchen ticket or the cloud. The till shows
+  it on that order's screen (`GET /api/orders/{id}/recipient`, `sales.line.add`); each write and
+  read is on the audit log by order and person, never by value. Turning the setting off hides every
+  recipient at once. Nothing prints it in this release.
+- **Retention.** `counter.delivery_recipient_retention_days` from when it was first typed, 30 by
+  default (1 to 365), on the record's own expiry, so the store's sweep masks it then; an edit does
+  not extend it.
+- **Erasure.** Staff clear it by saving it empty, which is how a request at the store is met. A
+  request to HQ goes to the Data Protection contact, who erases it by the order's id through the
+  store's `erasures` node; the store confirms with `data.subject.masked`
+  ([ADR-0206](adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
+  decision 4). The cloud holds no copy.
+- **Crossing a border.** Only inside a sealed store archive, in the cell's object store and the
+  off-box backup tier. A Vietnamese store's cell is in Vietnam (gate L6). A cell, object store or
+  backup destination outside Vietnam is a cross-border transfer: it needs a data transfer agreement
+  (Decree 13/2023 Art. 25 transfer impact assessment) or the person's explicit consent before the
+  setting is turned on there.
+
+## A bar tab's guest label: DPIA note
+
+[ADR-0221](adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md) decision 2. Input to
+the tenant's DPIA, not that assessment.
+
+- **What is collected.** One label of at most 32 characters, typed by staff beside a tab's number to
+  find it again, usually a guest's first name. Nothing else. A guest who wants no name gets a number.
+- **When.** Only on a store whose `tabs.guest_label` is `GUEST_LABEL_ON`, which the cloud writes only
+  with a recorded confirmation of its notice naming the lawful basis and this entry
+  ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)). No template turns it
+  on. Under Vietnam's PDPD (Decree 13/2023/NĐ-CP) the tenant records its lawful basis and this DPIA
+  entry before turning it on.
+- **Where it rests.** The store's `subjects` table, under a subject whose id is the tab's order id:
+  never an event, a log, a `Debug` print, a kitchen ticket or the cloud. Every till of the store
+  reads it beside the tab's number (`GET /api/tabs`); turning the setting off hides every label.
+- **Retention.** The store's `default_retention_days` from when the label was first typed, by the
+  store's own sweep; staff clear it at any time by saving an empty label, which is also how a
+  guest's erasure request is met at the store.
+- **Crossing a border.** Only inside a sealed store archive.
+
+## B10.4: the decision the owner owes
+
+Roadmap-v3 B10.4 (data residency, legal and a pentest) is operations and law, not code. Phase 9
+of roadmap v4 records here what is decided and what is still the owner's to decide. **This is not
+legal advice.** Every legal requirement below is to be confirmed by legal counsel or the DPO.
+
+**Already decided.** On 2026-10-14 the owner decided that the cloud for Vietnamese stores is
+hosted in Vietnam, so their data does not leave the country of collection
+([`gate-register.md`](gate-register.md) **L6**). The pilot is in Vietnam. For the pilot, residency
+is therefore a deployment check, not an open decision: the pilot's cell must run on a VPS in
+Vietnam, and its `[cell]` section must say so. The *lawful basis*, the DPIA, the retention periods
+and consent (L1, L2, L6) are still owed by legal and the DPO.
+
+**Still open: three decisions.**
+
+1. **Where Japan's and India's stores are hosted** (gate **X3**). The choice is between:
+   - **(a) one cell per country** (Japan in Japan, India in India). Personal data stays in its
+     country of collection. This costs one more VPS and one more deploy per country. The framework
+     supports it today: each cell is one VPS, and an activation code names its cell;
+   - **(b) one regional cell** (for example Singapore) serving several countries. Each store's
+     personal data then crosses a border. Under APPI and under India's DPDP Act 2023 this needs
+     whatever those laws require for a transfer abroad, as legal confirms. The console warns
+     on each such store and records who accepted it (L3a);
+   - **(c) Japan's and India's stores in the Vietnamese cell.** The same crossing as (b), and
+     Vietnam's Decree 13/2023 then governs the cell's operator too, as legal confirms.
+
+   The recommendation, as AI-generated analysis for the owner and not a decision, is **(a)**. It
+   needs no transfer basis, and it uses the cell model the framework already has. Nothing has to be
+   decided before the Vietnam pilot. Japan and India go live only after their registrations (X1,
+   X2) anyway.
+2. **Which processors handle personal data abroad.** These are the e-invoice provider (not chosen
+   yet, roadmap-v4 phase 7), the delivery vendors and the couriers. Each connection records its
+   `processing_country`, and the console flags one outside the cell's country. For each one the
+   owner, with legal, confirms that a data processing agreement exists and, where the processor is
+   abroad, the transfer basis (L3).
+3. **The independent pentest** (gate **L5**). The owner chooses a firm and a date. The scope is
+   [`security-review.md`](security-review.md) §9 together with
+   [`security-review-overhaul.md`](security-review-overhaul.md) §12. The recommendation, as
+   AI-generated analysis for the owner and not a decision, is to run it on the pilot's own cell,
+   with the pilot's release and package, **before the first store takes real money**, and to fix
+   every High or Critical finding it reports before go-live.
 
 ## The mechanisms the framework gives
 

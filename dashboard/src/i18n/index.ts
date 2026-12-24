@@ -8,23 +8,38 @@ import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
+import ja from "./ja.json";
 import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
-export type Locale = "en" | "vi";
+export type Locale = "en" | "vi" | "ja";
 
-export const LOCALES: readonly Locale[] = ["en", "vi"];
+export const LOCALES: readonly Locale[] = ["en", "vi", "ja"];
 
-const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi };
+/**
+ * The languages whose catalogue an AI drafted (ADR-0273 decision 1, the register's `ai_drafted`):
+ * the locale switcher labels them as an AI translation until HQ marks them reviewed.
+ */
+export const AI_DRAFTED: readonly Locale[] = ["ja"];
+
+// The AI-drafted languages the chain marked reviewed (ADR-0273 decision 3), from its settings.
+const [reviewed, setReviewed] = createSignal<readonly string[]>([]);
+
+const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
 
 // A language's own name, shown in the switcher. An endonym is written in that language and is never
 // itself translated — "Tiếng Việt" reads the same whatever the active locale — so it lives here, not
 // in the message catalogues.
-const ENDONYMS: Record<Locale, string> = { en: "English", vi: "Tiếng Việt" };
+const ENDONYMS: Record<Locale, string> = { en: "English", vi: "Tiếng Việt", ja: "日本語" };
 
 /** The language's own name, for the locale switcher. */
 export function localeName(code: Locale): string {
   return ENDONYMS[code];
+}
+
+/** Whether `code`'s catalogue is an AI draft that must be labelled as one: until the chain marks it reviewed. */
+export function isAiDrafted(code: Locale): boolean {
+  return AI_DRAFTED.includes(code) && !reviewed().includes(code);
 }
 
 const LOCALE_KEY = "pos.dashboard.locale";
@@ -34,15 +49,18 @@ const LOCALE_KEY = "pos.dashboard.locale";
 function loadLocale(): Locale {
   try {
     const stored = localStorage.getItem(LOCALE_KEY);
-    if (stored === "en" || stored === "vi") {
-      return stored;
+    const known = LOCALES.find((code) => code === stored);
+    if (known !== undefined) {
+      return known;
     }
   } catch {
     // Private windows and blocked site-data throw on access; fall through to the browser hint.
   }
   try {
-    if (navigator.language.toLowerCase().startsWith("vi")) {
-      return "vi";
+    const primary = navigator.language.toLowerCase().split("-")[0];
+    const preferred = LOCALES.find((code) => code === primary);
+    if (preferred !== undefined) {
+      return preferred;
     }
   } catch {
     // No navigator (non-browser context): the en floor.
@@ -53,9 +71,33 @@ function loadLocale(): Locale {
 const [locale, setLocaleSignal] = createSignal<Locale>(loadLocale());
 export { locale };
 
+// The languages written right to left, for a browser whose `Intl.Locale` cannot say (ADR-0271).
+const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["ar", "fa", "he", "ur"]);
+
+/**
+ * Which way `tag` is written, for `<html dir>` (ADR-0271 decision 3): the browser's own answer where
+ * `Intl.Locale` gives one, else the list above. Every language shipped today is `ltr`.
+ */
+export function directionOf(tag: string): "ltr" | "rtl" {
+  try {
+    const info = new Intl.Locale(tag) as unknown as {
+      getTextInfo?: () => { direction?: string };
+      textInfo?: { direction?: string };
+    };
+    const direction = info.getTextInfo?.().direction ?? info.textInfo?.direction;
+    if (direction === "rtl" || direction === "ltr") {
+      return direction;
+    }
+  } catch {
+    // A tag the browser cannot parse falls through to the list.
+  }
+  return RIGHT_TO_LEFT.has(tag.toLowerCase().split("-")[0] ?? "") ? "rtl" : "ltr";
+}
+
 export function setLocale(next: Locale): void {
   setLocaleSignal(next);
   document.documentElement.lang = next;
+  document.documentElement.dir = directionOf(next);
   try {
     localStorage.setItem(LOCALE_KEY, next);
   } catch {
@@ -74,6 +116,31 @@ export function messageIn(catalogue: Record<string, string>, key: MessageKey): s
 // Compiled formatters are cached by locale+key: intl-messageformat parses the ICU pattern once.
 const cache = new Map<string, IntlMessageFormat>();
 
+// HQ's corrections to the console's words (ADR-0273), the chain's `wording.console`. Empty until
+// the chain sets them.
+const [overrides, setOverrides] = createSignal<Record<string, Record<string, string>>>({});
+
+/**
+ * Takes the chain's console texts, each already checked against this console's English catalogue
+ * (`soundTexts` in `lib/wording.ts`), and the languages it marked reviewed. Clears the compiled
+ * messages, so the next draw shows the new words.
+ */
+export function applyWording(texts: Record<string, Record<string, string>>, reviewedLanguages: readonly string[]): void {
+  setOverrides(texts);
+  setReviewed(reviewedLanguages);
+  cache.clear();
+}
+
+/** Whether the chain marked `code` reviewed, so its AI label no longer shows (ADR-0273 decision 3). */
+export function isReviewed(code: string): boolean {
+  return reviewed().includes(code);
+}
+
+/** The text a key shows in `active`: the chain's correction, else the catalogue's, else English. */
+function textOf(active: Locale, key: MessageKey): string {
+  return overrides()[active]?.[key] ?? messageIn(CATALOGUES[active], key);
+}
+
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
   const cacheKey = `${active}:${key}`;
   const cached = cache.get(cacheKey);
@@ -81,7 +148,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
     return cached;
   }
   // en is the floor: a key missing from the active catalogue resolves to English.
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   const compiled = new IntlMessageFormat(message, active);
   cache.set(cacheKey, compiled);
   return compiled;
@@ -89,7 +156,7 @@ function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
 
 export function t(key: MessageKey, args?: Record<string, string | number>): string {
   const active = locale();
-  const message = messageIn(CATALOGUES[active], key);
+  const message = textOf(active, key);
   // Fast path: a static string with no interpolation is returned as-is, skipping the
   // IntlMessageFormat parse and format. Two characters disqualify it, and both were measured
   // against the real library rather than assumed: `{` opens an argument, and `''` is ICU's escape

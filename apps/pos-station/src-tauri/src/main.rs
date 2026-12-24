@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! POS Station: a Tauri v2 shell around the edge's own till
+//! POS Desktop (was POS Station, ADR-0274): a Tauri v2 shell around the edge's own till
 //! ([ADR-0147](../../../../docs/adr/0147-pos-station-is-a-tauri-shell-over-the-edge.md)).
 //!
 //! The window loads the till from the edge's URL, so it is same-origin and always the version that
@@ -22,10 +22,13 @@ mod edge;
 mod health;
 mod i18n;
 mod init_script;
+mod kiosk;
 mod logging;
 mod monitor;
 mod sidecar;
 mod station;
+mod store_root;
+mod trust_step;
 mod vault;
 
 fn main() -> ExitCode {
@@ -36,8 +39,10 @@ fn main() -> ExitCode {
             commands::set_language,
             commands::connect_context,
             commands::pair,
+            commands::trust_store,
             commands::status,
         ])
+        .on_window_event(station::on_window_event)
         .setup(|app| {
             station::start(app.handle());
             Ok(())

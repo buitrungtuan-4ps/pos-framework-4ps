@@ -6,18 +6,26 @@
 //! and bill inputs the commands read from it.
 
 mod bills;
+mod channels;
+mod checks;
 mod custom;
 mod fold;
+mod invoices;
 mod lines;
 mod orders;
 mod paid;
 mod shifts;
 mod snapshots;
+mod tabs;
 
+pub(in crate::app) use checks::CheckMark;
 pub(in crate::app) use custom::{CustomData, HeldValues};
+pub(in crate::app) use invoices::Invoices;
 
 // The unit tests name these as `super::`, as they did beside them in `app/mod.rs`.
 #[cfg(test)]
 use super::{OrderLineId, Projection};
+#[cfg(test)]
+mod shared_day;
 #[cfg(test)]
 mod tests;

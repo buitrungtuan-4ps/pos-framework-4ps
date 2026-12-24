@@ -8,11 +8,11 @@
 //
 // It also carries the till's money (ADR-0105): whether prices are quoted with tax already in them,
 // what the total rounds to in cash, and which notes the pay pad offers. Those are country facts, so
-// **Start from a country** fills all of them in from the compiled country pack — the affordance the
+// **Fill every field from this country** fills all of them in from the compiled country pack — the affordance the
 // whole country-pack idea exists for. Each stays editable afterwards, because a store in an airport
 // may round differently from the country it is in.
 
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { Country } from "../api/schemas";
@@ -25,6 +25,7 @@ import { usePublishedNodes } from "../lib/published";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
+  Button,
   Card,
   CheckboxField,
   NumberField,
@@ -39,6 +40,7 @@ import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { countryHint } from "../lib/cell-country";
 import { useCountryPack } from "../lib/country-pack";
+import { useCountryFromLink } from "../lib/country-from-link";
 import { minorUnitListRejected, parseMinorUnitList, readMinorUnitList } from "../lib/minor-unit-list";
 
 /** A short list of common IANA zones offered as suggestions; any valid zone is accepted server-side. */
@@ -143,6 +145,52 @@ function printedLines(text: string): string[] {
     .filter((line) => line !== "");
 }
 
+/**
+ * The countries the picker offers. The reference country (`ZZ`, CLDR's unknown region) is a
+ * template for people writing a country pack, not a place a store trades in, so it is offered only
+ * on a development build, or when the store already names it.
+ */
+function choosable(countries: readonly Country[], current: string): readonly Country[] {
+  return countries.filter((option) => option.code !== "ZZ" || import.meta.env.DEV || option.code === current);
+}
+
+type Text = Accessor<string>;
+
+/** The locale publish body the form holds (ADR-0074, ADR-0105). */
+function localeArgs(f: {
+  country: Text; currency: Text; timezone: Text; cutoffHour: Accessor<number>; displayLanguage: Text;
+  pricesIncludeTax: Accessor<boolean>; roundingValue: Accessor<number | null>; notesText: Text; countNotesText: Text;
+}) {
+  return {
+    country_code: f.country().trim().toUpperCase(),
+    currency_code: f.currency().trim().toUpperCase(),
+    timezone: f.timezone().trim(),
+    cutoff_hour: f.cutoffHour(),
+    display_language: f.displayLanguage().trim() || undefined,
+    prices_include_tax: f.pricesIncludeTax(),
+    cash_rounding_increment: f.roundingValue(),
+    cash_denominations: parseMinorUnitList(f.notesText()),
+    cash_count_denominations: parseMinorUnitList(f.countNotesText()),
+  };
+}
+
+/** The store profile publish body the form holds (ADR-0106). */
+function profileArgs(f: {
+  legalName: Text; tradingName: Text; addressText: Text; registrationNumber: Text; registrationLabel: Text;
+  contactText: Text; footerText: Text; country: Text;
+}) {
+  return {
+    legal_name: f.legalName().trim(),
+    trading_name: f.tradingName().trim() || undefined,
+    address_lines: printedLines(f.addressText()),
+    tax_registration_number: f.registrationNumber().trim() || undefined,
+    tax_registration_label: f.registrationLabel().trim() || undefined,
+    contact_lines: printedLines(f.contactText()),
+    footer_lines: printedLines(f.footerText()),
+    country_code: f.country().trim() || undefined,
+  };
+}
+
 export function StoreSettings() {
   const [currency, setCurrency] = createSignal("VND");
   const [timezone, setTimezone] = createSignal("Asia/Ho_Chi_Minh");
@@ -157,9 +205,6 @@ export function StoreSettings() {
   // Who this store legally is (ADR-0106). Held as raw text, published as a whole; the multi-line
   // fields are one printed line per input line, which is how an address is actually written.
   const [country, setCountry] = createSignal("");
-  // Which country's defaults were last applied by the filler below. Display only — the publish
-  // sends `country`, which is a separate fact (ADR-0114).
-  const [filledFrom, setFilledFrom] = createSignal("");
   const [legalName, setLegalName] = createSignal("");
   const [tradingName, setTradingName] = createSignal("");
   const [addressText, setAddressText] = createSignal("");
@@ -231,7 +276,6 @@ export function StoreSettings() {
     setNotesText("");
     setCountNotesText("");
     setCountry("");
-    setFilledFrom("");
     setLegalName("");
     setTradingName("");
     setAddressText("");
@@ -379,7 +423,8 @@ export function StoreSettings() {
   );
 
   // Choosing the store's country fills its pack into the fields nobody has set, and says what it
-  // filled and kept (pilot U2/M3); "Start from a country" takes the whole pack (ADR-0105).
+  // filled and kept (pilot U2/M3); "Fill every field from this country" takes the whole pack
+  // (ADR-0105).
   const pack = useCountryPack({
     fields: {
       currency: [currency, setCurrency],
@@ -388,27 +433,26 @@ export function StoreSettings() {
       rounding: [roundingText, setRoundingText],
       notes: [notesText, setNotesText],
       countNotes: [countNotesText, setCountNotesText],
+      timezone: [timezone, setTimezone],
       registrationLabel: [registrationLabel, setRegistrationLabel],
     },
     countries,
     publishedLocale: () => node(read.value()?.effective ?? null, "locale"),
+    country,
     setCountry,
   });
+  useCountryFromLink(() => read.value() !== null, country, countries, pack.choose);
 
+  // What the two Áp dụng buttons send, also offered to the pending-changes bar (ADR-0262).
+  const localeBody = () =>
+    localeArgs({ country, currency, timezone, cutoffHour, displayLanguage, pricesIncludeTax, roundingValue, notesText, countNotesText });
+  const profileBody = () =>
+    profileArgs({ legalName, tradingName, addressText, registrationNumber, registrationLabel, contactText, footerText, country });
   const publishProfile = async () => {
     setError("");
     setBusy(true);
     try {
-      await api.publishStoreProfile(tenantId(), storeId(), {
-        legal_name: legalName().trim(),
-        trading_name: tradingName().trim() || undefined,
-        address_lines: printedLines(addressText()),
-        tax_registration_number: registrationNumber().trim() || undefined,
-        tax_registration_label: registrationLabel().trim() || undefined,
-        contact_lines: printedLines(contactText()),
-        footer_lines: printedLines(footerText()),
-        country_code: country().trim() || undefined,
-      });
+      await api.publishStoreProfile(tenantId(), storeId(), profileBody());
       toast.ok(t("storeSettings.profilePublished", { store: storeName() }));
       // Re-read the node dates, not the whole form: the fields hold exactly what was just
       // published, and a failed read here should not blank a form the operator is still using.
@@ -438,17 +482,7 @@ export function StoreSettings() {
     setError("");
     setBusy(true);
     try {
-      await api.publishLocale(tenantId(), storeId(), {
-        country_code: country().trim().toUpperCase(),
-        currency_code: currency().trim().toUpperCase(),
-        timezone: timezone().trim(),
-        cutoff_hour: cutoffHour(),
-        display_language: displayLanguage().trim() || undefined,
-        prices_include_tax: pricesIncludeTax(),
-        cash_rounding_increment: roundingValue(),
-        cash_denominations: parseMinorUnitList(notesText()),
-        cash_count_denominations: parseMinorUnitList(countNotesText()),
-      });
+      await api.publishLocale(tenantId(), storeId(), localeBody());
       toast.ok(t("storeSettings.published", { store: storeName() }));
       await Promise.all([published.refresh(), pack.published(tenantId(), storeId(), country())]);
     } catch (caught) {
@@ -481,7 +515,7 @@ export function StoreSettings() {
               <SelectField
                 label={t("storeSettings.country")}
                 value={country()}
-                options={countries().map((option) => ({
+                options={choosable(countries(), country()).map((option) => ({
                   value: option.code,
                   label: option.display_name,
                 }))}
@@ -490,25 +524,22 @@ export function StoreSettings() {
                 hint={countryHint(country())}
               />
 
-              {/* This picker keeps what was last applied rather than snapping back to blank. The
-                  hand-rolled version reset itself in the change handler — `currentTarget.value = ""`
-                  — which a controlled component cannot do: the bound value never changed, so no
-                  re-render would put it back. Showing the applied country is also the more useful
-                  answer to "where did these six values come from". */}
-              <SelectField
-                label={t("storeSettings.fromCountry")}
-                value={filledFrom()}
-                options={countries().map((option) => ({
-                  value: option.code,
-                  label: option.display_name,
-                }))}
-                onChange={(code) => {
-                  setFilledFrom(code);
-                  pack.applyAll(code);
-                }}
-                placeholder={t("storeSettings.fromCountryNone")}
-                hint={t("storeSettings.fromCountryHint")}
-              />
+              {/* One select, then one deliberate button. There used to be a second select, "Start
+                  from a country", beside this one: two country pickers in a row, which a reviewer
+                  read as a duplicate and the pilot never found. The button takes the whole pack of
+                  the country chosen above, timezone and registration label included. */}
+              <div class="grid gap-1">
+                <div>
+                  <Button
+                    variant="secondary"
+                    disabled={country().trim() === ""}
+                    onClick={() => pack.applyAll(country())}
+                  >
+                    {t("storeSettings.fromCountry")}
+                  </Button>
+                </div>
+                <p class="text-sm text-ink-muted">{t("storeSettings.fromCountryHint")}</p>
+              </div>
 
               </FormSection>
 
@@ -598,6 +629,7 @@ export function StoreSettings() {
               <StickyActions>
               <PublishBar
                 label={t("storeSettings.locale")}
+                staged={{ node: "locale", args: localeBody }}
                 publishedAtMs={published.publishedAtMs("locale")}
                 describe={describeLocale}
                 publishLabel={t("storeSettings.publish")}
@@ -672,6 +704,7 @@ export function StoreSettings() {
             <StickyActions>
             <PublishBar
               label={t("storeSettings.identity")}
+              staged={{ node: "store_profile", args: profileBody }}
               publishedAtMs={published.publishedAtMs("store_profile")}
               describe={describePublish}
               publishLabel={t("storeSettings.publishProfile")}

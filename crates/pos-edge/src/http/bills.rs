@@ -27,12 +27,14 @@ use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ReasonCodeId, TableId}
 use pos_proto::money::Money;
 use pos_proto::{Open, PaymentMethod, UnknownEnumValue};
 
-use pos_proto::ids::{DeviceId, EventId};
-
 use crate::app::{Approval, BillView, BuyerDetails, Edge, TillScope};
 use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers};
+
+mod receipt_prints;
+
+pub(crate) use receipt_prints::{ReceiptPaper, print_receipt_for};
 
 /// One payment a device applies to a bill: how it was paid, what the guest handed over, what was put
 /// against the total, and what they left. Change is what is left of `tendered` once
@@ -57,7 +59,7 @@ pub(crate) struct PaymentRequest {
 impl PaymentRequest {
     /// Resolves the wire payment into a domain [`Payment`], refusing an unspecified or unrecognised
     /// method — the wire tolerates `UNSPECIFIED`, a real payment does not.
-    fn into_payment(self) -> Result<Payment, UnknownEnumValue> {
+    pub(crate) fn into_payment(self) -> Result<Payment, UnknownEnumValue> {
         Ok(Payment {
             method: self.method.require()?,
             tendered: self.tendered,
@@ -161,13 +163,36 @@ pub(crate) struct BillResponse {
     /// rendered "Printing receipt…" over a store with no printer wired at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    receipt_print: Option<String>,
+    pub(crate) receipt_print: Option<String>,
+    /// Each paper the settle printed, where the store's print bindings print more than the one
+    /// receipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):
+    /// the binding, which copy of it, and what came of it. The first is the original, which
+    /// `receipt_print` reports. Absent when the settle printed the one receipt, as before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) receipt_prints: Vec<ReceiptPaper>,
     /// What came of opening the cash drawer on a settle that took cash: `OPENED`, `NO_DRAWER` or
     /// `DRAWER_UNAVAILABLE` ([ADR-0165](../../../../docs/adr/0165-cash-paid-in-and-out-is-counted-in-the-drawer-and-a-no-sale-opening-needs-a-manager.md)). Absent when no cash was taken, because nothing
     /// was asked of the drawer.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false, value_type = Option<cash_movements::DrawerOutcomeSchema>))]
-    drawer_open: Option<String>,
+    pub(crate) drawer_open: Option<String>,
+    /// The e-invoice the settle issued with it, `1C26MAA/00000042`, when it issued one there and
+    /// then ([ADR-0242](../../../../docs/adr/0242-a-receipt-prints-its-invoice-number-and-lookup-code.md)
+    /// decision 1). Absent for a deferred invoice, which has no number yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    invoice_number: Option<String>,
+    /// The code a guest looks that e-invoice up by: the last ten characters of its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    invoice_lookup_code: Option<String>,
+    /// True when the settle issued its e-invoice "number pending": the vendor gives the number
+    /// later, and the lookup code works meanwhile
+    /// ([ADR-0251](../../../../docs/adr/0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md)).
+    /// Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    invoice_number_pending: Option<bool>,
 }
 
 impl From<BillView> for BillResponse {
@@ -180,7 +205,17 @@ impl From<BillView> for BillResponse {
             table_state: view.table_state.map(|state| state.as_wire().to_owned()),
             print_receipt: view.print_receipt,
             receipt_print: None,
+            receipt_prints: Vec::new(),
             drawer_open: None,
+            invoice_number: view
+                .invoice
+                .as_ref()
+                .and_then(|invoice| invoice.number.clone()),
+            invoice_number_pending: view
+                .invoice
+                .as_ref()
+                .and_then(|invoice| invoice.number.is_none().then_some(true)),
+            invoice_lookup_code: view.invoice.map(|invoice| invoice.lookup_code),
         }
     }
 }
@@ -397,7 +432,7 @@ where
             buyer.as_ref(),
         )
         .await;
-        response.receipt_print = Some(printed.as_wire().to_owned());
+        response.record_receipt_prints(&printed);
     }
     Json(response).into_response()
 }
@@ -493,49 +528,6 @@ fn tax_code_is_well_formed(tax_code: &str) -> bool {
     crate::countries::registry()
         .modules()
         .all(|module| module.is_valid_tax_code(tax_code))
-}
-
-/// Runs the receipt effect at the printer of the till `device` is, and says what came of it.
-///
-/// A composition with no dispatcher layered in — the fakes-backed example, a route test that does not
-/// care — reports `NO_PRINTER`, which is the truth for it: there is nothing to print on.
-async fn print_receipt_for<S>(
-    printers: Option<&Arc<Printers>>,
-    edge: &Arc<Edge<S>>,
-    device: DeviceId,
-    view: &BillView,
-    buyer: Option<&BuyerDetails>,
-) -> PrintOutcome
-where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
-{
-    let (Some(printers), Some(receipt_number), Some(totals)) =
-        (printers, view.receipt_number, view.totals.as_ref())
-    else {
-        return PrintOutcome::NoPrinter;
-    };
-    // The till's own receipt printer and languages, where its terminal names them (ADR-0160
-    // decision 4). The drawer above is the store's unless the store keeps a drawer per till.
-    let session = edge.session();
-    let till = printers.till_for(&session, device).await;
-    let template = printers
-        .bill_template(edge, (&session, &till), view.bill_id, buyer.is_some(), None)
-        .await;
-    printers
-        .print_receipt(
-            &session,
-            &till,
-            edge.store_id(),
-            // The bill's own id as the idempotency key: a settle retried after an ambiguous failure
-            // reuses it and the adapter prints once, which is the same promise the receipt number
-            // itself makes (ADR-0025).
-            EventId::new(view.bill_id.as_ulid()),
-            receipt_number,
-            &view.lines,
-            totals,
-            (buyer, template.as_ref()),
-        )
-        .await
 }
 
 /// Maps a bill command outcome to a response.
@@ -653,13 +645,6 @@ where
         Ok(totals) => Json(CheckResponse::of(&totals, &edge.session())).into_response(),
         Err(error) => error_response(&error),
     }
-}
-
-/// The state a voided bill came to rest in, so the till can show it rather than re-reading.
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub(crate) struct VoidBillResponse {
-    state: &'static str,
 }
 
 /// A discount as a till asks for it: how much, why, and the manager standing at the till for it.
@@ -924,64 +909,6 @@ where
     {
         Ok(bill_id) => Json(MergeResponse {
             bill_id: bill_id.to_string(),
-        })
-        .into_response(),
-        Err(error) => error_response(&error),
-    }
-}
-
-#[cfg_attr(feature = "openapi", utoipa::path(
-    post,
-    path = "/api/bills/{id}/void",
-    security(("till_session" = [])),
-    extensions(("x-permission" = json!("billing.bill.void"))),
-    params(
-        ("id" = String, Path, description = "The bill's id, a ULID"),
-    ),
-    request_body(
-        content = VoidBillRequest, description = "`reason_code_id`, a void reason from the managed list, with `approver_code` and \
-                       `approver_pin`, which a bill void always needs. Both are secrets and are never logged",
-        content_type = "application/json",
-    ),
-    responses(
-        (status = 200, body = VoidBillResponse, description = "Voided: the `state` the bill came to rest in"),
-        (status = 400, description = "The id is not a ULID"),
-        (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
-        (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; the void \
-                                      needs a manager's approval that was missing or refused, or the \
-                                      approver is locked out; or this box was superseded by a replacement"),
-        (status = 409, description = "Refused: the person lacks the permission, or the record is not in a \
-                                      state the command applies to. `pos-error-reason` names which"),
-        (status = 503, description = "The store is unavailable, and nothing was recorded"),
-        (status = 500, description = "The edge could not apply the command"),
-    ),
-    tag = "bills",
-))]
-/// `POST /api/bills/{id}/void` — void a bill before it settles, citing a reason from the store's
-/// managed list (ADR-0115, roadmap B2.2).
-///
-/// Always needs a manager's PIN: a bill is money whether or not the kitchen started, so unlike a
-/// line there is no unfired shape to let through. A settled bill is refused by the bill machine —
-/// reversing one is a refund, with its own permission and its own reason.
-pub(crate) async fn void_bill<S>(
-    State(edge): State<Arc<Edge<S>>>,
-    Extension(actor): Extension<Actor>,
-    Path(id): Path<String>,
-    Json(request): Json<VoidBillRequest>,
-) -> Response
-where
-    S: EventStore + Send + Sync + 'static,
-{
-    let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
-        return bad_request("a bill id is a ULID");
-    };
-    let approval = request.approval();
-    match edge
-        .void_bill(actor, bill_id, request.reason_code_id, approval.as_ref())
-        .await
-    {
-        Ok(state) => Json(VoidBillResponse {
-            state: state.as_wire(),
         })
         .into_response(),
         Err(error) => error_response(&error),

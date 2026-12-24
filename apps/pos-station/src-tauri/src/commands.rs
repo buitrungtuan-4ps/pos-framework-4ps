@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The four commands, and the only pages that may call them.
+//! The five commands, and the only pages that may call them.
 //!
 //! `capabilities/local-pages.json` grants these to the `connect` and `status` windows and to
 //! nothing else, and `build.rs` declares them in an app manifest so that grant is **required** —
@@ -10,7 +10,7 @@
 //! Each command also checks the calling window and its URL itself, so a mistake in the capability
 //! file fails closed.
 //!
-//! All four are `async` so none runs on the main thread: the station's glue hops to the main thread
+//! All five are `async` so none runs on the main thread: the station's glue hops to the main thread
 //! for windows and the tray, and a command already there would wait on itself.
 
 use serde::Serialize;
@@ -20,6 +20,7 @@ use crate::address::{self, AddressError, PairingCode};
 use crate::edge::{EdgeClient, PairRefusal};
 use crate::i18n::Lang;
 use crate::station::{self, ConnectContext, StatusView};
+use crate::trust_step::{self, TrustOffer};
 use crate::vault;
 
 /// A refusal the page shows: a key into `ui/i18n.js` and, for a rate limit, when to retry.
@@ -56,6 +57,9 @@ const REFUSAL_KEYS: &[&str] = &[
     UNAVAILABLE,
     UNREACHABLE,
     UNEXPECTED,
+    trust_step::NOTICE_ROOT_MISMATCH,
+    trust_step::TRUST_REQUIRED,
+    trust_step::TRUST_REFUSED,
 ];
 
 const NOT_ALLOWED: &str = "error.not_allowed";
@@ -110,6 +114,10 @@ pub(crate) async fn connect_context(
 /// Pairs with the edge at `address` using `code` — or the code carried by a pasted pairing link —
 /// keeps the token in the OS credential store, and opens the till already paired.
 ///
+/// On a store whose `store_lan_tls` node asks for HTTPS it opens nothing yet: it answers the trust
+/// step for the page to show (ADR-0281 decision 3), which [`trust_store`] settles. A root that does
+/// not hash to what the store server claimed undoes the pairing and refuses.
+///
 /// A credential store that refuses the token does not fail the pairing. The code is single-use and
 /// already spent by then, so refusing would cost the operator a new code and leave the till closed;
 /// instead the app keeps the token for this run, opens the till, and the status page says the
@@ -121,7 +129,7 @@ pub(crate) async fn pair(
     webview: Webview,
     address: String,
     code: String,
-) -> Result<(), Refusal> {
+) -> Result<Option<TrustOffer>, Refusal> {
     local_page(&webview, &["connect"])?;
     let input = address::parse(&address).map_err(|error| {
         Refusal::key(match error {
@@ -138,7 +146,7 @@ pub(crate) async fn pair(
         PairingCode::parse(&code).ok_or(Refusal::key(CODE_FORMAT))?
     };
     let origin = input.origin;
-    let (origin, token, saved) = tauri::async_runtime::spawn_blocking(move || {
+    let (step, token, saved) = tauri::async_runtime::spawn_blocking(move || {
         let token = EdgeClient::new()
             .pair(&origin, &code)
             .map_err(|refusal| match refusal {
@@ -161,15 +169,44 @@ pub(crate) async fn pair(
                 false
             }
         };
-        Ok::<_, Refusal>((origin, token, saved))
+        let step = trust_step::trust_step_for(&origin, &token, saved).map_err(|error| {
+            log::error!("the store-LAN root from {origin} did not check out: {error:?}");
+            if let Err(error) = vault::forget(&origin.to_string()) {
+                log::warn!("{error}");
+            }
+            Refusal::key(trust_step::NOTICE_ROOT_MISMATCH)
+        })?;
+        Ok::<_, Refusal>(((origin, step), token, saved))
     })
     .await
     .map_err(|error| {
         log::error!("the pairing task failed: {error}");
         Refusal::key(UNEXPECTED)
     })??;
-    station::paired(&app, &origin, token, saved);
-    Ok(())
+    if let Some(step) = step.1 {
+        return Ok(Some(station::offer_trust(&app, step)));
+    }
+    station::paired(&app, &step.0, token, saved, None);
+    Ok(None)
+}
+
+/// The person's answer to the trust step: `accept` after comparing the fingerprint with POS Console,
+/// or not now, which only a store that still takes HTTP allows.
+#[tauri::command]
+pub(crate) async fn trust_store(
+    app: AppHandle,
+    webview: Webview,
+    accept: bool,
+) -> Result<(), Refusal> {
+    local_page(&webview, &["connect"])?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || station::settle_trust(&handle, accept))
+        .await
+        .map_err(|error| {
+            log::error!("the trust task failed: {error}");
+            Refusal::key(UNEXPECTED)
+        })?
+        .map_err(Refusal::key)
 }
 
 /// What the status page draws.

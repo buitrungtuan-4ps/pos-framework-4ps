@@ -9,8 +9,10 @@
 //! order either way — the paper is the part that can be missing, and the response says so rather than
 //! letting the till imply a ticket came out.
 //!
-//! The edge does not invent prices: the device sends the amounts it captured from the menu it holds
-//! (`sales.order_line.added` §14.2), and this shell records them. A line's guest note reaches the
+//! The edge prices a table's line itself, from the menu, tax table and channel it holds
+//! ([ADR-0290](../../../../docs/adr/0290-the-edge-prices-a-tables-line-as-it-prices-every-other.md)):
+//! the amounts, name and tax rate a device sends are accepted on the wire and not trusted, except an
+//! open-price item's typed price within its bounds. A line's guest note reaches the
 //! event log as a boolean (`note_present`) and never as its text — the text is personal data, held in
 //! the edge's memory for the kitchen and printed on the ticket
 //! ([ADR-0157](../../../../docs/adr/0157-a-guest-note-lives-in-the-stores-memory-for-the-service.md)).
@@ -23,10 +25,12 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
+use pos_core::menu::RequestedChoice;
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{
-    CourseId, MenuItemId, OrderId, OrderLineId, ReasonCodeId, StationId, TableId, TaxClassId,
+    CourseId, DeviceId, MenuItemId, OrderId, OrderLineId, ReasonCodeId, StationId, TableId,
+    TaxClassId,
 };
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
@@ -39,7 +43,11 @@ use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::printing::{PrintOutcome, Printers};
 
-/// A line as a device asks for it to be added — the amounts captured from the menu it holds.
+pub(crate) mod order_checks;
+
+/// A line as a device asks for it to be added. The amounts, name and tax rate are the device's copy
+/// of the menu; the edge prices the line itself and reads them only for an open-price item's typed
+/// price (ADR-0290).
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct LineRequest {
@@ -66,6 +74,48 @@ pub(crate) struct LineRequest {
     /// The guest's note for the kitchen: at most 200 characters, one line (ADR-0157).
     #[serde(default)]
     note: Option<String>,
+    /// The options chosen as a tree, each under the item or the option it is chosen for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Optional: a device that sends none, or does not know the field, adds a line
+    /// from `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may
+    /// be left empty, or must list the same items.
+    #[serde(default)]
+    modifier_choices: Vec<ChoiceRequest>,
+}
+
+/// One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from
+/// its own menu.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct ChoiceRequest {
+    /// The option's item.
+    menu_item_id: MenuItemId,
+    /// How many, per one of what it is chosen for; 1 when absent.
+    #[serde(default = "one")]
+    quantity: u16,
+    /// The index, in the same list, of the earlier choice it is chosen for; absent for the line's
+    /// own item.
+    #[serde(default)]
+    parent_index: Option<u16>,
+}
+
+const fn one() -> u16 {
+    1
+}
+
+impl From<ChoiceRequest> for RequestedChoice {
+    fn from(request: ChoiceRequest) -> Self {
+        Self {
+            menu_item_id: request.menu_item_id,
+            quantity: request.quantity,
+            parent_index: request.parent_index,
+        }
+    }
+}
+
+/// A request's choices, as the edge takes them.
+pub(crate) fn requested_choices(choices: &[ChoiceRequest]) -> Vec<RequestedChoice> {
+    choices.iter().copied().map(RequestedChoice::from).collect()
 }
 
 impl From<LineRequest> for LineDraft {
@@ -113,6 +163,12 @@ pub(crate) struct LineResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     ticket_print: Option<String>,
+    /// What came of its order's order check, the one slip per order the fire printed for the pass
+    /// where the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent
+    /// where none was printed, which is every store with no such binding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    order_check_print: Option<String>,
 }
 
 impl From<LineView> for LineResponse {
@@ -126,6 +182,7 @@ impl From<LineView> for LineResponse {
                 .as_ref()
                 .map(|fired| fired.station_id.to_string()),
             ticket_print: None,
+            order_check_print: None,
         }
     }
 }
@@ -142,7 +199,9 @@ impl From<LineView> for LineResponse {
         content = LineRequest, description = "The line as the till captured it from the menu it holds: `menu_item_id`, \
                        `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, \
                        `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, \
-                       `modifier_menu_item_ids` and `note`",
+                       `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own \
+                       menu and tax table (ADR-0290): the amounts, name and rate sent are not \
+                       trusted, except an open-price item's typed `unit_price` within its bounds",
         content_type = "application/json",
     ),
     responses(
@@ -178,8 +237,9 @@ where
         Ok(note) => note,
         Err(refused) => return bad_request(refused.message()),
     };
+    let choices = requested_choices(&request.modifier_choices);
     respond(
-        edge.add_noted_line(actor, table_id, request.into(), note)
+        edge.add_chosen_line(actor, table_id, request.into(), &choices, note)
             .await,
     )
 }
@@ -239,6 +299,15 @@ where
     if let Some(fired) = view.fired.as_ref() {
         let printed = print_ticket_for(printers.as_deref(), &edge, &view, fired).await;
         response.ticket_print = Some(printed.as_wire().to_owned());
+    }
+    if let Some(printers) = printers.as_deref() {
+        let device = Some(actor.device_id);
+        let checks =
+            order_checks::print_order_checks(printers, &edge, device, std::slice::from_ref(&view))
+                .await;
+        response.order_check_print = checks
+            .first()
+            .map(|(_, outcome)| outcome.as_wire().to_owned());
     }
     Json(response).into_response()
 }
@@ -366,29 +435,43 @@ where
         Err(error) => return error_response(&error),
     };
 
-    Json(fired_with_tickets(printers.as_deref(), &edge, views).await).into_response()
+    Json(fired_with_tickets(printers.as_deref(), &edge, Some(actor.device_id), views).await)
+        .into_response()
 }
 
-/// Prints a ticket per fired line and returns the responses, for both batch fire routes.
+/// Prints a ticket per fired line, then an order check per order where the store's bindings ask
+/// for one, and returns the responses, for every fire route. `device` is the till that fired, whose
+/// printer a till-bound order check prints at; `None` for a fire no person's device made.
 ///
 /// After the commit, never inside it: a printer that is down must not un-fire food the kitchen is
 /// already making, which is why this runs over views the transaction has already produced.
-async fn fired_with_tickets<S>(
+pub(super) async fn fired_with_tickets<S>(
     printers: Option<&Arc<Printers>>,
     edge: &Arc<Edge<S>>,
+    device: Option<DeviceId>,
     views: Vec<LineView>,
 ) -> Vec<LineResponse>
 where
     S: EventStore + Send + Sync + 'static,
 {
     let mut body = Vec::with_capacity(views.len());
-    for view in views {
+    for view in &views {
         let mut response = LineResponse::from(view.clone());
         if let Some(fired) = view.fired.as_ref() {
-            let printed = print_ticket_for(printers, edge, &view, fired).await;
+            let printed = print_ticket_for(printers, edge, view, fired).await;
             response.ticket_print = Some(printed.as_wire().to_owned());
         }
         body.push(response);
+    }
+    let Some(printers) = printers else {
+        return body;
+    };
+    let checks = order_checks::print_order_checks(printers, edge, device, &views).await;
+    for (response, view) in body.iter_mut().zip(&views) {
+        response.order_check_print = checks
+            .iter()
+            .find(|(order_id, _)| *order_id == view.order_id && view.fired.is_some())
+            .map(|(_, outcome)| outcome.as_wire().to_owned());
     }
     body
 }
@@ -458,7 +541,8 @@ where
         Ok(views) => views,
         Err(error) => return error_response(&error),
     };
-    Json(fired_with_tickets(printers.as_deref(), &edge, views).await).into_response()
+    Json(fired_with_tickets(printers.as_deref(), &edge, Some(actor.device_id), views).await)
+        .into_response()
 }
 
 /// Runs the kitchen-ticket effect and says what came of it.
@@ -477,18 +561,21 @@ where
         return PrintOutcome::NoPrinter;
     };
     let session = edge.session();
-    printers
-        .print_ticket(
-            &session,
-            edge.store_id(),
-            // The line's own id as the idempotency key: a fire retried after an ambiguous failure
-            // reuses it, and the kitchen gets one ticket rather than making the dish twice.
-            EventId::new(view.order_line_id.as_ulid()),
-            &crate::printing::short_reference(&view.order_id.to_string()),
-            fired,
-            edge.line_note(view.order_line_id).as_ref(),
-        )
-        .await
+    let reference = crate::printing::short_reference(&view.order_id.to_string());
+    let note = edge.line_note(view.order_line_id);
+    // As the store's print bindings plan it (ADR-0297); with none, the one ticket it always was.
+    let ticket = crate::printing::FiredTicket {
+        store_id: edge.store_id(),
+        // The line's own id as the idempotency key: a fire retried after an ambiguous failure
+        // reuses it, and the kitchen gets one ticket rather than making the dish twice. A bound
+        // copy's key derives from it, so a retry prints each copy once.
+        job_id: EventId::new(view.order_line_id.as_ulid()),
+        reference: &reference,
+        fired,
+        note: note.as_ref(),
+        channel: edge.order_sales_channel(view.order_id),
+    };
+    printers.print_planned_tickets(&session, &ticket).await
 }
 
 /// Maps a line command outcome to a response.
@@ -585,4 +672,151 @@ where
         )
         .await,
     )
+}
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct VoidComponentRequest {
+    /// Which component, counted from 0 in the order the line's `component_shares` list them.
+    component_index: u16,
+    reason_code_id: ReasonCodeId,
+    /// The approving manager's badge code, when one is needed.
+    #[serde(default)]
+    approver_code: Option<String>,
+    /// The approving manager's PIN. Never logged and never stored.
+    #[serde(default)]
+    approver_pin: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/api/lines/{id}/components/void",
+    security(("till_session" = [])),
+    extensions(("x-permission" = json!(["sales.line.add", "sales.line.void_fired"]))),
+    params(
+        ("id" = String, Path, description = "The combo line's id, a ULID"),
+    ),
+    request_body(
+        content = VoidComponentRequest, description = "`component_index`, then what a line void takes: \
+                       `reason_code_id` and, where the void needs a manager, `approver_code` and \
+                       `approver_pin`, which are never logged",
+        content_type = "application/json",
+    ),
+    responses(
+        (status = 200, body = LineResponse, description = "The combo line, repriced without the component; \
+                                      the last component voids the line"),
+        (status = 400, description = "The id is not a ULID"),
+        (status = 401, description = "This device is not paired"),
+        (status = 403, description = "Nobody is signed in, or the needed manager approval was missing or refused"),
+        (status = 404, description = "The edge holds no such line"),
+        (status = 409, description = "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such \
+                                      component, or the rule is to void the whole combo), a reason \
+                                      that is not a void reason, or what voiding the line would refuse"),
+        (status = 503, description = "The store is unavailable, and nothing was recorded"),
+        (status = 500, description = "The edge could not apply the command"),
+    ),
+    tag = "orders",
+))]
+/// `POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off
+/// the line (ADR-0295 decision 9).
+pub(crate) async fn void_combo_component<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+    Json(request): Json<VoidComponentRequest>,
+) -> Response
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
+        return bad_request("an order line id is a ULID");
+    };
+    let approval = request
+        .approver_code
+        .zip(request.approver_pin)
+        .map(|(code, pin)| Approval { code, pin });
+    let component = usize::from(request.component_index);
+    let reason = request.reason_code_id;
+    respond(
+        edge.void_combo_component(actor, order_line_id, component, reason, approval.as_ref())
+            .await,
+    )
+}
+
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/api/lines/{id}/remove",
+    security(("till_session" = [])),
+    extensions(("x-permission" = json!("sales.line.add"))),
+    params(
+        ("id" = String, Path, description = "The order line's id, a ULID"),
+    ),
+    responses(
+        (status = 200, body = LineResponse, description = "The line, now `ORDER_LINE_STATE_VOIDED`: off the order"),
+        (status = 400, description = "The id is not a ULID"),
+        (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
+        (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; or this box was \
+                                      superseded by a replacement"),
+        (status = 404, description = "The edge holds no such line"),
+        (status = 409, description = "Refused: the person lacks `sales.line.add`, or the line was already sent to \
+                                      the kitchen, which is a void with its reason, or is gone. `pos-error-reason` \
+                                      names which"),
+        (status = 503, description = "The store is unavailable, and nothing was recorded"),
+        (status = 500, description = "The edge could not apply the command"),
+    ),
+    tag = "orders",
+))]
+/// `POST /api/lines/{id}/remove` — take a line the kitchen never saw off the order, with no reason
+/// ([ADR-0263](../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).
+///
+/// It takes no body. A sent line is refused, and stays `POST /api/lines/{id}/void`'s.
+pub(crate) async fn remove_line<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> Response
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
+        return bad_request("an order line id is a ULID");
+    };
+    respond(edge.remove_line(actor, order_line_id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LineRequest, requested_choices};
+
+    const LINE: &str = r#"{
+        "menu_item_id": "01JQ0000000000000000000011",
+        "display_name": "Set lunch",
+        "quantity": {"milli": 1000},
+        "unit_price": {"currency_code": "VND", "amount_minor": 200000},
+        "line_total": {"currency_code": "VND", "amount_minor": 200000},
+        "tax_class_id": "01JQ0000000000000000000012",
+        "tax_rate": {"numerator": 800, "denominator": 10000}
+    }"#;
+
+    /// An older till sends no choices, and its line reads as it always did (ADR-0291 decision 10).
+    #[test]
+    fn a_line_without_choices_still_reads_and_one_with_them_defaults_each_quantity_to_one() {
+        let older: LineRequest = serde_json::from_str(LINE).expect("an older till's line reads");
+        assert!(older.modifier_choices.is_empty());
+
+        let mut newer: serde_json::Value = serde_json::from_str(LINE).expect("json");
+        newer["modifier_choices"] = serde_json::json!([
+            {"menu_item_id": "01JQ0000000000000000000013"},
+            {"menu_item_id": "01JQ0000000000000000000014", "quantity": 2, "parent_index": 0},
+        ]);
+        let newer: LineRequest = serde_json::from_value(newer).expect("a newer till's line reads");
+        let choices = requested_choices(&newer.modifier_choices);
+        assert_eq!(
+            choices
+                .iter()
+                .map(|choice| (choice.quantity, choice.parent_index))
+                .collect::<Vec<_>>(),
+            [(1, None), (2, Some(0))]
+        );
+    }
 }

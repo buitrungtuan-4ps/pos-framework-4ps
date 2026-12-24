@@ -1,7 +1,8 @@
 // "Before you turn this on" (ADR-0158, Rollout): what each role held at one store does not grant.
 //
-// Shown wherever `permissions.enforced` is shown for one store — the Settings screen's switch for
-// that store — whatever the switch says. Before it is on, this is what the owner checks; once it is
+// Shown wherever `permissions.enforced` is shown for one store — the Settings screen's entry for
+// that store — whatever the store runs, with the one way to move or pause it
+// (`PermissionsSwitch.tsx`, ADR-0272). Before it is on, this is what the owner checks; once it is
 // on, it is what the till refuses. The read compares each role with the permission catalogue and
 // nothing else: what anybody did at the till is never an input, because guessing what a person
 // needs from what they did would be monitoring staff.
@@ -17,6 +18,7 @@ import type { MissingPermission, PermissionsReadiness, RoleReadiness } from "../
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { screenHref } from "../state/screens";
+import { PermissionsSwitch } from "./PermissionsSwitch";
 import { Banner, Skeleton } from "./ui";
 
 /** The risk levels in the order a role's gaps are read, everyday first. */
@@ -62,9 +64,11 @@ export function PermissionsReadinessPanel(props: { tenant: string; store: string
   // Only the newest read may land: choosing two stores quickly must not show the first one's roles
   // under the second one's switch.
   let reads = 0;
+  // Read again after the store is moved or paused, so the panel says what the cloud now holds.
+  const [reloads, setReloads] = createSignal(0);
   createEffect(
     on(
-      () => [props.tenant, props.store] as const,
+      () => [props.tenant, props.store, reloads()] as const,
       ([tenant, store]) => {
         reads += 1;
         const mine = reads;
@@ -111,19 +115,15 @@ export function PermissionsReadinessPanel(props: { tenant: string; store: string
         <Match when={ready()}>
           {(readiness) => (
             <div class="flex flex-col gap-3">
-              <Show
-                when={readiness().roles.length > 0}
-                fallback={<p class="text-sm text-ink">{t("readiness.noRoles")}</p>}
-              >
-                <Show when={!everydayGap(readiness())}>
-                  <p role="status" class="text-sm font-medium text-ink">
-                    {t("readiness.everydayCovered")}
-                  </p>
-                </Show>
-              </Show>
-              <Show when={readiness().people_without_role > 0}>
-                <p role="status" class="text-sm font-medium text-danger">
-                  {t("readiness.peopleWithoutRole", { count: readiness().people_without_role })}
+              <PermissionsSwitch
+                tenant={props.tenant}
+                store={props.store}
+                readiness={readiness()}
+                onChanged={() => setReloads((count) => count + 1)}
+              />
+              <Show when={readiness().roles.length > 0 && !everydayGap(readiness())}>
+                <p role="status" class="text-sm font-medium text-ink">
+                  {t("readiness.everydayCovered")}
                 </p>
               </Show>
               <ul class="flex flex-col gap-2">

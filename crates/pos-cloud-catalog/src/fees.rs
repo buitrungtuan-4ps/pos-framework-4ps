@@ -678,6 +678,9 @@ pub fn sample_bill(
                     quantity: line.quantity,
                     modifier_menu_item_ids: Vec::new(),
                     quoted_unit_price: None,
+                    typed_unit_price: None,
+                    weight_source: None,
+                    modifier_choices: Vec::new(),
                 },
             )
         })
@@ -723,6 +726,7 @@ pub fn sample_bill(
         sales_channel: channel,
         cash_rounding_increment: facts.cash_rounding_increment,
         tax_rounding: facts.locale_settings.tax_rounding().rounding(),
+        tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
         prices_include_tax: facts.prices_include_tax,
         fee_rules: &fee_rules,
         // A sample bill is charged every fee: a waive is an act on one real bill.
@@ -1102,6 +1106,8 @@ mod resolving {
             } else {
                 EntityStatus::Archived
             },
+            codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         }
     }
 

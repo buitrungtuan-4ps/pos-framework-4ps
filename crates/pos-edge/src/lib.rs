@@ -44,10 +44,13 @@ pub mod config;
 pub mod config_changes;
 pub mod config_client;
 pub mod countries;
+pub mod delivery_answers;
+pub mod delivery_slips;
 #[cfg(feature = "demo-fixtures")]
 pub mod demo;
 pub mod device_revocations;
 pub mod discovery;
+pub mod disk;
 pub mod drain_status;
 pub mod error;
 pub mod event_publish;
@@ -55,6 +58,7 @@ pub mod grid_client;
 pub mod heartbeat_client;
 pub mod http;
 pub mod installer;
+pub mod invoice_loop;
 pub mod order_in;
 pub mod origins;
 pub mod ota;
@@ -67,6 +71,7 @@ pub mod server;
 pub mod setup;
 pub mod state;
 pub mod state_access;
+pub mod store_lan;
 pub mod telemetry;
 pub mod trusted_keys;
 mod vault;
@@ -87,8 +92,8 @@ pub use app::{
     AppError, Approval, BillCheckView, BillView, CashMovement, ClosedDrawers, CombinedReport,
     CounterOrderOpened, DrawerFigures, DrawerView, DrawersView, EVENT_LOG_DAYS, Edge, EdgeSession,
     FiredLine, InboundOrderOpened, LineDraft, LineView, MAX_SETTLED_LISTED, OrderLineChoice,
-    ReceiptCopy, ReceiptLine, SettledBillView, SettledVoidView, ShiftView, StaffAuth, StaffRoster,
-    StoreIdentity, TableView, TillScope, TransferView,
+    ReceiptCopy, ReceiptLine, RoleIds, SettledBillView, SettledVoidView, ShiftView, StaffAuth,
+    StaffRoster, StoreIdentity, TableView, TillScope, TransferView,
 };
 pub use auth::{
     Admission, DEFAULT_SIGN_IN_IDLE_TIMEOUT, Lockout, LockoutPolicy, SessionSettingsSource,

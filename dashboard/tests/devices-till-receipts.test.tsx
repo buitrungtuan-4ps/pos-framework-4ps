@@ -18,7 +18,7 @@ import { Devices } from "../src/screens/Devices";
 import { selectStore, selectTenant } from "../src/state/session";
 import type { DeviceProposalSummary } from "../src/api/schemas";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Ben Thanh" };
 
 const DEVICE: DeviceProposalSummary = {
@@ -37,6 +37,7 @@ const DEVICE: DeviceProposalSummary = {
   receipt_language: null,
   receipt_second_language: null,
   opening_float_minor: null,
+  device_class: null,
   status: "approved",
   version: "7",
 };
@@ -81,7 +82,7 @@ vi.mock("../src/api/client", () => ({
 /** The terminals card, once the store's devices have loaded. */
 async function terminalsCard(): Promise<HTMLElement> {
   await screen.findByText("Bar till");
-  const heading = screen.getByRole("heading", { name: "Terminals" });
+  const heading = screen.getByRole("heading", { name: "Tills" });
   const card = heading.closest("section") ?? heading.parentElement?.parentElement;
   if (!card) {
     throw new Error("the terminals card");

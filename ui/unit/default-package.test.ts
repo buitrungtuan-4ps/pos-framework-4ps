@@ -4,15 +4,18 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ScreenNode } from "../src/package/components";
+import type { ScreenNode } from "../../packages/package-renderer/src/components";
 import DEFAULT_PACKAGE from "../src/package/default-package.json";
 import { IMPLEMENTATIONS } from "../src/package/registry";
-import { withinLimits } from "../src/package/render";
+import { withinLimits } from "../../packages/package-renderer/src/render";
 import { defaultScreen } from "../src/package/screen";
 import { SCREENS, type ScreenId } from "../src/state/screens";
 
-/** The package screen each route draws; the order screen serves a table's order and a counter's. */
-const DRAWN_FROM: Record<ScreenId, string> = {
+/**
+ * The package screen each route draws; the order screen serves a table's order and a counter's.
+ * `/screen/:id` draws a screen the running version adds, which the default package never holds.
+ */
+const DRAWN_FROM: Record<ScreenId, string | undefined> = {
     floor: "floor",
     tableOrder: "order",
     counterOrder: "order",
@@ -21,6 +24,7 @@ const DRAWN_FROM: Record<ScreenId, string> = {
     expo: "expo",
     counter: "counter",
     guests: "guests",
+    tabs: "tabs",
     today: "today",
     records: "records",
     shift: "shift",
@@ -28,6 +32,7 @@ const DRAWN_FROM: Record<ScreenId, string> = {
     devices: "devices",
     setup: "setup",
     signIn: "sign_in",
+    versionScreen: undefined,
 };
 
 function components(node: ScreenNode): string[] {
@@ -37,7 +42,10 @@ function components(node: ScreenNode): string[] {
 describe("the default package", () => {
     it("holds a screen for every route of the till", () => {
         for (const id of Object.keys(SCREENS) as ScreenId[]) {
-            expect(defaultScreen(DRAWN_FROM[id]), id).toBeDefined();
+            const drawn = DRAWN_FROM[id];
+            if (drawn !== undefined) {
+                expect(defaultScreen(drawn), id).toBeDefined();
+            }
         }
     });
 

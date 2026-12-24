@@ -33,6 +33,8 @@ export type TranslationImportReport = Schemas["ImportReport"];
 export type Tenant = Schemas["Versioned_TenantRecord"];
 export type Brand = Schemas["Versioned_BrandRecord"];
 export type Store = Schemas["Versioned_StoreRecord"];
+/** A store as its create answers it: the record and the new-store values it was given (ADR-0266). */
+export type CreatedStore = Schemas["Versioned_CreatedStore"];
 export type StoreGroup = Schemas["StoreGroupView"];
 export type BatchResultRow = Schemas["BatchResultView"];
 export type ConfigBatchReport = Schemas["BatchReport"];
@@ -63,6 +65,7 @@ export type PermissionInfo = Schemas["PermissionInfo"];
 export type MissingPermission = Schemas["MissingPermission"];
 export type RoleReadiness = Schemas["RoleReadiness"];
 export type PermissionsReadiness = Schemas["PermissionsReadiness"];
+export type TenantPermissionsReadiness = Schemas["TenantPermissionsReadiness"];
 export type CreatedId = Schemas["CreatedId"];
 export type CreatedAssignment = Schemas["AssignmentCreated"];
 export type Area = Schemas["Versioned_Area"];
@@ -101,6 +104,7 @@ export type SubjectStores = Schemas["SubjectStoresView"];
 
 export type WebhookSummary = Schemas["WebhookSummary"];
 export type XzReport = Schemas["XzReport"];
+export type ChannelSales = Schemas["ChannelSales"];
 export type ItemCategory = Schemas["Versioned_ItemCategory"];
 export type ItemSubcategory = Schemas["Versioned_ItemSubcategory"];
 export type DisplayCategory = Schemas["Versioned_CatalogDisplayCategory"];
@@ -109,6 +113,8 @@ export type GridPosition = Schemas["GridPosition"];
 export type LayoutButton = Schemas["Versioned_LayoutButton"];
 export type ModifierGroup = Schemas["Versioned_ModifierGroup"];
 export type CatalogItem = Schemas["Versioned_CatalogItem"];
+/** An item's barcodes, PLU and open price (ADR-0222). */
+export type ItemCodesBody = Schemas["ItemCodes"];
 export type Menu = Schemas["Versioned_Menu"];
 export type MenuSection = Schemas["Versioned_MenuSection"];
 export type ChannelPrice = Schemas["ChannelPrice"];
@@ -123,6 +129,15 @@ export type ProviderField = Schemas["FieldView"];
 export type Provider = Schemas["ProviderView"];
 export type ProviderCatalogue = Schemas["CatalogueView"];
 export type Connection = Schemas["Versioned_ConnectionView"];
+export type ConnectionHealth = Schemas["ConnectionHealth"];
+export type IntegrationRun = Schemas["IntegrationRun"];
+export type IntegrationsPublished = Schemas["IntegrationsPublished"];
+/** A tenant's gateway endpoint (ADR-0198) as read, with the version it was read at. */
+export type GatewayEndpoint = Schemas["Versioned_GatewayEndpointView"];
+/** What a create or an edit of a gateway endpoint sends. */
+export type GatewayEndpointRequest = Schemas["GatewayEndpointRequest"];
+/** One request or response field of a gateway endpoint. */
+export type GatewayField = Schemas["GatewayField"];
 export type SettingDefinition = Schemas["SettingCatalogueEntry"];
 export type WrittenSetting = Schemas["StoredSettingValue"];
 export type EffectiveSetting = Schemas["EffectiveSetting"];
@@ -140,6 +155,7 @@ export type StorePackage = Schemas["StorePackage"];
 export type PackageVersionRequest = Schemas["PackageVersionRequest"];
 export type PackageVersionDryRun = Schemas["PackageVersionDryRun"];
 export type PackageRefusal = Schemas["PackageRefusal"];
+export type PackageWarning = Schemas["PackageWarning"];
 export type ScreenVariant = Schemas["Variant_Screen"];
 export type CustomField = Schemas["CustomField"];
 export type CustomList = Schemas["CustomList"];

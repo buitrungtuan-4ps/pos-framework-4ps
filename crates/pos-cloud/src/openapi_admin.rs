@@ -58,7 +58,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Pizza 4P's POS Console API",
+        title = "POS Console API",
         version = "1.0.0",
         description = "The `/admin` surface the back-office console is built on. Generated from \
                        the handlers; see ADR-0019. Requests, parameters and outcomes are \
@@ -78,6 +78,8 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin::admin_list_sessions,
         crate::http::admin::admin_revoke_session,
         crate::http::admin::admin_revoke_other_sessions,
+        crate::http::admin::admin_list_keys,
+        crate::http::store_lan::admin_store_lan_tls,
         crate::http::admin::admin_list_admins,
         crate::http::admin::admin_set_admin_role,
         crate::http::admin::admin_set_admin_status,
@@ -88,6 +90,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin::admin_create_api_key,
         crate::http::admin::admin_list_api_keys,
         crate::http::admin::admin_revoke_api_key,
+        crate::http::admin::admin_rotate_api_key,
         crate::http::integrations::admin_register_webhook,
         crate::http::integrations::admin_list_webhooks,
         crate::http::integrations::admin_delete_webhook,
@@ -100,12 +103,15 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::health::admin_task_health,
         crate::http::reconcile::admin_reconcile_runs,
         crate::http::admin::admin_list_audit,
+        crate::http::admin::admin_access_review,
         crate::http::subjects::admin_lookup_subject,
         crate::http::subjects::admin_export_subject,
         crate::http::subjects::admin_erase_subject,
         crate::http::subjects::admin_subject_stores,
         crate::http::registry::admin_list_tenants,
         crate::http::registry::admin_create_tenant,
+        crate::http::registry::admin_add_role_presets,
+        crate::http::registry::admin_list_standard_roles,
         crate::http::registry::admin_update_tenant,
         crate::http::registry::admin_list_brands,
         crate::http::registry::admin_create_brand,
@@ -122,6 +128,13 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_update_connection,
         crate::http::admin_delete_connection,
         crate::http::admin_publish_integrations,
+        crate::http::admin_integration_health,
+        crate::http::admin_test_connection,
+        crate::http::admin_list_gateway_endpoints,
+        crate::http::admin_get_gateway_endpoint,
+        crate::http::admin_create_gateway_endpoint,
+        crate::http::admin_update_gateway_endpoint,
+        crate::http::admin_delete_gateway_endpoint,
         crate::http::admin_list_reason_codes,
         crate::http::admin_get_reason_code,
         crate::http::admin_create_reason_code,
@@ -136,10 +149,12 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_custom_value_summary,
         crate::http::admin_custom_value_summary_csv,
         crate::http::admin_admitted_devices,
+        crate::http::admin_delivery_reconciliation,
         crate::http::admin_revoke_device,
         crate::http::admin_set_printer_paper,
         crate::http::admin_set_terminal_receipt,
         crate::http::admin_set_terminal_float,
+        crate::http::admin_set_terminal_device_class,
         pos_cloud_devices::routes::list_pending_devices,
         pos_cloud_devices::routes::approve_device,
         pos_cloud_devices::routes::reject_device,
@@ -212,10 +227,15 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_catalog::routes::catalog::admin_list_modifier_groups,
         pos_cloud_catalog::routes::catalog::admin_create_modifier_group,
         pos_cloud_catalog::routes::catalog::admin_update_modifier_group,
+        pos_cloud_catalog::routes::catalog::admin_list_price_rules,
+        pos_cloud_catalog::routes::catalog::admin_put_price_rule,
+        pos_cloud_catalog::routes::catalog::admin_delete_price_rule,
         pos_cloud_catalog::routes::catalog::admin_list_tax_classes,
         pos_cloud_catalog::routes::catalog::admin_create_tax_class,
         pos_cloud_catalog::routes::catalog::admin_update_tax_class,
         pos_cloud_catalog::routes::catalog::admin_publish_menu,
+        pos_cloud_catalog::routes::catalog::admin_quote_line,
+        pos_cloud_catalog::routes::catalog::admin_quote_drafts,
         pos_cloud_catalog::routes::tax_rates::admin_list_tax_rates,
         pos_cloud_catalog::routes::tax_rates::admin_set_tax_rates,
         pos_cloud_catalog::routes::media::admin_list_media,
@@ -251,6 +271,13 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::config_nodes::admin_read_qr,
         crate::http::config_nodes::admin_publish_qr,
         crate::http::config_nodes::admin_read_retention,
+        crate::http::config_nodes::admin_publish_einvoice_symbol,
+        crate::http::config_nodes::admin_allocate_einvoice_symbol,
+        crate::http::einvoices::admin_list_einvoices,
+        crate::http::einvoices::admin_correct_einvoice,
+        crate::http::einvoices::correction_requests::admin_list_correction_requests,
+        crate::http::einvoices::correction_requests::admin_approve_correction_request,
+        crate::http::einvoices::correction_requests::admin_decline_correction_request,
         crate::http::config_nodes::admin_publish_retention,
         crate::http::config_nodes::admin_read_vendors,
         crate::http::config_nodes::admin_publish_vendors,
@@ -313,6 +340,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_inventory::routes::admin_delete_supplier,
         pos_cloud_inventory::routes::admin_publish_inventory,
         crate::http::admin_settings_catalogue,
+        crate::http::admin_till_catalogue,
         crate::http::admin_list_settings,
         crate::http::admin_put_setting,
         crate::http::admin_clear_setting,
@@ -322,6 +350,9 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_apply_setting_presets,
         crate::http::admin_publish_settings,
         pos_cloud_people::routes::admin_permissions_readiness,
+        pos_cloud_people::routes::admin_tenant_permissions_readiness,
+        crate::http::admin_enforce_permissions,
+        crate::http::admin_pause_permissions,
         pos_cloud_people::routes::admin_list_permissions,
         pos_cloud_people::routes::admin_list_employees,
         pos_cloud_people::routes::admin_create_employee,
@@ -335,6 +366,12 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_people::routes::admin_list_assignments,
         pos_cloud_people::routes::admin_create_assignment,
         pos_cloud_people::routes::admin_remove_assignment,
+        pos_cloud_people::routes::admin_list_grants,
+        pos_cloud_people::routes::admin_create_grant,
+        pos_cloud_people::routes::admin_revoke_grant,
+        pos_cloud_people::routes::admin_get_grant_resolution,
+        pos_cloud_people::routes::admin_preview_grant_resolution,
+        pos_cloud_people::routes::admin_set_grant_resolution,
         pos_cloud_people::routes::admin_publish_permissions,
         crate::http::admin_list_fees,
         crate::http::admin_create_fee,
@@ -725,6 +762,12 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
                            and carries no tenant data."
         ),
         (
+            name = "e-invoices",
+            description = "The invoices a tenant's stores issued, where each one's submission to the \
+                           provider stands, and their correction by an adjustment or a replacement \
+                           (ADR-0241). No buyer is named."
+        ),
+        (
             name = "config nodes",
             description = "The per-store configuration a console reads and writes one node at a \
                            time (ADR-0057, ADR-0080, ADR-0111, ADR-0145): the sales channels a \
@@ -792,86 +835,12 @@ impl Modify for SessionCookie {
     }
 }
 
-/// Every `/admin` path the router registers, read out of this crate's own router source.
-///
-/// Axum's `Router` does not expose its routes, so the registered set is recovered from the source
-/// the way the `xtask` gates read the tree: take each `.route(` and the next string literal after
-/// it. That literal is the path, whether rustfmt kept it on its line or wrapped it onto the next.
-///
-/// Deliberately not a regex: the tree carries no regex dependency, and the grammar here is one
-/// token wide.
-#[cfg(test)]
-fn registered_admin_paths() -> std::collections::BTreeSet<String> {
-    let mut paths = std::collections::BTreeSet::new();
-    for source in router_sources() {
-        for tail in source.split(".route(").skip(1) {
-            let Some(open) = tail.find('"') else { continue };
-            let after_open = tail.get(open + 1..).unwrap_or_default();
-            let Some(close) = after_open.find('"') else {
-                continue;
-            };
-            let literal = after_open.get(..close).unwrap_or_default();
-            if literal == "/admin" || literal.starts_with("/admin/") {
-                paths.insert(literal.to_owned());
-            }
-        }
-    }
-    paths
-}
-
-/// The business-area crates whose routes `pos-cloud`'s router mounts, each declaring them in its own
-/// `src/routes.rs` and `src/routes/` (ADR-0170 decision 4).
-#[cfg(test)]
-const ROUTE_CRATES: [&str; 5] = [
-    "pos-cloud-catalog",
-    "pos-cloud-devices",
-    "pos-cloud-floor",
-    "pos-cloud-inventory",
-    "pos-cloud-people",
-];
-
-/// The router sources: `http.rs` and every module under `http/` and `cell/`, where each business
-/// area's routes are declared, and the routes of each crate in [`ROUTE_CRATES`]. Every `/admin`
-/// route is registered in one of them; the other route-carrying modules (`orders`, `qr_http`,
-/// `relay`) serve `/v1` and the relay surface only.
-///
-/// Read from the tree when the test runs, so a route that moves into a new module is still found.
-#[cfg(test)]
-pub(crate) fn router_sources() -> Vec<String> {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![source.join("http.rs")];
-    let mut directories = vec![source.join("http"), source.join("cell")];
-    for route_crate in ROUTE_CRATES {
-        let crate_source = source.join("../..").join(route_crate).join("src");
-        files.push(crate_source.join("routes.rs"));
-        directories.push(crate_source.join("routes"));
-    }
-    while let Some(directory) = directories.pop() {
-        for entry in std::fs::read_dir(&directory)
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let path = entry.path();
-            if path.is_dir() {
-                directories.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    files
-        .iter()
-        .filter_map(|file| std::fs::read_to_string(file).ok())
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{AdminApiDoc, registered_admin_paths};
+    use super::AdminApiDoc;
+    use crate::openapi_routes::registered_admin_paths;
     use utoipa::OpenApi as _;
 
     /// Where the generated document is committed, relative to the repository root.

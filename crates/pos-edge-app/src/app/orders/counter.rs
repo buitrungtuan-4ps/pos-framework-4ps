@@ -3,14 +3,17 @@
 
 //! The counter: opening a tableless order, and listing the counter orders still unpaid.
 
-use pos_core::decision::Actor;
+use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::permission::Permission;
 use pos_ports::event_store::EventStore;
 use pos_proto::events::SalesOrderOpened;
+use pos_proto::ids::OrderId;
 use pos_proto::text::DisplayName;
 use pos_proto::{Open, SalesChannel};
 
-use crate::app::{AppError, CounterOrderLine, CounterOrderOpened, CounterOrderView, Edge};
+use crate::app::{
+    AppError, CounterOrderLine, CounterOrderOpened, CounterOrderView, Edge, OrderRecording,
+};
 use crate::queue::QueueNumberAuthority;
 
 impl<S: EventStore> Edge<S> {
@@ -33,6 +36,35 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         channel: SalesChannel,
     ) -> Result<CounterOrderOpened, AppError> {
+        self.open_counter_order_recorded(actor, channel, OrderRecording::default())
+            .await
+    }
+
+    /// [`Self::open_counter_order`], recording the order type and source the till names
+    /// ([ADR-0260](../../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
+    /// decision 4), which the caller has checked against the store's lists.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_counter_order`].
+    pub async fn open_counter_order_recorded(
+        &self,
+        actor: Actor,
+        channel: SalesChannel,
+        recording: OrderRecording,
+    ) -> Result<CounterOrderOpened, AppError> {
+        let (ctx, order_id) = self.begin_tableless(actor, channel)?;
+        self.finish_tableless(&ctx, order_id, (channel, recording), None)
+            .await
+    }
+
+    /// The checks every tableless open makes, and the new order's id: what
+    /// [`Self::open_counter_order`] and [`Self::open_tab`] share before the tab's number.
+    pub(in crate::app) fn begin_tableless(
+        &self,
+        actor: Actor,
+        channel: SalesChannel,
+    ) -> Result<(DecisionCtx, OrderId), AppError> {
         // A replaced machine starts nothing (ADR-0123), exactly as it seats nobody.
         self.refuse_if_superseded()?;
         self.refuse_without_open_shift()?;
@@ -42,20 +74,47 @@ impl<S: EventStore> Edge<S> {
         if !self.session().channel_enabled(channel) {
             return Err(AppError::ChannelNotAccepted);
         }
-        let order_id = self.next_order_id();
+        Ok((ctx, self.next_order_id()))
+    }
+
+    /// Records `sales.order.opened` for a tableless order, with a tab's number where it is one.
+    pub(in crate::app) async fn finish_tableless(
+        &self,
+        ctx: &DecisionCtx,
+        order_id: OrderId,
+        (channel, recording): (SalesChannel, OrderRecording),
+        tab_number: Option<u64>,
+    ) -> Result<CounterOrderOpened, AppError> {
         let package_version_id = self.opening_package_version();
+        // The act whose route opened it, which flows starting there govern (ADR-0244): the same
+        // route opens a tab and a counter order, told apart by the tab's number.
+        let opened_by = pos_proto::ActionKey::new(if tab_number.is_some() {
+            "sales.tab.open"
+        } else {
+            "sales.order.open"
+        });
         let opened = SalesOrderOpened {
             order_id,
             channel: Open::from_known(channel),
             table_id: None,
             guest_count: None,
             package_version_id,
+            vendor_id: None,
+            subject_id: None,
+            tab_number,
+            opened_by_action_id: Some(opened_by.clone()),
+            order_type: recording.order_type.clone(),
+            sale_source: recording.sale_source.clone(),
         };
-        self.commit_and_publish(&ctx, &opened).await?;
+        self.commit_and_publish(ctx, &opened).await?;
         {
             let mut projection = self.lock_projection();
             projection.open_order_origin(order_id, Some(channel), None);
             projection.record_opened(order_id, None, package_version_id);
+            projection.record_tab(order_id, tab_number);
+            projection.record_opening_act(order_id, Some(opened_by));
+            projection.record_opener(order_id, Some(ctx.actor.employee_id));
+            projection.record_sale_tokens(order_id, recording.order_type, recording.sale_source);
         }
         Ok(CounterOrderOpened {
             order_id,
@@ -91,11 +150,12 @@ impl<S: EventStore> Edge<S> {
         let language = session.display_language.clone().unwrap_or_default();
         let mut views = Vec::with_capacity(order_ids.len());
         for order_id in order_ids {
-            let (lines, bill_id) = {
+            let (lines, bill_id, vendor_id) = {
                 let projection = self.lock_projection();
                 (
                     projection.lines_for_order(order_id),
                     projection.bill_for_order(order_id),
+                    projection.vendor(order_id),
                 )
             };
             let items = lines
@@ -121,6 +181,8 @@ impl<S: EventStore> Edge<S> {
                 items,
                 total_due: self.order_totals(order_id)?.total_due,
                 bill_id,
+                vendor_name: self.vendor_name(vendor_id),
+                price_differs: self.order_price_differs(order_id),
             });
         }
         Ok(views)

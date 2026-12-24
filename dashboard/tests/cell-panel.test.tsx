@@ -57,7 +57,7 @@ describe("CellPanel", () => {
       directory_version: null,
     });
     render(() => <CellPanel />);
-    expect(await screen.findByText(/answers for no tenant/)).toBeTruthy();
+    expect(await screen.findByText(/answers for no chain/)).toBeTruthy();
   });
 
   it("says a cloud with no [cell] section is the single cell", async () => {
@@ -74,7 +74,7 @@ describe("CellPanel", () => {
       directory_refusal: null,
     });
     render(() => <CellPanel />);
-    expect(await screen.findByText("Single cell")).toBeTruthy();
+    expect(await screen.findByText("Single server region")).toBeTruthy();
     expect(screen.getByText(/has no \[cell\] section/)).toBeTruthy();
     expect(screen.getAllByText("Not set").length).toBe(4);
   });

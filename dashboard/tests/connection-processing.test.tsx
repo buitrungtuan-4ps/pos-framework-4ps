@@ -76,7 +76,7 @@ describe("a connection's processing country", () => {
   it("is flagged in the table when it is outside the cell's country", async () => {
     listConnections.mockResolvedValue([connection("SG", true)]);
     mount();
-    expect(await screen.findByText("SG, outside this cell's country")).toBeTruthy();
+    expect(await screen.findByText("SG, outside this server region's country")).toBeTruthy();
   });
 
   it("reads as not recorded when it is unknown", async () => {
@@ -92,9 +92,25 @@ describe("a connection's processing country", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Connect a provider" }));
     fireEvent.input(await screen.findByLabelText(/^Name/), { target: { value: "E-invoices" } });
     fireEvent.input(screen.getByLabelText(/^Processes data in/), { target: { value: "sg" } });
-    expect(await screen.findByText(/SG is not this cell's home country \(VN\)/)).toBeTruthy();
+    expect(await screen.findByText(/SG is not this server region's home country \(VN\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(createConnection).toHaveBeenCalled());
     expect(createConnection.mock.calls[0]?.[1]).toMatchObject({ processing_country: "SG" });
+  });
+});
+
+describe("the integration families", () => {
+  it("are all shown, and one with no provider yet says so instead of offering to connect", async () => {
+    listConnections.mockResolvedValue([]);
+    mount();
+    await waitFor(() => expect(screen.getAllByTestId("integrations-no-provider")).toHaveLength(5));
+    expect(screen.getAllByTestId("integrations-no-provider").map((line) => line.dataset["family"])).toEqual([
+      "INTEGRATION_FAMILY_QR_PAYMENT",
+      "INTEGRATION_FAMILY_CARD_TERMINAL",
+      "INTEGRATION_FAMILY_DELIVERY",
+      "INTEGRATION_FAMILY_COURIER",
+      "INTEGRATION_FAMILY_ERP",
+    ]);
+    expect(screen.getAllByRole("button", { name: "Connect a provider" })).toHaveLength(1);
   });
 });

@@ -65,7 +65,9 @@ wire_enum! {
     /// configures is the *reasons*, which are data (`crate::enums`' module documentation makes the
     /// same split for courses, tax classes and station names).
     ReasonAction, prefix = "REASON_ACTION";
-    /// Voiding a line — `sales.order_line.voided`. A void *after* firing needs
+    /// Voiding a line — `sales.order_line.voided`, and one component of a combo line,
+    /// `sales.order_line.component_voided`, which takes the same reasons (ADR-0295 decision 9).
+    /// A void *after* firing needs
     /// `Permission::VoidFiredLine` and a verified PIN; an unfired line is an ordinary cancel
     /// (`docs/pos-spec.md` §5).
     VoidLine = "VOID_LINE",
@@ -106,6 +108,16 @@ wire_enum! {
     /// ([ADR-0186](../../../docs/adr/0186-a-drawer-is-counted-by-denomination.md) amendment). The
     /// reason is optional, and comes from this list, never the paid-out one.
     CashDropped = "CASH_DROPPED",
+    /// Overriding a line's price before its bill opens — `sales.order_line.repriced`, which needs
+    /// `billing.price.override`
+    /// ([ADR-0219](../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)
+    /// decision 2).
+    PriceOverride = "PRICE_OVERRIDE",
+    /// Closing a tableless order nothing was sold on, such as a bar tab opened by mistake or whose
+    /// guest left before ordering — `sales.order.closed`
+    /// ([ADR-0221](../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)).
+    /// The reason is asked only where the store's list gives one for it.
+    CloseOrder = "CLOSE_ORDER",
 }
 
 impl ReasonAction {
@@ -117,13 +129,14 @@ impl ReasonAction {
     /// ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 12), so an
     /// uncovered variance blocks nothing and nothing should say it does. A drop to the safe
     /// ([`Self::CashDropped`]) asks its reason only where one is given (ADR-0186 amendment), so an
-    /// uncovered drop blocks nothing either. `Unspecified` is no act
+    /// uncovered drop blocks nothing either, nor does closing an empty order
+    /// ([`Self::CloseOrder`]), which a list published before it could not cover. `Unspecified` is no act
     /// at all.
     #[must_use]
     pub const fn blocks_when_uncovered(self) -> bool {
         !matches!(
             self,
-            Self::Unspecified | Self::CashVariance | Self::CashDropped
+            Self::Unspecified | Self::CashVariance | Self::CashDropped | Self::CloseOrder
         )
     }
 }
@@ -321,6 +334,28 @@ fn cash_drawer_defaults() -> [PublishedReasonCode; 3] {
     ]
 }
 
+/// The code of the framework's reason for an order a guest walked away from at a kiosk
+/// ([ADR-0224](../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md) decision 5): the
+/// one reason a kiosk voids its untouched lines and closes the order with. A kiosk at a store whose
+/// list names no reason with this code voids only where the list asks no reason at all, and never
+/// cites another reason in its place.
+pub const ABANDONED: &str = "ABANDONED";
+
+/// The framework's reason for an order a guest abandoned at a kiosk, part of
+/// [`PublishedReasonCodes::framework_default`].
+fn kiosk_default() -> PublishedReasonCode {
+    PublishedReasonCode::new(
+        framework_id(13),
+        ReasonCode::new(ABANDONED),
+        DisplayName::new("Guest walked away"),
+        vec![ReasonAction::VoidLine, ReasonAction::CloseOrder],
+    )
+    .with_name_translations(BTreeMap::from([(
+        "vi".to_owned(),
+        DisplayName::new("Khách bỏ đi"),
+    )]))
+}
+
 impl PublishedReasonCodes {
     /// An empty node.
     ///
@@ -352,8 +387,9 @@ impl PublishedReasonCodes {
     #[must_use]
     pub fn framework_default() -> Self {
         use ReasonAction::{
-            CashPaidIn, CashPaidOut, CashVariance, Comp, Discount, DrawerOpen, Refund, RejectOrder,
-            StockAdjustment, StockWaste, VoidBill, VoidLine, WaiveFee,
+            CashPaidIn, CashPaidOut, CashVariance, CloseOrder, Comp, Discount, DrawerOpen,
+            PriceOverride, Refund, RejectOrder, StockAdjustment, StockWaste, VoidBill, VoidLine,
+            WaiveFee,
         };
 
         let vi = |text: &str| BTreeMap::from([("vi".to_owned(), DisplayName::new(text))]);
@@ -378,7 +414,7 @@ impl PublishedReasonCodes {
                     framework_id(3),
                     ReasonCode::new("CUSTOMER_CHANGED_MIND"),
                     DisplayName::new("Customer changed their mind"),
-                    vec![VoidLine, VoidBill, Refund, RejectOrder],
+                    vec![VoidLine, VoidBill, Refund, RejectOrder, CloseOrder],
                 )
                 .with_name_translations(vi("Khách đổi ý")),
                 PublishedReasonCode::new(
@@ -393,6 +429,7 @@ impl PublishedReasonCodes {
                         StockAdjustment,
                         WaiveFee,
                         CashVariance,
+                        CloseOrder,
                     ],
                 )
                 .with_name_translations(vi("Nhân viên nhập sai")),
@@ -400,7 +437,7 @@ impl PublishedReasonCodes {
                     framework_id(5),
                     ReasonCode::new("SERVICE_RECOVERY"),
                     DisplayName::new("Putting it right for a guest"),
-                    vec![Discount, Comp, Refund, WaiveFee],
+                    vec![Discount, Comp, Refund, WaiveFee, PriceOverride],
                 )
                 .with_name_translations(vi("Bù cho khách")),
                 PublishedReasonCode::new(
@@ -434,6 +471,7 @@ impl PublishedReasonCodes {
             ]
             .into_iter()
             .chain(cash_drawer_defaults())
+            .chain([kiosk_default()])
             .collect(),
         )
     }
@@ -502,9 +540,12 @@ mod tests {
         // fourteen; a fifteenth event that declares a `reason_code_id` fails here until
         // `ReasonAction` and the framework default set grow to cover it, rather than shipping a
         // field the console cannot author a value for.
+        // An event that cites the reasons of another's action, and so adds no action of its own.
+        let sharing = ["sales.order_line.component_voided\t"];
         let demanded = crate::snapshot::render()
             .lines()
             .filter(|line| line.ends_with("\tfield=reason_code_id"))
+            .filter(|line| !sharing.iter().any(|event| line.starts_with(event)))
             .count();
         assert_eq!(
             ReasonAction::ALL.len() - 1,
@@ -551,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_variance_and_a_drop_go_on_without_a_reason_to_cite() {
+    fn only_a_variance_a_drop_and_a_close_go_on_without_a_reason_to_cite() {
         // ADR-0167 decision 12: a store whose list offers no reason for a variance still closes,
         // so an uncovered variance is no gap; a drop's reason is optional (ADR-0186 amendment).
         // Every other action stops with an empty picker.
@@ -565,7 +606,8 @@ mod tests {
             [
                 ReasonAction::Unspecified,
                 ReasonAction::CashVariance,
-                ReasonAction::CashDropped
+                ReasonAction::CashDropped,
+                ReasonAction::CloseOrder
             ]
         );
     }

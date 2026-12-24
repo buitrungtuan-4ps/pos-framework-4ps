@@ -39,6 +39,11 @@ async fn main() -> ExitCode {
 /// Boots the cloud: config from `POS_CLOUD_CONFIG`, the PostgreSQL store migrated, the HTTP server
 /// bound and served until shutdown.
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // `pos-cloud keys …` is an operator's command on the cloud's host, not a boot (ADR-0217).
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(result) = startup::keys::command(&args).await {
+        return result;
+    }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
     let (store, one_switch, wakes) = startup::open_store(&config).await?;
@@ -51,6 +56,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = startup::cloud_app(&cloud, &store, &config, &audit, &one_switch);
 
     let loops = startup::loops::Loops::spawn(&config, &cloud, &store, &audit, wakes).await?;
+    let reseal_task =
+        startup::keys::reseal_loop(startup::keys::keys(&config, &store)?, &store, &audit);
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "pos_cloud listening");
@@ -74,6 +81,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (package_catch_up, catch_up_worker) = startup::packages::package_catch_up(&store, &audit);
     let catch_up_task = tokio::spawn(catch_up_worker);
 
+    let store_lan = startup::keys::store_lan_ca(&config, &store);
     let deps = startup::routes::RouteDeps {
         store: &store,
         config: &config,
@@ -87,16 +95,32 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         relay_wake: &relay_wake,
         cell: &cell,
         package_catch_up: &package_catch_up,
+        store_lan: store_lan.as_ref(),
     };
     let service = startup::routes::api_routes(app, &deps);
     let service = startup::routes::with_guest_ordering(service, &deps);
-    let service = startup::routes::served(service, sync_throttle, &cell);
+    let service = startup::keys::with_key_status(service, &store, store_lan.clone());
+    let guest_host = config.guest_host().map_err(std::io::Error::other)?;
+    // A valid API key used from outside its networks is refused (ADR-0287 decision 3): over every
+    // keyed route, and inside the throttle `served` adds, so a flood is limited before any lookup.
+    let service = service.layer(axum::middleware::from_fn_with_state(
+        pos_cloud::api_key_networks::NetworkGuard::new(
+            store.api_keys(),
+            pos_cloud::clock::SystemClock,
+            config.trusted_proxy_hops,
+        ),
+        pos_cloud::api_key_networks::guard,
+    ));
+    let service = startup::routes::served(service, sync_throttle, &cell, guest_host);
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
     loops.wind_down(archive_retention_task).await;
     catch_up_task.abort();
+    if let Some(task) = reseal_task {
+        task.abort();
+    }
     if let Some(task) = directory_reload {
         task.abort();
     }

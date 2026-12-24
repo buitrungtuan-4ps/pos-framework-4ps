@@ -15,8 +15,8 @@ import { ApiError } from "../src/api/client";
 
 type Store = { readonly store_id: string; readonly name: string };
 
-const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "4P's Le Thanh Ton" };
-const BT: Store = { store_id: "01M221KB3CN3XVWHY1NSCKA48H", name: "4P's Ben Thanh" };
+const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "Demo Pizza Le Thanh Ton" };
+const BT: Store = { store_id: "01M221KB3CN3XVWHY1NSCKA48H", name: "Demo Pizza Ben Thanh" };
 
 /** A promise that only settles when the test says so — for observing `saving` mid-flight. */
 function deferred<T>() {
@@ -99,7 +99,10 @@ describe("the authoring lifecycle", () => {
     expect(saved).toBe(false);
     expect(crud.mode()).toBe("editing");
     expect(crud.subject()).toEqual(LTT);
-    expect(crud.error()).toBe("Somebody else saved this first.");
+    // The console's sentence for a stale save, with the server's own text on the line under it.
+    expect(crud.error()).toBe(
+      "Someone else changed this first. Reload to see their change.\nSomebody else saved this first.",
+    );
     expect(crud.saving()).toBe(false);
   });
 

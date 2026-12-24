@@ -43,5 +43,9 @@ export default defineConfig({
     // On a failure the trace is the difference between "a tap did not land" and knowing which.
     trace: "retain-on-failure",
     video: "off",
+    // `POS_EDGE_TLS=1` replays every till test over HTTPS (ADR-0281 decision 6), on the
+    // demonstration store's throwaway root, which this browser has not been asked to trust; only
+    // that trust decision is skipped.
+    ignoreHTTPSErrors: process.env["POS_EDGE_TLS"] === "1",
   },
 });

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Activation } from "../src/screens/Activation";
 import { selectStore, selectTenant } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Thao Dien" };
 const TILL = {
   device_id: "01DEVICEAAAAAAAAAAAAAAAAAA",
@@ -39,8 +39,8 @@ vi.mock("../src/api/client", () => ({
 async function openTheForm() {
   render(() => <Activation />);
   await waitFor(() => expect(screen.getByText("Front till")).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Claim a box" }));
-  await waitFor(() => expect(screen.getByLabelText(/^Code on the box/)).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Claim a machine" }));
+  await waitFor(() => expect(screen.getByLabelText(/^Code on the machine/)).toBeTruthy());
 }
 
 describe("claim a box", () => {
@@ -55,8 +55,8 @@ describe("claim a box", () => {
 
   it("binds the typed code to the chosen device of this store", async () => {
     await openTheForm();
-    fireEvent.input(screen.getByLabelText(/^Code on the box/), { target: { value: "ab10-cd0z" } });
-    const submit = screen.getAllByRole("button", { name: "Claim a box" }).at(-1);
+    fireEvent.input(screen.getByLabelText(/^Code on the machine/), { target: { value: "ab10-cd0z" } });
+    const submit = screen.getAllByRole("button", { name: "Claim a machine" }).at(-1);
     fireEvent.click(submit as HTMLElement);
     await waitFor(() =>
       expect(bindClaim).toHaveBeenCalledWith(TENANT.id, STORE.id, TILL.device_id, "ab10-cd0z"),
@@ -65,9 +65,9 @@ describe("claim a box", () => {
 
   it("asks for the code rather than sending an empty one", async () => {
     await openTheForm();
-    const submit = screen.getAllByRole("button", { name: "Claim a box" }).at(-1);
+    const submit = screen.getAllByRole("button", { name: "Claim a machine" }).at(-1);
     fireEvent.click(submit as HTMLElement);
-    await waitFor(() => expect(screen.getByText("Type the code the box shows.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Type the code the machine shows.")).toBeTruthy());
     expect(bindClaim).not.toHaveBeenCalled();
   });
 });

@@ -42,13 +42,15 @@ import {
   EmptyState,
   FormPanel,
   RowActions,
-  TechnicalDetails,
 } from "../components/kit";
 import { ConnectionSettings } from "../components/ConnectionSettings";
 import { processingHint } from "../lib/cell-country";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { PublishIntegrations } from "./integrations/PublishIntegrations";
 import type { Connection, Provider } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
+import { createHealth, healthColumn } from "./integrations/health";
 
 /** The families in the order the screen lists them, each with its name and what it is for. */
 const FAMILIES: readonly {
@@ -134,9 +136,7 @@ export function Integrations() {
     scope: "tenant",
   });
   const providers = () => catalogue.value()?.providers ?? [];
-  const providerById = createMemo(
-    () => new Map(providers().map((provider) => [provider.provider_id, provider])),
-  );
+  const providerById = createMemo(() => new Map(providers().map((p) => [p.provider_id, p])));
 
   const editor = useEntityCrud<Connection>();
   const deletion = useEntityCrud<Connection>();
@@ -321,6 +321,7 @@ export function Integrations() {
       });
   };
 
+  const health = createHealth();
   const columns = (): Column<Connection>[] => [
     {
       key: "name",
@@ -340,16 +341,7 @@ export function Integrations() {
       header: t("integrations.scope"),
       cell: (row) => <span class="text-sm">{scopeLabel(row)}</span>,
     },
-    {
-      key: "standing",
-      header: t("integrations.standing"),
-      cell: (row) => (
-        <StatusBadge
-          tone={row.enabled ? "active" : "archived"}
-          label={row.enabled ? t("integrations.enabled") : t("integrations.disabled")}
-        />
-      ),
-    },
+    healthColumn(health, tenantId),
     { key: "processing", header: t("integrations.processing"), cell: processingCell },
     {
       key: "secrets",
@@ -362,15 +354,7 @@ export function Integrations() {
         </span>
       ),
     },
-    {
-      key: "id",
-      header: t("integrations.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          {row.connection_id}
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.connection_id, t("integrations.id")),
   ];
 
   return (
@@ -380,52 +364,65 @@ export function Integrations() {
         <Show when={failureOf(catalogue) ?? failureOf(connections)}>
           {(message) => <Banner tone="danger" message={message()} />}
         </Show>
-        <For each={FAMILIES.filter((entry) => inFamily(entry.family).length > 0)}>
+        {/* Every family is shown (ADR-0270): one whose providers this cloud has none of yet says so,
+            rather than leaving HQ to wonder where card terminals went. */}
+        <For each={FAMILIES}>
           {(entry) => (
             <Card
               title={t(entry.title)}
               actions={
-                <Button onClick={() => openCreate(entry.family)}>{t("integrations.connect")}</Button>
+                <Show when={inFamily(entry.family).length > 0}>
+                  <Button onClick={() => openCreate(entry.family)}>{t("integrations.connect")}</Button>
+                </Show>
               }
             >
               <p class="mb-3 text-sm text-ink-muted">{t(entry.hint)}</p>
-              <DataTable
-                columns={columns()}
-                rows={rowsIn(entry.family)}
-                searchText={(row) => `${row.display_name} ${row.provider_id}`}
-                pageSize={8}
-                empty={
-                  <EmptyState
-                    title={t("integrations.empty")}
-                    description={t("integrations.emptyHint", {
-                      providers: inFamily(entry.family)
-                        .map((provider) => providerName(provider, provider.provider_id))
-                        .join(", "),
-                    })}
-                  />
+              <Show
+                when={inFamily(entry.family).length > 0 || rowsIn(entry.family).length > 0}
+                fallback={
+                  <p class="text-sm text-ink" data-testid="integrations-no-provider" data-family={entry.family}>
+                    {t("integrations.noProvider")}
+                  </p>
                 }
-                actionsHeader={t("common.actions")}
-                actions={(row) => (
-                  <RowActions label={t("common.actions")}>
-                    <Button
-                      size="sm"
-                      class="justify-start"
-                      variant="ghost"
-                      onClick={() => openEdit(row)}
-                    >
-                      {t("action.edit")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      class="justify-start"
-                      variant="danger-ghost"
-                      onClick={() => deletion.confirm(row)}
-                    >
-                      {t("action.delete")}
-                    </Button>
-                  </RowActions>
-                )}
-              />
+              >
+                <DataTable
+                  columns={columns()}
+                  rows={rowsIn(entry.family)}
+                  searchText={(row) => `${row.display_name} ${row.provider_id}`}
+                  pageSize={8}
+                  empty={
+                    <EmptyState
+                      title={t("integrations.empty")}
+                      description={t("integrations.emptyHint", {
+                        providers: inFamily(entry.family)
+                          .map((provider) => providerName(provider, provider.provider_id))
+                          .join(", "),
+                      })}
+                    />
+                  }
+                  actionsHeader={t("common.actions")}
+                  actions={(row) => (
+                    <RowActions label={t("common.actions")}>
+                      <Button
+                        size="sm"
+                        class="justify-start"
+                        variant="ghost"
+                        onClick={() => openEdit(row)}
+                      >
+                        {t("action.edit")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        class="justify-start"
+                        variant="danger-ghost"
+                        onClick={() => deletion.confirm(row)}
+                      >
+                        {t("action.delete")}
+                      </Button>
+                    </RowActions>
+                  )}
+                />
+              </Show>
             </Card>
           )}
         </For>
@@ -514,6 +511,7 @@ export function Integrations() {
           onConfirm={remove}
           onCancel={deletion.close}
         />
+        <PublishIntegrations connections={connections.value()} />
       </RequireContext>
     </div>
   );

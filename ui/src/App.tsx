@@ -5,10 +5,13 @@ import { ApiError, api, deviceToken } from "./api/client";
 import { MINIMUM_EDGE_VERSION, edgeIsBehind, edgeVersion } from "./api/edgeVersion";
 import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
+import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
+import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
 import { t } from "./i18n";
+import { moveTo, storeTrustDecision, takeHandover } from "./lib/store-lan-tls";
 import { Devices } from "./screens/Devices";
 import { Expo } from "./screens/Expo";
 import { Kds } from "./screens/Kds";
@@ -22,12 +25,14 @@ import { Claim } from "./screens/Claim";
 import { Shift } from "./screens/Shift";
 import { Confirm } from "./screens/Confirm";
 import { Takeaway } from "./screens/Takeaway";
+import { Tabs } from "./screens/Tabs";
 import { SignIn } from "./screens/SignIn";
 import { Today } from "./screens/Today";
 import { Records } from "./screens/Records";
+import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain } from "./state/engine";
+import { prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
@@ -41,7 +46,7 @@ function VersionDrift() {
     <Show when={edgeIsBehind()}>
       <div
         role="status"
-        class="border-b border-line border-l-4 border-l-accent bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-accent bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("version.behind_title")}</p>
         <p class="text-sm text-ink-muted">
@@ -65,7 +70,7 @@ function Superseded() {
     <Show when={edgeIsSuperseded()}>
       <div
         role="alert"
-        class="border-b border-line border-l-4 border-l-danger bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-danger bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("lease.superseded_title")}</p>
         <p class="text-sm text-ink-muted">{t("lease.superseded_detail")}</p>
@@ -84,7 +89,7 @@ function LeaseAhead() {
     <Show when={edgeLeaseIsAhead()}>
       <div
         role="status"
-        class="border-b border-line border-l-4 border-l-awaiting bg-surface-raised px-4 py-2"
+        class="border-b border-line border-s-4 border-s-awaiting bg-surface-raised px-4 py-2"
       >
         <p class="text-sm font-semibold text-ink">{t("lease.ahead_title")}</p>
         <p class="text-sm text-ink-muted">{t("lease.ahead_detail")}</p>
@@ -109,7 +114,9 @@ function Shell(props: ParentProps) {
         <LeaseAhead />
         <VersionDrift />
         <StoreDataBanner />
-        <main class="flex-1 overflow-y-auto">
+        {/* `data-store` says whether the store's load has finished, for a replay to wait on before
+            typing: the screen drawn before the load starts is replaced while it runs. */}
+        <main class="flex-1 overflow-y-auto" data-store={storeLoaded() ? "loaded" : "loading"}>
           <StoreGate>{props.children}</StoreGate>
         </main>
       </div>
@@ -129,6 +136,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   counter: Takeaway,
   counterOrder: Order,
   guests: Confirm,
+  tabs: Tabs,
   today: Today,
   records: Records,
   shift: Shift,
@@ -136,6 +144,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   devices: Devices,
   setup: Setup,
   signIn: SignIn,
+  versionScreen: VersionScreen,
 };
 
 // Send the browser somewhere without stacking a history entry, and without looping when it is already
@@ -152,10 +161,16 @@ const KEPT: ReadonlySet<ScreenId> = new Set<ScreenId>(["floor", "tableOrder"]);
 const DRAWN_BY_LAYOUT: Component = () => null;
 
 export function App() {
+  // A page that has just moved to HTTPS keeps the token it carried, before anything reads it.
+  takeHandover(window.location);
   // A box being claimed (ADR-0148) is not a store server yet: `pos-edge claim` serves this page and
   // `GET /api/claim`, and nothing else. So it gets the page alone — no status bar, no navigation, no
   // sign-out and no live link. Each of those reaches for a store that does not exist yet, and on the
   // box's own screen they offered a person reading a code off it a row of places that all failed.
+  // A kiosk draws self-order alone (ADR-0224), apart from the shell whose reads it may not make.
+  if (window.location.pathname.startsWith("/kiosk")) {
+    return <KioskApp />;
+  }
   if (window.location.pathname.startsWith("/claim")) {
     return (
       <main class="min-h-full" data-outcome="claim">
@@ -188,12 +203,34 @@ export function App() {
       sendTo("/pair");
       return;
     }
+    // A store whose `store_lan_tls` node left `OFF` serves HTTPS too (ADR-0281). A till that trusts
+    // the root moves there with its token; one that does not stays on HTTP while the store is
+    // `OFFERED` and is shown the trust step once it is `REQUIRED`. A store that is `OFF` costs one
+    // read here and changes nothing; a page already on HTTPS skips even that.
+    void storeTrustDecision().then(({ decision }) => {
+      if (decision.kind === "move") {
+        moveTo(decision.origin);
+        return;
+      }
+      if (decision.kind === "trust" && decision.required) {
+        sendTo("/pair");
+        return;
+      }
+      routeSignedIn();
+    });
+  };
+  const routeSignedIn = () => {
     // Paired, but a command needs a signed-in employee (S0b): confirm one is signed in before drawing
     // the store, and route to sign-in if not. A `401` here means the token is stale — the device must
     // re-pair.
     void api
       .session()
       .then((session) => {
+        // A kiosk runs its own screen until a person who may leave it signs in.
+        if (session.device_class === "DEVICE_CLASS_KIOSK" && !(session.permissions ?? []).includes("admin.kiosk.exit")) {
+          sendTo("/kiosk");
+          return;
+        }
         if (!session.signed_in) {
           sendTo("/signin");
           return;
@@ -217,6 +254,8 @@ export function App() {
 
   onMount(() => {
     link.start();
+    // A device that pairs connects its link at once (`./api/live`).
+    whenPaired(() => link.reconnectNow());
     // A store server provisioned for a cloud must be activated once before it can sync (ADR-0050,
     // ADR-0086); until then the operator belongs on `/setup`. Activation is checked ahead of pairing
     // because it is the box's own standing, not this device's — but it never blocks trading: a store
@@ -233,7 +272,10 @@ export function App() {
       })
       .catch(() => routeDevice());
   });
-  onCleanup(() => link.stop());
+  onCleanup(() => {
+    whenPaired(null);
+    link.stop();
+  });
 
   return (
     <Router root={Shell}>

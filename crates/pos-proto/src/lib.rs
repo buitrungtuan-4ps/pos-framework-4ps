@@ -38,6 +38,7 @@ pub mod counter;
 pub mod determinism;
 pub mod devices;
 pub mod display;
+pub mod einvoice;
 pub mod enums;
 pub mod envelope;
 pub mod erasures;
@@ -49,9 +50,13 @@ pub mod flow;
 pub mod ids;
 pub mod integrations;
 pub mod inventory;
+pub mod item_codes;
+pub mod kiosk;
+pub mod kitchen_release;
 pub mod locale;
 pub mod menu;
 pub mod money;
+pub mod order_channels;
 pub mod origins;
 pub mod package;
 pub mod people;
@@ -64,19 +69,26 @@ pub mod reaction;
 pub mod reason_codes;
 pub mod receipt;
 pub mod retention;
+pub mod sale_channel;
+pub mod scan;
 pub mod screen;
 pub mod session;
 pub mod settings;
 pub mod shift;
 pub mod snapshot;
+pub mod store_lan;
 pub mod store_profile;
 mod string_value;
+pub mod tabs;
 pub mod tender_keys;
 pub mod text;
 pub mod time;
 pub mod ulid;
+pub mod vendors;
 pub mod wake;
+pub mod weighing;
 pub mod wire_enum;
+pub mod wording;
 
 /// Schemas for the OpenAPI documents (ADR-0177 decision 3), behind the `openapi` feature.
 #[cfg(feature = "openapi")]
@@ -94,9 +106,9 @@ pub use display::{
     LayoutBook,
 };
 pub use enums::{
-    BillState, EdgePlacement, OrderLineState, OrderState, PaymentMethod, PaymentOutcome,
-    ReductionKind, SalesChannel, ShiftState, ShipmentStatus, StockLedgerEntryKind, TableState,
-    UnitOfMeasure,
+    BillState, BusinessType, EdgePlacement, OrderLineState, OrderState, PaymentMethod,
+    PaymentOutcome, ReductionKind, SalesChannel, ShiftState, ShipmentStatus, StockLedgerEntryKind,
+    TableState, UnitOfMeasure,
 };
 pub use envelope::{DecodeError, EventEnvelope, EventPayload, EventTypeRef, RawPayload};
 pub use error::{ErrorBody, ErrorDetail, ErrorResponse, ErrorStatus};
@@ -106,18 +118,22 @@ pub use ids::{
     AreaId, BillId, BrandId, CampaignId, ConfigVersionId, CourseId, DeviceId, DisplayCategoryId,
     DisplaySubcategoryId, EmployeeId, EventId, FeeId, IngredientId, MenuItemId, OrderId,
     OrderLineId, PaymentId, QrSessionId, ReasonCodeId, ShiftId, ShipmentId, StationId,
-    StockLedgerEntryId, StoreId, SubjectId, SupplierId, TableId, TaxClassId, TenantId, VoucherId,
+    StockLedgerEntryId, StoreId, SubjectId, SupplierId, TableId, TaxClassId, TenantId, VendorId,
+    VoucherId,
 };
 pub use locale::{
     CountryCode, CountryCodeError, LocalePack, NumberFormat, TaxRate, TaxRateRow, TaxRateTable,
 };
-pub use menu::{ChannelCatalog, MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
+pub use menu::{
+    ChannelCatalog, MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierAssignment,
+    MenuModifierGroup, MenuOption,
+};
 pub use money::{CurrencyCode, Money, MoneyError, Ratio, Rounding, div_round};
 pub use pii::NoPii;
 pub use protocol::{Hello, HelloOutcome, LeaseToken, MIN_SUPPORTED_PROTOCOL_VERSION, negotiate};
 pub use quantity::Quantity;
 pub use reason_codes::{PublishedReasonCode, PublishedReasonCodes, ReasonAction, ReasonCode};
-pub use text::{DisplayName, GuestNote, PermissionKey, ReleaseTag, TranslationKey};
+pub use text::{ActionKey, DisplayName, GuestNote, PermissionKey, ReleaseTag, TranslationKey};
 pub use time::{BusinessDate, CalendarDate, TimeError, Timestamp};
 pub use ulid::Ulid;
 pub use wire_enum::{Open, UnknownEnumValue, WireEnum};

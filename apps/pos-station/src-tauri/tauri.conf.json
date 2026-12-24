@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "POS Station",
+  "productName": "POS Desktop",
   "mainBinaryName": "pos-station",
   "version": "0.1.0",
   "identifier": "com.pizza4ps.pos-station",
@@ -18,10 +18,10 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "nsis"],
-    "publisher": "Pizza 4P's",
+    "publisher": "POS community",
     "category": "Business",
-    "shortDescription": "The till, the store PC's tray and the print agent in one app.",
-    "longDescription": "POS Station loads the till from the store's edge, keeps its pairing in the OS credential store, shows the edge, cloud link, outbox and printers in the tray on the store PC, and runs the print agent on other machines.",
+    "shortDescription": "POS App on a computer: the till, the store server's tray and the POS Print Agent in one app.",
+    "longDescription": "POS Desktop loads POS App from the POS Store Server, keeps its pairing in the OS credential store, shows the POS Store Server, the POS Cloud link, the outbox and the printers in the tray on the machine that runs the server, and runs the POS Print Agent on tills.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

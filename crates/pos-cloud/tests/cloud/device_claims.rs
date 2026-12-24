@@ -337,3 +337,56 @@ async fn the_code_exchange_is_refused_once_a_client_is_over_its_budget() {
         "the eleventh is not"
     );
 }
+
+/// A box that sends its store-LAN public key with its collection gets its intermediate with its
+/// credential (ADR-0281 decision 2).
+#[tokio::test]
+async fn a_claimed_box_that_sends_its_key_collects_an_intermediate_too() {
+    use base64::Engine as _;
+
+    let admin = provisioned_admin();
+    let ops = role_session_cookie(&admin, AdminRole::Ops, "ops-lan-token").await;
+    let ca: Arc<dyn pos_cloud::store_lan_ca::authority::StoreLanCa> =
+        Arc::new(pos_cloud::store_lan_ca::authority::StoreLanAuthority::new(
+            pos_cloud::keys::EnvironmentKeys::new([(1, [7; 32])]).expect("a throwaway key"),
+            pos_cloud::store_lan_ca::authority::MemoryStoreLanCa::default(),
+            clock(),
+            "Test deployment",
+        ));
+    let router = http::claim_router_issuing(
+        FakeClaims::default(),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+        Arc::new(pos_cloud::store_lan_ca::authority::IssuerOf(ca)),
+    );
+    let (claim_id, user_code, secret) = open_a_claim(&router).await;
+    let device = DeviceId::new(Ulid::from_u128(0x00C1_A1EE));
+    let bound = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/claims/bind",
+            &bind_body(&user_code, device),
+            &ops,
+        ))
+        .await
+        .expect("route the bind");
+    assert_eq!(bound.status(), StatusCode::NO_CONTENT);
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("store key");
+    let collected = router
+        .oneshot(post_json(
+            &format!("/claim/{claim_id}/collect"),
+            &serde_json::json!({
+                "secret": secret,
+                "store_lan_public_key":
+                    base64::engine::general_purpose::STANDARD.encode(key.public_key_raw()),
+            }),
+        ))
+        .await
+        .expect("route the collection");
+    assert_eq!(collected.status(), StatusCode::OK);
+    let body = json_body(collected).await;
+    assert!(body["credential"].is_string());
+    assert!(body["store_lan"]["intermediate_pem"].is_string(), "{body}");
+    assert!(body["store_lan"]["root_pem"].is_string(), "{body}");
+}

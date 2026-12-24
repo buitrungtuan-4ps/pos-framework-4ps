@@ -84,6 +84,12 @@ impl OrderInHarness for EdgeIntakeHarness {
         (MenuItemId::new(Ulid::from_u128(500)), price())
     }
 
+    /// The menu's [`price`] with the delivery rate's 10% tax: what the order's bill charges and
+    /// what the intake answers with (ADR-0248 decision 4).
+    fn total_of_one(&self) -> Money {
+        Money::new(CurrencyCode::VND, 132_000)
+    }
+
     fn unknown_menu_item(&self) -> MenuItemId {
         MenuItemId::new(Ulid::from_u128(u128::MAX))
     }
@@ -181,6 +187,7 @@ mod staff_confirmation {
             store_id: store(),
             table_id: Some(TableId::new(Ulid::from_u128(42))),
             subject_id: None,
+            vendor_id: None,
             lines: vec![InboundOrderLine {
                 menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
                 quantity: Quantity::ONE,
@@ -328,12 +335,21 @@ mod channel_prices {
     use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
     use pos_proto::SalesChannel;
     use pos_proto::ids::{DeviceId, MenuItemId};
-    use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry};
+    use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry, PriceListCode};
     use pos_proto::money::{CurrencyCode, Money};
     use pos_proto::quantity::Quantity;
     use pos_proto::text::DisplayName;
     use pos_proto::ulid::Ulid;
     use pos_proto::wire_enum::Open;
+
+    use std::num::NonZeroU32;
+
+    use pos_core::Actor;
+    use pos_edge::OrderLineChoice;
+    use pos_ports::event_store::{EventQuery, EventStore};
+    use pos_proto::events::SalesOrderLineAdded;
+    use pos_proto::ids::{EmployeeId, VendorId};
+    use pos_proto::vendors::{PublishedVendor, PublishedVendors};
 
     use super::{seeded_session, store};
 
@@ -374,6 +390,7 @@ mod channel_prices {
             store_id: store(),
             table_id: None,
             subject_id: None,
+            vendor_id: None,
             lines: vec![InboundOrderLine {
                 menu_item_id: margherita(),
                 quantity: Quantity::ONE,
@@ -386,7 +403,8 @@ mod channel_prices {
     }
 
     /// A delivery order is charged the delivery price, and a channel the book does not price is
-    /// charged the dining room's, as every channel was before.
+    /// charged the dining room's, as every channel was before. The total answered includes the
+    /// channel's tax, as the bill will.
     #[test]
     fn a_delivery_order_is_priced_from_the_delivery_book() {
         let intake = intake_over(
@@ -397,11 +415,130 @@ mod channel_prices {
 
         let delivery = run_ready(intake.submit(&one_margherita("GRAB-1", SalesChannel::Delivery)))
             .expect("the store accepts it");
-        assert_eq!(delivery.total, Money::new(CurrencyCode::VND, 135_000));
+        // The delivery book's price with the delivery rate's 10% tax: what the bill will charge,
+        // which is what the vendor is answered with (ADR-0248 decision 4).
+        assert_eq!(delivery.total, Money::new(CurrencyCode::VND, 148_500));
 
         let takeaway = run_ready(intake.submit(&one_margherita("WEB-1", SalesChannel::Takeaway)))
             .expect("the store accepts it");
-        assert_eq!(takeaway.total, Money::new(CurrencyCode::VND, 120_000));
+        assert_eq!(takeaway.total, Money::new(CurrencyCode::VND, 132_000));
+    }
+
+    /// A vendor whose entry names `list`, priced at the app's quote with a 1% tolerance.
+    fn vendor(n: u128, list: Option<&str>) -> PublishedVendor {
+        PublishedVendor {
+            vendor_id: VendorId::new(Ulid::from_u128(n)),
+            display_name: DisplayName::new("Sandbox delivery"),
+            staff_confirm: false,
+            prep_minutes: 20,
+            kitchen_release: Open::default(),
+            price_source: Open::default(),
+            price_difference_bps: 100,
+            payment: Open::parse("VENDOR_PAYMENT_AT_STORE"),
+            commission_bps: 0,
+            price_list_code: list.and_then(PriceListCode::parse),
+        }
+    }
+
+    /// The unit price of the newest line in `log`.
+    fn last_unit_price(log: &FakeStore) -> i64 {
+        let query = EventQuery::first(store(), NonZeroU32::new(200).expect("a positive limit"));
+        let events = run_ready(log.read(&query)).expect("read the log");
+        let added: SalesOrderLineAdded = events
+            .iter()
+            .rev()
+            .find(|envelope| envelope.event_type.as_str() == "sales.order_line.added")
+            .expect("a line")
+            .data
+            .decode()
+            .expect("decodes");
+        added.unit_price.amount_minor
+    }
+
+    /// ADR-0300 decision 4: a vendor's order is priced from the list its entry names, a line the
+    /// till adds to it too, and the app's quote is held to the list's price; a vendor naming a list
+    /// the book does not carry, or none, is charged the delivery price.
+    #[test]
+    fn a_vendor_s_order_is_priced_from_its_price_list() {
+        let code = PriceListCode::parse("APP_A").expect("a code");
+        let book = MenuBook::new()
+            .with(SalesChannel::Delivery, catalog_at(135_000))
+            .with_price_list(SalesChannel::Delivery, code, catalog_at(140_000));
+        let mut session = seeded_session().with_menu_book(book);
+        session.vendors = PublishedVendors::new(vec![
+            vendor(0xA1, Some("APP_A")),
+            vendor(0xA2, Some("APP_Z")),
+            vendor(0xA3, None),
+        ]);
+        let log = FakeStore::default();
+        let edge = Arc::new(
+            Edge::new(
+                log.clone(),
+                StoreIdentity::for_store(store()),
+                session,
+                Arc::new(InMemoryReceipts::new()),
+            )
+            .expect("seed the id generator"),
+        );
+        let intake = EdgeOrderIn::new(
+            Arc::clone(&edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        );
+        let from = |n: u128, reference: &str, quoted: Option<i64>| {
+            let mut order = one_margherita(reference, SalesChannel::Delivery);
+            order.vendor_id = Some(VendorId::new(Ulid::from_u128(n)));
+            for line in &mut order.lines {
+                line.quoted_unit_price = quoted.map(|minor| Money::new(CurrencyCode::VND, minor));
+            }
+            run_ready(intake.submit(&order)).expect("the store accepts it")
+        };
+
+        let listed = from(0xA1, "CN1:1", Some(140_000));
+        assert_eq!(last_unit_price(&log), 140_000);
+        assert!(!listed.repriced, "the app quoted the list's price");
+        let actor = Actor {
+            employee_id: EmployeeId::new(Ulid::from_u128(10)),
+            device_id: DeviceId::new(Ulid::from_u128(20)),
+        };
+        run_ready(edge.add_line_to_order(
+            actor,
+            listed.order_id,
+            OrderLineChoice {
+                menu_item_id: margherita(),
+                quantity: Quantity::ONE,
+                modifier_menu_item_ids: Vec::new(),
+                seat: None,
+                course_id: None,
+                note_present: false,
+                typed_unit_price: None,
+                weight_source: None,
+            },
+        ))
+        .expect("the till adds a line");
+        assert_eq!(
+            last_unit_price(&log),
+            140_000,
+            "a line the till adds is priced from the vendor's list too"
+        );
+
+        let quoted_delivery = from(0xA1, "CN1:2", Some(135_000));
+        assert!(
+            quoted_delivery.repriced,
+            "a quote at the delivery price is beyond the tolerance of the list's"
+        );
+        from(0xA2, "CN2:1", None);
+        assert_eq!(
+            last_unit_price(&log),
+            135_000,
+            "a list the book does not carry"
+        );
+        from(0xA3, "CN3:1", None);
+        assert_eq!(
+            last_unit_price(&log),
+            135_000,
+            "a vendor that names no list"
+        );
     }
 }
 
@@ -452,6 +589,7 @@ mod qr_switch {
             store_id: store(),
             table_id: (channel == SalesChannel::Qr).then(|| TableId::new(Ulid::from_u128(42))),
             subject_id: None,
+            vendor_id: None,
             lines: vec![InboundOrderLine {
                 menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
                 quantity: Quantity::ONE,
@@ -555,5 +693,214 @@ mod qr_switch {
                 .expect("a takeaway order does not ask the QR switch")
                 .created
         );
+    }
+}
+
+/// ADR-0215 decision 1: a delivery order names its vendor, an opaque id, on the order it opens;
+/// any other order names none.
+mod vendor {
+    use std::num::NonZeroU32;
+    use std::sync::Arc;
+
+    use pos_edge::{Edge, EdgeOrderIn, InMemoryQueueNumbers, InMemoryReceipts, StoreIdentity};
+    use pos_fakes::FakeStore;
+    use pos_fakes::executor::run_ready;
+    use pos_ports::event_store::{EventQuery, EventStore};
+    use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
+    use pos_proto::SalesChannel;
+    use pos_proto::events::SalesOrderOpened;
+    use pos_proto::ids::{DeviceId, MenuItemId, VendorId};
+    use pos_proto::quantity::Quantity;
+    use pos_proto::ulid::Ulid;
+    use pos_proto::wire_enum::Open;
+
+    use super::{seeded_session, store};
+
+    fn order(reference: &str, channel: SalesChannel, vendor_id: Option<VendorId>) -> InboundOrder {
+        InboundOrder {
+            external_reference: ExternalReference::parse(reference).expect("a valid reference"),
+            sales_channel: Open::from_known(channel),
+            store_id: store(),
+            table_id: None,
+            subject_id: None,
+            vendor_id,
+            lines: vec![InboundOrderLine {
+                menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
+                quantity: Quantity::ONE,
+                modifier_menu_item_ids: Vec::new(),
+                quoted_unit_price: None,
+                note: None,
+            }],
+            placed_at: pos_contract_tests::fixtures::instant(),
+        }
+    }
+
+    #[test]
+    fn a_delivery_order_names_its_vendor_on_the_order_it_opens() {
+        let log = FakeStore::default();
+        let edge = Edge::new(
+            log.clone(),
+            StoreIdentity::for_store(store()),
+            seeded_session(),
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed the id generator");
+        let intake = EdgeOrderIn::new(
+            Arc::new(edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        );
+        let vendor = VendorId::new(Ulid::from_u128(77));
+        for submitted in [
+            order(
+                "01J0000000000000000000CN01:A1",
+                SalesChannel::Delivery,
+                Some(vendor),
+            ),
+            order("TAKE-1", SalesChannel::Takeaway, None),
+        ] {
+            run_ready(intake.submit(&submitted)).expect("accepted");
+        }
+        let query = EventQuery::first(store(), NonZeroU32::new(100).expect("a positive limit"));
+        let vendors: Vec<Option<VendorId>> = run_ready(log.read(&query))
+            .expect("read the log")
+            .into_iter()
+            .filter(|envelope| envelope.event_type.as_str() == "sales.order.opened")
+            .map(|envelope| {
+                let opened: SalesOrderOpened = envelope.data.decode().expect("decodes");
+                opened.vendor_id
+            })
+            .collect();
+        assert_eq!(vendors, [Some(vendor), None]);
+    }
+}
+
+/// An inbound order's choices are checked as a till's line is (ADR-0127 decision 5).
+///
+/// Regression: the table and counter paths refused a pizza with no size, but a QR guest, a
+/// marketplace or a partner could send the same line — or name any priced item as a modifier — and
+/// it was made and charged, because only those paths ran the group check.
+mod modifier_groups {
+    use std::sync::Arc;
+
+    use pos_edge::{
+        Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, StoreIdentity,
+    };
+    use pos_fakes::FakeStore;
+    use pos_fakes::executor::run_ready;
+    use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
+    use pos_proto::SalesChannel;
+    use pos_proto::error::ErrorStatus;
+    use pos_proto::ids::{DeviceId, MenuItemId, ModifierGroupId};
+    use pos_proto::locale::{TaxRate, TaxRateTable};
+    use pos_proto::menu::{MenuCatalog, MenuEntry, MenuModifierGroup};
+    use pos_proto::money::{CurrencyCode, Money};
+    use pos_proto::quantity::Quantity;
+    use pos_proto::text::DisplayName;
+    use pos_proto::ulid::Ulid;
+    use pos_proto::wire_enum::Open;
+
+    use super::store;
+
+    fn item(n: u128) -> MenuItemId {
+        MenuItemId::new(Ulid::from_u128(n))
+    }
+
+    /// A pizza (500) that requires one size from 30 cm (601) or 40 cm (602); a cheese (600) that
+    /// the store sells but no group of the pizza offers.
+    fn intake() -> EdgeOrderIn<FakeStore, InMemoryQueueNumbers> {
+        let class = EdgeSession::standard_tax_class();
+        let vnd = |minor| Money::new(CurrencyCode::VND, minor);
+        let size = ModifierGroupId::new(Ulid::from_u128(9));
+        let menu = MenuCatalog::new()
+            .with(
+                MenuEntry::new(
+                    item(500),
+                    DisplayName::new("Margherita"),
+                    vnd(120_000),
+                    class,
+                )
+                .with_modifier_groups(vec![size]),
+            )
+            .with(MenuEntry::new(
+                item(601),
+                DisplayName::new("30 cm"),
+                vnd(0),
+                class,
+            ))
+            .with(MenuEntry::new(
+                item(602),
+                DisplayName::new("40 cm"),
+                vnd(40_000),
+                class,
+            ))
+            .with(MenuEntry::new(
+                item(600),
+                DisplayName::new("Cheese"),
+                vnd(20_000),
+                class,
+            ))
+            .with_modifier_group(MenuModifierGroup::new(
+                size,
+                DisplayName::new("Size"),
+                (1, 1),
+                vec![item(601), item(602)],
+            ));
+        let rates = TaxRateTable::new().with(class, SalesChannel::Qr, TaxRate::from_percent(10));
+        let session = EdgeSession::bootstrap()
+            .with_menu(menu)
+            .with_tax_rates(rates);
+        let edge = Edge::new(
+            FakeStore::default(),
+            StoreIdentity::for_store(store()),
+            session,
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed the id generator");
+        EdgeOrderIn::new(
+            Arc::new(edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        )
+    }
+
+    fn order(reference: &str, modifiers: Vec<MenuItemId>) -> InboundOrder {
+        InboundOrder {
+            external_reference: ExternalReference::parse(reference).expect("a valid reference"),
+            sales_channel: Open::from_known(SalesChannel::Qr),
+            store_id: store(),
+            table_id: None,
+            subject_id: None,
+            vendor_id: None,
+            lines: vec![InboundOrderLine {
+                menu_item_id: item(500),
+                quantity: Quantity::ONE,
+                modifier_menu_item_ids: modifiers,
+                quoted_unit_price: None,
+                note: None,
+            }],
+            placed_at: pos_contract_tests::fixtures::instant(),
+        }
+    }
+
+    #[test]
+    fn a_pizza_with_no_size_is_refused_on_the_inbound_path_too() {
+        let refused = run_ready(intake().submit(&order("QR-M1", Vec::new())))
+            .expect_err("a required group left empty is refused");
+        assert_eq!(refused.status(), ErrorStatus::InvalidArgument);
+    }
+
+    #[test]
+    fn a_modifier_no_group_offers_is_refused_on_the_inbound_path_too() {
+        let refused = run_ready(intake().submit(&order("QR-M2", vec![item(601), item(600)])))
+            .expect_err("a modifier the pizza does not offer is refused");
+        assert_eq!(refused.status(), ErrorStatus::InvalidArgument);
+    }
+
+    #[test]
+    fn a_choice_inside_the_rules_is_accepted_and_priced() {
+        let accepted = run_ready(intake().submit(&order("QR-M3", vec![item(602)])))
+            .expect("a pizza with one size is accepted");
+        assert!(accepted.created);
     }
 }

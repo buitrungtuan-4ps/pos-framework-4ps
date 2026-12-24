@@ -10,6 +10,10 @@
 //! SYSTEM, the Administrators group and the store server's own account may read it, and nobody
 //! else. [`dir_readers`] reads a real list on Windows; the judgement itself is tested everywhere.
 //!
+//! **How much room the state's volume has.** [`disk_space`] answers the bytes free and the
+//! volume's size for the store server's heartbeat
+//! ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+//!
 //! **The one place FFI is allowed.** This crate is the adapter the workspace lint table reserves
 //! for it: `unsafe_code` is lifted here, on Windows only, and nowhere else. Every `unsafe` block is
 //! as small as the call it makes and says why it is sound. On every other platform the crate holds
@@ -19,7 +23,8 @@
     windows,
     expect(
         unsafe_code,
-        reason = "FFI to DPAPI (CryptProtectData, CryptUnprotectData), ADR-0174"
+        reason = "FFI to DPAPI (CryptProtectData, CryptUnprotectData), ADR-0174, and to \
+                  GetDiskFreeSpaceExW, ADR-0284"
     )
 )]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -30,10 +35,14 @@ pub mod access;
 #[cfg(windows)]
 mod acl;
 #[cfg(windows)]
+mod disk;
+#[cfg(windows)]
 mod dpapi;
 
 #[cfg(windows)]
 pub use acl::dir_readers;
+#[cfg(windows)]
+pub use disk::disk_space;
 #[cfg(windows)]
 pub use dpapi::{protect_for_machine, unprotect};
 

@@ -4,9 +4,14 @@
 //! The steps of the cloud's boot, in the order `run` takes them: the configuration, the store,
 //! then the application over it.
 
+pub(super) mod integrations;
+pub(super) mod key_bundle;
+pub(super) mod key_rotate;
+pub(super) mod keys;
 pub(super) mod loops;
 pub(super) mod packages;
 pub(super) mod routes;
+mod store_lan;
 
 use std::sync::Arc;
 
@@ -142,15 +147,22 @@ pub(super) fn cloud_app(
     .with_orders_rate_limit(config.orders_max_requests, config.orders_window_secs)
     .with_sync_rate_limit(config.sync_max_requests, config.sync_window_secs)
     .with_trusted_proxy_hops(config.trusted_proxy_hops)
+    // Checked by `CloudConfig::validate` at boot, so a malformed list never reaches here.
+    .with_webhook_allowed_hosts(config.webhook_allowed_hosts().unwrap_or_default())
     .with_admin_setup_token(config.admin_setup_token.clone())
     .with_internal_shared_secret(config.internal_shared_secret.clone())
     .with_qr_switch_since(one_switch.since)
+    .with_rollback_settings(pos_cloud::http::rollback_settings(
+        packages::settings_store(store),
+        store.registry(),
+        store.store_groups(),
+    ))
 }
 
 /// The background loops this deployment turned on, for the health endpoint to check against.
 pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     // The background loops this deployment turned on, for the health endpoint to check against: the
-    // projector and webhook dispatcher always run; the retention cron only when a period is set. A loop
+    // projector, webhook dispatcher and retention cron always run. A loop
     // in this set that has never ticked reads as unhealthy rather than being silently absent.
     let mut expected_tasks = vec![
         pos_cloud::health::ROLLUP_PROJECTOR.to_owned(),
@@ -160,9 +172,11 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     if config.nats.is_some() {
         expected_tasks.push(pos_cloud::health::CONFIG_WAKE.to_owned());
     }
-    if config.retention_days.is_some() {
-        expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
-    }
+    // The retention cron always runs: records kept with their own expiry are masked whether or not
+    // the cloud has a period of its own (ADR-0215).
+    expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
+    // Resolved alerts and expired sessions are kept for a configured time, always (ADR-0282).
+    expected_tasks.push(pos_cloud::health::OPERATIONAL_RETENTION.to_owned());
     expected_tasks
 }
 

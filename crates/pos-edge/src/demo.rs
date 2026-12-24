@@ -26,20 +26,22 @@
 //! fixture that took one would stop proving that the published-config path works, which is the whole
 //! value of running the example.
 
-use std::collections::BTreeMap;
-
 use pos_core::permission::Permission;
 use pos_proto::SalesChannel;
 use pos_proto::ids::{
     AreaId, CourseId, DeviceId, EmployeeId, MenuItemId, ModifierGroupId, StationId, TableId,
 };
-use pos_proto::menu::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
+use pos_proto::menu::{
+    GroupPricingMode, MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup, MenuOption,
+};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
+use pos_proto::wire_enum::Open;
 
 use crate::app::EdgeSession;
 
+mod combo;
 mod package;
 pub use package::custom_data_labels;
 
@@ -110,6 +112,102 @@ fn demo_employee() -> EmployeeId {
 /// environment says which one, exactly as it says which port to bind.
 fn table_service() -> bool {
     !std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("counter"))
+}
+
+/// Whether this demo store keeps bar tabs, with a guest's label on — `POS_DEMO_PROFILE=bar`
+/// ([ADR-0221](../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)).
+fn bar() -> bool {
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("bar"))
+}
+
+/// Tabs and their guest label, on the `bar` profile only, so every other flow runs on a store
+/// without tabs. The label is on here, which a real store sets only with its notice confirmed
+/// (ADR-0169); a fixture has nobody to confirm it.
+fn publish_bar(document: &mut serde_json::Value) {
+    if bar()
+        && let Some(object) = document.as_object_mut()
+    {
+        object.insert("tabs_enabled".to_owned(), serde_json::json!(true));
+        object.insert(
+            "tabs".to_owned(),
+            serde_json::json!({ "guest_label": "GUEST_LABEL_ON" }),
+        );
+    }
+}
+
+/// On `POS_DEMO_PROFILE=delivery-recipient` only: the counter offers takeaway and delivery as order
+/// types, and a delivery order asks for its recipient
+/// ([ADR-0265](../../../docs/adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)).
+/// On here, which a real store sets only with its notice confirmed and the owner's DPIA and legal
+/// confirmation; a fixture has nobody to confirm it, and holds fake data only.
+fn publish_delivery_recipient(document: &mut serde_json::Value) {
+    if !std::env::var("POS_DEMO_PROFILE")
+        .is_ok_and(|profile| profile.eq_ignore_ascii_case("delivery-recipient"))
+    {
+        return;
+    }
+    if let Some(object) = document.as_object_mut() {
+        object.insert(
+            "counter".to_owned(),
+            serde_json::json!({
+                "delivery_recipient": "DELIVERY_RECIPIENT_ON",
+                "delivery_recipient_retention_days": 30,
+            }),
+        );
+        let kind = |token: &str, default: bool| {
+            serde_json::json!({
+                "order_type": token, "base_order_type": token, "names": {},
+                "active": true, "default": default, "applies_to_sources": [],
+            })
+        };
+        object.insert(
+            "order_channels".to_owned(),
+            serde_json::json!({
+                "order_types": [kind("ORDER_TYPE_TAKEAWAY", true), kind("ORDER_TYPE_DELIVERY", false)],
+                "sources": [],
+            }),
+        );
+    }
+}
+
+/// Whether this demo store has a kiosk — `POS_DEMO_PROFILE=kiosk`
+/// ([ADR-0224](../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)).
+fn kiosk() -> bool {
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("kiosk"))
+}
+
+/// The terminal the `kiosk` profile makes a kiosk.
+const DEMO_KIOSK: u128 = 403;
+
+/// On the `kiosk` profile only: the tills of [`demo_tills`] and a third, `Kiosk`, of class
+/// `DEVICE_CLASS_KIOSK`, from which the store derives the kiosk's own record (ADR-0224 decision 4),
+/// and no selling without a shift. A device a manager binds to `Kiosk` signs in as it.
+fn publish_kiosk(document: &mut serde_json::Value) {
+    if !kiosk() {
+        return;
+    }
+    let mut devices = demo_tills(None);
+    if let Some(list) = devices
+        .get_mut("devices")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        list.push(serde_json::json!({
+            "device_id": DeviceId::new(Ulid::from_u128(DEMO_KIOSK)).to_string(),
+            "kind": "DEVICE_KIND_TERMINAL",
+            "connection": "DEVICE_CONNECTION_UNSPECIFIED",
+            "address": "",
+            "name": "Kiosk",
+            "device_class": "DEVICE_CLASS_KIOSK",
+        }));
+    }
+    if let Some(object) = document.as_object_mut() {
+        object.insert("devices".to_owned(), devices);
+        // A kiosk takes orders only while a shift is open, so its replay can see it say so.
+        object.insert(
+            "shift".to_owned(),
+            serde_json::json!({ "no_shift_selling": "NO_SHIFT_SELLING_REFUSE" }),
+        );
+    }
 }
 
 /// Whether this demo store's country rounds its cash — `POS_DEMO_PROFILE=cash-rounding`.
@@ -298,18 +396,142 @@ pub fn staffed() -> bool {
         .is_ok_and(|profile| profile.eq_ignore_ascii_case("unstaffed"))
 }
 
-/// The demo store's price book: [`demo_catalog`] for the dining room and every other channel, and,
-/// where `takeaway_apart`, a takeaway book of its own whose garden salad is 79,000₫ rather than
-/// 89,000₫.
+/// The demo store's price book: [`demo_catalog`] and the lunch set of [`combo`] for the dining room
+/// and every other channel, and, where `takeaway_apart`, a takeaway book of its own whose garden
+/// salad is 79,000₫ rather than 89,000₫.
 fn demo_menu(takeaway_apart: bool) -> MenuBook {
     let book = MenuBook::new()
-        .with(SalesChannel::DineIn, demo_catalog(89_000))
-        .with_fallback(demo_catalog(89_000));
+        .with(
+            SalesChannel::DineIn,
+            with_options(with_weighed(combo::with_lunch_set(demo_catalog(89_000)))),
+        )
+        .with_fallback(with_options(with_weighed(combo::with_lunch_set(
+            demo_catalog(89_000),
+        ))));
     if takeaway_apart {
-        book.with(SalesChannel::Takeaway, demo_catalog(79_000))
+        book.with(
+            SalesChannel::Takeaway,
+            combo::with_lunch_set(demo_catalog(79_000)),
+        )
     } else {
         book
     }
+}
+
+/// Whether this demo store sells a loaf by weight — `POS_DEMO_PROFILE=weighed`
+/// ([ADR-0223](../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)), so the browser
+/// gate can weigh it on the example's fake scale. Every other profile sells by the piece only.
+fn weighed() -> bool {
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("weighed"))
+}
+
+/// `catalog`, with a fake rye loaf at 120,000₫ a kilogram on the `weighed` profile.
+fn with_weighed(catalog: MenuCatalog) -> MenuCatalog {
+    if !weighed() {
+        return catalog;
+    }
+    catalog.with(MenuEntry {
+        codes: pos_proto::item_codes::ItemCodes {
+            sold_by: pos_proto::weighing::SoldBy::Weight.into(),
+            ..pos_proto::item_codes::ItemCodes::default()
+        },
+        ..MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(106)),
+            DisplayName::new("Rye by weight"),
+            Money::new(CurrencyCode::VND, 120_000),
+            EdgeSession::standard_tax_class(),
+        )
+    })
+}
+
+/// Whether this demo store's menu uses option groups with their rules on the link —
+/// `POS_DEMO_PROFILE=options`
+/// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)),
+/// so the browser gate can drive a preselected choice, a quantity, a nested sheet, halves and a
+/// kitchen note. Every other profile's groups are the plain ones of [`demo_catalog`].
+fn options() -> bool {
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| profile.eq_ignore_ascii_case("options"))
+}
+
+/// `catalog`, with a half-and-half pizza on the `options` profile: two halves charged at the dearer
+/// (`MAX`, split), extra cheese up to three times, a lemonade at its own price whose ice is asked
+/// under it (nested, "Normal ice" preselected), and a free kitchen note.
+fn with_options(catalog: MenuCatalog) -> MenuCatalog {
+    if !options() {
+        return catalog;
+    }
+    let tax_class = EdgeSession::standard_tax_class();
+    let id = |n: u128| MenuItemId::new(Ulid::from_u128(n));
+    let group_id = |n: u128| ModifierGroupId::new(Ulid::from_u128(n));
+    let vnd = |amount: i64| Money::new(CurrencyCode::VND, amount);
+    let entry = |n: u128, name: &str, price: i64, standalone: bool| MenuEntry {
+        standalone,
+        ..MenuEntry::new(id(n), DisplayName::new(name), vnd(price), tax_class)
+    };
+    let option = |n: u128, price: i64, preselected: bool, max_quantity: u16| MenuOption {
+        menu_item_id: id(n),
+        price: vnd(price),
+        preselected,
+        max_quantity,
+    };
+    let linked = |n: u128, name: &str, rule: (u16, u16), options: Vec<MenuOption>| {
+        let mut group = MenuModifierGroup::new(
+            group_id(n),
+            DisplayName::new(name),
+            rule,
+            options.iter().map(|option| option.menu_item_id).collect(),
+        );
+        group.options = options;
+        group
+    };
+    let mut halves = linked(
+        703,
+        "Halves",
+        (2, 2),
+        vec![
+            option(230, 149_000, false, 1),
+            option(231, 169_000, false, 1),
+        ],
+    );
+    halves.pricing_mode = Open::from_known(GroupPricingMode::Max);
+    halves.split = true;
+    let mut notes = linked(707, "Notes", (0, 2), vec![option(220, 0, false, 1)]);
+    notes.kitchen_only = true;
+    catalog
+        .with(
+            entry(107, "Half & half pizza", 0, true).with_modifier_groups(vec![
+                group_id(703),
+                group_id(706),
+                group_id(705),
+                group_id(707),
+            ]),
+        )
+        .with(entry(230, "Margherita", 149_000, false))
+        .with(entry(231, "Pepperoni", 169_000, false))
+        .with(entry(220, "No onion", 0, false))
+        .with(entry(108, "Lemonade", 35_000, true).with_modifier_groups(vec![group_id(704)]))
+        .with(entry(240, "Normal ice", 0, false))
+        .with(entry(241, "No ice", 0, false))
+        .with_modifier_group(halves)
+        .with_modifier_group(linked(
+            706,
+            "Cheese",
+            (0, 3),
+            vec![option(210, 25_000, false, 3)],
+        ))
+        .with_modifier_group(linked(
+            705,
+            "Drink",
+            (0, 1),
+            vec![option(108, 20_000, false, 1)],
+        ))
+        .with_modifier_group(linked(
+            704,
+            "Ice",
+            (1, 1),
+            vec![option(240, 0, true, 1), option(241, 0, false, 1)],
+        ))
+        .with_modifier_group(notes)
 }
 
 /// The demo store's catalogue, with the garden salad at `salad` đồng.
@@ -370,22 +592,18 @@ fn demo_catalog(salad: i64) -> MenuCatalog {
         // One required group and one optional, because the pair is what makes the rule visible: a
         // pizza cannot be sold without a size, and can be sold without cheese. A demo with only the
         // optional one would ship a picker no contributor and no browser gate ever had to satisfy.
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(700),
-            display_name: DisplayName::new("Size"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 1,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(201), menu_item(202)],
-        })
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(701),
-            display_name: DisplayName::new("Extras"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 0,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(210)],
-        })
+        .with_modifier_group(MenuModifierGroup::new(
+            group(700),
+            DisplayName::new("Size"),
+            (1, 1),
+            vec![menu_item(201), menu_item(202)],
+        ))
+        .with_modifier_group(MenuModifierGroup::new(
+            group(701),
+            DisplayName::new("Extras"),
+            (0, 1),
+            vec![menu_item(210)],
+        ))
         // Out of sequence on purpose, and with a gap between the positions: the compiler emits these
         // sorted and the till must render them in the order given, so a fixture authored in service
         // order would let a till that re-sorted — or one that ignored `sort` entirely — pass.
@@ -398,8 +616,8 @@ fn demo_catalog(salad: i64) -> MenuCatalog {
 }
 
 /// The demo store's configuration document: a `permissions` node with one employee, and a `menu`
-/// node with four products, the three modifiers they are made of, and the two groups that offer
-/// them.
+/// node with five products, the three modifiers they are made of and the two groups that offer
+/// them, and a lunch set whose four dishes are offered in its two slots.
 ///
 /// `None` if the PIN could not be hashed — the OS entropy source being unavailable is the only way
 /// that happens, and a fixture that answered with a roster nobody can sign into would be worse than
@@ -576,6 +794,9 @@ pub fn config_document() -> Option<serde_json::Value> {
         object.insert("devices".to_owned(), demo_tills(Some(DEMO_BAR_FLOAT)));
         object.insert("shift".to_owned(), demo_drawers());
     }
+    publish_bar(&mut document);
+    publish_delivery_recipient(&mut document);
+    publish_kiosk(&mut document);
     package::publish_on_its_profile(&mut document);
     // Removed rather than built empty: an absent node is what an unstaffed store is published, and
     // it leaves the bootstrap's empty roster in place exactly as it would there.

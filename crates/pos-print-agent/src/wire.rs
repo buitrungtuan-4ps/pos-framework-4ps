@@ -35,6 +35,7 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 use pos_proto::ids::EventId;
 
+use crate::store_root::{ROOT_PATH, StoreRoot};
 use crate::{AgentError, CLAIM_PATH, EdgeTransport, LeasedJob, LeasedJobs, VERSION};
 
 /// How long a single call may take.
@@ -70,12 +71,21 @@ impl fmt::Debug for HttpEdge {
 impl HttpEdge {
     /// Builds a client pointed at `edge_url`, presenting `device_token` on every call.
     ///
+    /// With `store_root`, an `https://` edge is trusted under that root alone, over TLS 1.3 only:
+    /// the store LAN's own CA, pinned at pairing (ADR-0281, [`crate::store_root`]). Without it, an
+    /// `https://` edge is a hosted one, trusted under the bundled Mozilla roots as before.
+    ///
     /// # Errors
     ///
     /// [`AgentError::Config`] if the URL is unparseable, carries no host, or names a scheme other
-    /// than `http` or `https`; or if the `ring` provider cannot supply the safe default TLS
-    /// versions (a build-time impossibility, so it is a `Result` here only to stay panic-free).
-    pub fn new(edge_url: &str, device_token: &str) -> Result<Self, AgentError> {
+    /// than `http` or `https`; if the pinned root is not a certificate rustls accepts as a trust
+    /// anchor; or if the `ring` provider cannot supply the protocol versions (a build-time
+    /// impossibility, so it is a `Result` here only to stay panic-free).
+    pub fn new(
+        edge_url: &str,
+        device_token: &str,
+        store_root: Option<&StoreRoot>,
+    ) -> Result<Self, AgentError> {
         let base = url::Url::parse(edge_url)
             .map_err(|error| AgentError::Config(format!("edge_url is unparseable: {error}")))?;
         if base.host_str().is_none() {
@@ -83,22 +93,7 @@ impl HttpEdge {
         }
         let tls = match base.scheme() {
             "http" => None,
-            "https" => {
-                let mut roots = RootCertStore::empty();
-                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                let config = ClientConfig::builder_with_provider(Arc::new(
-                    tokio_rustls::rustls::crypto::ring::default_provider(),
-                ))
-                .with_safe_default_protocol_versions()
-                .map_err(|error| {
-                    AgentError::Config(format!(
-                        "the ring provider rejected the safe defaults: {error}"
-                    ))
-                })?
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-                Some(Arc::new(config))
-            }
+            "https" => Some(Arc::new(tls_config(store_root)?)),
             other => {
                 return Err(AgentError::Config(format!(
                     "edge_url must use http or https, not {other}"
@@ -204,6 +199,54 @@ impl HttpEdge {
             Err(_elapsed) => Err(AgentError::Edge(
                 "the request to the edge timed out".to_owned(),
             )),
+        }
+    }
+}
+
+/// The TLS configuration: the pinned store root alone over TLS 1.3, or the bundled roots.
+fn tls_config(store_root: Option<&StoreRoot>) -> Result<ClientConfig, AgentError> {
+    let mut roots = RootCertStore::empty();
+    let builder = ClientConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::ring::default_provider(),
+    ));
+    let builder = if let Some(root) = store_root {
+        roots.add(root.certificate()).map_err(|error| {
+            AgentError::Config(format!(
+                "the pinned store root is not a usable root: {error}"
+            ))
+        })?;
+        builder.with_protocol_versions(&[&tokio_rustls::rustls::version::TLS13])
+    } else {
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        builder.with_safe_default_protocol_versions()
+    }
+    .map_err(|error| {
+        AgentError::Config(format!(
+            "the ring provider rejected the protocol versions: {error}"
+        ))
+    })?;
+    Ok(builder.with_root_certificates(roots).with_no_client_auth())
+}
+
+impl HttpEdge {
+    /// Downloads the store's root as DER from [`crate::store_root::ROOT_PATH`], for
+    /// `--pin-store-root`. The caller checks it against the fingerprint the person typed; this only
+    /// fetches.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentError::Edge`] if the edge cannot be reached or does not serve a root.
+    pub async fn download_root(&self) -> Result<Vec<u8>, AgentError> {
+        let (status, body) = self.call("GET", ROOT_PATH).await?;
+        match status {
+            200 => Ok(body),
+            404 => Err(AgentError::Edge(
+                "the store server holds no store-LAN root yet; it gets one at activation"
+                    .to_owned(),
+            )),
+            other => Err(AgentError::Edge(format!(
+                "the edge answered {other} to the root download"
+            ))),
         }
     }
 }

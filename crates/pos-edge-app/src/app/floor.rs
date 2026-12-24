@@ -7,13 +7,17 @@
 use pos_core::decision::{Actor, TableCommand, decide_table};
 use pos_ports::event_store::EventStore;
 use pos_proto::events::{
-    SalesOrderClosed, SalesOrderOpened, SalesTableClosed, SalesTableOpened, SalesTableTransferred,
+    SalesOrderClosed, SalesOrderGuestsCounted, SalesOrderOpened, SalesTableClosed,
+    SalesTableOpened, SalesTableTransferred,
 };
 use pos_proto::ids::{OrderId, TableId};
 use pos_proto::time::Timestamp;
 use pos_proto::{BillState, Open, SalesChannel, TableState};
 
 use crate::app::{AppError, Edge, TableView, TransferView};
+
+/// The catalogue act whose route seats a table and opens its order (ADR-0244).
+const SEAT_ACT: &str = "sales.table.seat";
 
 impl<S: EventStore> Edge<S> {
     /// When the guests at a table sat down, or `None` when nobody is sitting there.
@@ -33,6 +37,18 @@ impl<S: EventStore> Edge<S> {
         let order_id = self.lock_projection().order_for_table(table_id)?;
         let millis = i64::try_from(order_id.as_ulid().timestamp_ms()).ok()?;
         Timestamp::from_milliseconds_since_epoch(millis).ok()
+    }
+
+    /// How many guests sat down at a table, while somebody is sitting there
+    /// ([`Self::seated_since`] is `Some`) and a count was recorded: the latest of the seat's own
+    /// count and any recorded after it (ADR-0254). `None` for a table nobody is sitting at, and for
+    /// one seated without a count.
+    #[must_use]
+    pub fn seated_guest_count(&self, table_id: TableId) -> Option<u16> {
+        self.seated_since(table_id)?;
+        let projection = self.lock_projection();
+        let order_id = projection.order_for_table(table_id)?;
+        projection.guest_count(order_id)
     }
 
     /// The current projected state of a table.
@@ -89,6 +105,12 @@ impl<S: EventStore> Edge<S> {
             table_id: Some(table_id),
             guest_count,
             package_version_id,
+            vendor_id: None,
+            subject_id: None,
+            tab_number: None,
+            opened_by_action_id: Some(pos_proto::ActionKey::new(SEAT_ACT)),
+            order_type: None,
+            sale_source: None,
         };
         let (table_envelope, table_message) = self.prepare(&ctx, &table_opened)?;
         let (order_envelope, order_message) = self.prepare(&ctx, &order_opened)?;
@@ -105,10 +127,51 @@ impl<S: EventStore> Edge<S> {
             projection.open_order(table_id, order_id);
             projection.open_order_origin(order_id, Some(channel), Some(table_id));
             projection.record_opened(order_id, guest_count, package_version_id);
+            projection.record_opening_act(order_id, Some(pos_proto::ActionKey::new(SEAT_ACT)));
         }
         Ok(TableView {
             table_id,
             state: decision.next_state,
+        })
+    }
+
+    /// Records how many guests sit at a seated table, on its open order
+    /// (`sales.order.guests_counted`,
+    /// [ADR-0254](../../../../docs/adr/0254-a-seated-tables-guest-count-is-recorded-in-place.md)).
+    ///
+    /// For a table seated without its count when the store's flow asks for one before the first
+    /// dish: the cashier gives it here rather than releasing the table and seating it again. The
+    /// latest count wins, so a wrong one is corrected the same way. The table does not move.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::Domain`] for a count of zero, a table nobody sits at, without
+    /// `sales.table.manage`, or at a store without table service; [`AppError::NoOpenOrder`] if the
+    /// seated table holds no order; [`AppError`] if the store cannot
+    /// be written.
+    pub async fn count_guests(
+        &self,
+        actor: Actor,
+        table_id: TableId,
+        guest_count: u16,
+    ) -> Result<TableView, AppError> {
+        let ctx = self.decision_ctx(actor)?;
+        let current = self.table_state(table_id);
+        pos_core::floor::guests::decide_guest_count(current, guest_count, &ctx)?;
+        let order_id = self
+            .lock_projection()
+            .order_for_table(table_id)
+            .ok_or(AppError::NoOpenOrder)?;
+        let payload = SalesOrderGuestsCounted {
+            order_id,
+            guest_count,
+        };
+        self.commit_and_publish(&ctx, &payload).await?;
+        self.lock_projection()
+            .record_guest_count(order_id, guest_count);
+        Ok(TableView {
+            table_id,
+            state: current,
         })
     }
 
@@ -176,7 +239,13 @@ impl<S: EventStore> Edge<S> {
         let mut envelopes = Vec::with_capacity(2);
         let mut messages = Vec::with_capacity(2);
         if let Some(order_id) = order_id {
-            let (envelope, message) = self.prepare(&ctx, &SalesOrderClosed { order_id })?;
+            let (envelope, message) = self.prepare(
+                &ctx,
+                &SalesOrderClosed {
+                    order_id,
+                    reason_code_id: None,
+                },
+            )?;
             envelopes.push(envelope);
             messages.push(message);
         }

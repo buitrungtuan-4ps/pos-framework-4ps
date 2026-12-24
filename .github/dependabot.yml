@@ -69,3 +69,13 @@ updates:
         update-types:
           - minor
           - patch
+
+  # The store server's container image base (deploy/edge-image), pinned by digest (security
+  # review I1). Dependabot proposes the new digest of the same tag, so the pin never goes stale.
+  - package-ecosystem: docker
+    directory: /deploy/edge-image
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    labels:
+      - dependencies

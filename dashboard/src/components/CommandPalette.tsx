@@ -261,7 +261,7 @@ export function CommandPalette() {
                       aria-selected={index() === active()}
                       onMouseEnter={() => setActive(index())}
                       onClick={() => go(item)}
-                      class={`flex w-full items-center gap-2 rounded-token px-3 py-2 text-left text-base text-ink transition-colors ${
+                      class={`flex w-full items-center gap-2 rounded-token px-3 py-2 text-start text-base text-ink transition-colors ${
                         index() === active() ? "bg-surface-raised" : ""
                       }`}
                     >

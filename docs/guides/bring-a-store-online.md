@@ -49,13 +49,23 @@ different lifetimes and different sides of the wire, and the steps below do them
 ## Step 1 — Create the store in the dashboard
 
 Pick the tenant in the top bar, then open the **Stores** screen and choose **Guided new store**
-(`/stores/new`). The wizard, in three steps:
+(`/stores/new`). HQ's wizard asks for the store's name, brand and country; the API key and the setup
+files are on **For the technician** (`/stores/technician`, *Dành cho kỹ thuật viên*), which the
+wizard links at its end for the store it created (UX Phase 2). In order:
 
-1. **Details** — name the store (e.g. *Bến Thành*) and, optionally, put it under a brand. It is created
+1. **Details** — name the store (e.g. *Bến Thành*), optionally put it under a brand, and choose its
+   country, and optionally start from the **Vietnam starter** preset or another store's setup (tax
+   classes and rates, reason codes, kitchen stations, floor; never staff, devices or credentials,
+   and nothing applied until HQ applies it). The country is what the wizard's link to **Store settings** carries: there it fills the country's
+   currency, timezone and rounding into the form, for HQ to review and apply. It is created
    in the registry ([ADR-0065](../adr/0065-cloud-org-registry.md)); the ULID is assigned for you.
-   As soon as it exists, the wizard gives it the owner's **new-store values** — the *New store*
-   column of [`configuration.md`](../configuration.md), today refusing to sell while no shift is
-   open ([ADR-0160](../adr/0160-everything-a-store-runs-differently-is-published-configuration.md)).
+   As it creates the store, the cloud gives it the owner's **new-store values** — the *New store*
+   column of [`configuration.md`](../configuration.md): among them refusing to sell while no shift
+   is open, and checking each person's own permissions
+   ([ADR-0160](../adr/0160-everything-a-store-runs-differently-is-published-configuration.md),
+   [ADR-0266](../adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)).
+   `POST /admin/stores` does this on every path, so a store a script or a partner creates starts
+   the same way; its answer lists the values in `new_store_values`, and the wizard shows them.
    If that fails, the store is still created and the wizard says so, with a link to **Shared
    settings** for the store, which gives the values again or publishes the store again.
    Some new-store values come from the store's **country pack** rather than the register — in
@@ -63,7 +73,7 @@ Pick the tenant in the top bar, then open the **Stores** screen and choose **Gui
    The wizard runs before the store has a country, so those arrive when **Store settings**
    publishes the store's country: each one no scope sets is written at the store's own scope, one
    the tenant, a brand, a group or the store already sets is kept, and the console says which.
-2. **API key** — **optional**, and **Skip the key** is the usual choice. A box activated with a code
+2. **API key** (on *For the technician*) — **optional**, and **Skip the key** is the usual choice. A box activated with a code
    (Step 3) syncs, relays orders and publishes events with the credential activation gives it
    ([ADR-0143](../adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so it
    needs no store key. Issue one for a box you set up by hand with `-SyncKey`. It is issued **bound
@@ -72,13 +82,13 @@ Pick the tenant in the top bar, then open the **Stores** screen and choose **Gui
    or naming none — is refused there. `read_config` and `relay_orders` are pre-selected together and
    you should keep both: with only `read_config` the box syncs its configuration and looks healthy
    while the order relay answers `403` on every poll, so orders placed in the cloud never reach the
-   kitchen. The key is shown **once** — the next step embeds it in a file for you.
+   kitchen. The key is shown **once**, above the files that already embed it.
 
    Issuing a store key by hand instead (**API keys** screen) works the same way, but you must pick
    the store in *Which store is this key for?*. A tenant-wide key is right for an integration that
    reads a whole tenant's rollups and wrong for a box: the box will authenticate and then be refused
    on every sync call.
-3. **Handoff** — the wizard produces the two files the box needs, and an installer that contains
+3. **Handoff** (on *For the technician*) — the page produces the two files the box needs, and an installer that contains
    both. Set the listen port here if this machine cannot use the default `8787`, then download what
    the next step calls for:
    - **`config.toml`** — `store_id`, `cloud_url`, `bind` if you changed the port, and the `[nats]`
@@ -385,7 +395,8 @@ keeping the last-known-good if a version is rejected
 | **People** | the staff roster and what each role may do | **Yes** — nobody can sign in without it |
 | **Menu** (Items → Modifiers → Menus) | the priced catalogue, compiled per channel | **Yes** — nothing to ring up without it |
 | **Tax rates** | the class × channel grid | **Yes**, anywhere a receipt must be right |
-| **Store settings** | country, currency, timezone, business-date cutoff; the till's cash rounding, quick-cash notes and the notes and coins a drawer is counted by (the country's list unless the store sets its own; blank means no counter, [ADR-0186](../adr/0186-a-drawer-is-counted-by-denomination.md)); the receipt's seller identity; and how many days the store PC keeps synced events (90 unless set, [ADR-0145](../adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)). Choosing the **Country** fills its country pack (currency, display language, quoting posture, cash rounding, quick-cash notes, counting list, registration label) into every field nobody has set — blank, or still the framework default on a store that has published nothing — and says what it filled and what it kept; **Start from a country** takes the whole pack. Publishing a country the store did not have also writes the pack's settings that no scope sets, at the store's scope, and keeps any set otherwise, saying which — in Vietnam, 20,000 ₫ as the over/short past which a drawer close asks a reason ([ADR-0183](../adr/0183-a-country-pack-seeds-a-new-stores-settings.md)). Check rounding and notes before publishing: Vietnam's pack rounds cash to 1,000 ₫ | **Yes** — `country_code` is required ([ADR-0114](../adr/0114-region-is-required-recorded-visible.md)); the retention can stay at its default |
+| **Store settings** | country, currency, timezone, business-date cutoff; the till's cash rounding, quick-cash notes and the notes and coins a drawer is counted by (the country's list unless the store sets its own; blank means no counter, [ADR-0186](../adr/0186-a-drawer-is-counted-by-denomination.md)); the receipt's seller identity; and how many days the store PC keeps synced events (90 unless set, [ADR-0145](../adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)). Choosing the **Country** fills its country pack (currency, display language, quoting posture, cash rounding, quick-cash notes, counting list, timezone, registration label) into every field nobody has set — blank, still the framework default on a store that has published nothing, or still the previous country's pack value — and says what it filled and what it kept; the **Fill every field from this country** button under it takes the whole pack, keeping only a registration label somebody typed. The timezone and the label are the console's per-country suggestions (Asia/Tokyo and 登録番号 for Japan, Asia/Kolkata and GSTIN for India), because the compiled pack carries neither. The reference country (ZZ) is offered only on a development build. Publishing a country the store did not have also writes the pack's settings that no scope sets, at the store's scope, and keeps any set otherwise, saying which — in Vietnam, 20,000 ₫ as the over/short past which a drawer close asks a reason ([ADR-0183](../adr/0183-a-country-pack-seeds-a-new-stores-settings.md)). Check rounding and notes before publishing: Vietnam's pack rounds cash to 1,000 ₫ | **Yes** — `country_code` is required ([ADR-0114](../adr/0114-region-is-required-recorded-visible.md)); the retention can stay at its default |
+| **E-invoices** | the store's e-invoice symbol, written on its own `einvoice` node, checked against its country and audited ([ADR-0225](../adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md) decision 2). The screen shows the symbol published now and the store's history, and **Allocate the next symbol** gives the next one of the country's rule that no store of the tenant used ([ADR-0240](../adr/0240-the-cloud-allocates-each-issuing-points-invoice-symbol.md)). Where `einvoice.symbol_allocation` is automatic, as Vietnam's pack seeds, the cloud does this by itself when the store's box is activated, and again when a lease bump replaces the box. In Vietnam it is a form digit and six characters such as `1C26MAA`; which letters to use is to be confirmed by legal or the accountant. A replaced box needs a new symbol | **Yes, in Vietnam** — a store that issues e-invoices refuses to take payment until it has a symbol (`409 E_INVOICE_SYMBOL_MISSING`) |
 | **Devices → Terminals** | one terminal for each till, and the receipt printer whose cash drawer it opens | **Yes, to take cash** on a store that keeps a drawer for each till, which is every store the wizard creates: a device takes cash only once it is bound to a terminal (Step 5) |
 | **Floor** and **Kitchen stations** | areas, tables, stations, and what routes where | Dine-in only |
 | **Configuration** | the capability flags, and the version history with diff and rollback | No, but it is where you go when a publish went wrong |
@@ -394,9 +405,13 @@ keeping the last-known-good if a version is rejected
 
 Author in that order. Items before Menus (a menu places items that must exist), and tax classes
 before items (an item names one). A tenant the console creates already has six roles in **People**
-to assign — owner, manager, supervisor, cashier, server and cook, named in the language the console
-was shown in — each granting what the permission catalogue's defaults say; rename, change or archive
-them there ([ADR-0158](../adr/0158-the-till-enforces-each-persons-own-permissions.md)). **Store groups** publishes one node to a whole set of shops at
+to assign — owner (HQ), manager (Quản lý cửa hàng), supervisor, cashier, server and cook, named in
+the language the console was shown in — each granting what the permission catalogue's defaults say;
+rename, change or archive them there ([ADR-0158](../adr/0158-the-till-enforces-each-persons-own-permissions.md)).
+An older tenant adds the ones it lacks with **Thêm vai trò mẫu** on the same screen
+([ADR-0266](../adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)).
+A store the wizard creates checks each person's own permissions from the start, so assign every
+person a role before the store opens. **Store groups** publishes one node to a whole set of shops at
 once ([ADR-0122](../adr/0122-a-store-group-is-a-delivery-cohort.md)), which is how the second and later
 stores of a brand skip most of this step. People work the same way: someone assigned in **People** to
 every store is on a new store's roster from its first people publish, and someone assigned to a store
@@ -471,6 +486,26 @@ till's own drawer.
 This is the milestone that matters: the store can trade, and from here it trades whether or not the
 cloud is reachable. What it needed first was a published configuration — the roster it authorises
 sign-ins against and the menu it prices from both arrive in Step 4, and are empty until then.
+
+### Trust this store (HTTPS on the store LAN)
+
+Once the store's `store_lan_tls` node is `OFFERED` or `REQUIRED`
+([ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)), the pairing
+screen shows **Trust this store** before the code. It shows the store's certificate fingerprint:
+compare it with **POS Console → Devices** and install only if every character matches.
+
+* **Android:** **Download the certificate**, then Settings → Security → Encryption & credentials →
+  Install a certificate → CA certificate, and choose `pos-store-lan-root.crt`.
+* **iPhone and iPad:** **Download the profile**, install it under Settings → General → VPN & Device
+  Management, then switch on full trust under Settings → General → About → Certificate Trust
+  Settings. The profile alone is not enough.
+* **A managed device (MDM):** push the root (the PEM from `/api/pair/ca`) as a
+  trusted root through the MDM, and choose **Managed device (MDM): skip**.
+
+Then **I installed it, continue**: the tablet moves to `https://<store server>:8443` and pairs there.
+A tablet already paired over HTTP moves on its own once it trusts the root, keeping its pairing.
+While the store is `OFFERED`, a device that cannot trust the root yet keeps working over HTTP; under
+`REQUIRED` it cannot skip the step.
 
 ---
 

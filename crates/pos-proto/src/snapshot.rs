@@ -29,11 +29,13 @@
 //! Created while the catalogue is still young, so the file grows by reviewable diffs
 //! from here rather than arriving fully formed with no history.
 
+use crate::einvoice::{CorrectionRequest, DecidedCorrection, VendorNumber};
 use crate::envelope::{EventPayload, PayloadPart};
 use crate::events::{
     BillFeeLine, BillTaxComponent, BillTaxLine, CustomFieldValue, DenominationCount, EventType,
 };
 use crate::fees::FrozenFee;
+use crate::menu::{ComboComponentShare, LineTaxPart, ModifierChoice};
 
 /// Where the rendered snapshot is committed, relative to the repository root.
 pub const SNAPSHOT_PATH: &str = "docs/snapshots/events.txt";
@@ -45,6 +47,21 @@ pub const SNAPSHOT_PATH: &str = "docs/snapshots/events.txt";
 /// barrier ([`crate::pii`]) is placed here too, and a test checks that each path runs through
 /// fields of the payload.
 const PARTS: &[(EventType, &str, &[&str])] = &[
+    (
+        EventType::FiscalCorrectionRequested,
+        "request",
+        CorrectionRequest::FIELD_NAMES,
+    ),
+    (
+        EventType::FiscalCorrectionDecided,
+        "decision",
+        DecidedCorrection::FIELD_NAMES,
+    ),
+    (
+        EventType::FiscalInvoiceNumbered,
+        "number",
+        VendorNumber::FIELD_NAMES,
+    ),
     (
         EventType::BillingBillOpened,
         "fee_rules[]",
@@ -84,6 +101,21 @@ const PARTS: &[(EventType, &str, &[&str])] = &[
         EventType::CashDrawerDropped,
         "denomination_counts[]",
         DenominationCount::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "modifier_choices[]",
+        ModifierChoice::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "component_shares[]",
+        ComboComponentShare::FIELD_NAMES,
+    ),
+    (
+        EventType::SalesOrderLineAdded,
+        "tax_parts[]",
+        LineTaxPart::FIELD_NAMES,
     ),
     (
         EventType::DataCustomFieldSet,

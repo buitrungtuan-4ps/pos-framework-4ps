@@ -11,6 +11,8 @@
 //!   `DeviceProposalStore` seam.
 //! - [`routes`]: the activation, claim, onboarding, printer, terminal, publish and revoke routes,
 //!   which `pos-cloud`'s router mounts.
+//! - [`store_lan`]: the seam activation and a claim hand a store server its store-LAN
+//!   intermediate through (ADR-0281).
 //! - `persistence`: those seams over PostgreSQL, through `store-postgres`.
 //!
 //! `pos-cloud` re-exports [`activation`], [`claim`] and [`devices`] under their old paths, and its
@@ -28,3 +30,4 @@ pub mod claim;
 pub mod devices;
 mod persistence;
 pub mod routes;
+pub mod store_lan;

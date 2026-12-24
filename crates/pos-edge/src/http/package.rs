@@ -10,19 +10,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use serde::Serialize;
 
 use pos_ports::event_store::EventStore;
+use pos_proto::ClockSource as _;
 use pos_proto::flow::Flow;
-use pos_proto::package::{PackageData, Variant};
+use pos_proto::ids::DeviceId;
+use pos_proto::package::{HomeScreen, PackageData, Variant};
 use pos_proto::reaction::Reaction;
 use pos_proto::screen::Screen;
 
 use crate::app::Edge;
+use crate::clock::SystemClock;
 
 /// The store's package, as the edge runs it.
 #[derive(Debug, Serialize)]
@@ -60,6 +63,12 @@ pub(crate) struct RunningPackage {
     /// The edge checked them on apply. Left out when the version has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     screens: Vec<Variant<Screen>>,
+    /// The screen each role starts on after sign-in, every variant in the version's order
+    /// (ADR-0210 decision 1), for the till to open the one its device and person resolve to. The
+    /// edge checked them on apply. Left out when the version states none: the till starts where
+    /// its release starts it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    home_screens: Vec<Variant<HomeScreen>>,
     /// The tenant's labels for the translation keys this version names, `key → { locale → text }`,
     /// from the grid the store pulled (ADR-0043): every key with `en`. A key the grid lacks is not
     /// here. Left out when there are none.
@@ -88,6 +97,7 @@ pub(crate) struct RefusedResponse {
     get,
     path = "/api/package",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published package the till runs"))),
     responses(
         (status = 200, body = PackageResponse, description = "The package version this store runs (null: the default package of its \
                                       release), and the last configuration refused for its package (null: the \
@@ -97,11 +107,27 @@ pub(crate) struct RefusedResponse {
     ),
     tag = "published configuration",
 ))]
-/// `GET /api/package` — the package this store runs and its last refusal.
-pub(crate) async fn package_standing<S>(State(edge): State<Arc<Edge<S>>>) -> Response
+/// `GET /api/package` — the package this store runs and its last refusal. The till asking is
+/// recorded as having read the running version, for the heartbeat's per-device report (B7.3).
+pub(crate) async fn package_standing<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    device: Option<Extension<DeviceId>>,
+) -> Response
 where
     S: EventStore + Send + Sync + 'static,
 {
+    if let Some(Extension(device_id)) = device {
+        let version = edge
+            .session()
+            .package
+            .as_ref()
+            .map(|content| content.package_version_id.to_string());
+        edge.device_reads().record(
+            device_id,
+            version,
+            SystemClock.now().as_milliseconds_since_epoch(),
+        );
+    }
     let grid = edge.label_grid();
     let running = edge
         .session()
@@ -114,6 +140,7 @@ where
             flows: content.flows.clone(),
             reactions: content.reactions.clone(),
             screens: content.screens.clone(),
+            home_screens: content.home_screens.clone(),
             data: content.data.clone(),
             labels: if grid.is_empty() {
                 BTreeMap::new()
@@ -164,7 +191,7 @@ mod tests {
     const V1: &str = "01J00000000000000000000V01";
 
     async fn body(edge: Arc<Edge<FakeStore>>) -> serde_json::Value {
-        let response = package_standing(State(edge)).await;
+        let response = package_standing(State(edge), None).await;
         let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
             .await
             .expect("read the body");
@@ -224,6 +251,46 @@ mod tests {
         );
     }
 
+    /// The till that reads its package is recorded as having read the running version, and a read
+    /// with no paired device records nothing (B7.3).
+    #[tokio::test]
+    async fn a_read_records_which_version_the_till_was_served() {
+        let edge = Arc::new(
+            Edge::new(
+                FakeStore::default(),
+                StoreIdentity::for_store(pos_proto::ids::StoreId::new(
+                    pos_proto::ulid::Ulid::from_u128(7),
+                )),
+                EdgeSession::bootstrap(),
+                Arc::new(InMemoryReceipts::new()),
+            )
+            .expect("an edge"),
+        );
+        let till = pos_proto::ids::DeviceId::new(pos_proto::ulid::Ulid::from_u128(0xD1));
+        let _ = package_standing(State(Arc::clone(&edge)), Some(axum::Extension(till))).await;
+        let _ = body(Arc::clone(&edge)).await;
+        let reads = edge.device_reads().snapshot();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].device_id, till);
+        assert_eq!(reads[0].package_version_id, None, "the default package");
+
+        let mut session = (*edge.session()).clone();
+        session.package = Some(Arc::new(
+            serde_json::from_value::<PackageContent>(serde_json::json!({
+                "package_id": "01J00000000000000000000P01",
+                "package_version_id": V1,
+                "version_label": "March",
+                "min_edge_version": "0.14.1",
+            }))
+            .expect("content"),
+        ));
+        edge.apply_session(session);
+        let _ = package_standing(State(Arc::clone(&edge)), Some(axum::Extension(till))).await;
+        let reads = edge.device_reads().snapshot();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].package_version_id.as_deref(), Some(V1));
+    }
+
     /// A version's flows ride the answer for the till to run, every variant in order.
     #[tokio::test]
     async fn the_running_version_carries_its_flows() {
@@ -259,7 +326,8 @@ mod tests {
         assert_eq!(body(edge).await["running"]["flows"], flows);
     }
 
-    /// A version's screens ride the answer for the till to draw, every variant in order.
+    /// A version's screens ride the answer for the till to draw, every variant in order, and its
+    /// homes for the till to open after sign-in.
     #[tokio::test]
     async fn the_running_version_carries_its_screens() {
         let edge = Arc::new(
@@ -278,6 +346,7 @@ mod tests {
             { "selector": { "device_class": "DEVICE_CLASS_PHONE" },
               "body": { "screen_id": "floor", "root": { "component_id": "floor_alerts" } } },
         ]);
+        let homes = serde_json::json!([{ "body": { "screen_id": "floor" } }]);
         let mut session = (*edge.session()).clone();
         session.package = Some(Arc::new(
             serde_json::from_value::<PackageContent>(serde_json::json!({
@@ -286,11 +355,14 @@ mod tests {
                 "version_label": "March",
                 "min_edge_version": "0.14.1",
                 "screens": screens,
+                "home_screens": homes,
             }))
             .expect("content"),
         ));
         edge.apply_session(session);
-        assert_eq!(body(edge).await["running"]["screens"], screens);
+        let running = body(edge).await;
+        assert_eq!(running["running"]["screens"], screens);
+        assert_eq!(running["running"]["home_screens"], homes, "ADR-0210");
     }
 
     /// A version's reactions ride the answer beside its flows.

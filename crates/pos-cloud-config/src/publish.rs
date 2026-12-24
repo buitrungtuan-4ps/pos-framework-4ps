@@ -153,7 +153,9 @@ where
 ///
 /// A write to the Store layer that sets QR ordering's switch, the `qr` node or the `channels` list
 /// also carries what the other two need to follow the switch ([`crate::qr_ordering::align`],
-/// ADR-0160 decision 5), composed here on the tree as just read, so a retry composes again.
+/// ADR-0160 decision 5), composed here on the tree as just read, so a retry composes again. A
+/// Store-layer write of the `vendors` node keeps the field of it the other writer owns
+/// ([`crate::vendors_node::keep_other_writer`]).
 ///
 /// # Errors
 ///
@@ -200,6 +202,8 @@ where
         let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
         let nodes = compose(loaded.state.as_ref())?;
         let nodes = if level == ConfigLevel::Store {
+            // The `vendors` node's two writers keep each other's half (`crate::vendors_node`).
+            let nodes = crate::vendors_node::keep_other_writer(loaded.state.as_ref(), nodes);
             crate::qr_ordering::align(loaded.state.as_ref(), nodes)
         } else {
             nodes

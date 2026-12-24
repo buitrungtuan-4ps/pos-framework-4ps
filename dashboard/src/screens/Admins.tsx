@@ -35,13 +35,13 @@ import {
   EmptyState,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import type { AdminIdentity, AdminInvite } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
 
 const ROLE_LABEL: Record<AdminRole, MessageKey> = {
   owner: "role.owner",
@@ -49,6 +49,22 @@ const ROLE_LABEL: Record<AdminRole, MessageKey> = {
   ops: "role.ops",
   viewer: "role.viewer",
 };
+
+/** The access review (ADR-0285): who holds which permission and when they last signed in, as a
+ *  dated CSV file for the reviewer to keep. Each export is audited. */
+function AccessReviewLink() {
+  return (
+    <a
+      class="inline-flex min-h-touch items-center justify-center rounded-token border border-line bg-surface-raised px-4 text-base font-medium text-ink"
+      href="/admin/access-review?format=csv"
+      download=""
+      title={t("admins.accessReviewHint")}
+      data-outcome="access-review"
+    >
+      {t("admins.accessReview")}
+    </a>
+  );
+}
 
 export function Admins() {
   // The roster and the outstanding invitations, in one state: they are two halves of "who can get
@@ -215,13 +231,7 @@ export function Admins() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   return (
@@ -231,7 +241,10 @@ export function Admins() {
         <Card
           title={t("admins.list")}
           actions={
-            <Button onClick={openInvite}>{t("admins.invite")}</Button>
+            <div class="flex flex-wrap gap-2">
+              <AccessReviewLink />
+              <Button onClick={openInvite}>{t("admins.invite")}</Button>
+            </div>
           }
         >
           <Show when={failureOf(roster)}>

@@ -25,12 +25,15 @@ export default defineConfig({
   // single test run anyway.
   plugins: [solid({ hot: false })],
   resolve: {
+    // `packages/package-renderer` sits outside this root and imports `solid-js`: resolve it from
+    // here, so the renderer and this front end share one Solid (ADR-0209).
+    dedupe: ["solid-js"],
     conditions: ["development", "browser"],
   },
   test: {
     // `tests/`, deliberately not `src/`. All four of the shipped front-end gates — the
     // no-hardcoded-strings lint, the i18n parity check, the WCAG contrast audit and the step budget
-    // — walk `src/`, and a test file legitimately contains bare English ("4P's Ben Thanh", the text
+    // — walk `src/`, and a test file legitimately contains bare English ("Demo Pizza Ben Thanh", the text
     // an assertion looks for). Putting tests outside `src/` keeps every one of those gates honest
     // without teaching four scripts about a fifth file naming convention.
     include: ["tests/**/*.test.{ts,tsx}"],

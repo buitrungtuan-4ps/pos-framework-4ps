@@ -21,8 +21,9 @@
 use pos_fakes::executor::run_ready;
 use pos_fakes::harness::{
     BlobHarness, ClockHarness, CloudHarness, DeliveryHarness, ErpHarness, FiscalHarness, IdHarness,
-    IntakeHarness, LinkHarness, MetricsHarness, PrinterHarness, RegistryHarness, ShippingHarness,
-    SignerFixture, StoreHarness, TerminalHarness, VaultHarness, WakeHarness,
+    IntakeHarness, KeeperHarness, LinkHarness, MetricsHarness, PrinterHarness, RegistryHarness,
+    ScaleFixture, ShippingHarness, SignerFixture, StoreHarness, TerminalHarness, VaultHarness,
+    WakeHarness,
 };
 
 /// One module per port, so a failing test names its port in the path.
@@ -76,6 +77,11 @@ mod key_vault {
     pos_contract_tests::key_vault_suite!(VaultHarness, run_ready);
 }
 
+mod key_keeper {
+    use super::{KeeperHarness, run_ready};
+    pos_contract_tests::key_keeper_suite!(KeeperHarness, run_ready);
+}
+
 mod cloud_sync {
     use super::{CloudHarness, run_ready};
     pos_contract_tests::cloud_sync_suite!(CloudHarness, run_ready);
@@ -126,12 +132,17 @@ mod order_in {
     pos_contract_tests::order_in_suite!(IntakeHarness, run_ready);
 }
 
+mod scale {
+    use super::{ScaleFixture, run_ready};
+    pos_contract_tests::scale_suite!(ScaleFixture, run_ready);
+}
+
 mod device_registry {
     use super::{RegistryHarness, run_ready};
     pos_contract_tests::device_registry_suite!(RegistryHarness, run_ready);
 }
 
-/// Twenty-one suites are invoked above, matching `PortName::ALL`.
+/// Twenty-three suites are invoked above, matching `PortName::ALL`.
 ///
 /// `pos_contract_tests` asserts that every port *has* a suite; this asserts that this crate *runs*
 /// every one. Without it a suite could be added and quietly never invoked here, which would look
@@ -160,6 +171,8 @@ fn every_suite_is_invoked_here() {
         "intake_ledger",
         "subject_store",
         "store_wake",
+        "key_keeper",
+        "scale",
     ];
     assert_eq!(invoked.len(), pos_contract_tests::SUITES.len());
     for (port, _) in pos_contract_tests::SUITES {

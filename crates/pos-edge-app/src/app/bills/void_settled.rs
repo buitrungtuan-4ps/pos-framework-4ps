@@ -4,13 +4,18 @@
 //! Voiding a bill that was paid, whole
 //! ([ADR-0184](../../../../../docs/adr/0184-a-settled-bill-is-voided-whole-not-refunded.md)).
 
-use pos_core::decision::{Actor, BillCommand, DecisionCtx, Effect, SettledVoid, decide_bill};
+use pos_core::decision::settled_void::invoiced_needs_request;
+use pos_core::decision::{
+    Actor, BillCommand, DecisionCtx, Effect, InvoicedVoid, SettledVoid, decide_bill,
+};
 use pos_core::permission::Permission;
 use pos_ports::event_store::EventStore;
 use pos_proto::ShiftState;
+use pos_proto::einvoice::DecidedCorrection;
 use pos_proto::events::BillingBillVoided;
 use pos_proto::ids::{BillId, ReasonCodeId};
 use pos_proto::reason_codes::ReasonAction;
+use pos_proto::wire_enum::Open;
 
 use crate::app::{
     AppError, Approval, BillRecord, Edge, PaidBill, SettledReceipt, SettledVoidView, TillScope,
@@ -18,9 +23,9 @@ use crate::app::{
 
 /// What a void after payment reads of the bill before it decides: the bill, its receipt and what
 /// its tenders put on it.
-struct PaidRecord {
-    bill: BillRecord,
-    receipt: Option<SettledReceipt>,
+pub(super) struct PaidRecord {
+    pub(super) bill: BillRecord,
+    pub(super) receipt: Option<SettledReceipt>,
     paid: PaidBill,
     taking_shift_open: bool,
 }
@@ -30,7 +35,8 @@ impl<S: EventStore> Edge<S> {
     /// (ADR-0184 decisions 2–8).
     ///
     /// What no approval changes is decided first — the bill must be settled, inside the store's
-    /// `billing.settled_void_window`, and carry no issued e-invoice — so nobody is asked for a PIN
+    /// `billing.settled_void_window`, and carry no issued e-invoice unless the store's
+    /// `einvoice.invoiced_correction` route lets the till void it (ADR-0245) — so nobody is asked for a PIN
     /// for a void that would be refused anyway. Then `billing.bill.void_settled`, held directly or
     /// approved by a holder's code and PIN. The bill's cash leaves the drawer of the till the void is
     /// done at (ADR-0167), refused as cash into that drawer would be; every other tender is
@@ -38,8 +44,8 @@ impl<S: EventStore> Edge<S> {
     /// shift and committed with the approval's override in one transaction, so a replay gives the
     /// same cash back from the same drawer.
     ///
-    /// No store issues e-invoices yet (ADR-0156 is proposed, not built), so no bill carries one and
-    /// the edge says so (ADR-0184, amendment of 2026-11-02).
+    /// A bill voided with an issued invoice is corrected by the cloud from `billing.bill.voided`, as
+    /// `einvoice.correction_kind` says; the step-up below records the approving manager.
     ///
     /// # Errors
     ///
@@ -66,6 +72,8 @@ impl<S: EventStore> Edge<S> {
         {
             return Err(AppError::VoidReasonNotValid);
         }
+        // Read before the facts are built, so no projection guard is held across another lock.
+        let invoiced = self.invoiced_void(bill_id, &record, &ctx);
         let facts = SettledVoid {
             pin_verified: false,
             window: session.billing.settled_void_window(),
@@ -74,7 +82,9 @@ impl<S: EventStore> Edge<S> {
                 .as_ref()
                 .map_or(ctx.business_date, |receipt| receipt.business_date),
             taking_shift_open: record.taking_shift_open,
-            e_invoice_issued: false,
+            // A bill with an issued e-invoice is corrected by the route the store chose (ADR-0245).
+            e_invoice_issued: invoiced.is_some(),
+            invoiced: invoiced.unwrap_or_default(),
         };
         // The facts, decided as if the act were held, before anybody is asked to approve it.
         let mut probe = ctx.clone();
@@ -98,10 +108,7 @@ impl<S: EventStore> Edge<S> {
             &ctx,
         )?;
 
-        let voided = BillingBillVoided {
-            bill_id,
-            reason_code_id,
-        };
+        let voided = self.settled_voided(bill_id, reason_code_id, invoiced);
         let (envelope, message) = self.prepare_on(&ctx, &voided, shift)?;
         let job_id = envelope.event_id;
         let mut envelopes = vec![envelope];
@@ -145,9 +152,65 @@ impl<S: EventStore> Edge<S> {
         })
     }
 
+    /// The void of a paid bill, saying which correction kind the store applied where the bill had an
+    /// issued e-invoice, so the cloud corrects with that kind
+    /// ([ADR-0256](../../../../../docs/adr/0256-a-voided-bills-invoice-is-corrected-by-the-kind-the-store-applied.md)):
+    /// the kind of the store's own request where only HQ's approval lets the till void it
+    /// ([ADR-0257](../../../../../docs/adr/0257-a-void-hq-approved-carries-the-kind-hq-approved.md)),
+    /// and the `einvoice` node's otherwise.
+    fn settled_voided(
+        &self,
+        bill_id: BillId,
+        reason_code_id: ReasonCodeId,
+        invoiced: Option<InvoicedVoid>,
+    ) -> BillingBillVoided {
+        let correction_kind = invoiced.map(|invoiced| {
+            let approved = (invoiced.approved_by_hq && invoiced_needs_request(invoiced))
+                .then(|| self.lock_projection().invoices.requested_kind(bill_id))
+                .flatten();
+            Open::from_known(approved.unwrap_or_else(|| self.session().einvoice.correction_kind()))
+        });
+        BillingBillVoided {
+            bill_id,
+            reason_code_id,
+            correction_kind,
+        }
+    }
+
+    /// What the store's `einvoice` route decides the void of an invoiced bill on (ADR-0245): its
+    /// total, which a bill with no receipt cannot be within a limit of, and its invoice's age.
+    pub(super) fn invoiced_void(
+        &self,
+        bill_id: BillId,
+        record: &PaidRecord,
+        ctx: &DecisionCtx,
+    ) -> Option<InvoicedVoid> {
+        let einvoice = &self.session().einvoice;
+        let now_ms = u64::try_from(ctx.now.as_milliseconds_since_epoch()).unwrap_or(0);
+        let issued_ms = self.lock_projection().invoices.issued_ms(bill_id)?;
+        Some(InvoicedVoid {
+            route: einvoice.invoiced_correction(),
+            bill_total_minor: record
+                .receipt
+                .as_ref()
+                .map_or(i64::MAX, |receipt| receipt.total_due.amount_minor),
+            manager_limit_minor: einvoice.manager_correction_limit(),
+            invoice_age_minutes: i64::try_from(now_ms.saturating_sub(issued_ms) / 60_000)
+                .unwrap_or(i64::MAX),
+            cancel_window_minutes: einvoice.cancel_window_minutes(),
+            approved_by_hq: einvoice
+                .correction_decision(bill_id)
+                .is_some_and(DecidedCorrection::approved),
+        })
+    }
+
     /// The bill, its receipt, what it was paid with and whether the shift its settle was stamped
     /// with is still open, read under one lock.
-    fn paid_record(&self, bill_id: BillId, ctx: &DecisionCtx) -> Result<PaidRecord, AppError> {
+    pub(super) fn paid_record(
+        &self,
+        bill_id: BillId,
+        ctx: &DecisionCtx,
+    ) -> Result<PaidRecord, AppError> {
         let projection = self.lock_projection();
         let bill = projection.bill(bill_id).ok_or(AppError::UnknownBill)?;
         let paid = projection
@@ -167,4 +230,4 @@ impl<S: EventStore> Edge<S> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::app::bills) mod tests;

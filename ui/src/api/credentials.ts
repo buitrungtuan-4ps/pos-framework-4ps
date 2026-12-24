@@ -34,6 +34,10 @@ const BASE_KEY = "pos-edge.base-url";
 // A random id for this pairing, written beside the token and cleared with it. Not a credential: it
 // only tells what this device kept under one pairing from what it keeps under the next (ADR-0173).
 const PAIRING_KEY = "pos-edge.pairing-id";
+// Set by a native shell that owns this device's connection to the edge, and so its HTTPS: POS
+// Desktop trusts and pins the store-LAN root itself and loads the till from whichever origin it
+// chose (ADR-0281 decision 3). The till then leaves the scheme alone. Not a credential.
+const SHELL_KEY = "pos-edge.shell";
 
 // The store this device uses. Every method is total: an implementation that cannot reach its
 // storage answers `null` and swallows a write, because a device that cannot persist its token
@@ -93,6 +97,21 @@ export function edgeBase(): string {
   return store.read(BASE_KEY) ?? "";
 }
 
+// Whether a native shell owns this device's connection (`SHELL_KEY`).
+export function inShell(): boolean {
+  return store.read(SHELL_KEY) !== null;
+}
+
+// Who hears that this device has just paired: the live link, which then connects at once rather
+// than at the end of the backoff its refusals while unpaired built up (`./live`). One listener, not
+// a list: the app has one link.
+let pairedListener: (() => void) | null = null;
+
+// Sets, or with `null` clears, what runs when this device pairs.
+export function whenPaired(listener: (() => void) | null): void {
+  pairedListener = listener;
+}
+
 // Records both halves of a successful pairing. `base` is empty for an in-store till, which is what
 // keeps its requests root-relative.
 export function rememberPairing(base: string, token: string): void {
@@ -103,6 +122,7 @@ export function rememberPairing(base: string, token: string): void {
   } else {
     store.write(BASE_KEY, base);
   }
+  pairedListener?.();
 }
 
 // Drops the token and keeps the base — the asymmetry this module's header explains. Called on a

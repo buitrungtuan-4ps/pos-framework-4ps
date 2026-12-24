@@ -7,6 +7,7 @@ use std::fmt;
 
 use pos_core::error::DomainError;
 use pos_core::menu::RepriceError;
+use pos_core::weighing::WeighError;
 use pos_ports::PortError;
 use pos_proto::envelope::DecodeError;
 
@@ -33,6 +34,31 @@ pub enum AppError {
     /// A command named a line the edge does not know.
     #[error("no such order line")]
     UnknownLine,
+    /// One component of a combo cannot be voided: the line is not a combo, has no such
+    /// component, or the store or the combo sets `COMBO_COMPONENT_VOID_REFUSE`, so the line is
+    /// voided whole and rung again
+    /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
+    /// decision 9).
+    #[error("this combo's components cannot be voided one by one")]
+    ComponentVoidRefused,
+    /// A payment applied more than the bill still owes
+    /// ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md) decision
+    /// 2): what is over is change on that tender, never on another.
+    #[error("the payment is more than the bill still owes")]
+    PaymentExceedsRemaining,
+    /// The store takes a bill in one payment (`billing.part_payments` is off, ADR-0220), and this
+    /// one does not cover it.
+    #[error("this store takes a bill in one payment")]
+    PartPaymentsOff,
+    /// A payment has been taken towards the bill, so it may not be split or merged, reduced below
+    /// what is paid, or its drawer's shift closed until it settles or is voided (ADR-0220 decisions
+    /// 4 and 5).
+    #[error("a payment has been taken towards this bill")]
+    BillPartPaid,
+    /// A comp named a line already given away: a line is comped at most once
+    /// ([ADR-0219](../../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)).
+    #[error("that line has already been comped")]
+    AlreadyComped,
     /// A line was fired but no station could be resolved — the store has no station plan (no rule
     /// matched and none is the default) and the caller named no station either (ADR-0072).
     #[error("the line routes to no station")]
@@ -48,7 +74,8 @@ pub enum AppError {
     /// A table was released with something sold on it: a line not voided, or a bill open
     /// ([ADR-0163](../../../../docs/adr/0163-a-table-seated-by-mistake-is-released.md)). Releasing
     /// says nobody ate, so it can only end an order with nothing on it.
-    #[error("that table has something sold on it; take payment or void the lines first")]
+    /// The same of a tableless order closed with something sold on it (ADR-0221).
+    #[error("that order has something sold on it; take payment or void the lines first")]
     OrderNotEmpty,
     /// A bill was asked for on an order with nothing to bill: no line, or every line voided
     /// (ADR-0163). It could never settle, and its table would wait for a payment that cannot come.
@@ -71,6 +98,12 @@ pub enum AppError {
     /// its receipt, not a pre-bill.
     #[error("nothing is open to print a pre-bill for")]
     NothingToPrint,
+    /// The store takes payment only once a check showing what the bill now comes to has been
+    /// printed (`billing.check_before_payment`,
+    /// [ADR-0218](../../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)), and
+    /// this bill's was never printed or the order has changed since.
+    #[error("print the check first: the bill has none that shows what it now comes to")]
+    CheckRequired,
     /// A merge named bills that do not sit on the same table, or named the target as its own
     /// absorbed bill ([ADR-0128](../../../../docs/adr/0128-a-bill-splits-and-merges.md) decision 5).
     ///
@@ -196,6 +229,22 @@ pub enum AppError {
     /// reasons listed for it, so a message naming the drawer sends an operator to the right rows.
     #[error("that reason code is not valid for this act on the drawer")]
     CashReasonNotValid,
+    /// A label was written on a tab where the store has not turned `tabs.guest_label` on
+    /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)):
+    /// a guest's name is recorded only once the store has confirmed its notice (ADR-0169).
+    #[error("this store keeps a tab's number only")]
+    GuestLabelOff,
+    /// A delivery recipient was written where the store has not turned
+    /// `counter.delivery_recipient` on
+    /// ([ADR-0265](../../../../docs/adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)):
+    /// a person's name, phone and address are recorded only once the store has confirmed its notice.
+    #[error("this store does not keep a delivery order's recipient")]
+    RecipientOff,
+    /// Closing an empty tableless order cited a reason the store's list does not hold for
+    /// `REASON_ACTION_CLOSE_ORDER`, or cited none while the list gives one
+    /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)).
+    #[error("give a reason the store lists for closing an order")]
+    CloseReasonNotValid,
     /// A close of a counted drawer over or short by more than the store's
     /// `shift.variance_reason_minor`, while the store's list offers a reason for that, without one
     /// ([ADR-0167](../../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 12).
@@ -254,10 +303,42 @@ pub enum AppError {
     /// an order on a channel its published `channels` node leaves out.
     #[error("this store does not accept orders on that sales channel")]
     ChannelNotAccepted,
+    /// The store issues an e-invoice for this bill and the cloud has published no symbol to number
+    /// it under (ADR-0225 decision 2): the sale is not taken, because an invoice cannot be numbered
+    /// later.
+    #[error("this store has no e-invoice symbol to number the bill's invoice under")]
+    EInvoiceSymbolMissing,
     /// The item, or one of its modifiers, is not in the store's price book or is 86'd right now,
     /// so the edge cannot price the line (ADR-0146). Refused, never substituted.
     #[error("that item cannot be sold right now")]
     ItemNotSellable,
+    /// A scanned code names no item on the menu, by barcode, PLU or a variable-measure label's
+    /// item reference (ADR-0222).
+    #[error("no item on the menu carries that code")]
+    UnknownCode,
+    /// A price label names an item that is not open-price: only an open-price item takes a price
+    /// from outside the edge, within its bounds (ADR-0222 decision 3).
+    #[error("a price label is accepted only for an open-price item")]
+    PriceLabelNotOpenPrice,
+    /// A weight label naming an item sold by the piece (ADR-0223).
+    #[error("a weight label names no item sold by weight")]
+    WeightLabelNotSold,
+    /// A weight that cannot make a line: none for a weighed item, one for an item sold by the
+    /// piece, or one outside the line's bounds (ADR-0223).
+    #[error("{0}")]
+    Weighing(WeighError),
+    /// A card through the card terminal was refused (ADR-0230): which, in its own words.
+    #[error("{0}")]
+    Card(super::CardRefusal),
+    /// A weight typed by hand where the store's `weighing.manual_entry` refuses one (ADR-0223).
+    #[error("this store takes a weight from a scale or a label only")]
+    ManualWeightNotAllowed,
+    /// The scale's load is moving, over its capacity or below zero: no weight may be taken.
+    #[error("the scale has not settled on a weight")]
+    ScaleNotSettled,
+    /// No scale answered.
+    #[error("no scale answered")]
+    ScaleAbsent,
     /// A custom-data entry does not fit the package the store runs
     /// ([ADR-0194](../../../../docs/adr/0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)).
     /// It names the field and the fault, never the value.
@@ -287,6 +368,14 @@ impl AppError {
                 sales_channel: pos_proto::WireEnum::as_wire(sales_channel).to_owned(),
             }),
             RepriceError::Money(error) => Self::Domain(DomainError::Money(error)),
+            RepriceError::Weighing(error) => Self::Weighing(error),
+            // Options as a tree that cannot stand or break a group's rule (ADR-0291 decision 11).
+            RepriceError::Choices(_) => Self::ModifierSelectionInvalid,
+            RepriceError::OpenPriceOutOfRange { maximum_minor } => {
+                Self::Domain(DomainError::PriceOutOfRange {
+                    ceiling_minor: maximum_minor,
+                })
+            }
             // An unknown or 86'd item, and — `RepriceError` being non-exhaustive — any reason this
             // build has not learned: the line cannot be priced, and a refusal is the safe answer.
             _ => Self::ItemNotSellable,

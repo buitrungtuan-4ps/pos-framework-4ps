@@ -4,7 +4,7 @@
 //! Conditional writes over the `xmin` system column (ADR-0094).
 
 use super::{block_on, prepared};
-use store_postgres::RowUpdate;
+use store_postgres::{AreaFields, AreaWrite, RowUpdate};
 
 /// The compare-and-swap itself, against the real planner.
 ///
@@ -37,7 +37,7 @@ fn a_stale_or_garbled_version_is_refused_and_a_current_one_moves_it() {
 
         // The current version applies, and hands back a different one.
         let second = match registry
-            .set_tenant(tenant, "Pizza 4P's", "active", &first)
+            .set_tenant(tenant, "Demo Pizza", "active", &first)
             .await
             .expect("the update")
         {
@@ -67,7 +67,7 @@ fn a_stale_or_garbled_version_is_refused_and_a_current_one_moves_it() {
             .iter()
             .find(|row| row.tenant_id == tenant)
             .expect("the tenant is there");
-        assert_eq!(row.name, "Pizza 4P's");
+        assert_eq!(row.name, "Demo Pizza");
         assert_eq!(row.status, "active");
         assert_eq!(row.version, second);
     });
@@ -90,10 +90,20 @@ fn a_floor_row_carries_the_version_it_was_read_at_and_a_stale_write_is_refused()
         let area = "0000000000000000AREAXMINAA";
         let station = "000000000000000STATIONXMIN";
 
-        let area_version = floor
-            .insert_area(area, tenant, store_id, "Terrace")
+        let fields = AreaFields {
+            tenant_id: tenant,
+            id: area,
+            name: "Terrace",
+            status: "active",
+            parent_area_id: None,
+        };
+        let AreaWrite::<()>::Written(area_version) = floor
+            .insert_area(store_id, fields, |_| None)
             .await
-            .expect("insert the area");
+            .expect("insert the area")
+        else {
+            panic!("an unchecked insert is written");
+        };
         let station_version = floor
             .insert_station(station, tenant, store_id, "Oven", None, true, None, None)
             .await

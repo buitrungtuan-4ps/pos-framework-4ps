@@ -13,17 +13,21 @@ use pos_proto::ErrorStatus;
 use crate::auth::admin::{AdminRole, AdminStatus, AdminStore};
 
 mod admins;
+mod api_key_rotate;
 mod api_keys;
 // `pub(super)`: the audit-view unit tests in `http.rs` reach the views and the staff redaction.
+mod access_review;
 pub(super) mod audit;
 mod auth;
 mod invites;
+mod key_status;
 mod security;
 mod sessions;
 
 pub use audit::audit_router;
 // The handlers the main router mounts.
 pub(super) use admins::{admin_list_admins, admin_set_admin_role, admin_set_admin_status};
+pub(super) use api_key_rotate::admin_rotate_api_key;
 pub(super) use api_keys::{admin_create_api_key, admin_list_api_keys, admin_revoke_api_key};
 pub(crate) use auth::{admin_login, admin_logout, admin_session, admin_setup, admin_whoami};
 pub(super) use invites::{
@@ -34,9 +38,11 @@ pub(crate) use security::{
 };
 pub(super) use sessions::{admin_list_sessions, admin_revoke_other_sessions, admin_revoke_session};
 // The handlers the console's OpenAPI document names.
+pub(crate) use access_review::__path_admin_access_review;
 pub(crate) use admins::{
     __path_admin_list_admins, __path_admin_set_admin_role, __path_admin_set_admin_status,
 };
+pub(crate) use api_key_rotate::__path_admin_rotate_api_key;
 pub(crate) use api_keys::{
     __path_admin_create_api_key, __path_admin_list_api_keys, __path_admin_revoke_api_key,
 };
@@ -49,6 +55,8 @@ pub(crate) use invites::{
     __path_admin_accept_invite, __path_admin_invite_admin, __path_admin_list_invites,
     __path_admin_revoke_invite,
 };
+pub(crate) use key_status::__path_admin_list_keys;
+pub use key_status::key_status_router;
 pub(crate) use security::{
     __path_admin_generate_recovery_codes, __path_admin_recovery_codes_status,
     __path_admin_reenrol_totp,

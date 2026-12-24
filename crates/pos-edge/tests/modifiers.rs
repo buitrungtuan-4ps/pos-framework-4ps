@@ -73,22 +73,18 @@ fn session_with_groups() -> EdgeSession {
         .with(entry(201, "Size — 25cm", 0))
         .with(entry(202, "Size — 30cm", 40_000))
         .with(entry(210, "Extra cheese", 25_000))
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(700),
-            display_name: DisplayName::new("Size"),
-            display_name_translations: std::collections::BTreeMap::new(),
-            min_select: 1,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(201), menu_item(202)],
-        })
-        .with_modifier_group(MenuModifierGroup {
-            modifier_group_id: group(701),
-            display_name: DisplayName::new("Extras"),
-            display_name_translations: std::collections::BTreeMap::new(),
-            min_select: 0,
-            max_select: 1,
-            member_menu_item_ids: vec![menu_item(210)],
-        });
+        .with_modifier_group(MenuModifierGroup::new(
+            group(700),
+            DisplayName::new("Size"),
+            (1, 1),
+            vec![menu_item(201), menu_item(202)],
+        ))
+        .with_modifier_group(MenuModifierGroup::new(
+            group(701),
+            DisplayName::new("Extras"),
+            (0, 1),
+            vec![menu_item(210)],
+        ));
     let rates = TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
     EdgeSession::bootstrap()
         .with_menu(menu)
@@ -244,13 +240,23 @@ fn an_item_with_no_groups_sells_with_no_questions() {
 #[test]
 fn a_store_that_has_published_no_groups_still_takes_modifiers() {
     run_ready(async {
+        // The modifier is on the menu, as the edge prices it from there (ADR-0290); it is in no group.
         let plain = EdgeSession::bootstrap()
-            .with_menu(MenuCatalog::new().with(MenuEntry::new(
-                menu_item(500),
-                DisplayName::new("Margherita"),
-                vnd(149_000),
-                class(),
-            )))
+            .with_menu(
+                MenuCatalog::new()
+                    .with(MenuEntry::new(
+                        menu_item(500),
+                        DisplayName::new("Margherita"),
+                        vnd(149_000),
+                        class(),
+                    ))
+                    .with(MenuEntry::new(
+                        menu_item(210),
+                        DisplayName::new("Extra basil"),
+                        vnd(10_000),
+                        class(),
+                    )),
+            )
             .with_tax_rates(TaxRateTable::new().with(
                 class(),
                 SalesChannel::DineIn,

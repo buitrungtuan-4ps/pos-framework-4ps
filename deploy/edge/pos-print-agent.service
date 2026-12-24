@@ -25,7 +25,7 @@
 # restarting.
 
 [Unit]
-Description=Pizza 4P's print agent (writes this terminal's printers)
+Description=POS Print Agent (prints to this till's own printers)
 Documentation=https://github.com/buitrungtuan-4ps/pos-framework-4ps
 After=network-online.target
 Wants=network-online.target

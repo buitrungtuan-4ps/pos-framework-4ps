@@ -20,7 +20,7 @@ import { Devices } from "../src/screens/Devices";
 import { selectStore, selectTenant } from "../src/state/session";
 import type { DeviceProposalSummary } from "../src/api/schemas";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Ben Thanh" };
 
 const PRINTER: DeviceProposalSummary = {
@@ -39,6 +39,7 @@ const PRINTER: DeviceProposalSummary = {
   receipt_language: null,
   receipt_second_language: null,
   opening_float_minor: null,
+  device_class: null,
   status: "approved",
   version: "7",
 };
@@ -142,7 +143,7 @@ describe("a printer's paper", () => {
           "until it updates to 0.14.1.",
       ),
     ).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Choose agent" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Choose a POS Print Agent" })).toHaveLength(2);
     expect(screen.queryAllByRole("button", { name: "Paper" })).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull();
   });

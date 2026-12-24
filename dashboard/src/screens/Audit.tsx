@@ -26,10 +26,13 @@ import {
   Drawer,
   EmptyState,
   TechnicalDetails,
+  Tabs,
   Toolbar,
 } from "../components/kit";
+import { SettingsHistoryPanel } from "./SettingsHistory";
 import { createAdminResource, failureOf } from "../lib/resource";
 import type { AdminIdentity, AuditEntry } from "../api/schemas";
+import { auditSentence } from "../lib/audit-words";
 
 /**
  * How many entries one page of the table carries.
@@ -57,7 +60,8 @@ function pretty(value: unknown): string {
     : JSON.stringify(value, null, 2);
 }
 
-export function Audit() {
+/** The audit trail with its filters, without the page around it. */
+function AuditPanel() {
   // The window the reader is looking at, and the filters narrowing it. View parameters, not load
   // state: the read closure below reads them, so applying one is a set followed by `show(0)`.
   const [offset, setOffset] = createSignal(0);
@@ -173,7 +177,7 @@ export function Audit() {
     {
       key: "action",
       header: t("audit.action"),
-      cell: (row) => <span class="font-medium text-ink">{row.action}</span>,
+      cell: (row) => <span class="font-medium text-ink" title={row.action}>{auditSentence(row.action)}</span>,
     },
     {
       key: "entity",
@@ -200,7 +204,6 @@ export function Audit() {
 
   return (
     <div>
-      <PageHeader title={t("audit.title")} description={t("audit.description")} />
       <Card title={t("audit.recent")}>
         <Toolbar>
           <TextField
@@ -262,7 +265,7 @@ export function Audit() {
 
       <Drawer
         open={selected() !== null}
-        title={selected()?.action ?? ""}
+        title={auditSentence(selected()?.action ?? "")}
         closeLabel={t("action.close")}
         onClose={() => setSelected(null)}
       >
@@ -287,6 +290,37 @@ export function Audit() {
           )}
         </Show>
       </Drawer>
+    </div>
+  );
+}
+
+/** Which half of the change history is shown. */
+type HistoryView = "all" | "settings";
+
+/**
+ * The change history (UX Phase 2): one screen for what changed, by whom. "Mọi thay đổi" is the audit
+ * trail, every act on the console with its filters; "Cài đặt" is the settings history, each setting
+ * in words at the place it was written, with its undo. The settings history keeps its own route.
+ */
+export function Audit() {
+  const [view, setView] = createSignal<HistoryView>("all");
+  return (
+    <div>
+      <PageHeader title={t("audit.title")} description={t("audit.description")} />
+      <div class="mb-4">
+        <Tabs
+          label={t("audit.views")}
+          tabs={[
+            { key: "all", label: t("audit.viewAll") },
+            { key: "settings", label: t("audit.viewSettings") },
+          ]}
+          active={view()}
+          onSelect={setView}
+        />
+      </div>
+      <Show when={view() === "settings"} fallback={<AuditPanel />}>
+        <SettingsHistoryPanel />
+      </Show>
     </div>
   );
 }

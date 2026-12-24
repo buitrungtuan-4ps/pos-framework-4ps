@@ -10,6 +10,7 @@ The suites that make an adapter swappable as a tested fact: one per port. An ada
 
 - One suite per port
 - The country conformance runner (`country_conformance`): golden bills a country module's values must produce, through `pos_core::billing`
+- The pricing contract (`pricing`): one table of line cases, `fixtures/pricing/cases.json`, and the book the cloud compiles from it, `fixtures/pricing/book.json`, that the cloud's quote and the edge's line routes must answer alike ([ADR-0292](../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md) decision 4)
 - The harness traits an adapter implements to be tested
 - Shared fixtures
 
@@ -23,6 +24,7 @@ The suites that make an adapter swappable as a tested fact: one per port. An ada
 - `src/harness.rs`: the harness an adapter implements
 - `src/<port>.rs`: one suite per port
 - `src/fixtures.rs`: shared test data
+- `src/pricing.rs` + `fixtures/pricing/`: the pricing contract; the cloud's half is `crates/pos-cloud/tests/cloud/pricing_contract.rs`, the edge's `crates/pos-edge/tests/pricing_contract.rs`
 
 ## Rules
 

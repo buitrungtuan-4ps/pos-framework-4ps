@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The guest-facing QR ordering endpoint — `POST /v1/qr/orders`
+//! The guest-facing QR ordering endpoints — `POST /v1/qr/orders`, and `GET /v1/qr/menu`
+//! ([`menu`], ADR-0224) for what the guest orders from
 //! ([ADR-0057](../../../docs/adr/0057-qr-ordering.md), [ADR-0012](../../../docs/adr/0012-qr-ordering-via-cloud.md)).
 //!
 //! A guest scanning a printed table code has no API key — the HMAC-signed table token *is* the
@@ -28,6 +29,8 @@
 //!   cloud is one process on one VPS (ADR-0003), so an in-process counter is the whole fleet's view;
 //!   it resets on restart, which for an anti-abuse nuisance guard (never the security boundary — the
 //!   signed token is) is an accepted trade rather than a durable-store slice.
+//!   A table with nothing left in its window is forgotten, and past a stated ceiling every table
+//!   idle for a day is too, so the counters are bounded explicitly.
 
 use core::time::Duration;
 use std::collections::HashMap;
@@ -37,7 +40,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::response::Response;
-use axum::routing::post;
+use axum::routing::{get, post};
 use serde::Deserialize;
 
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderIn};
@@ -53,10 +56,27 @@ use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
 use crate::qr::{QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_table_token};
 
+mod menu;
+mod page;
+
+/// The most lines one guest order may carry: what the guest page lets a basket hold.
+const MAX_GUEST_LINES: usize = 30;
+
+/// The longest reference a guest may send: what is left of the intake's 128 bytes once the token's
+/// table (a 26-character ULID) and a `:` are put in front of it.
+const MAX_GUEST_REFERENCE_BYTES: usize = 101;
+
 /// The default per-table submission ceiling in the rate-limit window, when config does not say.
 const DEFAULT_PER_TABLE_LIMIT: u32 = 10;
 /// The default rate-limit window, in seconds, when config does not say.
 const DEFAULT_WINDOW_SECS: u64 = 60;
+
+/// Above this many tables tracked, a count first forgets every table with no submission inside
+/// [`SWEEP_HORIZON_MS`] (or the window asked for, if longer), so the counters have an explicit
+/// ceiling rather than one set by how many codes are printed.
+const SWEEP_TABLES: usize = 4_096;
+/// How long a table with no submission is remembered once the counters are over [`SWEEP_TABLES`].
+const SWEEP_HORIZON_MS: i64 = 86_400_000;
 
 /// A guest's QR submission. The store, table, and tenant are **not** on the wire — they come from the
 /// verified token, so a guest cannot name a table that is not theirs. The channel is always QR.
@@ -64,7 +84,8 @@ const DEFAULT_WINDOW_SECS: u64 = 60;
 pub(crate) struct QrOrderRequest {
     /// The HMAC-signed table token printed in the QR code.
     table_token: String,
-    /// The guest session's idempotency reference (the app mints one per basket).
+    /// The guest session's idempotency reference (the app mints one per basket), at most 101 bytes.
+    /// The intake receives it with the token's table and a `:` in front.
     external_reference: String,
     /// The requested lines, the same shape `/v1/orders` accepts.
     lines: Vec<OrderLineRequest>,
@@ -136,7 +157,8 @@ impl TableRateLimiter {
     }
 
     /// How many submissions this table has made within `window` ending at `now_ms`, pruning older
-    /// entries as it counts.
+    /// entries as it counts. A table left with none is forgotten, and past [`SWEEP_TABLES`] every
+    /// table idle for [`SWEEP_HORIZON_MS`] (or `window`, if longer) is too.
     fn count_in_window(
         &self,
         store: StoreId,
@@ -144,11 +166,29 @@ impl TableRateLimiter {
         now_ms: i64,
         window: Duration,
     ) -> u32 {
-        let cutoff = now_ms.saturating_sub(window.as_millis().try_into().unwrap_or(i64::MAX));
+        let window_ms: i64 = window.as_millis().try_into().unwrap_or(i64::MAX);
+        let cutoff = now_ms.saturating_sub(window_ms);
         let mut hits = self.hits.lock().expect("rate-limiter lock");
-        let entry = hits.entry((store, table)).or_default();
+        if hits.len() > SWEEP_TABLES {
+            let horizon = now_ms.saturating_sub(window_ms.max(SWEEP_HORIZON_MS));
+            hits.retain(|_key, times| times.last().is_some_and(|&last| last >= horizon));
+        }
+        let key = (store, table);
+        let Some(entry) = hits.get_mut(&key) else {
+            return 0;
+        };
         entry.retain(|&at| at >= cutoff);
-        u32::try_from(entry.len()).unwrap_or(u32::MAX)
+        let count = entry.len();
+        if count == 0 {
+            hits.remove(&key);
+        }
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// How many tables the counters hold.
+    #[cfg(test)]
+    fn tracked(&self) -> usize {
+        self.hits.lock().expect("rate-limiter lock").len()
     }
 
     /// Records that this table submitted at `now_ms`.
@@ -162,25 +202,48 @@ impl TableRateLimiter {
 /// accepted orders to, the config tree the guardrails read, a clock, and the in-memory rate limiter.
 struct QrState<X, T, C> {
     secret: TableTokenSecret,
+    /// The secret before the last rotation and until when it is accepted (ADR-0280 rule 3).
+    previous: Option<PreviousTableSecret>,
     intake: X,
     config_trees: T,
     clock: C,
     limiter: Arc<TableRateLimiter>,
+    /// Menu reads, counted apart from orders so reading the menu never spends the order budget.
+    menu_limiter: Arc<TableRateLimiter>,
 }
 
 impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
     fn clone(&self) -> Self {
         Self {
             secret: self.secret.clone(),
+            previous: self.previous.clone(),
             intake: self.intake.clone(),
             config_trees: self.config_trees.clone(),
             clock: self.clock.clone(),
             limiter: self.limiter.clone(),
+            menu_limiter: self.menu_limiter.clone(),
         }
     }
 }
 
-/// Builds the guest QR sub-router: `POST /v1/qr/orders`. Carries its own state and is merged into the
+impl<X, T, C: ClockSource> QrState<X, T, C> {
+    /// Verifies `token` under the current secret, then under the previous one while its overlap
+    /// runs. The error is the current secret's, so a caller learns nothing about the old one.
+    fn verify(&self, token: &str) -> Result<crate::qr::TableRef, crate::qr::QrTokenError> {
+        let current = verify_table_token(&self.secret, token);
+        match (&current, &self.previous) {
+            (Err(_), Some(previous))
+                if self.clock.now().as_milliseconds_since_epoch() < previous.until_time =>
+            {
+                verify_table_token(&previous.secret, token).or(current)
+            }
+            _ => current,
+        }
+    }
+}
+
+/// Builds the guest QR sub-router: `POST /v1/qr/orders`, `GET /v1/qr/menu` and the guest page at
+/// `/qr/` ([`page`]). Carries its own state and is merged into the
 /// app router (the same shape the other sub-routers take), so the `CloudApp` generics do not grow.
 pub fn qr_router<X, T, C>(secret: TableTokenSecret, intake: X, config_trees: T, clock: C) -> Router
 where
@@ -188,14 +251,61 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    qr_router_rotating(secret, None, intake, config_trees, clock)
+}
+
+/// The table-token secret before a rotation, accepted for verification until `until_time`
+/// (Unix milliseconds), never used to mint
+/// ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)).
+#[derive(Clone, Debug)]
+pub struct PreviousTableSecret {
+    /// The old secret.
+    pub secret: TableTokenSecret,
+    /// When the overlap ends.
+    pub until_time: i64,
+}
+
+impl PreviousTableSecret {
+    /// The previous secret `cloud.toml` names, when it also names when the overlap ends.
+    #[must_use]
+    pub fn from_config(config: &crate::CloudConfig) -> Option<Self> {
+        config
+            .table_token_secret_previous
+            .clone()
+            .zip(config.table_token_secret_previous_until_time)
+            .map(|(previous, until_time)| Self {
+                secret: TableTokenSecret::new(previous),
+                until_time,
+            })
+    }
+}
+
+/// [`qr_router`] while a rotation's overlap runs: a token signed under `previous` verifies until
+/// its `until_time`, so codes already on the tables keep working while new ones are printed.
+pub fn qr_router_rotating<X, T, C>(
+    secret: TableTokenSecret,
+    previous: Option<PreviousTableSecret>,
+    intake: X,
+    config_trees: T,
+    clock: C,
+) -> Router
+where
+    X: OrderIn + Clone + Send + Sync + 'static,
+    T: ConfigTreeStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/v1/qr/orders", post(submit_qr_order::<X, T, C>))
+        .route("/v1/qr/menu", get(menu::read_qr_menu::<X, T, C>))
+        .merge(page::routes())
         .with_state(QrState {
             secret,
+            previous,
             intake,
             config_trees,
             clock,
             limiter: Arc::new(TableRateLimiter::new()),
+            menu_limiter: Arc::new(TableRateLimiter::new()),
         })
 }
 
@@ -213,7 +323,7 @@ where
     // The token is the credential: an unverifiable one is refused before anything else is read, and
     // the reason is the same generic "untrusted table" the guardrail reports — no oracle for which of
     // malformed/forged/wrong-store it was.
-    let Ok(table) = verify_table_token(&state.secret, &request.table_token) else {
+    let Ok(table) = state.verify(&request.table_token) else {
         return rejection_response(QrRejection::UntrustedTable);
     };
 
@@ -272,12 +382,26 @@ fn to_inbound_qr_order(
     store_id: StoreId,
     table_id: TableId,
 ) -> Result<InboundOrder, &'static str> {
-    let external_reference = ExternalReference::parse(&request.external_reference)
-        .map_err(|_ignored| "external_reference must be non-empty and at most 128 bytes")?;
+    // The intake is idempotent on the reference within the store and channel, so the token's table
+    // is put in front of the guest's: a reference sent from another table is another order, never
+    // that table's answer (phase 9 security review, finding G4).
+    if request.external_reference.is_empty()
+        || request.external_reference.len() > MAX_GUEST_REFERENCE_BYTES
+    {
+        return Err("external_reference must be non-empty and at most 101 bytes");
+    }
+    let external_reference =
+        ExternalReference::parse(&format!("{table_id}:{}", request.external_reference))
+            .map_err(|_ignored| "external_reference must be non-empty and at most 101 bytes")?;
     let placed_at = Timestamp::from_milliseconds_since_epoch(request.placed_at_ms)
         .map_err(|_ignored| "placed_at_ms is out of range")?;
+    // A guest's order is untrusted input: bounded and shaped before it reaches the intake.
+    if request.lines.is_empty() || request.lines.len() > MAX_GUEST_LINES {
+        return Err("a guest's order carries 1 to 30 lines");
+    }
     let mut lines = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
+        line.guest_shaped()?;
         lines.push(to_inbound_line(line)?);
     }
     Ok(InboundOrder {
@@ -286,6 +410,7 @@ fn to_inbound_qr_order(
         store_id,
         table_id: Some(table_id),
         subject_id: None,
+        vendor_id: None,
         lines,
         placed_at,
     })
@@ -299,16 +424,27 @@ async fn qr_config_for<T: ConfigTreeStore>(
     tenant: TenantId,
     store_id: StoreId,
 ) -> QrConfig {
+    store_effective(config_trees, tenant, store_id)
+        .await
+        .as_ref()
+        .map_or_else(QrConfig::default, qr_config_from)
+}
+
+/// A store's effective configuration document, or `None` when it has none or it cannot be read.
+async fn store_effective<T: ConfigTreeStore>(
+    config_trees: &T,
+    tenant: TenantId,
+    store_id: StoreId,
+) -> Option<serde_json::Value> {
     let Ok(Some(state)) = config_trees
         .load(tenant, store_id)
         .await
         .map(crate::http::strip_tree_version)
     else {
-        return QrConfig::default();
+        return None;
     };
     let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-    tree.current_effective()
-        .map_or_else(QrConfig::default, qr_config_from)
+    tree.current_effective().cloned()
 }
 
 /// [`qr_config_for`]'s reading of a store's effective document.
@@ -408,8 +544,8 @@ fn rejection_response(reason: QrRejection) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS, TableRateLimiter, current_hour, is_open_at,
-        qr_config_from,
+        DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS, SWEEP_HORIZON_MS, SWEEP_TABLES,
+        TableRateLimiter, current_hour, is_open_at, qr_config_from,
     };
     use core::time::Duration;
     use pos_proto::ids::{StoreId, TableId};
@@ -560,5 +696,40 @@ mod tests {
         limiter.record(store(), table(), 0);
         assert_eq!(limiter.count_in_window(store(), other_table, 0, window), 0);
         assert_eq!(limiter.count_in_window(store(), table(), 0, window), 1);
+    }
+
+    /// A table whose window has emptied is forgotten, and a table that never submitted is never
+    /// remembered (phase 9 security review, finding G5).
+    #[test]
+    fn the_rate_limiter_forgets_a_table_with_nothing_in_its_window() {
+        let limiter = TableRateLimiter::new();
+        let window = Duration::from_secs(60);
+        assert_eq!(limiter.count_in_window(store(), table(), 0, window), 0);
+        assert_eq!(limiter.tracked(), 0, "counting stores nothing");
+        limiter.record(store(), table(), 0);
+        assert_eq!(limiter.tracked(), 1);
+        assert_eq!(limiter.count_in_window(store(), table(), 61_000, window), 0);
+        assert_eq!(limiter.tracked(), 0, "an empty window is forgotten");
+    }
+
+    /// Past the ceiling, every table idle for the horizon is forgotten at the next count, and a table
+    /// still inside it is kept with its hits.
+    #[test]
+    fn the_rate_limiter_has_a_ceiling() {
+        let limiter = TableRateLimiter::new();
+        let window = Duration::from_secs(60);
+        let idle = u128::try_from(SWEEP_TABLES).expect("fits") + 1;
+        for n in 0..idle {
+            limiter.record(store(), TableId::new(Ulid::from_u128(1_000 + n)), 0);
+        }
+        let now = SWEEP_HORIZON_MS + 1;
+        limiter.record(store(), table(), now);
+        assert!(limiter.tracked() > SWEEP_TABLES);
+        assert_eq!(limiter.count_in_window(store(), table(), now, window), 1);
+        assert_eq!(
+            limiter.tracked(),
+            1,
+            "only the table inside the horizon is kept"
+        );
     }
 }

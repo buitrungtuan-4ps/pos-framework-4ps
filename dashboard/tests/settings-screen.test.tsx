@@ -25,11 +25,11 @@ import { Settings } from "../src/screens/Settings";
 import { setLocale } from "../src/i18n";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const BRAND = {
   brand_id: "01BRANDAAAAAAAAAAAAAAAAAAA",
   tenant_id: TENANT.id,
-  name: "Pizza 4P's",
+  name: "Demo Pizza",
   status: "active",
   etag: "b1",
 };
@@ -422,6 +422,22 @@ describe("shared settings", () => {
     expect(screen.queryByRole("heading", { name: "Cash drawers" })).toBeNull();
   });
 
+  it("folds several hidden settings under one line that says how many and why", async () => {
+    // ux-hq #4: a store on an old release drew one sentence per hidden setting, 29 of them stacked
+    // above a screen with one setting left on it.
+    settingsCatalogue.mockResolvedValue([NO_SHIFT_SELLING, DRAWER_MODEL]);
+    selectStore(BEHIND.store_id, BEHIND.name);
+    await mount();
+    const folded = await screen.findByTestId("hidden-notices");
+    expect(folded.tagName).toBe("DETAILS");
+    expect((folded as HTMLDetailsElement).open).toBe(false);
+    expect(
+      screen.getByText("2 items are hidden until Xuân Thủy updates its software. Open to see which."),
+    ).toBeTruthy();
+    // The sentences are still there, one click away.
+    expect(folded.querySelectorAll("li")).toHaveLength(2);
+  });
+
   it("hides nothing when the fleet cannot be read, and says the releases are unknown", async () => {
     // The release notes are what a fleet outage costs. Treating every store as older would take
     // the whole screen away from an operator because a different read failed.
@@ -449,7 +465,7 @@ describe("shared settings", () => {
     await mount();
     expect(
       await screen.findByText(
-        "Bến Thành runs “Refuse until a shift is open”, set for the brand Pizza 4P's.",
+        "Bến Thành runs “Refuse until a shift is open”, set for the brand Demo Pizza.",
       ),
     ).toBeTruthy();
     expect(effectiveSettings).toHaveBeenCalledWith(TENANT.id, CURRENT.store_id);
@@ -818,6 +834,9 @@ describe("shared settings", () => {
       enforced: false,
       roles: [{ role_template_id: "01ROLEAAAAAAAAAAAAAAAAAAAA", name: "Cashier", people: 2, missing: [] }],
       people_without_role: 0,
+      uncovered: [],
+      without_approver: [],
+      ready: true,
     });
     selectStore(CURRENT.store_id, CURRENT.name);
     await mount();
@@ -916,14 +935,14 @@ describe("shared settings", () => {
     expect(screen.getByRole("checkbox")).toBeTruthy();
     expect(screen.getByText("Đánh dấu ô xác nhận ở trên để lưu giá trị này.")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: "Lưu và phát hành" }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: "Lưu và áp dụng" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
   it("asks for the drawer notice in the console's words, naming the law in Vietnamese", async () => {
     settingsCatalogue.mockResolvedValue([DRAWER_ACCESS]);
     await mount();
-    await screen.findByText("Whose a drawer is");
+    await screen.findByText("Who a drawer belongs to");
     fireEvent.change(control("Value for every store"), {
       target: { value: "DRAWER_ACCESS_ASSIGNED" },
     });

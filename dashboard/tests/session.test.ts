@@ -9,10 +9,10 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const STORE_A = { id: "01M221BB8BB5SESQDB895SJHJS", name: "4P's Le Thanh Ton" };
-const STORE_B = { id: "01M221KB3CN3XVWHY1NSCKA48H", name: "4P's Ben Thanh" };
-const TENANT_VN = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
-const TENANT_JP = { id: "01M2222222222222222222222J", name: "Pizza 4P's Japan" };
+const STORE_A = { id: "01M221BB8BB5SESQDB895SJHJS", name: "Demo Pizza Le Thanh Ton" };
+const STORE_B = { id: "01M221KB3CN3XVWHY1NSCKA48H", name: "Demo Pizza Ben Thanh" };
+const TENANT_VN = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
+const TENANT_JP = { id: "01M2222222222222222222222J", name: "Demo Pizza Japan" };
 
 // The module holds its signals at module scope and mirrors them into `localStorage`, so each test
 // re-evaluates it against a clean store rather than trying to reset shared signals. A cache-busting

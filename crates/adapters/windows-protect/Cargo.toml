@@ -16,6 +16,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_Threading",
 ] }
 
@@ -25,5 +26,5 @@ workspace = true
 [package.metadata.pos]
 layer = "adapter"
 purpose = "Windows' own protection for a store box's state: DPAPI for the vault key, and who may read the state directory."
-adrs = [174]
+adrs = [174, 284]
 owners = ["@maintainers-architecture"]

@@ -13,8 +13,17 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0182](../adr/0182-a-signed-cell-moved-config-node.md) A signed "cell moved" config node
 - [ADR-0197](../adr/0197-every-tap-paints-within-ten-milliseconds.md) Every tap paints within ten milliseconds
 - [ADR-0199](../adr/0199-a-function-is-signed-pure-webassembly-that-returns-a-decision.md) A function is signed, pure WebAssembly that returns a decision
-- [ADR-0200](../adr/0200-six-business-type-templates-ship-with-the-framework.md) Six business-type templates ship with the framework
 - [ADR-0205](../adr/0205-a-refusal-any-act-can-meet-is-not-listed-per-act.md) A refusal any act can meet is not listed per act
+- [ADR-0212](../adr/0212-the-heartbeat-names-the-version-each-till-last-read.md) The heartbeat names the package version each till last read
+- [ADR-0216](../adr/0216-integrations-come-in-three-tiers-and-functions-wait.md) Integrations come in three tiers, and WebAssembly functions wait for a real case
+- [ADR-0231](../adr/0231-a-phone-keeps-its-till-token-in-a-store-the-owner-chooses.md) A phone keeps its till token in a store the owner chooses
+- [ADR-0252](../adr/0252-hybrid-numbering-is-confirmed-on-its-own-value.md) HYBRID numbering is confirmed on its own value, not by a separate setting
+- [ADR-0275](../adr/0275-releases-are-signed-offline-by-two-named-key-holders.md) Releases are signed offline by two named key holders
+- [ADR-0276](../adr/0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md) POS Cloud encrypts at rest, its backups before they leave, and its bus always
+- [ADR-0277](../adr/0277-a-store-server-reports-its-disk-encryption-and-tpm-and-a-new-store-needs-both.md) A store server reports its disk encryption and TPM, and a new store needs both
+- [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
+- [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
+- [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 
 ## Citations of ADRs that do not exist
 

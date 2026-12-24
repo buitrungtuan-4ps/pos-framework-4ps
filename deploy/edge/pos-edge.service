@@ -26,7 +26,7 @@
 # simply does not self-update; the edge logs that it found no layout and starts no updater.
 
 [Unit]
-Description=Pizza 4P's POS edge (store server)
+Description=POS Store Server (pos-edge)
 Documentation=https://github.com/buitrungtuan-4ps/pos-framework-4ps
 After=network-online.target
 Wants=network-online.target

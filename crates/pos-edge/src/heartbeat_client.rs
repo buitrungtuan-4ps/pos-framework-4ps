@@ -50,12 +50,14 @@ use core::future::Future;
 use core::time::Duration;
 use std::sync::Arc;
 
+use crate::store_lan::devices::DeviceTransports;
+
 use pos_core::lease::LeaseGeneration;
 use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource as _;
 use pos_proto::ids::DeviceId;
 
-use crate::app::{ConfigWakeReport, Edge, RefusedPackage};
+use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
 use crate::lease_state::LeaseAuthority;
 use crate::print_agent::{AgentBacklog, PrintAgents};
@@ -110,6 +112,56 @@ pub struct HeartbeatReport {
     /// ([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)), or `None`
     /// if this source did not look.
     pub config_wake: Option<ConfigWakeReport>,
+    /// Which package version each paired till last read and when (roadmap-v3 B7.3), or `None` if
+    /// this source did not look. `Some(empty)` is a store none of whose tills has read since it
+    /// started.
+    pub devices: Option<Vec<DeviceRead>>,
+    /// The room left on the volume holding the store's database
+    /// ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),
+    /// or `None` if this source did not look or the reading failed.
+    pub disk: Option<crate::disk::DiskSpace>,
+    /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
+    pub store_lan_devices: Option<(u32, u32)>,
+}
+
+/// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
+/// source looked.
+pub fn insert_delivery_fields(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    report: &HeartbeatReport,
+) {
+    if let Some(config_wake) = &report.config_wake {
+        fields.insert("config_wake".to_owned(), config_wake_json(config_wake));
+    }
+    if let Some(devices) = &report.devices {
+        fields.insert("devices".to_owned(), devices_json(devices));
+    }
+    if let Some((http, https)) = report.store_lan_devices {
+        let counts = serde_json::json!({ "http": http, "https": https });
+        fields.insert("store_lan_devices".to_owned(), counts);
+    }
+    if let Some(disk) = report.disk {
+        fields.insert(
+            "disk".to_owned(),
+            serde_json::json!({ "free_bytes": disk.free_bytes, "total_bytes": disk.total_bytes }),
+        );
+    }
+}
+
+/// The heartbeat body's `devices` field: one `{device_id, package_version_id, read_at_ms}` per till,
+/// `package_version_id` `null` for the release's default package.
+#[must_use]
+pub fn devices_json(reads: &[DeviceRead]) -> serde_json::Value {
+    reads
+        .iter()
+        .map(|read| {
+            serde_json::json!({
+                "device_id": read.device_id.to_string(),
+                "package_version_id": read.package_version_id,
+                "read_at_ms": read.read_at_ms,
+            })
+        })
+        .collect()
 }
 
 /// The heartbeat body's `config_wake` field: `delivery`, `samples`, and `p95_ms` and `max_ms` once
@@ -245,6 +297,9 @@ where
             print_agents: None,
             package: Some(PackageReport::of(self)),
             config_wake: Some(self.config_wake_standing().report()),
+            devices: Some(self.device_reads().snapshot()),
+            disk: None,
+            store_lan_devices: None,
         }
     }
 }
@@ -260,6 +315,11 @@ pub struct StoreReport<S, L, A> {
     edge: Arc<Edge<S>>,
     lease: L,
     agents: A,
+    /// The directory holding the store's database, whose volume's free space each ping carries
+    /// (ADR-0284), or `None` to say nothing about it.
+    state_dir: Option<std::path::PathBuf>,
+    /// Which transport each paired device last used (ADR-0281), or `None` to say nothing.
+    store_lan_devices: Option<Arc<DeviceTransports>>,
 }
 
 impl<S, L, A> StoreReport<S, L, A> {
@@ -270,7 +330,23 @@ impl<S, L, A> StoreReport<S, L, A> {
             edge,
             lease,
             agents,
+            state_dir: None,
+            store_lan_devices: None,
         }
+    }
+
+    /// Reports how many paired devices last used HTTP and HTTPS on each ping (ADR-0281).
+    #[must_use]
+    pub fn with_store_lan_devices(mut self, devices: Arc<DeviceTransports>) -> Self {
+        self.store_lan_devices = Some(devices);
+        self
+    }
+
+    /// Reports the free space of the volume holding `state_dir` on each ping (ADR-0284).
+    #[must_use]
+    pub fn with_disk(mut self, state_dir: std::path::PathBuf) -> Self {
+        self.state_dir = Some(state_dir);
+        self
     }
 }
 
@@ -306,12 +382,26 @@ where
                 None
             }
         };
+        // A file-system call, so off the async workers; a task that could not run reads nothing.
+        let disk = match self.state_dir.clone() {
+            Some(dir) => tokio::task::spawn_blocking(move || crate::disk::read(&dir))
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
         HeartbeatReport {
             outbox_depth: outbox_depth(&self.edge).await,
             lease_generation,
             print_agents,
             package: Some(PackageReport::of(&self.edge)),
             config_wake: Some(self.edge.config_wake_standing().report()),
+            devices: Some(self.edge.device_reads().snapshot()),
+            disk,
+            store_lan_devices: self
+                .store_lan_devices
+                .as_ref()
+                .map(|seen| seen.counts(now_ms)),
         }
     }
 }
@@ -521,6 +611,42 @@ mod tests {
         );
     }
 
+    /// The heartbeat's `devices` field: each till's last read, the default package as `null`.
+    #[test]
+    fn a_devices_report_is_each_tills_last_read() {
+        use crate::app::DeviceRead;
+        use pos_proto::ids::DeviceId;
+        use pos_proto::ulid::Ulid;
+        let reads = [
+            DeviceRead {
+                device_id: DeviceId::new(Ulid::from_u128(1)),
+                package_version_id: Some("01J00000000000000000000V01".to_owned()),
+                read_at_ms: 1_700,
+            },
+            DeviceRead {
+                device_id: DeviceId::new(Ulid::from_u128(2)),
+                package_version_id: None,
+                read_at_ms: 1_800,
+            },
+        ];
+        assert_eq!(
+            super::devices_json(&reads),
+            serde_json::json!([
+                {
+                    "device_id": Ulid::from_u128(1).to_string(),
+                    "package_version_id": "01J00000000000000000000V01",
+                    "read_at_ms": 1_700,
+                },
+                {
+                    "device_id": Ulid::from_u128(2).to_string(),
+                    "package_version_id": null,
+                    "read_at_ms": 1_800,
+                },
+            ])
+        );
+        assert_eq!(super::devices_json(&[]), serde_json::json!([]));
+    }
+
     #[test]
     fn a_package_report_is_the_running_version_and_any_refusal() {
         use super::PackageReport;
@@ -595,6 +721,9 @@ mod tests {
                 print_agents: None,
                 package: None,
                 config_wake: None,
+                devices: None,
+                disk: None,
+                store_lan_devices: None,
             }
         }
     }
@@ -610,6 +739,9 @@ mod tests {
                 print_agents: None,
                 package: None,
                 config_wake: None,
+                devices: None,
+                disk: None,
+                store_lan_devices: None,
             }
         }
     }
@@ -721,6 +853,9 @@ mod tests {
                 print_agents: None,
                 package: None,
                 config_wake: None,
+                devices: None,
+                disk: None,
+                store_lan_devices: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -747,6 +882,9 @@ mod tests {
                 print_agents: None,
                 package: None,
                 config_wake: None,
+                devices: None,
+                disk: None,
+                store_lan_devices: None,
             }),
             "the depth the source read is the depth the transport sent"
         );

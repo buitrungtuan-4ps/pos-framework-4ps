@@ -205,6 +205,16 @@ pub struct ErrorBody {
     /// Field-level detail. Empty when the failure is not about a particular field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<ErrorDetail>,
+    /// On a `PERMISSION_DENIED` refusal of a person, the permission they lack, by its catalogue id
+    /// such as `console.config.publish`
+    /// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+    /// decision 4). Absent on any other error, and from a server that predates the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_permission: Option<String>,
+    /// The translation key of that permission's label, `permission.<id>`, which a screen shows
+    /// ("You need: <label>") rather than the raw id. Present exactly when `missing_permission` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_permission_label_key: Option<String>,
 }
 
 /// The envelope wrapping [`ErrorBody`], so a response is unambiguous at the top level.
@@ -227,6 +237,8 @@ impl ErrorResponse {
                 status: Open::from_known(status),
                 message: message.into(),
                 details: Vec::new(),
+                missing_permission: None,
+                missing_permission_label_key: None,
             },
         }
     }
@@ -240,6 +252,23 @@ impl ErrorResponse {
         });
         self
     }
+
+    /// Names the permission the refused person lacks, and its label's translation key
+    /// ([`permission_label_key`]), on a `PERMISSION_DENIED` refusal (ADR-0294 decision 4).
+    #[must_use]
+    pub fn with_missing_permission(mut self, permission_id: &str) -> Self {
+        self.error.missing_permission = Some(permission_id.to_owned());
+        self.error.missing_permission_label_key = Some(permission_label_key(permission_id));
+        self
+    }
+}
+
+/// The translation key of a permission's label: `permission.<id>`
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 1), one rule for the console's catalogue and the store's.
+#[must_use]
+pub fn permission_label_key(permission_id: &str) -> String {
+    format!("permission.{permission_id}")
 }
 
 #[cfg(test)]
@@ -259,6 +288,27 @@ mod tests {
             json,
             r#"{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"price_amount_minor must be positive","details":[{"field":"price_amount_minor","reason":"MUST_BE_POSITIVE"}]}}"#
         );
+    }
+
+    #[test]
+    fn a_refusal_names_the_missing_permission_and_its_label_key_and_others_stay_as_they_were() {
+        // ADR-0294 decision 4: additive. Any other error keeps its exact bytes.
+        let plain = serde_json::to_string(&ErrorResponse::new(ErrorStatus::NotFound, "no such"))
+            .expect("serialise");
+        assert!(!plain.contains("missing_permission"), "{plain}");
+        let denied = ErrorResponse::new(ErrorStatus::PermissionDenied, "insufficient permissions")
+            .with_missing_permission("console.config.publish");
+        let json = serde_json::to_value(&denied).expect("serialise");
+        assert_eq!(
+            json.pointer("/error/missing_permission"),
+            Some(&serde_json::json!("console.config.publish"))
+        );
+        assert_eq!(
+            json.pointer("/error/missing_permission_label_key"),
+            Some(&serde_json::json!("permission.console.config.publish"))
+        );
+        let read: ErrorResponse = serde_json::from_value(json).expect("read back");
+        assert_eq!(read, denied);
     }
 
     #[test]

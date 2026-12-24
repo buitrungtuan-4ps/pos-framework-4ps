@@ -2,7 +2,8 @@
 //
 // Today that is one value: a new store refuses to sell while no shift is open, where an existing
 // store keeps selling until somebody changes it (the owner, 2026-09-30). The wizard asks the cloud
-// for it the moment the store exists, and three properties are pinned, because each is a way the
+// for it the moment the store exists — or, from the cloud that gives the values as it creates the
+// store (ADR-0266 decision 1), shows what the create answered — and three properties are pinned, because each is a way the
 // wizard could quietly get it wrong:
 //
 //   * it asks for the store it **just created**, once the store exists — never before, and never for
@@ -20,7 +21,7 @@ import { ApiError } from "../src/api/client";
 import { NewStore } from "../src/screens/NewStore";
 import { selectStore, selectTenant } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const CREATED = {
   store_id: "01M2219QK4T3W6Z0Y8FBQ2X5MV",
   tenant_id: TENANT.id,
@@ -38,6 +39,8 @@ const applySettingPresets = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listBrands: () => Promise.resolve([]),
+    listStores: () => Promise.resolve([{ store_id: "01SRCSTOREAAAAAAAAAAAAAAAA", name: "Bến Thành (demo)", status: "active" }]),
+    listCountries: () => Promise.resolve([]),
     createStore: (...args: unknown[]) => createStore(...args),
     applySettingPresets: (...args: unknown[]) => applySettingPresets(...args),
   },
@@ -62,7 +65,7 @@ function mountWizard() {
 /** Names the store and presses Next, which is what creates it. */
 function createTheStore() {
   fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: CREATED.name } });
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create the store" }));
 }
 
 describe("a store the wizard creates", () => {
@@ -105,9 +108,12 @@ describe("a store the wizard creates", () => {
         "The store is created, but its new-store settings could not be applied: the settings store is unreachable",
       ),
     ).toBeTruthy();
-    // Not undone and not held: the wizard is on the key step for the store it made.
+    // Not undone and not held: the wizard is on its closing step for the store it made, whose
+    // technician's page (the key and the files, UX Phase 2) is linked for that store.
     expect(screen.getByText("Store created.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Issue API key" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /For the technician/ }).getAttribute("href"),
+    ).toBe(`/t/${TENANT.id}/stores/technician?store=${CREATED.store_id}`);
     expect(createStore).toHaveBeenCalledTimes(1);
     // The link carries the new store, not the one that was in context.
     const retry = screen.getByRole("link", { name: "Open Shared settings for this store" });
@@ -130,6 +136,37 @@ describe("a store the wizard creates", () => {
     expect(
       screen.getByRole("link", { name: "Open Shared settings for this store" }).getAttribute("href"),
     ).toBe(`/t/${TENANT.id}/settings?store=${CREATED.store_id}`);
+  });
+
+  it("shows what the cloud gave the store as it created it, without asking again", async () => {
+    // ADR-0266 decision 1: `POST /admin/stores` gives the values itself and says which.
+    createStore.mockResolvedValue({
+      ...CREATED,
+      new_store_values: { applied: ["shift.no_shift_selling"], published: true },
+    });
+    mountWizard();
+    createTheStore();
+
+    expect(
+      await screen.findByText("Gave this store the new-store setting: Selling with no shift open."),
+    ).toBeTruthy();
+    expect(applySettingPresets).not.toHaveBeenCalled();
+  });
+
+  it("says so when the cloud gave the values but could not publish them", async () => {
+    createStore.mockResolvedValue({
+      ...CREATED,
+      new_store_values: { applied: ["shift.no_shift_selling"], published: false },
+    });
+    mountWizard();
+    createTheStore();
+
+    expect(
+      await screen.findByText(
+        "The new-store settings are saved, but they could not be published to the store yet. Publish the store again from Shared settings.",
+      ),
+    ).toBeTruthy();
+    expect(applySettingPresets).not.toHaveBeenCalled();
   });
 
   it("is not asked for when the store could not be created", async () => {

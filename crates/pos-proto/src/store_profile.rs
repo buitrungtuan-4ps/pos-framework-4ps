@@ -123,8 +123,8 @@ mod tests {
 
     fn filled() -> StoreProfile {
         StoreProfile {
-            legal_name: "Pizza 4P's Japan K.K.".to_owned(),
-            trading_name: Some("Pizza 4P's Ginza".to_owned()),
+            legal_name: "Demo Pizza Japan K.K.".to_owned(),
+            trading_name: Some("Demo Pizza Ginza".to_owned()),
             address_lines: vec!["中央区銀座 1-2-3".to_owned()],
             tax_registration_number: Some("T1234567890123".to_owned()),
             tax_registration_label: Some("登録番号".to_owned()),
@@ -135,13 +135,13 @@ mod tests {
 
     #[test]
     fn the_receipt_leads_with_the_trading_name_and_falls_back_to_the_legal_one() {
-        assert_eq!(filled().display_name(), Some("Pizza 4P's Ginza"));
+        assert_eq!(filled().display_name(), Some("Demo Pizza Ginza"));
 
         let one_name = StoreProfile {
             trading_name: None,
             ..filled()
         };
-        assert_eq!(one_name.display_name(), Some("Pizza 4P's Japan K.K."));
+        assert_eq!(one_name.display_name(), Some("Demo Pizza Japan K.K."));
 
         // Blank is the same as absent: a store that typed a space into the field must not get a
         // receipt headed with one.
@@ -149,7 +149,7 @@ mod tests {
             trading_name: Some("   ".to_owned()),
             ..filled()
         };
-        assert_eq!(blank.display_name(), Some("Pizza 4P's Japan K.K."));
+        assert_eq!(blank.display_name(), Some("Demo Pizza Japan K.K."));
     }
 
     #[test]
@@ -199,12 +199,12 @@ mod tests {
         // A newer cloud adds a field; an older store must still apply the node, or it stops being
         // manageable — the same rule the event envelope follows.
         let from_the_future = serde_json::json!({
-            "legal_name": "Pizza 4P's",
+            "legal_name": "Demo Pizza",
             "registered_capital": "not a field this build knows",
         });
         let parsed: StoreProfile =
             serde_json::from_value(from_the_future).expect("an unknown field is ignored");
-        assert_eq!(parsed.legal_name, "Pizza 4P's");
+        assert_eq!(parsed.legal_name, "Demo Pizza");
 
         // And a node published before this type existed — an empty object — is a valid empty
         // profile rather than a parse failure.

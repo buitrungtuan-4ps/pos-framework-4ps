@@ -274,11 +274,14 @@ fn x_permission_is_what_the_handler_checks() {
         let handler = operation["operationId"].as_str().unwrap_or_default();
         let expected = permission_checked_by(&sources, handler);
         checked += usize::from(expected.is_some());
+        // `self`: a self-service route that acts on the caller's own session or account and checks
+        // no permission (ADR-0294 decision 3).
+        let declared = operation
+            .get("x-permission")
+            .and_then(serde_json::Value::as_str)
+            .filter(|declared| *declared != "self");
         assert_eq!(
-            operation
-                .get("x-permission")
-                .and_then(serde_json::Value::as_str),
-            expected,
+            declared, expected,
             "{route}'s x-permission disagrees with what {handler} checks"
         );
     }
@@ -314,7 +317,7 @@ fn each_role_is_the_scope_the_handler_checks() {
         }
     }
     assert_eq!(
-        checked, 17,
+        checked, 20,
         "the /v1 and /sync operations that need a credential"
     );
 }

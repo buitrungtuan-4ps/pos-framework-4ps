@@ -42,6 +42,7 @@ mod bills;
 mod composition;
 mod config_wake;
 mod custom_data;
+mod device_reads;
 mod erasures;
 mod error;
 mod floor;
@@ -59,9 +60,15 @@ mod session;
 mod shifts;
 mod views;
 
+pub use bills::{
+    CardAsk, CardOutcome, CardRefusal, CardResolution, CheckPrinted, CorrectionRequested,
+    ParkedCard, PaymentTaken, TakenPayment, VoidedBill,
+};
 pub use config_wake::{ConfigDelivery, ConfigWakeReport, ConfigWakeStanding, WAKE_SAMPLES_MAX};
 pub use custom_data::{CONSENT_FIELD_PREFIX, CustomDataView};
+pub use device_reads::{DEVICE_READS_MAX, DeviceRead, DeviceReads};
 pub use error::{AppError, Approval};
+pub use orders::{Recipient, TabLabel, WeighFrom};
 pub use package::{PackageRefusal, PackageStanding, RefusedPackage};
 pub use receipt_fields::{PersonalOnPaper, PrintedField, PrintedObjects, PrintedValue};
 pub use record_slip::{FRESH_SLIPS_MAX, RecordSlipCopy};
@@ -71,15 +78,16 @@ use records::{
     BillRecord, LineRecord, LiveSnapshot, OrderOrigin, OrderSnapshot, PaidBill, SettleDrawer,
     SettledReceipt, ShiftRecord, StaffDecision, StaffStanding, another_till, is_till,
 };
-pub use roster::{StaffAuth, StaffRoster, StoreIdentity};
+pub use roster::{RoleIds, StaffAuth, StaffRoster, StoreIdentity};
 pub use session::EdgeSession;
 pub use views::{
-    BillCheckView, BillView, BumpView, BuyerDetails, CashMovement, ClosedDrawers, CombinedReport,
-    CounterOrderLine, CounterOrderOpened, CounterOrderView, DrawerFigures, DrawerView, DrawersView,
-    FiredLine, HandoverSlip, LineDraft, LineView, LiveOrderLine, LiveOrderView, MAX_SETTLED_LISTED,
-    OrderLineChoice, PreBill, ReceiptCopy, ReceiptLine, SettledBillView, SettledVoidView,
-    ShiftHeader, ShiftReport, ShiftView, ShiftX, StoreX, TableView, Takings, TenderTotals,
-    TillScope, TransferView, WaitingLine, XFigures,
+    BillCheckView, BillView, BumpView, BuyerDetails, CashMovement, ChannelLine, ClosedDrawers,
+    CombinedReport, CounterOrderLine, CounterOrderOpened, CounterOrderView, DrawerFigures,
+    DrawerView, DrawersView, FiredLine, HandoverSlip, InAppTotal, IssuedInvoiceRef, LineDraft,
+    LineView, LiveOrderLine, LiveOrderView, MAX_SETTLED_LISTED, OrderLineChoice, OrderRecording,
+    PreBill, ReceiptCopy, ReceiptLine, SettledBillView, SettledVoidView, ShiftHeader, ShiftReport,
+    ShiftView, ShiftX, StoreX, TabView, TableView, Takings, TenderTotals, TillScope, TransferView,
+    WaitingLine, XFigures,
 };
 
 /// Milliseconds in a day, for turning a retention period in days into a cutoff instant. No leap
@@ -93,6 +101,13 @@ const MILLISECONDS_PER_DAY: i64 = 24 * 60 * 60 * 1_000;
 /// ([`pos_proto::retention`]). The edge ignores a value outside it that arrives anyway, keeping what
 /// it had.
 pub use pos_proto::retention::EVENT_LOG_DAYS;
+
+/// The order type and the sale source an order recorded on its opening, either absent
+/// ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)).
+type SaleTokens = (
+    Option<pos_proto::sale_channel::SaleToken>,
+    Option<pos_proto::sale_channel::SaleToken>,
+);
 
 /// The in-memory projection: the current state of each aggregate, folded from the event log.
 ///
@@ -126,6 +141,37 @@ struct Projection {
     /// The package version each open order opened under, where it opened under one: its flows and
     /// guards are that version's until it closes (ADR-0192 decision 5). Dropped when it closes.
     package_versions: HashMap<OrderId, PackageVersionId>,
+    /// The catalogue act that opened each open order, where one did: an order entered a flow its
+    /// opening act starts ([ADR-0244](../../../../docs/adr/0244-a-flows-guards-apply-to-the-orders-it-governs.md)).
+    /// Folded from `sales.order.opened`, dropped when the order closes.
+    opening_acts: HashMap<OrderId, pos_proto::ActionKey>,
+    /// The subject each open delivery order names as its recipient
+    /// ([ADR-0215](../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3): the
+    /// id only, which the delivery slip reads the record by. Dropped when the order closes.
+    recipients: HashMap<OrderId, pos_proto::ids::SubjectId>,
+    /// The vendor each open delivery order came through (ADR-0215 decision 1): what decides,
+    /// against the `vendors` node, whether it waits for staff and which vendor is answered.
+    /// Dropped when the order closes.
+    order_vendors: HashMap<OrderId, pos_proto::ids::VendorId>,
+    /// The order type and sale source each open order recorded on its opening
+    /// ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
+    /// decision 4), which its bills are reported by. Dropped when the order closes.
+    order_tokens: HashMap<OrderId, SaleTokens>,
+    /// Each open order from outside the store whose quoted price differed from the store's menu
+    /// past its vendor's tolerance ([ADR-0248](../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
+    /// decision 1), for the till to flag. Kept while the edge runs: the intake record keeps it for
+    /// good. Dropped when the order settles, closes or is refused.
+    price_flagged: HashSet<OrderId>,
+    /// The number of each open bar tab
+    /// ([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)),
+    /// folded from `sales.order.opened`. Dropped when the tab settles, closes or is refused, so it
+    /// holds no more than the store's open orders.
+    tabs: HashMap<OrderId, u64>,
+    /// Who opened each open order, from its `sales.order.opened` envelope: what keeps a kiosk to
+    /// the orders it opened itself
+    /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md) decision 4).
+    /// Dropped as [`Self::tabs`] is, so it holds no more than the store's open orders.
+    openers: HashMap<OrderId, pos_proto::ids::EmployeeId>,
     /// The orders a member of staff has confirmed or refused
     /// ([ADR-0116](../../../../docs/adr/0116-the-qr-hold-is-derived-and-it-gates-firing.md)), folded
     /// from `sales.order.confirmed_by_staff` and `sales.order.rejected_by_staff`.
@@ -144,9 +190,22 @@ struct Projection {
     /// Each settled bill's receipt as the settle recorded it, for printing a copy (ADR-0164). Folded
     /// from the log like the rest, so it holds what the log holds and no more.
     settled: HashMap<BillId, SettledReceipt>,
+    /// The last number issued under each e-invoice symbol, and the bills an invoice was issued for
+    /// (ADR-0225), folded from `fiscal.invoice.issued`. A store numbers under one symbol a year.
+    invoices: projection::Invoices,
     /// What each bill's tenders put on it and the shift its settle was stamped with (ADR-0184), so
     /// a void after payment gives back what was taken. Folded from the log, as `settled` is.
     paid: HashMap<BillId, PaidBill>,
+    /// The shifts of the drawers each bill that is still open took a payment into
+    /// ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md) decision
+    /// 5), so none of them closes under it. Dropped when the bill settles or is voided.
+    part_paid: HashMap<BillId, Vec<ShiftId>>,
+    /// The payments each bill that is still open has taken, for every till's read (ADR-0220
+    /// decision 3). Dropped with `part_paid`, so it holds no more bills than are open.
+    taken: HashMap<BillId, Vec<TakenPayment>>,
+    /// The card attempt each open bill is parked on, its outcome unknown (ADR-0230 decision 2):
+    /// one at most per bill, since a parked bill takes nothing else. Dropped with `taken`.
+    parked_cards: HashMap<BillId, ParkedCard>,
     /// What firing has consumed, folded from each fire's `stock_movements` (§8).
     ///
     /// Until roadmap B1.1 those movements were computed by `decide_line` and **thrown away**, so
@@ -169,6 +228,10 @@ struct Projection {
     /// sibling part still owed. That stranded a table whose bill was voided, refused every split
     /// part's settle after the first, and kept a paid order on the live list after a merge.
     order_bill_ids: HashMap<OrderId, Vec<BillId>>,
+    /// The last check printed for each order that still owes, and for each part of a split bill
+    /// (ADR-0218 decision 2), folded from `billing.check.printed`. Dropped when the order closes or
+    /// is paid in full, so it holds at most one entry per open order and part.
+    checks: HashMap<(OrderId, Option<BillId>), projection::CheckMark>,
     shifts: HashMap<ShiftId, ShiftRecord>,
     /// The shift each drawer has trading or counted: the store's one drawer under `None`, a till's
     /// under its `TERMINAL` entry's id (ADR-0167 decision 2). Cash lands on a drawer's shift, and
@@ -288,6 +351,8 @@ pub struct Edge<S> {
     package: PackageStanding,
     /// How configuration reaches the store and how fast (ADR-0195).
     config_wake: ConfigWakeStanding,
+    /// Which package version each paired till last read (B7.3), for the heartbeat.
+    device_reads: DeviceReads,
     /// The tenant's translation grid, pulled whole beside the configuration (ADR-0043). Empty until
     /// a pull or the copy kept on disk lands.
     labels: RwLock<Arc<crate::labels::LabelGrid>>,
@@ -295,6 +360,30 @@ pub struct Edge<S> {
     /// writes to one object cannot each start a subject for it (ADR-0206). It guards the record each
     /// person last saved, whose first slip is the save's own (ADR-0207 decision 5).
     custom_writes: tokio::sync::Mutex<record_slip::FreshSlips>,
+    /// Held by a settle that issues an e-invoice from reading its symbol's last number to folding
+    /// the new one, so two settles never take one number and a refused commit leaves no gap
+    /// ([ADR-0225](../../../../docs/adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)
+    /// decision 2).
+    invoicing: tokio::sync::Mutex<()>,
+    /// The latest this binary's country lets an e-invoice be issued after its sale (ADR-0229
+    /// decision 2), which every schedule is clamped to. `None` until [`Edge::limit_invoice_issue`].
+    issue_limit: RwLock<Option<pos_proto::einvoice::IssueLimit>>,
+    /// The scale beside the till (ADR-0223), read for a weighed line. One that never answers
+    /// until a composition gives the edge one with [`Edge::with_scale`].
+    scale: Arc<dyn orders::DynScale>,
+    /// The card terminal the edge takes a card through
+    /// ([ADR-0230](../../../../docs/adr/0230-a-card-is-taken-through-the-terminal-port-and-an-unknown-result-parks-the-bill.md)),
+    /// or none, where a card is recorded by hand. Given by [`Edge::with_card_terminal`].
+    card_terminal: Option<bills::CardTerminal>,
+    /// Whether this binary's country pack forbids a weight typed by hand (ADR-0223 decision 3):
+    /// the law, which holds whatever the store's `weighing.manual_entry` says, even a value set
+    /// before the store's country was known. Set once at start by [`Edge::forbid_manual_weight`].
+    manual_weight_forbidden: std::sync::atomic::AtomicBool,
+    /// Whether this binary's country requires a receipt's modifier rows, and if so whether it also
+    /// forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+    /// decision 1): `None` where it does not require them. Set once at start by
+    /// [`Edge::require_modifier_rows`].
+    modifier_rows_law: RwLock<Option<bool>>,
 }
 
 /// What [`Edge::open_inbound_order`] opened, and the one acceptance fact the caller must not work
@@ -313,6 +402,9 @@ pub struct InboundOrderOpened {
     /// Whether it waits for a member of staff before the kitchen sees it — the same value written
     /// to the idempotency ledger row in the order's own transaction.
     pub awaiting_staff_confirmation: bool,
+    /// What the order's bill will open at, tax and fees included (ADR-0248 decision 4), or `None`
+    /// where it cannot be told (a channel this build does not know, a class with no rate).
+    pub total: Option<Money>,
 }
 
 /// What [`Edge::open_inbound_order`] needs to write the idempotency ledger row in the order's own
@@ -328,15 +420,25 @@ pub struct IntakeIntent<'a> {
     pub sales_channel: &'a str,
     /// The caller's own reference — the second half of the idempotency key.
     pub external_reference: &'a str,
-    /// The accepted total (tax-inclusive), the store's own menu total.
+    /// The accepted total, tax and fees included: what the order's bill opens at
+    /// ([ADR-0248](../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
+    /// decision 4). The caller's sum of the lines stands only where that cannot be told.
     pub total: Money,
     /// Whether any line's caller-quoted price differed from the store's.
     pub repriced: bool,
+    /// The vendor a delivery order came through, which `sales.order.opened` records
+    /// ([ADR-0215](../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 1).
+    pub vendor_id: Option<pos_proto::ids::VendorId>,
+    /// The person a delivery order goes to, which `sales.order.opened` names by id only
+    /// ([ADR-0215](../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3).
+    pub subject_id: Option<pos_proto::ids::SubjectId>,
+    /// That person's record as the cloud kept it, written to the store's subject store in the
+    /// order's own transaction; never in an event or a log.
+    pub recipient: Option<&'a pos_ports::subject_store::SubjectRecord>,
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use super::{Edge, EdgeSession, LineDraft, StoreIdentity};
@@ -383,16 +485,12 @@ mod tests {
     /// to an inbound channel until the cloud publishes one — so a test that wants a name has to
     /// publish one, exactly as a store does.
     pub(in crate::app) fn edge_with_menu() -> Edge<FakeStore> {
-        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry {
-            menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
-            display_name: DisplayName::new("Margherita"),
-            display_name_translations: BTreeMap::new(),
-            unit_price: vnd(150_000),
-            tax_class_id: EdgeSession::standard_tax_class(),
-            modifier_group_ids: Vec::new(),
-            course_id: None,
-            available: true,
-        });
+        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(500)),
+            DisplayName::new("Margherita"),
+            vnd(150_000),
+            EdgeSession::standard_tax_class(),
+        ));
         Edge::new(
             FakeStore::default(),
             identity(),
@@ -432,6 +530,7 @@ mod tests {
             modifier_menu_item_ids: Vec::new(),
             modifier_display_names: Vec::new(),
             repriced: false,
+            modifier_choices: Vec::new(),
         }
     }
 

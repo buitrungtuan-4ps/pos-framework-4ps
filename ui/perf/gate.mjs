@@ -13,6 +13,10 @@
 // runner is noisy, so an act that fails is measured once more, in a second run, and the gate fails
 // only for an act that fails both. The reload is a reload, not a tap, and keeps ADR-0173's
 // budget, which the nightly run enforces. `just perf-gate` builds what it needs and runs this.
+//
+// It runs twice over: once over HTTP and once over HTTPS, the till on the demonstration store's
+// HTTPS port and its WebSocket on `wss://` (ADR-0281 decision 6). Both must hold. CI measures each
+// on its own runner (`POS_PERF_TRANSPORT`).
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -24,9 +28,9 @@ const THROTTLE = process.env["POS_PERF_CPU_THROTTLE"] ?? "2";
 const ROUNDS = process.env["POS_PERF_ROUNDS"] ?? "20";
 const SEATS = process.env["POS_PERF_SEATS"] ?? "5";
 
-/** One run of the harness; its figures per act. */
-function run(label) {
-  const out = `test-results/perf-gate-${label}.json`;
+/** One run of the harness, over HTTP or, with `tls`, HTTPS; its figures per act. */
+function run(label, tls) {
+  const out = `test-results/perf-gate-${tls ? "https-" : ""}${label}.json`;
   const result = spawnSync("pnpm", ["exec", "playwright", "test", "--config", "playwright.perf.config.mjs"], {
     stdio: ["ignore", "ignore", "inherit"],
     env: {
@@ -36,6 +40,7 @@ function run(label) {
       POS_PERF_SEATS: SEATS,
       POS_PERF_OUT: out,
       POS_PERF_ENFORCE: "0",
+      POS_EDGE_TLS: tls ? "1" : "0",
     },
   });
   if (result.status !== 0) {
@@ -61,20 +66,36 @@ function report(label, acts) {
   }
 }
 
-const first = run("1");
-report("run 1", first);
-const failing = Object.keys(first).filter((act) => breach(first[act]) !== null);
-if (failing.length === 0) {
-  console.log(`perf-gate: every act's p50 within ${BUDGET_MS} ms at ${THROTTLE}x`);
-  process.exit(0);
+/** The gate over one transport: `true` when every act holds, measuring a failing act twice. */
+function gate(transport, tls) {
+  const first = run("1", tls);
+  report(`${transport} run 1`, first);
+  const failing = Object.keys(first).filter((act) => breach(first[act]) !== null);
+  if (failing.length === 0) {
+    console.log(`perf-gate: ${transport}: every act's p50 within ${BUDGET_MS} ms at ${THROTTLE}x`);
+    return true;
+  }
+  console.log(`perf-gate: ${transport}: ${failing.join(", ")} over budget; measuring once more`);
+  const second = run("2", tls);
+  report(`${transport} run 2`, second);
+  const failed = failing.filter((act) => second[act] === undefined || breach(second[act]) !== null);
+  if (failed.length === 0) {
+    console.log(`perf-gate: ${transport}: every act's p50 within ${BUDGET_MS} ms at ${THROTTLE}x on the second run`);
+    return true;
+  }
+  console.error(`perf-gate: ${transport}: p50 over the ${BUDGET_MS} ms budget at ${THROTTLE}x in both runs: ${failed.join(", ")} (ADR-0208)`);
+  return false;
 }
-console.log(`perf-gate: ${failing.join(", ")} over budget; measuring once more`);
-const second = run("2");
-report("run 2", second);
-const failed = failing.filter((act) => second[act] === undefined || breach(second[act]) !== null);
-if (failed.length === 0) {
-  console.log(`perf-gate: every act's p50 within ${BUDGET_MS} ms at ${THROTTLE}x on the second run`);
-  process.exit(0);
+
+// Over HTTP, then over HTTPS: a pull request that misses the budget on either does not merge
+// (ADR-0281 decision 6). `POS_PERF_TRANSPORT` (`http` or `https`) measures one of them, so CI runs
+// the two on two runners at once; unset, both run here, one after the other.
+const TRANSPORTS = { http: false, https: true };
+const chosen = process.env["POS_PERF_TRANSPORT"];
+if (chosen !== undefined && chosen !== "" && !(chosen in TRANSPORTS)) {
+  console.error(`perf-gate: POS_PERF_TRANSPORT is ${chosen}; it is http, https, or unset for both`);
+  process.exit(2);
 }
-console.error(`perf-gate: p50 over the ${BUDGET_MS} ms budget at ${THROTTLE}x in both runs: ${failed.join(", ")} (ADR-0208)`);
-process.exit(1);
+const measured = chosen ? [chosen] : Object.keys(TRANSPORTS);
+const held = measured.map((transport) => gate(transport, TRANSPORTS[transport]));
+process.exit(held.every(Boolean) ? 0 : 1);

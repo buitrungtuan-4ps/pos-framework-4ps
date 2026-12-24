@@ -148,6 +148,59 @@ impl ConfigTreeStore for PostgresConfigTrees {
             .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
+    async fn record_device_reads_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        reads: &[crate::config_tree::DeviceReadBeat],
+    ) -> Result<(), ConfigStoreError> {
+        let json = serde_json::to_string(reads)
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?;
+        let seen_at_ms = seen_at.as_milliseconds_since_epoch();
+        PostgresConfigTrees::record_device_reads_beat(self, tenant, store, seen_at_ms, &json)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn record_disk_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::DiskBeat,
+    ) -> Result<(), ConfigStoreError> {
+        // `DiskBeat::is_bounded` was checked at the route, so both fit a `bigint`.
+        let bytes = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+        PostgresConfigTrees::record_disk_beat(
+            self,
+            (tenant, store),
+            seen_at.as_milliseconds_since_epoch(),
+            (bytes(beat.free_bytes), bytes(beat.total_bytes)),
+        )
+        .await
+        .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn record_store_lan_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::StoreLanBeat,
+    ) -> Result<(), ConfigStoreError> {
+        // `StoreLanBeat::is_bounded` was checked at the route, so both fit an `integer`.
+        let count = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+        PostgresConfigTrees::record_store_lan_beat(
+            self,
+            (tenant, store),
+            seen_at.as_milliseconds_since_epoch(),
+            (count(beat.http), count(beat.https)),
+        )
+        .await
+        .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
     async fn record_store_heartbeat(
         &self,
         tenant: TenantId,

@@ -221,7 +221,7 @@ if (Get-Command -Name New-NetFirewallRule -ErrorAction SilentlyContinue) {
             Protocol    = 'TCP'
             LocalPort   = $firewallPort
             Profile     = 'Private'
-            Description = 'Pizza 4P''s POS edge: tills and kitchen displays on the shop LAN.'
+            Description = 'POS Store Server (pos-edge): tills and kitchen displays on the shop LAN.'
         }
         New-NetFirewallRule @firewall | Out-Null
         Write-Host "firewall: inbound TCP $firewallPort allowed on the Private profile"
@@ -242,7 +242,7 @@ if ($exists) {
     & sc.exe create $service binPath= "`"$current`"" start= auto | Out-Null
     $null = Assert-Exit "sc.exe create $service"
 }
-& sc.exe description $service "Pizza 4P's POS edge (store server)" | Out-Null
+& sc.exe description $service "POS Store Server (pos-edge)" | Out-Null
 $null = Assert-Exit "sc.exe description $service"
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$service"
 

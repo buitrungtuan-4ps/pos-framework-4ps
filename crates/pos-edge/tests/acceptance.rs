@@ -39,8 +39,8 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use pos_core::permission::{Permission, PermissionSet};
 use pos_edge::{
-    Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, StaffAuth, StaffRoster,
-    StoreIdentity,
+    Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, RoleIds, StaffAuth,
+    StaffRoster, StoreIdentity,
 };
 use pos_fakes::FakeStore;
 use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
@@ -94,12 +94,12 @@ fn hash_of(pin: &str) -> String {
 /// The store's published menu, so a relayed takeaway order is priced from what the store knows
 /// rather than from what the caller claimed (ADR-0063).
 fn catalog() -> MenuCatalog {
-    MenuCatalog::new().with(MenuEntry::new(
-        MenuItemId::new(Ulid::from_u128(ITEM)),
-        DisplayName::new("Margherita"),
-        vnd(UNIT_PRICE),
-        EdgeSession::standard_tax_class(),
-    ))
+    let (id, name) = (|n| MenuItemId::new(Ulid::from_u128(n)), DisplayName::new);
+    let class = EdgeSession::standard_tax_class();
+    // With a free modifier, which a table line's choice needs on the menu the edge prices (ADR-0290).
+    let free = MenuEntry::new(id(ITEM + 1), name("No onion"), vnd(0), class);
+    let pizza = MenuEntry::new(id(ITEM), name("Margherita"), vnd(UNIT_PRICE), class);
+    MenuCatalog::new().with(pizza).with(free)
 }
 
 /// A tax table charging 10% on the standard class, so the totals below are the store's own figures.
@@ -204,6 +204,7 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
     let config = pos_edge::EdgeConfig {
         // Port 0 is never bound here — `compose` does not touch the socket, which is the point.
         bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+        https_bind: SocketAddr::from(([127, 0, 0, 1], 0)),
         store_id: store_id(),
         advertised_ip: None,
         // In-store, so no public origin: this box's devices are on its LAN (ADR-0111).
@@ -215,8 +216,7 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
         nats: None,
         // Not set, as on a store whose window is the console's to publish (ADR-0160 decision 6).
         sign_in_idle_timeout_minutes: None,
-        // No fonts: this suite exercises the domain, and printing is an effect it does not compose.
-        // A store that does load them still prints ASCII the same way (ADR-0102).
+        // No fonts: printing is an effect this suite does not compose (ADR-0102).
         font_directories: Vec::new(),
         // Not set, as on a store whose size is the console's to publish (ADR-0160 decision 6).
         font_size_dots: None,
@@ -814,11 +814,11 @@ async fn the_floor_says_when_each_seated_table_sat_down() {
         position: None,
     };
     let store = a_store_where(|session| {
-        session.with_floor(FloorPlan::new().with(FloorArea {
-            area_id: AreaId::new(Ulid::from_u128(1)),
-            name: DisplayName::new("Main hall"),
-            tables: vec![table(seated, "6"), table(free, "7")],
-        }))
+        session.with_floor(FloorPlan::new().with(FloorArea::top(
+            AreaId::new(Ulid::from_u128(1)),
+            DisplayName::new("Main hall"),
+            vec![table(seated, "6"), table(free, "7")],
+        )))
     })
     .await;
 
@@ -906,11 +906,11 @@ async fn guests_move_to_another_table_on_the_composed_edge() {
         position: None,
     };
     let store = a_store_where(|session| {
-        session.with_floor(FloorPlan::new().with(FloorArea {
-            area_id: AreaId::new(Ulid::from_u128(1)),
-            name: DisplayName::new("Main hall"),
-            tables: vec![table(from, "9"), table(to, "10")],
-        }))
+        session.with_floor(FloorPlan::new().with(FloorArea::top(
+            AreaId::new(Ulid::from_u128(1)),
+            DisplayName::new("Main hall"),
+            vec![table(from, "9"), table(to, "10")],
+        )))
     })
     .await;
     a_fired_and_prepared_order(&store, from).await;
@@ -1388,6 +1388,7 @@ async fn a_relayed_takeaway_order_is_accepted_and_priced_by_the_store() {
         store_id: store_id(),
         table_id: None,
         subject_id: None,
+        vendor_id: None,
         lines: vec![InboundOrderLine {
             menu_item_id: MenuItemId::new(Ulid::from_u128(ITEM)),
             quantity: Quantity::ONE,
@@ -1409,9 +1410,9 @@ async fn a_relayed_takeaway_order_is_accepted_and_priced_by_the_store() {
     );
     assert_eq!(
         accepted.total,
-        vnd(UNIT_PRICE),
-        "the total is the store's own figure, not the caller's quote — ex-tax, as the priced lines \
-         are; tax joins at the bill"
+        vnd(UNIT_PRICE + UNIT_PRICE / 10),
+        "the total is the store's own figure, not the caller's quote, and it is what the bill will \
+         charge, with the takeaway rate's 10% tax (ADR-0248 decision 4)"
     );
     assert_eq!(
         accepted.queue_number,
@@ -1487,6 +1488,7 @@ async fn a_relayed_takeaway_order_is_charged_at_the_counter() {
             store_id: store_id(),
             table_id: None,
             subject_id: None,
+            vendor_id: None,
             lines: vec![InboundOrderLine {
                 menu_item_id: MenuItemId::new(Ulid::from_u128(ITEM)),
                 quantity: Quantity::ONE,
@@ -2127,6 +2129,9 @@ async fn a_paired_device_with_no_one_signed_in_can_only_sign_in() {
     );
 }
 
+const ROLE_A: &str = "01J00000000000000000000R01";
+const ROLE_B: &str = "01J00000000000000000000R02";
+
 /// The session read tells the till what the signed-in person may do, and whether the store enforces
 /// it ([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md) decision 6),
 /// so the till can hide a control and ask for an approver before it sends.
@@ -2134,7 +2139,7 @@ async fn a_paired_device_with_no_one_signed_in_can_only_sign_in() {
 async fn the_session_read_says_what_the_signed_in_person_may_do() {
     let store = a_store_where(|mut session| {
         session.permissions_enforced = true;
-        session.staff.insert(
+        session.staff.insert_with_roles(
             STAFF_CODE,
             StaffAuth {
                 employee_id: Some(pos_proto::ids::EmployeeId::new(Ulid::from_u128(11))),
@@ -2145,6 +2150,7 @@ async fn the_session_read_says_what_the_signed_in_person_may_do() {
                 discount_ceiling: None,
                 pin_phc: Some(hash_of(STAFF_PIN)),
             },
+            RoleIds::from_published(&[ROLE_B.to_owned(), ROLE_A.to_owned()]),
         );
         session
     })
@@ -2162,6 +2168,8 @@ async fn the_session_read_says_what_the_signed_in_person_may_do() {
         session["permissions_with_approval"],
         json!(["sales.line.void_fired"])
     );
+    // And which roles they hold, sorted, for the till to choose its screens by (ADR-0213).
+    assert_eq!(session["role_ids"], json!([ROLE_A, ROLE_B]));
 
     // Signed out, the lists are empty and the switch is still said.
     let (status, _) = post(
@@ -2176,6 +2184,7 @@ async fn the_session_read_says_what_the_signed_in_person_may_do() {
     assert_eq!(signed_out["signed_in"], json!(false));
     assert_eq!(signed_out["permissions_enforced"], json!(true));
     assert_eq!(signed_out["permissions"], json!([]));
+    assert_eq!(signed_out["role_ids"], json!([]));
 }
 
 /// The session read tells the till when it locks (ADR-0160): the store's `idle_lock_seconds`,

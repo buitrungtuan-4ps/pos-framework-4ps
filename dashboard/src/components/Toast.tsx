@@ -53,7 +53,7 @@ export function ToastHost() {
             role={note.tone === "danger" ? "alert" : "status"}
             class={`pointer-events-auto flex max-w-md items-start gap-3 rounded-token border bg-surface px-3 py-2 text-sm shadow-overlay ${toneClass(note.tone)}`}
           >
-            <span class="flex-1 text-ink">{note.message}</span>
+            <span class="flex-1 whitespace-pre-line text-ink">{note.message}</span>
             <button
               type="button"
               aria-label={t("toast.dismiss")}
@@ -134,7 +134,7 @@ export function NotificationBell() {
         <div
           role="region"
           aria-label={t("notifications.open")}
-          class="absolute right-0 z-30 mt-1 w-80 rounded-token border border-line bg-surface shadow-overlay"
+          class="absolute end-0 z-30 mt-1 w-80 rounded-token border border-line bg-surface shadow-overlay"
         >
           <div class="flex items-center justify-between border-b border-line px-3 py-2">
             <span class="text-sm font-semibold text-ink">{t("notifications.open")}</span>

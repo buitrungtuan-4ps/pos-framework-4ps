@@ -14,6 +14,7 @@ mod code_stats;
 mod finding;
 mod gen_docs;
 mod impact;
+mod sbom;
 mod scaffold;
 
 pub use finding::Finding;
@@ -35,6 +36,9 @@ cargo xtask <check>
   actions-pinned  every GitHub action is pinned to a commit SHA
   api-types       each front end's generated API types name the committed OpenAPI document's blob
                   (run `pnpm gen:api` in ui/ and dashboard/ to regenerate them; ADR-0177)
+  codeowners      CODEOWNERS names an owner for every path AGENTS.md §6 says needs one, and every line
+                  names one; --github <owner/repo> [--branch <name>] also reports that branch's
+                  protection read-only through `gh api` (a report, never edited; ADR-0284)
   countries       every country module is named, wired into the workspace, and selectable
   crates          every workspace crate has a README and a contract card, and both agree with cargo metadata
   guides          every block a guide in docs/guides/ marks is still true to the tree; --run also
@@ -44,9 +48,11 @@ cargo xtask <check>
                   and refuses to raise it (ADR-0177)
   i18n            every supported UI language is complete in ui/ and dashboard/, settings included;
                   a country's language not yet supported is reported (packages/shared/i18n/languages.json)
-  mirrored-files  the files ui/ and dashboard/ share live once, in packages/shared, and nowhere else
+  mirrored-files  the files ui/ and dashboard/ share live once, in packages/shared or packages/package-renderer, and nowhere else
+  permissions-declared  every route in the committed OpenAPI documents declares who may call it (ADR-0294)
   print-agent-deps  pos-print-agent links only the three workspace crates ADR-0112 allows
   repo-map        every path docs/repository-map.md names in backticks exists
+  sbom            write a CycloneDX 1.5 SBOM of the Rust workspace (--out <path>, else stdout)
   tls-modes       every accepted TLS_MODE has its Caddyfile, and it imports the shared block
   vendor-neutral-core  no vendor brand name appears in pos-core / pos-proto production code
 
@@ -150,6 +156,7 @@ fn main() -> ExitCode {
         "api-types" => checks::api_types::run(&rest),
         "changelog" => checks::changelog::run(&rest),
         "code-stats" => code_stats::ratchet::run(&rest),
+        "codeowners" => checks::codeowners::run(&rest),
         "countries" => checks::countries::run(&rest),
         "crates" => checks::crates::run(&rest),
         "gen-docs" => gen_docs::run(&rest),
@@ -162,8 +169,10 @@ fn main() -> ExitCode {
         "migrations" => checks::migrations::run(&rest),
         "mirrored-files" => checks::mirrored_files::run(&rest),
         "new" => scaffold::run(&rest),
+        "permissions-declared" => checks::permissions_declared::run(&rest),
         "print-agent-deps" => checks::print_agent_deps::run(&rest),
         "repo-map" => checks::repo_map::run(&rest),
+        "sbom" => sbom::run(&rest),
         "tls-modes" => checks::tls_modes::run(&rest),
         "vendor-neutral-core" => checks::vendor_neutral_core::run(&rest),
         "-h" | "--help" | "help" => {

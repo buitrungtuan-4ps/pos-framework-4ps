@@ -28,7 +28,7 @@ use crate::receipt::InMemoryReceipts;
 
 /// A store whose manager, `MGR-1`, holds `billing.bill.void_settled` directly and whose
 /// supervisor, `SUP-1`, holds only the void of an unpaid bill.
-fn session() -> EdgeSession {
+pub(in crate::app::bills) fn session() -> EdgeSession {
     let pin_phc = Argon2::default()
         .hash_password_with_salt(b"4417", b"a-fixed-test-slt")
         .expect("hash")
@@ -54,7 +54,7 @@ fn session() -> EdgeSession {
     session
 }
 
-fn over(store: FakeStore, session: EdgeSession) -> Edge<FakeStore> {
+pub(in crate::app::bills) fn over(store: FakeStore, session: EdgeSession) -> Edge<FakeStore> {
     Edge::new(
         store,
         identity(),
@@ -64,14 +64,14 @@ fn over(store: FakeStore, session: EdgeSession) -> Edge<FakeStore> {
     .expect("seeds")
 }
 
-fn approval(code: &str) -> Approval {
+pub(in crate::app::bills) fn approval(code: &str) -> Approval {
     Approval {
         code: code.to_owned(),
         pin: "4417".to_owned(),
     }
 }
 
-fn reason() -> ReasonCodeId {
+pub(in crate::app::bills) fn reason() -> ReasonCodeId {
     PublishedReasonCodes::framework_default()
         .for_action(ReasonAction::VoidBill)
         .next()
@@ -79,7 +79,7 @@ fn reason() -> ReasonCodeId {
         .id
 }
 
-fn card(minor: i64) -> Payment {
+pub(in crate::app::bills) fn card(minor: i64) -> Payment {
     Payment {
         method: PaymentMethod::Card,
         ..cash(minor)
@@ -98,7 +98,11 @@ async fn an_open_bill(edge: &Edge<FakeStore>, table: u128) -> BillId {
 }
 
 /// [`an_open_bill`], settled with `payments`.
-async fn a_paid_bill(edge: &Edge<FakeStore>, table: u128, payments: Vec<Payment>) -> BillId {
+pub(in crate::app::bills) async fn a_paid_bill(
+    edge: &Edge<FakeStore>,
+    table: u128,
+    payments: Vec<Payment>,
+) -> BillId {
     let bill_id = an_open_bill(edge, table).await;
     edge.settle_bill(actor(), bill_id, payments, None)
         .await
@@ -106,7 +110,7 @@ async fn a_paid_bill(edge: &Edge<FakeStore>, table: u128, payments: Vec<Payment>
     bill_id
 }
 
-async fn void(
+pub(in crate::app::bills) async fn void(
     edge: &Edge<FakeStore>,
     bill_id: BillId,
     approver: Option<&str>,
@@ -320,6 +324,7 @@ fn by_shift_only_a_bill_the_open_shift_took_is_voided() {
         let mut by_shift = session();
         by_shift.billing = PublishedBilling {
             settled_void_window: Open::from_known(SettledVoidWindow::Shift),
+            ..PublishedBilling::default()
         };
         let edge = over(FakeStore::default(), by_shift);
         let before_the_shift = a_paid_bill(&edge, 508, vec![card(165_000)]).await;
@@ -541,5 +546,203 @@ fn an_unpaid_void_still_puts_the_order_back() {
             .await
             .expect("voids the unpaid bill");
         assert_eq!(on_a_screen(&edge, line), (true, true), "owing again");
+    });
+}
+
+/// ADR-0245: a bill whose invoice was issued is voided at the till only where the store's
+/// `einvoice.invoiced_correction` route allows it, and then with the manager's approval as any
+/// other paid bill. The cloud corrects the invoice from the void.
+#[test]
+fn an_invoiced_bill_is_voided_at_the_till_only_where_the_stores_route_allows() {
+    use pos_proto::einvoice::{EInvoiceIssueMoment, InvoicedCorrection, PublishedEInvoice};
+    pos_fakes::executor::run_ready(async {
+        for (route, limit, window, allowed) in [
+            (InvoicedCorrection::HqOnly, 1_000_000, 60, false),
+            (InvoicedCorrection::ManagerUpToLimit, 165_000, 0, true),
+            (InvoicedCorrection::ManagerUpToLimit, 164_999, 0, false),
+            (InvoicedCorrection::CancelWindow, 0, 5, true),
+            (InvoicedCorrection::CancelWindow, 0, 0, false),
+        ] {
+            let mut session = session();
+            session.einvoice = PublishedEInvoice {
+                issue_moment: Open::from_known(EInvoiceIssueMoment::Immediate),
+                symbol: Some("1C26MAA".to_owned()),
+                invoiced_correction: Open::from_known(route),
+                manager_correction_limit: Some(limit),
+                cancel_window_minutes: Some(window),
+                ..PublishedEInvoice::default()
+            };
+            let edge = over(FakeStore::default(), session);
+            let bill_id = a_paid_bill(&edge, 501, vec![card(165_000)]).await;
+            assert!(edge.lock_projection().invoices.issued_ms(bill_id).is_some());
+            let voided = void(&edge, bill_id, Some("MGR-1")).await;
+            if allowed {
+                let voided = voided.expect("the route lets the till void it");
+                assert_eq!(voided.state, BillState::Voided, "{route:?}");
+                assert_eq!(voided.other_reversed, vnd(165_000), "{route:?}");
+            } else {
+                assert!(
+                    matches!(voided, Err(AppError::Domain(DomainError::EInvoiceIssued))),
+                    "{route:?} {limit} {window}: got {voided:?}"
+                );
+                assert_eq!(
+                    edge.lock_projection().bill(bill_id).map(|bill| bill.state),
+                    Some(BillState::Settled)
+                );
+            }
+        }
+    });
+}
+
+/// ADR-0258: a bill voided after payment leaves the open shift's X, its count, sales and tenders,
+/// as the console leaves it out of the day; the void is counted apart and its cash handed back,
+/// and a rebuild from the log reads the same.
+#[test]
+fn a_bill_voided_after_payment_leaves_the_open_shifts_x() {
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let edge = over(store.clone(), session());
+        let shift = edge
+            .open_shift(actor(), vnd(100_000))
+            .await
+            .expect("opens")
+            .shift_id;
+        let by_cash = a_paid_bill(&edge, 521, vec![cash(165_000)]).await;
+        let by_card = a_paid_bill(&edge, 522, vec![card(165_000)]).await;
+        let _kept = a_paid_bill(&edge, 523, vec![cash(100_000), card(65_000)]).await;
+        void(&edge, by_cash, Some("MGR-1")).await.expect("voids");
+        void(&edge, by_card, Some("MGR-1")).await.expect("voids");
+        let read = |edge: &Edge<FakeStore>| {
+            let figures = edge.shift_x(actor(), shift).expect("reads").figures;
+            (
+                figures.bills,
+                figures.sales,
+                figures.tenders.cash,
+                figures.tenders.card,
+                figures.voided_bills,
+                figures.voided_cash,
+            )
+        };
+        let expected = (1, vnd(165_000), vnd(100_000), vnd(65_000), 2, vnd(165_000));
+        assert_eq!(
+            read(&edge),
+            expected,
+            "the bill that stayed paid, the voids apart"
+        );
+        let rebuilt = over(store, session());
+        rebuilt.rebuild().await.expect("rebuilds");
+        assert_eq!(read(&rebuilt), expected, "the same after a rebuild");
+    });
+}
+
+/// ADR-0259 decision 4: the X's bills by channel and order type sum to its bills and sales, a table's
+/// bill on the store's own till reads dine-in, and a void after payment leaves its line as it leaves
+/// the sales; a rebuild from the log reads the same.
+#[test]
+fn the_xs_channel_lines_sum_to_its_sales_and_a_void_leaves_its_line() {
+    use pos_proto::sale_channel::{OrderType, SaleSource, SaleToken};
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let edge = over(store.clone(), session());
+        let shift = edge
+            .open_shift(actor(), vnd(100_000))
+            .await
+            .expect("opens")
+            .shift_id;
+        let voided = a_paid_bill(&edge, 531, vec![cash(165_000)]).await;
+        let _kept = a_paid_bill(&edge, 532, vec![card(165_000)]).await;
+        void(&edge, voided, Some("MGR-1")).await.expect("voids");
+        let read = |edge: &Edge<FakeStore>| {
+            let figures = edge.shift_x(actor(), shift).expect("reads").figures;
+            let lines: Vec<_> = figures
+                .channels
+                .iter()
+                .map(|line| {
+                    (
+                        line.channel.source.clone(),
+                        line.channel.order_type.clone(),
+                        line.bills,
+                        line.sales,
+                    )
+                })
+                .collect();
+            (lines, figures.bills, figures.sales)
+        };
+        let expected = (
+            vec![(
+                SaleToken::of(SaleSource::Pos),
+                SaleToken::of(OrderType::DineIn),
+                1,
+                vnd(165_000),
+            )],
+            1,
+            vnd(165_000),
+        );
+        assert_eq!(read(&edge), expected);
+        let rebuilt = over(store, session());
+        rebuilt.rebuild().await.expect("rebuilds");
+        assert_eq!(read(&rebuilt), expected, "the same after a rebuild");
+    });
+}
+
+/// ADR-0256 decision 2: a void of a bill with an issued e-invoice says which correction kind the
+/// store ran it under, so the cloud corrects with that kind; a void of a bill with none says none.
+#[test]
+fn an_invoiced_void_records_the_correction_kind_the_store_applied() {
+    use pos_proto::einvoice::{
+        EInvoiceIssueMoment, EInvoiceKind, InvoicedCorrection, PublishedEInvoice,
+    };
+    use pos_proto::events::BillingBillVoided;
+    pos_fakes::executor::run_ready(async {
+        for (issue, kind, expected) in [
+            (
+                true,
+                EInvoiceKind::Replacement,
+                Some(EInvoiceKind::Replacement),
+            ),
+            (
+                true,
+                EInvoiceKind::Adjustment,
+                Some(EInvoiceKind::Adjustment),
+            ),
+            (false, EInvoiceKind::Replacement, None),
+        ] {
+            let mut session = session();
+            session.einvoice = PublishedEInvoice {
+                issue_moment: Open::from_known(if issue {
+                    EInvoiceIssueMoment::Immediate
+                } else {
+                    EInvoiceIssueMoment::Off
+                }),
+                symbol: Some("1C26MAA".to_owned()),
+                invoiced_correction: Open::from_known(InvoicedCorrection::ManagerUpToLimit),
+                manager_correction_limit: Some(1_000_000),
+                correction_kind: Open::from_known(kind),
+                ..PublishedEInvoice::default()
+            };
+            let store = FakeStore::default();
+            let edge = over(store.clone(), session);
+            let bill_id = a_paid_bill(&edge, 502, vec![card(165_000)]).await;
+            void(&edge, bill_id, Some("MGR-1"))
+                .await
+                .expect("the manager's limit covers it");
+            let log = store
+                .read(&EventQuery::first(
+                    identity().store_id,
+                    NonZeroU32::new(500).expect("non-zero"),
+                ))
+                .await
+                .expect("reads the log");
+            let recorded = log
+                .iter()
+                .find(|event| event.event_type.as_str() == "billing.bill.voided")
+                .and_then(|event| event.data.decode::<BillingBillVoided>().ok())
+                .expect("the void is recorded");
+            assert_eq!(
+                recorded.correction_kind.map(|kind| kind.known()),
+                expected,
+                "issued {issue}, kind {kind:?}"
+            );
+        }
     });
 }

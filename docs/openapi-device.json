@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Pizza 4P's POS Store Box API",
+    "title": "POS Store Server device API",
     "description": "What a store's edge calls on its cloud: the store-facing `/sync` surface, `/activate` and `/claim`, the two ways a box first comes to hold a credential, and `/.well-known/pos-cell`, which says which cell to ask. Generated from the handlers (ADR-0177). Every failure carries the AIP-193 `ErrorResponse` envelope. Every route but `/.well-known/pos-cell`, which answers from memory, is rate-limited per client before any credential is read.",
     "license": {
       "name": "LicenseRef-Proprietary",
@@ -82,7 +82,7 @@
         "summary": "A device exchanges its activation code for a credential (unauthenticated — the code is the\ncredential). Single-use and deny-by-default, per [`pos_core::activation::redeem`].",
         "operationId": "exchange_activation_code",
         "requestBody": {
-          "description": "`code`, the activation code from the store's setup sheet, and optionally the `store_id` the box expects to belong to",
+          "description": "`code`, the activation code from the store's setup sheet, and optionally the `store_id` the box expects to belong to and its `store_lan_public_key` (ADR-0281)",
           "content": {
             "application/json": {
               "schema": {
@@ -94,7 +94,7 @@
         },
         "responses": {
           "201": {
-            "description": "Activated: the `device_id`, and the device `credential`, returned this once; the cloud keeps only its hash (ADR-0050)",
+            "description": "Activated: the `device_id`, and the device `credential`, returned this once; the cloud keeps only its hash (ADR-0050). With `store_lan` too when the box sent its store-LAN public key and an intermediate could be issued (ADR-0281)",
             "content": {
               "application/json": {
                 "schema": {
@@ -210,7 +210,7 @@
           }
         ],
         "requestBody": {
-          "description": "`secret`, the one the claim was opened with",
+          "description": "`secret`, the one the claim was opened with, and optionally the box's `store_lan_public_key` (ADR-0281)",
           "content": {
             "application/json": {
               "schema": {
@@ -222,7 +222,7 @@
         },
         "responses": {
           "200": {
-            "description": "Bound: the box's `tenant_id`, `store_id` and `device_id`, and its device `credential`, returned this once",
+            "description": "Bound: the box's `tenant_id`, `store_id` and `device_id`, and its device `credential`, returned this once; with `store_lan` too when the box sent its store-LAN public key (ADR-0281)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1158,6 +1158,126 @@
         ]
       }
     },
+    "/sync/stores/{store_id}/gateway/calls": {
+      "post": {
+        "tags": [
+          "gateway"
+        ],
+        "summary": "`POST /sync/stores/{store_id}/gateway/calls` — the cloud makes a store's external call.",
+        "operationId": "store_gateway_call",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store, a ULID. It must be the credential's own",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The endpoint's id, the store's `idempotency_key` for the act, and the endpoint's request fields as `values`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The call was made, or its key's first answer is replayed: `GATEWAY_OUTCOME_ANSWERED` with the declared `result`, or `GATEWAY_OUTCOME_REFUSED` with the `refusal` (timeout, unreachable, the target's error status, or an answer without the declared fields)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayCallAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id or the endpoint id is not a ULID, the idempotency key is malformed, or a value is missing, undeclared or of the wrong kind, named in `details` as `values.<field>`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential, or one the cloud does not accept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential lacks the `call_gateway` scope, or belongs to another store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no enabled endpoint with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The idempotency key was used for another endpoint in the last 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over ten calls a second from this store, over fifty to this endpoint, or the endpoint's breaker is open: `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The credential store, the endpoint store or the call record is unavailable, or the endpoint's secret headers cannot be opened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device_credential": [
+              "call_gateway"
+            ]
+          }
+        ]
+      }
+    },
     "/sync/stores/{store_id}/heartbeat": {
       "post": {
         "tags": [
@@ -1177,7 +1297,7 @@
           }
         ],
         "requestBody": {
-          "description": "Optional: `outbox_depth`, `lease_generation`, `print_agents`, `package` (the package version the store runs and the configuration it last refused for its package, ADR-0189) and `config_wake` (wake or poll, and the wake-to-apply times, ADR-0195), each left out when the store cannot say. An empty body is a bare ping",
+          "description": "Optional: `outbox_depth`, `lease_generation`, `print_agents`, `package` (the package version the store runs and the configuration it last refused for its package, ADR-0189), `config_wake` (wake or poll, and the wake-to-apply times, ADR-0195) and `devices` (the package version each paired till last read, B7.3), each left out when the store cannot say. An empty body is a bare ping",
           "content": {
             "application/json": {
               "schema": {
@@ -1660,6 +1780,204 @@
         ]
       }
     },
+    "/sync/stores/{store_id}/store-lan-intermediate": {
+      "post": {
+        "tags": [
+          "store sync"
+        ],
+        "summary": "`POST /sync/stores/{store_id}/store-lan-intermediate`: a store server's new intermediate.",
+        "operationId": "renew_store_lan_intermediate",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a ULID); the credential must be this store's device credential",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`store_lan_public_key`, the store server's uncompressed P-256 public key in base64",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewIntermediateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A new intermediate for the key, valid for a year, with the deployment's root and its fingerprint (ADR-0281 decision 2). The store server asks when 60 days remain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLanGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id is not a ULID, or the key is not an uncompressed P-256 point in base64 (`store_lan_public_key` `INVALID_VALUE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential, or one that is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is not this store's device credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this client: `Retry-After` says when",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The cloud has no store-LAN CA (no environment key) or cannot reach it: the store keeps serving HTTP and asks again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device_credential": [
+              "read_config"
+            ]
+          }
+        ]
+      }
+    },
+    "/sync/stores/{store_id}/subjects/{subject_id}": {
+      "get": {
+        "tags": [
+          "order relay"
+        ],
+        "summary": "`GET /sync/stores/{store_id}/subjects/{subject_id}` — a store reads the recipient a relayed\norder names. The log names the store and the subject, never a value.",
+        "operationId": "read_recipient",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store, a ULID. It must be the credential's own",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "path",
+            "description": "The subject a relayed order names, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The one subject record kept for this store: a delivery order's recipient (ADR-0215). No list, no search",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectRecordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id or subject_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential, or one the cloud does not accept: one answer for every credential problem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential lacks the `relay_orders` scope, or belongs to another store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No unmasked record is kept for this store under that id: unknown, another store's, or already masked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The credential store or the subject store is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device_credential": [
+              "relay_orders"
+            ]
+          }
+        ]
+      }
+    },
     "/sync/stores/{store_id}/translations": {
       "get": {
         "tags": [
@@ -1857,6 +2175,17 @@
         "description": "A business date, YYYY-MM-DD, by the store's own cutoff",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
       },
+      "CallRefusal": {
+        "type": "string",
+        "description": "Why a call answered no result, as the store-facing route names it.",
+        "enum": [
+          "GATEWAY_REFUSAL_INVALID_VALUES",
+          "GATEWAY_REFUSAL_TIMEOUT",
+          "GATEWAY_REFUSAL_UNREACHABLE",
+          "GATEWAY_REFUSAL_TARGET_ERROR",
+          "GATEWAY_REFUSAL_MALFORMED_ANSWER"
+        ]
+      },
       "ChainHash": {
         "type": "string",
         "description": "A chain hash, as 64 lowercase hexadecimal characters.\n\nA string rather than `[u8; 32]` because it crosses the wire inside the envelope and is\nread by humans in a diagnostic; the cost is 32 bytes a record, and the benefit is that\na chain break can be pasted into a bug report."
@@ -1903,6 +2232,13 @@
         "properties": {
           "secret": {
             "type": "string"
+          },
+          "store_lan_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.\nOptional: a box older than the field sends none (ADR-0281)."
           }
         }
       },
@@ -1925,6 +2261,10 @@
           },
           "store_id": {
             "type": "string"
+          },
+          "store_lan": {
+            "$ref": "#/components/schemas/StoreLanGrant",
+            "description": "The store server's intermediate, the deployment's root and its fingerprint, when the box sent\n`store_lan_public_key` and one could be issued (ADR-0281). Absent otherwise."
           },
           "tenant_id": {
             "type": "string"
@@ -2147,6 +2487,7 @@
           "receipt_language",
           "receipt_second_language",
           "opening_float_minor",
+          "device_class",
           "status",
           "version"
         ],
@@ -2175,6 +2516,13 @@
               "null"
             ],
             "description": "Whether an operator says this printer cuts its paper. `None` until somebody says, which the\nedge reads as `true`."
+          },
+          "device_class": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On a `terminal`, the class of device an operator says this till runs on, as its wire token\n(`DEVICE_CLASS_…`,\n[ADR-0201](../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3).\n`None` until somebody says, which the till reads from its screen."
           },
           "drawer_attached": {
             "type": "boolean",
@@ -2246,6 +2594,55 @@
           "version": {
             "type": "string",
             "description": "The version the row was read at, for a conditional write\n([ADR-0094](../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: the adapter\nmints it from `xmin::text`, and nothing above this seam may assume that."
+          }
+        }
+      },
+      "DeviceReadBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about one paired till (B7.3): the package version it last read from the\nedge, and when. A device id names a device, never a person.",
+        "required": [
+          "device_id",
+          "package_version_id",
+          "read_at_ms"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The till, a ULID."
+          },
+          "package_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The package version it was served, or `null` for its release's default package."
+          },
+          "read_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it read it, in Unix milliseconds on the store's clock."
+          }
+        }
+      },
+      "DiskBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the volume holding the store's database\n([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)):\ntwo numbers, and nothing that names a path.",
+        "required": [
+          "free_bytes",
+          "total_bytes"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the store server may still write.",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The volume's size, in bytes.",
+            "minimum": 0
           }
         }
       },
@@ -2437,6 +2834,13 @@
               "null"
             ],
             "description": "The store the box was installed for, from its `config.toml`. A code issued for another store\nis refused before it is spent. Optional, because an edge older than the field sends none."
+          },
+          "store_lan_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The store server's own store-LAN public key: the uncompressed P-256 point (65 bytes), base64.\nOptional: a box older than the field sends none and gets no `store_lan` (ADR-0281)."
           }
         }
       },
@@ -2455,8 +2859,82 @@
           "device_id": {
             "type": "string",
             "description": "The device id the credential authenticates as."
+          },
+          "store_lan": {
+            "$ref": "#/components/schemas/StoreLanGrant",
+            "description": "The store server's intermediate, the deployment's root and its fingerprint, when the box sent\n`store_lan_public_key` and the cloud could issue one (ADR-0281). Absent otherwise: the box\nserves HTTP and asks again over `/sync`."
           }
         }
+      },
+      "GatewayCallAnswer": {
+        "type": "object",
+        "description": "What the store-facing route answers for one call, and what is kept for its key.",
+        "required": [
+          "call_id",
+          "outcome"
+        ],
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The call's id, a ULID: what the logs name it by. A replayed answer keeps the first call's."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/GatewayOutcome",
+            "description": "`GATEWAY_OUTCOME_ANSWERED` with a `result`, or `GATEWAY_OUTCOME_REFUSED` with a `refusal`."
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/CallRefusal",
+            "description": "Why no result, when refused."
+          },
+          "result": {
+            "type": "object",
+            "description": "The endpoint's declared response fields, by name; empty when refused.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The target's HTTP status, when it answered.",
+            "minimum": 0
+          }
+        }
+      },
+      "GatewayCallRequest": {
+        "type": "object",
+        "description": "A store's call.",
+        "required": [
+          "gateway_endpoint_id",
+          "idempotency_key"
+        ],
+        "properties": {
+          "gateway_endpoint_id": {
+            "type": "string",
+            "description": "The endpoint, a ULID of the store's tenant."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "The store's key for this act: 1 to 64 letters, digits, `-` and `_`. A key repeated within 24\nhours gets the first answer back."
+          },
+          "values": {
+            "type": "object",
+            "description": "The endpoint's request fields by name, each of its kind.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "GatewayOutcome": {
+        "type": "string",
+        "description": "Whether a call answered a result.",
+        "enum": [
+          "GATEWAY_OUTCOME_ANSWERED",
+          "GATEWAY_OUTCOME_REFUSED"
+        ]
       },
       "HeartbeatBody": {
         "type": "object",
@@ -2467,6 +2945,27 @@
               {
                 "$ref": "#/components/schemas/ConfigWakeBeat",
                 "description": "How configuration reaches the store and how fast\n([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)), or `None`\nwhen the store said nothing about it, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "devices": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DeviceReadBeat"
+            },
+            "description": "Which package version each paired till last read, and when (roadmap-v3 B7.3), at most\n[`DeviceReadBeat::DEVICES_MAX`], or `None` when the store said nothing about its tills,\nwhich leaves what was recorded alone."
+          },
+          "disk": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiskBeat",
+                "description": "The room left on the store's database volume\n([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)),\nor `None` when the store said nothing about it, which leaves what was recorded alone."
               },
               {
                 "type": "null"
@@ -2511,6 +3010,17 @@
               "$ref": "#/components/schemas/PrintAgentStanding"
             },
             "description": "One standing per bound print agent ([ADR-0112](../../../docs/adr/0112-print-agents.md)), or\n`None` when the store said nothing about them — an older edge, or one whose record could not\nbe read.\n\nThe distinction between absent and empty is load-bearing and is why this is not a bare\n`Vec`. Absent leaves whatever the cloud last knew alone. Empty says *this store has no bound\nagent*, which a manager releasing the last terminal produces and which must replace the\nstored list — a console still showing an agent nobody is bound to is the stale answer this\nfield exists to prevent."
+          },
+          "store_lan_devices": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoreLanBeat",
+                "description": "How many paired devices last used HTTP and HTTPS\n([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)),\nor `None` when the store said nothing about them, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2879,6 +3389,10 @@
           "table_id": {
             "type": "string",
             "description": "The table, for a QR order."
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "The vendor a delivery order came through, an opaque id (ADR-0215 decision 1)."
           }
         }
       },
@@ -2924,6 +3438,19 @@
         "type": "string",
         "description": "A release identifier, such as `v1.4.0`.\n\nAdmissible in an event payload: it names a build, not a person. Fleet rollout\nevents carry it so the dashboard can show which store runs which version."
       },
+      "RenewIntermediateRequest": {
+        "type": "object",
+        "description": "A store server's request for a new intermediate.",
+        "required": [
+          "store_lan_public_key"
+        ],
+        "properties": {
+          "store_lan_public_key": {
+            "type": "string",
+            "description": "The store server's store-LAN public key: the uncompressed P-256 point (65 bytes), base64."
+          }
+        }
+      },
       "ShiftId": {
         "type": "string",
         "description": "A `ShiftId`: a ULID, 26 Crockford base-32 characters",
@@ -2957,6 +3484,57 @@
         "type": "string",
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StoreLanBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the store LAN\n([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)\ndecision 5): how many paired devices last used HTTP, and HTTPS. Counts only, never a device.",
+        "required": [
+          "http",
+          "https"
+        ],
+        "properties": {
+          "http": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached the store server over HTTP.",
+            "minimum": 0
+          },
+          "https": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices that last reached it over HTTPS.",
+            "minimum": 0
+          }
+        }
+      },
+      "StoreLanGrant": {
+        "type": "object",
+        "description": "What POS Cloud returns to a store server for the public key it sent (ADR-0281 decision 2): its\nintermediate, the deployment's root, and the root's fingerprint. Certificates only; no private\nkey ever crosses the wire in either direction.",
+        "required": [
+          "intermediate_pem",
+          "root_pem",
+          "root_fingerprint",
+          "intermediate_expiry_time"
+        ],
+        "properties": {
+          "intermediate_expiry_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the intermediate stops being valid, Unix milliseconds. The store server asks for a new\none when 60 days remain."
+          },
+          "intermediate_pem": {
+            "type": "string",
+            "description": "The store server's intermediate, PEM. Valid for a year, it may sign only leaves for private\naddresses and `.local` names."
+          },
+          "root_fingerprint": {
+            "type": "string",
+            "description": "The root's fingerprint as a person compares it: the first 16 bytes of its SHA-256, eight\ngroups of four upper-case hexadecimal digits."
+          },
+          "root_pem": {
+            "type": "string",
+            "description": "The deployment's root, PEM: what a device trusts once at pairing."
+          }
+        }
       },
       "StoreOutcome": {
         "oneOf": [
@@ -3044,6 +3622,41 @@
               "null"
             ],
             "description": "Whether the post-install self-test passed; absent when the store has never self-tested\n(ADR-0078 Amendment 1)."
+          }
+        }
+      },
+      "SubjectRecordDto": {
+        "type": "object",
+        "description": "What the store reads: the one subject record, and when it expires.",
+        "required": [
+          "subject_id",
+          "collected_time",
+          "fields"
+        ],
+        "properties": {
+          "collected_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the cloud kept it, in Unix milliseconds."
+          },
+          "fields": {
+            "type": "object",
+            "description": "The personal fields: `name`, `phone` and `address`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "retain_until_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it is masked, in Unix milliseconds; absent when the store publishes no retention."
+          },
+          "subject_id": {
+            "type": "string",
+            "description": "The subject, a ULID."
           }
         }
       },
@@ -3160,6 +3773,10 @@
     {
       "name": "order relay",
       "description": "Orders taken for the store elsewhere, pulled by a bounded long-poll and acknowledged with the store's outcome (ADR-0061)."
+    },
+    {
+      "name": "gateway",
+      "description": "A store's external call, made by the cloud on its behalf to an endpoint its tenant declared, behind the webhook guard, within the endpoint's deadline (ADR-0198)."
     },
     {
       "name": "updates",

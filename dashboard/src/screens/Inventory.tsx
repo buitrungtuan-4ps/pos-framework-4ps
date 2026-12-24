@@ -23,7 +23,7 @@ import {
 } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, isStale } from "../lib/errors";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
@@ -45,11 +45,11 @@ import {
   Drawer,
   EmptyState,
   PublishBar,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import type { Ingredient, Supplier } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
+import { technicalColumn } from "../components/technical-column";
 
 /** The unit tokens mapped to their labels. */
 const UNIT_LABEL: Record<UnitOfMeasure, MessageKey> = {
@@ -389,13 +389,7 @@ export function Inventory() {
       header: t("inventory.unit"),
       cell: (row) => <StatusBadge tone="neutral" label={tokenLabel(UNIT_LABEL, row.unit)} />,
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   const recipeColumns = (): Column<Recipe>[] => [
@@ -419,13 +413,7 @@ export function Inventory() {
         <span class="tabular-nums text-ink">{String(row.auto_86_threshold)}</span>
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.item}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.item),
   ];
 
   const supplierColumns = (): Column<Supplier>[] => [
@@ -435,13 +423,7 @@ export function Inventory() {
       sortValue: (row) => row.name,
       cell: (row) => <span class="font-medium text-ink">{row.name}</span>,
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id),
   ];
 
   return (
@@ -596,7 +578,6 @@ export function Inventory() {
             <PublishBar
               label={t("inventory.publishTo", { store: storeName() })}
               publishedAtMs={published.publishedAtMs("inventory")}
-              addToRelease={addToRelease("inventory", tenantId())}
               preview={previewNode("inventory", tenantId(), storeId())}
               describe={describePublish}
               publishLabel={t("inventory.publish")}

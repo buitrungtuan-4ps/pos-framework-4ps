@@ -12,11 +12,12 @@ import { createMemo, createSignal, Show } from "solid-js";
 
 import { api, ApiError } from "../api/client";
 import type { Area, FloorTable, TableQrToken } from "../api/schemas";
+import { QrSheet } from "./floor/QrSheet";
 import { t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import {
@@ -32,7 +33,6 @@ import {
 } from "../components/ui";
 import {
   type Column,
-  CLIENT_PAGE_SIZE,
   ConfirmDialog,
   DataTable,
   Drawer,
@@ -40,12 +40,15 @@ import {
   FormPanel,
   PublishBar,
   Tabs,
-  TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { PlanView, type Placement } from "./floor/PlanView";
 import { tableColumns } from "./floor/table-columns";
+import { AreaTree } from "./floor/AreaTree";
+import { inOperatorWords, useAreaTreeWrites } from "./floor/area-writes";
+import { areaTree, breadcrumb, MAX_AREA_LEVELS, sameNamedArea } from "../lib/area-tree";
 import { apiMessage, isStale } from "../lib/errors";
+import { technicalColumn } from "../components/technical-column";
 
 export function Floor() {
   // Areas and the tables that sit in them: one state, because a table list that cannot name its
@@ -80,9 +83,11 @@ export function Floor() {
   // area" card that stood open under the area table on every visit (§6, decision D4).
   const areaCrud = useEntityCrud<Area>();
   const [newAreaName, setNewAreaName] = createSignal("");
+  const [newAreaParent, setNewAreaParent] = createSignal("");
 
   const openCreateArea = () => {
     setNewAreaName("");
+    setNewAreaParent("");
     areaCrud.create();
   };
   const [editingArea, setEditingArea] = createSignal("");
@@ -106,6 +111,8 @@ export function Floor() {
   // is configured on the cloud, which surfaces as a 404 → a gentle "unavailable" note, not an error.
   const [qr, setQr] = createSignal<TableQrToken[] | null>(null);
   const [qrUnavailable, setQrUnavailable] = createSignal(false);
+  // The guest page's own origin, when the cloud serves it on a host of its own (ADR-0283).
+  const [qrOrigin, setQrOrigin] = createSignal<string | undefined>(undefined);
 
   // A `412` means somebody else saved this row while the form was open (ADR-0094). The screen
   // reloads rather than offering a retry: retrying would re-apply the overwrite the refusal exists
@@ -129,6 +136,13 @@ export function Floor() {
   const areaNames = createMemo(() => new Map(areas()?.map((area) => [area.area_id, area.name])));
   const areaName = (id: string) => areaNames().get(id) ?? id;
   const activeAreas = createMemo(() => areas()?.filter((area) => area.status === "active") ?? []);
+  // The live areas in tree order, each named by its breadcrumb (ADR-0211).
+  const liveTree = createMemo(() => areaTree(activeAreas()));
+  const insideOf = (area: Area) => {
+    const parent = liveTree().find((node) => node.area.area_id === area.parent_area_id);
+    return parent ? breadcrumb(parent) : t("floor.treeTop");
+  };
+  const tree = useAreaTreeWrites({ tenantId, setBusy, saved: async () => { setSavedAtMs(Date.now()); await plan.refetch(); }, fail });
 
   const createArea = async () => {
     const name = newAreaName().trim();
@@ -136,10 +150,14 @@ export function Floor() {
       areaCrud.refuse(t("floor.areaNameRequired"));
       return;
     }
+    if (sameNamedArea(activeAreas(), name)) {
+      areaCrud.refuse(t("floor.areaNameTaken", { name }));
+      return;
+    }
     // `run` closes on success and keeps the panel open, carrying the refusal, on failure — the
     // operator's typing is the only copy of what they meant (ADR-0121 §4).
     await areaCrud.run(async () => {
-      await api.createArea(tenantId(), storeId(), name);
+      await api.createArea(tenantId(), storeId(), name, newAreaParent() || null).catch((caught: unknown) => Promise.reject(inOperatorWords(caught)));
       toast.ok(t("floor.areaCreated"));
       setSavedAtMs(Date.now());
       await plan.refetch();
@@ -152,9 +170,14 @@ export function Floor() {
       setError(t("floor.areaNameRequired"));
       return;
     }
+    if (sameNamedArea(activeAreas(), name, area.area_id)) {
+      setError(t("floor.areaNameTaken", { name }));
+      return;
+    }
     setBusy(true);
     try {
       await api.updateArea(area.area_id, tenantId(), { name, status: area.status }, area.etag);
+      tree.clear(area.area_id);
       setEditingArea("");
       setAreaDraft("");
       toast.ok(t("floor.areaRenamed"));
@@ -176,11 +199,13 @@ export function Floor() {
     try {
       await api.updateArea(area.area_id, tenantId(), { name: area.name, status }, area.etag);
       setPendingAreaArchive(null);
+      tree.clear(area.area_id);
       toast.ok(doneMessage);
       setSavedAtMs(Date.now());
       await plan.refetch();
     } catch (caught) {
-      await fail(caught);
+      // A refusal of the tree shows on the area's row, so the dialog has nothing more to say.
+      if (await tree.settle(area.area_id, caught)) setPendingAreaArchive(null);
     } finally {
       setBusy(false);
     }
@@ -342,6 +367,7 @@ export function Floor() {
     try {
       const sheet = await api.tableQrTokens(tenantId(), storeId());
       setQr([...sheet.tokens]);
+      setQrOrigin(sheet.guest_origin);
       toast.ok(t("floor.qrLoaded"));
     } catch (caught) {
       // The route is absent (404) when the cloud has no table-token secret configured — a
@@ -363,7 +389,7 @@ export function Floor() {
       header: t("floor.areaName"),
       sortValue: (row) => row.name,
       cell: (row) => (
-        <Show when={editingArea() === row.area_id} fallback={<span>{row.name}</span>}>
+        <Show when={editingArea() === row.area_id} fallback={<span>{row.name}<Show when={tree.refusal(row.area_id)}>{(message) => <span role="alert" class="block text-sm text-danger">{message()}</span>}</Show></span>}>
           <div class="flex flex-wrap items-center gap-2">
             <CellField
               label={t("floor.areaName")}
@@ -388,6 +414,11 @@ export function Floor() {
       ),
     },
     {
+      key: "inside",
+      header: t("floor.inside"),
+      cell: (row) => <span>{insideOf(row)}</span>,
+    },
+    {
       key: "status",
       header: t("floor.status"),
       cell: (row) => (
@@ -397,13 +428,7 @@ export function Floor() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("common.technicalDetails"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.area_id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.area_id),
   ];
 
 
@@ -476,6 +501,12 @@ export function Floor() {
             </Show>
           </Card>
 
+          <Show when={activeAreas().length > 1}>
+            <Card title={t("floor.tree")}>
+              <AreaTree areas={areas() ?? []} canManage={canManage()} busy={busy()} refusal={tree.refusal} onMove={(area, parentId) => void tree.move(area, parentId)} />
+            </Card>
+          </Show>
+
           <Card
             title={t("floor.tables")}
             actions={
@@ -547,7 +578,6 @@ export function Floor() {
                 <PublishBar
                   label={t("floor.publishTo", { store: storeName() })}
                   publishedAtMs={published.publishedAtMs("floor")}
-                  addToRelease={addToRelease("floor", tenantId())}
                   preview={previewNode("floor", tenantId(), storeId())}
                   editedAtMs={savedAtMs()}
                   describe={describePublish}
@@ -578,26 +608,7 @@ export function Floor() {
                     when={tokens().length > 0}
                     fallback={<EmptyState title={t("floor.qrEmpty")} />}
                   >
-                    <DataTable
-                      columns={[
-                        {
-                          key: "table",
-                          header: t("floor.qrTable"),
-                          cell: (row: TableQrToken) => <span>{row.label}</span>,
-                        },
-                        {
-                          key: "token",
-                          header: t("floor.qrToken"),
-                          class: "font-mono",
-                          cell: (row: TableQrToken) => (
-                            <span class="break-all text-xs text-ink-muted">{row.token}</span>
-                          ),
-                        },
-                      ]}
-                      rows={tokens()}
-                      pageSize={CLIENT_PAGE_SIZE}
-                      empty={<EmptyState title={t("floor.qrEmpty")} />}
-                    />
+                    <QrSheet tokens={tokens()} origin={qrOrigin()} />
                   </Show>
                 )}
               </Show>
@@ -619,6 +630,13 @@ export function Floor() {
           value={newAreaName()}
           onInput={setNewAreaName}
           placeholder={t("floor.areaNamePlaceholder")}
+        />
+        <SelectField
+          label={t("floor.inside")}
+          value={newAreaParent()}
+          placeholder={t("floor.treeTop")}
+          options={liveTree().filter((node) => node.depth + 1 < MAX_AREA_LEVELS).map((node) => ({ value: node.area.area_id, label: breadcrumb(node) }))}
+          onChange={setNewAreaParent}
         />
       </FormPanel>
 

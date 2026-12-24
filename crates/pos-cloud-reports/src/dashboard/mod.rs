@@ -7,6 +7,7 @@
 //! answers from the stored rollup with no log scan. `pos-cloud`'s projector runs [`project`] for
 //! every store.
 
+pub mod channels;
 pub mod drops;
 pub mod floats;
 pub mod from_log;
@@ -14,11 +15,13 @@ pub mod handovers;
 pub mod mix;
 pub mod projection;
 pub mod rollup;
+pub mod sold;
 pub mod tenders;
+pub mod vendors;
 pub mod voids;
 
 pub use projection::{
     ProjectReport, RollupError, RollupStore, StoredRollups, admitted_devices, dashboard, project,
-    revenue, xz_report,
+    revenue, vendor_days, xz_report,
 };
 pub use rollup::RollupWindow;

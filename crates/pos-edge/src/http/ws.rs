@@ -24,14 +24,22 @@
 //! said it may have missed something, and the safe reading of a request that cannot be understood is
 //! that it did.
 
+use std::sync::Arc;
+
 use axum::extract::rejection::QueryRejection;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::response::Response;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
+use pos_proto::ids::DeviceId;
+
 use crate::fanout::{Frame, Gap, ServerMessage};
+use crate::printing::Printers;
 use crate::state::AppState;
 
 /// The subprotocol name this endpoint speaks.
@@ -94,6 +102,7 @@ impl Start {
     get,
     path = "/ws",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the live feed of committed events every device follows"))),
     params(
         ("stream_id" = Option<String>, Query, description = "The stream the device's last applied frame is on, to resume after it"),
         ("after_sequence" = Option<String>, Query, description = "The sequence of that frame. Sent with stream_id or not at all"),
@@ -103,7 +112,10 @@ impl Start {
         (status = 101, description = "Upgraded: the device receives the store's live frames, resumed after the named \
                                       position where the fan-out can"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
-        (status = 403, description = "The request comes from an origin the edge does not permit"),
+        (status = 403, description = "The request comes from an origin the edge does not permit, or the device \
+                                      is bound to a kiosk terminal, which never opens the store's stream"),
+        (status = 503, description = "The store has a kiosk terminal and this device's binding cannot be read, \
+                                      so whether it is a kiosk is unknown"),
     ),
     tag = "status",
 ))]
@@ -113,10 +125,39 @@ impl Start {
 /// before this runs. Until S0c that gate was absent and this endpoint served the whole
 /// committed-event stream — orders, bills, settlements — to anyone who could route to the box.
 pub(crate) async fn fan_out(
-    upgrade: WebSocketUpgrade,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
     State(state): State<AppState>,
+    device: Option<Extension<DeviceId>>,
+    printers: Option<Extension<Arc<Printers>>>,
     query: Result<Query<ResumeQuery>, QueryRejection>,
 ) -> Response {
+    // A kiosk sees only its own orders, so never the store's whole stream (ADR-0224 decision 4).
+    // A binding that cannot be read on a store with a kiosk is refused too, never guessed at.
+    if let (Some(Extension(device)), Some(Extension(printers)), Some(devices)) =
+        (device, printers, state.devices.clone())
+    {
+        match super::kiosk::kiosk_terminal(|| (devices.0)(), &printers, device).await {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "a kiosk does not open the store's event stream",
+                )
+                    .into_response();
+            }
+            Err(_) => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "whether this device is a kiosk cannot be read",
+                )
+                    .into_response();
+            }
+        }
+    }
+    let upgrade = match upgrade {
+        Ok(upgrade) => upgrade,
+        Err(rejection) => return rejection.into_response(),
+    };
     let start = Start::from_query(query);
     // Echo the protocol *name* when the client offered it. A client that offered none negotiates
     // none, which RFC 6455 permits and which is what a non-browser consumer authenticating with the

@@ -19,15 +19,20 @@ use std::sync::Arc;
 
 use pos_core::capability::Capability;
 use pos_core::error::DomainError;
-use pos_core::menu::{PricedLine, RepriceError, RequestedLine, reprice_line};
+use pos_core::menu::{
+    PricedLine, RepriceError, RequestedLine, check_modifier_selection, price_at_source,
+    reprice_line,
+};
 use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderAcceptance, OrderIn};
+use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName};
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{DeviceId, OrderId};
 use pos_proto::money::Money;
 use pos_proto::time::BusinessDate;
+use pos_proto::vendors::VendorPriceSource;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, StoreId};
 
@@ -64,7 +69,7 @@ impl<S, Q> EdgeOrderIn<S, Q> {
 
 impl<S, Q> EdgeOrderIn<S, Q>
 where
-    S: EventStore + IntakeLedger + Send + Sync,
+    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
     Q: QueueNumberAuthority,
 {
     /// Rebuilds the acceptance a repeat is owed from its stored record. The queue number is
@@ -101,7 +106,8 @@ where
             awaiting_staff_confirmation: record.awaiting_staff_confirmation,
         })
     }
-    /// Reprices each line against the store's menu for `channel`, refusing an item staff marked
+    /// Reprices each line against the store's menu for `channel` (the vendor's price list's, when
+    /// it names one), refusing an item staff marked
     /// sold out, and sums what the order owes.
     fn price_lines(
         &self,
@@ -113,20 +119,41 @@ where
             Vec::with_capacity(order.lines.len());
         let mut total = Money::zero(session.currency);
         let mut repriced = false;
+        let vendor = order
+            .vendor_id
+            .and_then(|vendor_id| session.vendors.get(vendor_id));
+        // A vendor's order is priced from the price list its entry names, else the channel's
+        // (ADR-0300 decision 4); its price source applies on top, below.
+        let menu = session.menu_for_order(channel, order.vendor_id);
         for line in &order.lines {
             let requested = RequestedLine {
                 menu_item_id: line.menu_item_id,
                 quantity: line.quantity,
                 modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
                 quoted_unit_price: line.quoted_unit_price,
+                typed_unit_price: None,
+                weight_source: None,
+                modifier_choices: Vec::new(),
             };
-            let priced = reprice_line(
-                session.menu_for(channel),
-                &session.tax_rates,
-                channel,
-                &requested,
-            )
-            .map_err(|error| port_error_from_reprice(&error))?;
+            let mut priced = reprice_line(menu, &session.tax_rates, channel, &requested)
+                .map_err(|error| port_error_from_reprice(&error))?;
+            // The item's choices are checked exactly as a till's line is (ADR-0127 decision 5): a
+            // required group a QR guest, a marketplace or a partner left empty, or a modifier no
+            // group offers, is refused rather than made and charged.
+            check_modifier_selection(menu, line.menu_item_id, &line.modifier_menu_item_ids)
+                .map_err(|refused| {
+                    PortError::invalid_argument(PortName::OrderIn, refused.to_string())
+                })?;
+            // A vendor's line sells at the source its connection chose (ADR-0248 decision 1).
+            if let Some(vendor) = vendor {
+                priced = price_at_source(
+                    priced,
+                    line.quoted_unit_price,
+                    VendorPriceSource::read(&vendor.price_source) == VendorPriceSource::App,
+                    vendor.price_difference_bps,
+                )
+                .map_err(|error| port_error_from_reprice(&error))?;
+            }
             // An item staff marked sold out at the till is refused exactly as one the console
             // withdrew is: the menu the guest or the marketplace ordered from was published before
             // the kitchen ran out, and does not know.
@@ -185,12 +212,17 @@ where
         &self,
         order: &InboundOrder,
         priced: &PricedOrder,
+        recipient: Option<&SubjectRecord>,
     ) -> Result<InboundOrderOpened, AppError> {
         let intent = IntakeIntent {
             sales_channel: order.sales_channel.as_wire(),
             external_reference: order.external_reference.as_str(),
             total: priced.total,
             repriced: priced.repriced,
+            vendor_id: order.vendor_id,
+            subject_id: order.subject_id,
+            // Kept only with the subject the order names: a record without one has nowhere to go.
+            recipient: recipient.filter(|_| order.subject_id.is_some()),
         };
         self.edge
             .open_inbound_order(
@@ -244,12 +276,23 @@ where
     }
 }
 
-impl<S, Q> OrderIn for EdgeOrderIn<S, Q>
+impl<S, Q> EdgeOrderIn<S, Q>
 where
-    S: EventStore + IntakeLedger + Send + Sync,
+    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
     Q: QueueNumberAuthority,
 {
-    async fn submit(&self, order: &InboundOrder) -> Result<OrderAcceptance, PortError> {
+    /// [`OrderIn::submit`], keeping the recipient the order's `subject_id` names in the order's own
+    /// transaction ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md)
+    /// decision 3): the relay passes the record the cloud kept. A repeat keeps nothing new.
+    ///
+    /// # Errors
+    ///
+    /// As [`OrderIn::submit`].
+    pub async fn submit_with_recipient(
+        &self,
+        order: &InboundOrder,
+        recipient: Option<&SubjectRecord>,
+    ) -> Result<OrderAcceptance, PortError> {
         refuse_misaddressed(order, self.edge.store_id())?;
         // A repeat — the caller's retry, or the relay's at-least-once delivery — returns the recorded
         // acceptance and reports it did not create a second order.
@@ -268,7 +311,8 @@ where
             order_id,
             business_date,
             awaiting_staff_confirmation,
-        } = match self.open(order, &priced).await {
+            total,
+        } = match self.open(order, &priced, recipient).await {
             Ok(opened) => opened,
             Err(AppError::Port(error)) if error.status() == ErrorStatus::AlreadyExists => {
                 return self.race_winner(order).await;
@@ -281,7 +325,8 @@ where
             order_id,
             created: true,
             queue_number,
-            total: priced.total,
+            // The bill's total with tax, as the ledger row keeps it (ADR-0248 decision 4).
+            total: total.unwrap_or(priced.total),
             repriced: priced.repriced,
             // Whether a QR order waits for staff (ADR-0057, and ADR-0080 M7 for the store's own
             // switch) was decided by `open_inbound_order` against the session snapshot this order
@@ -290,6 +335,16 @@ where
             // they came to differ.
             awaiting_staff_confirmation,
         })
+    }
+}
+
+impl<S, Q> OrderIn for EdgeOrderIn<S, Q>
+where
+    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
+    Q: QueueNumberAuthority,
+{
+    async fn submit(&self, order: &InboundOrder) -> Result<OrderAcceptance, PortError> {
+        self.submit_with_recipient(order, None).await
     }
 
     async fn look_up(
@@ -386,6 +441,14 @@ fn port_error_from_reprice(error: &RepriceError) -> PortError {
         RepriceError::Money(_) => {
             PortError::internal(PortName::OrderIn, "the order line could not be priced")
         }
+        RepriceError::NotSoldAlone(id) => PortError::invalid_argument(
+            PortName::OrderIn,
+            format!("menu item {id} is sold only as an option"),
+        ),
+        RepriceError::BelowZero => PortError::invalid_argument(
+            PortName::OrderIn,
+            "the options would price the line below zero",
+        ),
         // `RepriceError` is non-exhaustive; a variant this build has not learned is a server fault.
         _ => PortError::internal(PortName::OrderIn, "the order line could not be priced"),
     }

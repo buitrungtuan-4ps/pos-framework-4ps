@@ -1,4 +1,4 @@
-// Whose a drawer is, where the store assigns drawers
+// Who a drawer belongs to, where the store assigns drawers
 // ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 9): the
 // signed-in person's own, or another person's, never by name. On a drawer that is another
 // person's, and where `approver` asks, the override approver's code and PIN beneath, which the acts

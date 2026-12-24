@@ -30,3 +30,31 @@ pub fn registry() -> CountryRegistry {
         #[cfg(feature = "country-in")] pos_country_in::India,
     }
 }
+
+/// Holds `edge` to what this binary's countries forbid whatever the store's settings say: a weight
+/// typed by hand, where trade law takes a weight from a certified scale only (ADR-0223 decision 3).
+pub(crate) fn apply_law<S: pos_ports::event_store::EventStore>(
+    countries: &CountryRegistry,
+    edge: &crate::app::Edge<S>,
+) {
+    if countries.forbids(
+        "weighing.manual_entry",
+        pos_country::SettingDefaultValue::Bool(true),
+    ) {
+        edge.forbid_manual_weight();
+    }
+    // The latest an e-invoice may be issued after its sale (ADR-0229 decision 2), which every
+    // schedule is clamped to.
+    edge.limit_invoice_issue(countries.einvoice_issue_limit());
+    // A receipt's modifier rows, where the country requires them (ADR-0298 decision 1).
+    if countries.modules().any(|module| {
+        module
+            .receipt_required_sections()
+            .contains(&pos_proto::receipt::ReceiptSection::Modifiers)
+    }) {
+        edge.require_modifier_rows(countries.forbids(
+            "receipt.modifier_rows",
+            pos_country::SettingDefaultValue::Choice("RECEIPT_MODIFIER_ROWS_OPTIONAL"),
+        ));
+    }
+}

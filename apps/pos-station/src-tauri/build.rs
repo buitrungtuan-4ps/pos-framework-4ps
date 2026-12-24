@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "set_language",
             "connect_context",
             "pair",
+            "trust_store",
             "status",
         ])),
     )?;

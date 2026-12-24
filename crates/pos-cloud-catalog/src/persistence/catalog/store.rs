@@ -3,7 +3,12 @@
 
 //! The `CatalogStore` impl for the `store-postgres` catalog tables.
 
-use store_postgres::{ItemOrder, PostgresCatalog};
+use std::collections::BTreeMap;
+
+use store_postgres::{
+    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite,
+    CatalogPriceRuleRow, ItemOrder, PostgresCatalog,
+};
 
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{MenuItemId, TenantId};
@@ -12,7 +17,7 @@ use pos_proto::wire_enum::Open;
 use crate::catalog::{
     CatalogItem, CatalogStore, CatalogStoreError, Course, DisplayCategory, DisplaySubcategory,
     ItemCategory, ItemListFilter, ItemSort, ItemSubcategory, LayoutButton, Menu, MenuId,
-    MenuPlacement, MenuSection, ModifierGroup, TaxClass,
+    MenuPlacement, MenuPriceRule, MenuSection, ModifierGroup, TaxClass,
 };
 use crate::paging::{Page, PageRequest};
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
@@ -23,7 +28,7 @@ use super::{
     catalog_display_subcategory_record, catalog_item_record, catalog_layout_button_record,
     catalog_menu_record, catalog_menu_section_record, catalog_modifier_group_record,
     catalog_placement_record, catalog_subcategory_record, catalog_tax_class_record,
-    item_id_list_json,
+    group_link_rows, modifier_group_row, price_rule_record,
 };
 
 impl CatalogStore for PostgresCatalog {
@@ -34,16 +39,18 @@ impl CatalogStore for PostgresCatalog {
             .map_err(|error| CatalogStoreError::new(error.to_string()))?;
         let course = item.course_id.map(|id| id.to_string());
         let image_ref = item.image_ref.map(|id| id.to_string());
+        let codes = serde_json::to_string(&item.codes)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
         self.insert_item(
             &item.menu_item_id.to_string(),
             &item.tenant_id.to_string(),
             &item.name,
             &name_translations,
             &item.tax_class_id.to_string(),
-            category.as_deref(),
-            subcategory.as_deref(),
+            (category.as_deref(), subcategory.as_deref()),
             course.as_deref(),
             image_ref.as_deref(),
+            (&codes, item.combo.columns()),
         )
         .await
         .map(Version::new)
@@ -104,17 +111,19 @@ impl CatalogStore for PostgresCatalog {
             .map_err(|error| CatalogStoreError::new(error.to_string()))?;
         let course = item.course_id.map(|id| id.to_string());
         let image_ref = item.image_ref.map(|id| id.to_string());
+        let codes = serde_json::to_string(&item.codes)
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
         self.set_item(
             &item.tenant_id.to_string(),
             &item.menu_item_id.to_string(),
             &item.name,
             &name_translations,
             &item.tax_class_id.to_string(),
-            category.as_deref(),
-            subcategory.as_deref(),
+            (category.as_deref(), subcategory.as_deref()),
             course.as_deref(),
             image_ref.as_deref(),
             item.status.as_str(),
+            (&codes, item.combo.columns()),
             expected.as_str(),
         )
         .await
@@ -255,6 +264,10 @@ impl CatalogStore for PostgresCatalog {
             &category.display_category_id.to_string(),
             &category.tenant_id.to_string(),
             &category.name,
+            category
+                .parent_display_category_id
+                .map(|parent| parent.to_string())
+                .as_deref(),
         )
         .await
         .map(Version::new)
@@ -283,6 +296,10 @@ impl CatalogStore for PostgresCatalog {
             &category.tenant_id.to_string(),
             &category.display_category_id.to_string(),
             &category.name,
+            category
+                .parent_display_category_id
+                .map(|parent| parent.to_string())
+                .as_deref(),
             category.status.as_str(),
             expected.as_str(),
         )
@@ -411,15 +428,13 @@ impl CatalogStore for PostgresCatalog {
         &self,
         group: &ModifierGroup,
     ) -> Result<Version, CatalogStoreError> {
-        self.insert_modifier_group(
-            &group.modifier_group_id.to_string(),
-            &group.tenant_id.to_string(),
-            &group.name,
-            i32::from(group.min_select),
-            i32::from(group.max_select),
-            &item_id_list_json(&group.member_item_ids)?,
-            &item_id_list_json(&group.attached_item_ids)?,
-        )
+        let row = modifier_group_row(group)?;
+        let (options, assignments) = group_link_rows(group)?;
+        self.insert_modifier_group(CatalogModifierGroupWrite {
+            group: &row,
+            options: &options,
+            assignments: &assignments,
+        })
         .await
         .map(Version::new)
         .map_err(|error| CatalogStoreError::new(error.to_string()))
@@ -429,12 +444,40 @@ impl CatalogStore for PostgresCatalog {
         &self,
         tenant_id: TenantId,
     ) -> Result<Vec<Versioned<ModifierGroup>>, CatalogStoreError> {
+        let tenant = tenant_id.to_string();
         let rows = self
-            .fetch_modifier_groups(&tenant_id.to_string())
+            .fetch_modifier_groups(&tenant)
             .await
             .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        let (options, assignments) = self
+            .fetch_modifier_group_links(&tenant)
+            .await
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        let mut options_by_group: BTreeMap<String, Vec<CatalogGroupOptionRow>> = BTreeMap::new();
+        for option in options {
+            options_by_group
+                .entry(option.modifier_group_id.clone())
+                .or_default()
+                .push(option);
+        }
+        let mut assignments_by_group: BTreeMap<String, Vec<CatalogGroupAssignmentRow>> =
+            BTreeMap::new();
+        for assignment in assignments {
+            assignments_by_group
+                .entry(assignment.modifier_group_id.clone())
+                .or_default()
+                .push(assignment);
+        }
         rows.into_iter()
-            .map(catalog_modifier_group_record)
+            .map(|row| {
+                let options = options_by_group
+                    .remove(&row.modifier_group_id)
+                    .unwrap_or_default();
+                let assignments = assignments_by_group
+                    .remove(&row.modifier_group_id)
+                    .unwrap_or_default();
+                catalog_modifier_group_record(row, &options, &assignments)
+            })
             .collect()
     }
 
@@ -443,19 +486,65 @@ impl CatalogStore for PostgresCatalog {
         group: &ModifierGroup,
         expected: &Version,
     ) -> Result<UpdateOutcome, CatalogStoreError> {
+        let row = modifier_group_row(group)?;
+        let (options, assignments) = group_link_rows(group)?;
         self.set_modifier_group(
-            &group.tenant_id.to_string(),
-            &group.modifier_group_id.to_string(),
-            &group.name,
-            i32::from(group.min_select),
-            i32::from(group.max_select),
-            &item_id_list_json(&group.member_item_ids)?,
-            &item_id_list_json(&group.attached_item_ids)?,
-            group.status.as_str(),
+            CatalogModifierGroupWrite {
+                group: &row,
+                options: &options,
+                assignments: &assignments,
+            },
             expected.as_str(),
         )
         .await
         .map(update_outcome)
+        .map_err(|error| CatalogStoreError::new(error.to_string()))
+    }
+
+    async fn list_price_rules(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<MenuPriceRule>, CatalogStoreError> {
+        let rows = self
+            .fetch_price_rules(&tenant_id.to_string())
+            .await
+            .map_err(|error| CatalogStoreError::new(error.to_string()))?;
+        rows.iter().map(price_rule_record).collect()
+    }
+
+    async fn put_price_rule(&self, rule: &MenuPriceRule) -> Result<(), CatalogStoreError> {
+        self.upsert_price_rule(&CatalogPriceRuleRow {
+            tenant_id: rule.tenant_id.to_string(),
+            menu_id: rule.menu_id.to_string(),
+            sales_channel: rule.sales_channel.as_wire().to_owned(),
+            price_list_code: rule
+                .price_list_code
+                .as_ref()
+                .map_or_else(String::new, |code| code.as_str().to_owned()),
+            base_sales_channel: rule.base_sales_channel.as_wire().to_owned(),
+            adjust_mode: rule.adjust_mode.as_wire().to_owned(),
+            amount: rule.amount,
+            bps: rule.bps,
+            rounding_step: rule.rounding_step,
+        })
+        .await
+        .map_err(|error| CatalogStoreError::new(error.to_string()))
+    }
+
+    async fn delete_price_rule(
+        &self,
+        tenant_id: TenantId,
+        menu_id: MenuId,
+        sales_channel: &str,
+        price_list_code: Option<&pos_proto::menu::PriceListCode>,
+    ) -> Result<bool, CatalogStoreError> {
+        self.remove_price_rule(
+            &tenant_id.to_string(),
+            &menu_id.to_string(),
+            sales_channel,
+            price_list_code.map_or("", pos_proto::menu::PriceListCode::as_str),
+        )
+        .await
         .map_err(|error| CatalogStoreError::new(error.to_string()))
     }
 
@@ -596,13 +685,14 @@ impl CatalogStore for PostgresCatalog {
         let prices_json = serde_json::to_string(&placement.prices).map_err(|error| {
             CatalogStoreError::new(format!("could not serialise placement prices: {error}"))
         })?;
+        let availability_json = availability_json(placement)?;
         let section = placement.menu_section_id.map(|id| id.to_string());
         self.insert_placement(
             &placement.tenant_id.to_string(),
             &placement.menu_id.to_string(),
             &placement.menu_item_id.to_string(),
             section.as_deref(),
-            &prices_json,
+            (&prices_json, &availability_json),
             placement.available,
         )
         .await
@@ -618,13 +708,14 @@ impl CatalogStore for PostgresCatalog {
         let prices_json = serde_json::to_string(&placement.prices).map_err(|error| {
             CatalogStoreError::new(format!("could not serialise placement prices: {error}"))
         })?;
+        let availability_json = availability_json(placement)?;
         let section = placement.menu_section_id.map(|id| id.to_string());
         self.update_placement_at(
             &placement.tenant_id.to_string(),
             &placement.menu_id.to_string(),
             &placement.menu_item_id.to_string(),
             section.as_deref(),
-            &prices_json,
+            (&prices_json, &availability_json),
             placement.available,
             expected.as_str(),
         )
@@ -659,4 +750,13 @@ impl CatalogStore for PostgresCatalog {
         .await
         .map_err(|error| CatalogStoreError::new(error.to_string()))
     }
+}
+
+/// A placement's availability windows as the JSON text the `jsonb` column stores (ADR-0292).
+fn availability_json(placement: &MenuPlacement) -> Result<String, CatalogStoreError> {
+    serde_json::to_string(&placement.availability).map_err(|error| {
+        CatalogStoreError::new(format!(
+            "could not serialise placement availability: {error}"
+        ))
+    })
 }

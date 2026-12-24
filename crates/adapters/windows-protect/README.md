@@ -13,6 +13,7 @@ decrypt the key, and the `data\` directory's ACL keeps other local accounts from
 
 - `protect_for_machine` and `unprotect` (DPAPI, `CRYPTPROTECT_LOCAL_MACHINE`), on Windows
 - `dir_readers`: who may read a directory, from its access-control list, on Windows
+- `disk_space`: the bytes free and the size of the volume holding a path, for the heartbeat (ADR-0284), on Windows
 - `access::readers`: the judgement itself (SYSTEM, Administrators and the store server's own account only), everywhere
 - `ProtectError`, everywhere
 
@@ -26,6 +27,7 @@ decrypt the key, and the `data\` directory's ACL keeps other local accounts from
 - `src/lib.rs`: `ProtectError`, and the Windows re-exports
 - `src/dpapi.rs`: `protect_for_machine`, `unprotect`
 - `src/acl.rs`: `dir_readers`
+- `src/disk.rs`: `disk_space`
 - `src/access.rs`: `readers`, `Readers`, `Entry`
 
 ## Rules

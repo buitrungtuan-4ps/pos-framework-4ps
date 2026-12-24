@@ -15,9 +15,10 @@ use pos_core::error::DomainError;
 use pos_proto::events::BillingBillSettled;
 use pos_proto::ids::{BillId, OrderId, ShiftId};
 use pos_proto::money::Money;
-use pos_proto::{BillState, PaymentMethod};
+use pos_proto::{BillState, PaymentMethod, ShiftState};
 
-use crate::app::{PaidBill, Projection};
+use super::channels::take_channel_out;
+use crate::app::{PaidBill, Projection, TakenPayment};
 
 impl Projection {
     /// Adds one tender's `applied` to its bill: to its cash where `method` is cash, and to what
@@ -54,7 +55,7 @@ impl Projection {
 
     /// Adds a settled bill's total and its discounts and comps to `shift`'s, for its X
     /// ([ADR-0187](../../../../../docs/adr/0187-a-shift-is-handed-over-at-the-till-and-read-there.md)
-    /// decision 4).
+    /// decision 4), and the bill to its channel's line (ADR-0259).
     pub(in crate::app) fn record_shift_sale(
         &mut self,
         shift: Option<ShiftId>,
@@ -64,16 +65,18 @@ impl Projection {
             record.sales = record.sales.checked_add(settled.total_due)?;
             record.discounts = record.discounts.checked_add(settled.reduction_total)?;
         }
-        Ok(())
+        self.record_shift_channel(shift, settled.bill_id, settled.total_due)
     }
 
-    /// Adds one tender's `applied` to `shift`'s tender mix, for its report.
+    /// Adds one tender's `applied` towards `bill_id` to `shift`'s tender mix, for its report, and
+    /// remembers it against the bill so a void can take it back out (ADR-0258).
     pub(in crate::app) fn collect_tender(
         &mut self,
-        shift: Option<ShiftId>,
+        (shift, bill_id): (Option<ShiftId>, BillId),
         method: PaymentMethod,
         applied: Money,
     ) -> Result<(), DomainError> {
+        self.record_shift_in_app((shift, bill_id), method, applied)?;
         let Some(record) = shift.and_then(|shift| self.shifts.get_mut(&shift)) else {
             return Ok(());
         };
@@ -85,7 +88,94 @@ impl Projection {
             Some((_, total)) => *total = total.checked_add(applied)?,
             None => record.tenders.push((method, applied)),
         }
+        record
+            .bill_tenders
+            .entry(bill_id)
+            .or_default()
+            .push((method, applied));
         Ok(())
+    }
+
+    /// Folds one captured tender: onto its bill ([`Self::record_payment`]) and into its shift's
+    /// tender mix ([`Self::collect_tender`]).
+    pub(in crate::app) fn record_tender(
+        &mut self,
+        shift: Option<ShiftId>,
+        bill_id: BillId,
+        method: PaymentMethod,
+        applied: Money,
+    ) -> Result<(), DomainError> {
+        self.record_payment(bill_id, method, applied)?;
+        self.collect_tender((shift, bill_id), method, applied)
+    }
+
+    /// Takes a bill voided after payment out of the X of each shift it reached while that shift is
+    /// open
+    /// ([ADR-0258](../../../../../docs/adr/0258-the-tills-x-leaves-out-a-bill-voided-after-payment.md)):
+    /// its count, sales, discounts and tax components out of the shift that settled it, and each
+    /// payment out of the tenders of the shift that took it. A closed shift's close stands.
+    fn take_out_of_open_shifts(&mut self, bill_id: BillId) -> Result<(), DomainError> {
+        let settled_on = self.paid(bill_id).and_then(|paid| paid.shift_id);
+        let receipt = self.settled.get(&bill_id).cloned();
+        for (shift_id, record) in &mut self.shifts {
+            if record.state != ShiftState::Open {
+                continue;
+            }
+            for (method, applied) in record.bill_tenders.remove(&bill_id).unwrap_or_default() {
+                if let Some((_, total)) = record.tenders.iter_mut().find(|(m, _)| *m == method) {
+                    *total = total.checked_sub(applied)?;
+                }
+            }
+            let here = receipt.as_ref().filter(|_| settled_on == Some(*shift_id));
+            take_channel_out(record, bill_id, here.map(|receipt| receipt.total_due))?;
+            let Some(receipt) = here else {
+                continue;
+            };
+            record.bills = record.bills.saturating_sub(1);
+            record.sales = record.sales.checked_sub(receipt.total_due)?;
+            record.discounts = record.discounts.checked_sub(receipt.reduction_total)?;
+            for component in receipt.tax_lines.iter().flat_map(|line| &line.components) {
+                if let Some(sum) = record.tax_components.iter_mut().find(|sum| {
+                    sum.name == component.name
+                        && sum.rate_basis_points == component.rate_basis_points
+                }) {
+                    sum.tax = sum.tax.checked_sub(component.tax)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Remembers that a payment towards `bill_id` went into the drawer whose shift is `shift`, while
+    /// the bill is still open (ADR-0220 decision 5). A payment with no shift touched no drawer.
+    pub(in crate::app) fn record_part_payment(&mut self, bill_id: BillId, shift: Option<ShiftId>) {
+        let Some(shift) = shift else { return };
+        let shifts = self.part_paid.entry(bill_id).or_default();
+        if !shifts.contains(&shift) {
+            shifts.push(shift);
+        }
+    }
+
+    /// Adds `payment` to what `bill_id`, still open, has taken (ADR-0220 decision 3).
+    pub(in crate::app) fn record_taken(&mut self, bill_id: BillId, payment: TakenPayment) {
+        self.taken.entry(bill_id).or_default().push(payment);
+    }
+
+    /// The payments `bill_id` has taken while open, in the order taken: none once it closed.
+    pub(in crate::app) fn taken(&self, bill_id: BillId) -> &[TakenPayment] {
+        self.taken.get(&bill_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether a bill that is still open holds a payment taken into the drawer whose shift is
+    /// `shift`, which keeps that shift from closing (ADR-0220 decision 5).
+    pub(in crate::app) fn part_paid_in(&self, shift: ShiftId) -> bool {
+        self.part_paid.iter().any(|(bill_id, shifts)| {
+            shifts.contains(&shift)
+                && self
+                    .bills
+                    .get(bill_id)
+                    .is_some_and(|bill| bill.state == BillState::Open)
+        })
     }
 
     /// What `bill_id`'s tenders put on it, or `None` for a bill nobody paid.
@@ -109,7 +199,10 @@ impl Projection {
             }
             record.voided_bills = record.voided_bills.saturating_add(1);
         }
+        self.take_out_of_open_shifts(bill_id)?;
         self.void_bill_record(bill_id);
+        // An invoice still waiting is never issued, and so takes no number (ADR-0229 decision 3).
+        self.invoices.drop_pending(bill_id);
         Ok(())
     }
 

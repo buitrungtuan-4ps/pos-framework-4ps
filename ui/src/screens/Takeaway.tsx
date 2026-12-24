@@ -7,6 +7,7 @@ import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
+import { VendorBadge } from "../components/VendorBadge";
 import { t } from "../i18n";
 import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
 import {
@@ -27,11 +28,38 @@ import { createScreenRead } from "../state/screen-read";
 import { openCounterBill } from "../state/floor-writes";
 import { SendFirst } from "../components/SendFirst";
 import { counterKey, createSendFirst } from "../state/unsent";
-import { draftWalkIn } from "../state/draft-walk-in";
+import { draftWalkIn, walkInTypeName } from "../state/draft-walk-in";
+import { listsBeyondBuiltIns, type OrderRecording } from "../state/order-channels";
+import { OrderTypePicker } from "../components/OrderTypePicker";
+import { invoiceLine } from "../state/settle-act";
 import { createPrint } from "../state/print-writes";
-import { Children } from "../package/render";
-import { RegionsContext, type Regions } from "../package/regions";
+import { Children } from "../../../packages/package-renderer/src/render";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+
+// A counter order's heading: the number the guest was given, and the vendor's badge on a delivery
+// order (ADR-0248 decision 5).
+// The order's number, after what it is ("Giao hàng · Số 1") when the till knows its type or
+// channel (UX Phase 4): a delivery order read as one more counter order.
+function OrderHeading(props: { order: CounterOrder }) {
+  const number = () =>
+    props.order.queue_number === undefined
+      ? t("counter.no_queue_number")
+      : t("counter.queue_number", { number: props.order.queue_number });
+  return (
+    <>
+      <span data-outcome="counter-order-heading">
+        {((type) => (type === undefined ? number() : `${type} · ${number()}`))(walkInTypeName(props.order.order_id))}
+      </span>
+      <VendorBadge vendor={props.order.vendor_name} />
+      <Show when={props.order.price_differs === true}>
+        <span class="ml-2 text-sm font-semibold text-danger" data-outcome="price-differs">
+          {t("counter.price_differs")}
+        </span>
+      </Show>
+    </>
+  );
+}
 
 // The table pay screen's guard on the cash snap, kept in step with `Pay.tsx` by hand rather than
 // shared: this is its second use, and `docs/design-principles.md` extracts on the third. `Pay.tsx`
@@ -107,12 +135,15 @@ export function Takeaway() {
   // a store without tables could charge an order someone else started and could not start one. The
   // order is opened on the edge by its first item (`../state/draft-walk-in`), so a guest who leaves
   // before ordering leaves no empty order behind.
-  const openWalkIn = (channel?: string) => navigate(draftWalkIn(channel));
+  const openWalkIn = (channel?: string, recording?: OrderRecording) =>
+    navigate(draftWalkIn(channel, recording));
   // A store that asks each walk-in guest whether they eat in or take away (ADR-0160 decision 2):
   // New order offers the two answers, and the order opens on the channel tapped. Every other store
   // opens the order at the first tap, as before.
   const [asking, setAsking] = createSignal(false);
-  const newOrder = () => (walkInAsks() ? setAsking(!asking()) : void openWalkIn());
+  // A store that lists its own order types or sources (ADR-0260) offers them here too: the type's
+  // base kind sets the order's channel, and the source is the till's own unless staff pick one.
+  const newOrder = () => (walkInAsks() || listsBeyondBuiltIns() ? setAsking(!asking()) : void openWalkIn());
 
   onMount(() => void refresh());
 
@@ -253,13 +284,16 @@ export function Takeaway() {
           <button
             type="button"
             class="mt-3 min-h-touch w-full rounded-token bg-primary px-4 text-primary-ink"
-            aria-expanded={walkInAsks() ? asking() : undefined}
+            aria-expanded={walkInAsks() || listsBeyondBuiltIns() ? asking() : undefined}
             data-step="newOrder"
             onClick={() => newOrder()}
           >
             {t("counter.new_order")}
           </button>
-          <Show when={walkInAsks() && asking()}>
+          <Show when={listsBeyondBuiltIns() && asking()}>
+            <OrderTypePicker onPick={(channel, recording) => void openWalkIn(channel, recording)} />
+          </Show>
+          <Show when={walkInAsks() && !listsBeyondBuiltIns() && asking()}>
             <div class="mt-2 grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -313,9 +347,7 @@ export function Takeaway() {
                     >
                       <span class="flex items-baseline justify-between gap-3">
                         <span class="text-lg font-semibold tabular-nums">
-                          {order.queue_number === undefined
-                            ? t("counter.no_queue_number")
-                            : t("counter.queue_number", { number: order.queue_number })}
+                          <OrderHeading order={order} />
                         </span>
                         <span class="text-lg font-semibold tabular-nums">
                           {formatAmount(order.total_due)}
@@ -354,9 +386,7 @@ export function Takeaway() {
             fallback={
               <>
                 <p class="mt-4 text-sm text-ink-muted">
-                  {order().queue_number === undefined
-                    ? t("counter.no_queue_number")
-                    : t("counter.queue_number", { number: order().queue_number ?? 0 })}
+                  <OrderHeading order={order()} />
                 </p>
                 <p class="text-2xl font-semibold tabular-nums">{formatAmount(order().total_due)}</p>
 
@@ -506,6 +536,10 @@ export function Takeaway() {
                   {(number) => (
                     <p class="tabular-nums">{t("pay.receipt", { number: number() })}</p>
                   )}
+                </Show>
+                {/* The e-invoice issued with it, as the table's paid panel shows it (ADR-0242). */}
+                <Show when={invoiceLine(settled())}>
+                  {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
                 </Show>
                 {/* The change is what the cashier acts on next, so it is the largest figure (UX-15). */}
                 <Show when={change() > 0}>

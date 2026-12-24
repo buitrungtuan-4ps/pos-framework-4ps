@@ -43,9 +43,9 @@ use core::time::Duration;
 
 use pos_ports::{
     BlobStore, CloudSync, ConfigStore, DeliveryVendor, DeviceRegistry, ErpSink, EventStore,
-    Fiscalization, IntakeLedger, KeyVault, MessageLink, MetricsSink, OrderIn, PaymentTerminal,
-    PrinterDriver, PublicKey, ShippingDispatch, Signature, Signer, StoreWake, SubjectStore,
-    UpdateReport,
+    Fiscalization, IntakeLedger, KeyKeeper, KeyVault, MessageLink, MetricsSink, OrderIn,
+    PaymentTerminal, PrinterDriver, PublicKey, Scale, ShippingDispatch, Signature, Signer,
+    StoreWake, SubjectStore, UpdateReport,
 };
 use pos_proto::wake::ConfigWake;
 use pos_proto::{ClockSource, DeviceId, IdGenerator, ReleaseTag, StoreId};
@@ -212,6 +212,18 @@ pub trait SignerHarness: Send + Sync {
     fn other_key(&self) -> Setup<PublicKey>;
 }
 
+/// Supplies a [`KeyKeeper`], and a second one under another environment's key.
+pub trait KeyKeeperHarness: Send + Sync {
+    /// The implementation under test.
+    type Keeper: KeyKeeper;
+
+    /// A keeper holding one environment key.
+    fn fresh(&self) -> impl Future<Output = Setup<Self::Keeper>> + Send;
+
+    /// A keeper of the same kind holding a different key, as another environment's would.
+    fn other(&self) -> impl Future<Output = Setup<Self::Keeper>> + Send;
+}
+
 /// Supplies a fresh [`KeyVault`].
 pub trait KeyVaultHarness: Send + Sync {
     /// The implementation under test.
@@ -266,6 +278,34 @@ pub trait SubjectStoreHarness: Send + Sync {
 
     /// A store identifier the cases may use.
     fn store_id(&self) -> StoreId;
+}
+
+/// Supplies a [`Scale`] and puts loads on it, as a person at the till would.
+///
+/// The loads are the harness's because the port only reads: what is on the scale is the world's,
+/// not the port's ([ADR-0223](../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)).
+pub trait ScaleHarness: Send + Sync {
+    /// The implementation under test.
+    type Scale: Scale;
+
+    /// A scale with nothing on it, zeroed.
+    fn fresh(&self) -> impl Future<Output = Setup<Self::Scale>> + Send;
+
+    /// Settles a load of `net_grams` on `scale`.
+    fn settle(&self, scale: &Self::Scale, net_grams: u32)
+    -> impl Future<Output = Setup<()>> + Send;
+
+    /// Sets the load on `scale` moving.
+    fn disturb(&self, scale: &Self::Scale) -> impl Future<Output = Setup<()>> + Send;
+
+    /// Loads `scale` past its capacity.
+    fn overload(&self, scale: &Self::Scale) -> impl Future<Output = Setup<()>> + Send;
+
+    /// Takes `scale` below zero.
+    fn below_zero(&self, scale: &Self::Scale) -> impl Future<Output = Setup<()>> + Send;
+
+    /// Unplugs `scale`.
+    fn unplug(&self, scale: &Self::Scale) -> impl Future<Output = Setup<()>> + Send;
 }
 
 /// Subscribes a [`StoreWake`] for one store, and sends wakes as the cloud's publish does.
@@ -502,6 +542,14 @@ pub trait OrderInHarness: Send + Sync {
 
     /// A menu item the store sells, and the price it sells it at.
     fn known_menu_item(&self) -> (pos_proto::MenuItemId, pos_proto::Money);
+
+    /// What an order of one [`Self::known_menu_item`] on the delivery channel totals, tax and fees
+    /// included: the figure the store answers with
+    /// ([ADR-0248](../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
+    /// decision 4). The item's price unless the harness's store taxes or charges on top of it.
+    fn total_of_one(&self) -> pos_proto::Money {
+        self.known_menu_item().1
+    }
 
     /// A menu item the store does not sell.
     fn unknown_menu_item(&self) -> pos_proto::MenuItemId;

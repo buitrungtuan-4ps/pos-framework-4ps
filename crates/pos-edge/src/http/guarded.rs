@@ -17,8 +17,9 @@ use pos_ports::subject_store::SubjectStore;
 
 use super::revalidated;
 use super::{
-    bills, cash_movements, check, custom_data, floor, integrations, kds, layout, lines, live,
-    locale, menu, package, printers, qr, reason_codes, reports, shift_x, shifts, sync, tables,
+    bills, cash_movements, check, custom_data, floor, gateway, integrations, kds, layout, lines,
+    live, locale, menu, package, printers, qr, reason_codes, reports, shift_x, shifts, sync,
+    tables,
 };
 use crate::app::Edge;
 
@@ -115,6 +116,7 @@ where
     Router::new()
         // The floor: seat, clean, move the guests to another table, read.
         .route("/api/tables/{id}/seat", post(tables::seat_table::<S>))
+        .route("/api/tables/{id}/guests", post(tables::count_guests::<S>))
         .route("/api/tables/{id}/clean", post(tables::clean_table::<S>))
         .route("/api/tables/{id}/release", post(tables::release_table::<S>))
         .route(
@@ -188,6 +190,21 @@ where
         .route("/api/tables/{id}/bill", post(bills::open_table_bill::<S>))
         .route("/api/orders/{id}/bill", post(bills::open_for_order::<S>))
         .route("/api/bills/{id}/settle", post(bills::settle_bill::<S>))
+        // One payment at a time, the last settling (ADR-0220): the same subject store and the
+        // same drawer as a settle.
+        .route(
+            "/api/bills/{id}/payments",
+            post(super::payments::take_payment::<S>),
+        )
+        // A card through the terminal, and the card a bill is parked on (ADR-0230).
+        .route(
+            "/api/bills/{id}/card",
+            post(super::card::take_card::<S>).get(super::card::parked_card::<S>),
+        )
+        .route(
+            "/api/bills/{id}/card/{payment_id}/resolve",
+            post(super::card::resolve_card::<S>),
+        )
         .route(
             "/api/bills/{id}/receipt/reprint",
             post(bills::reprint_receipt::<S>),
@@ -203,14 +220,37 @@ where
         // PIN with the request, which is the first thing in the tree to read the permission
         // registry's `pin: true`.
         .route("/api/lines/{id}/void", post(lines::void_line::<S>))
-        .route("/api/bills/{id}/void", post(bills::void_bill::<S>))
+        .route(
+            "/api/lines/{id}/components/void",
+            post(lines::void_combo_component::<S>),
+        )
+        .route("/api/lines/{id}/remove", post(lines::remove_line::<S>))
+        // Overriding a line's price before its bill opens (ADR-0219 decision 2):
+        // `billing.price.override`, PIN-flagged, so the approver rides with the request.
+        .route(
+            "/api/lines/{id}/price",
+            post(super::reprice::reprice_line::<S>),
+        )
+        .route(
+            "/api/bills/{id}/void",
+            post(super::void_settled::void_bill::<S>),
+        )
         // A paid bill voided whole (ADR-0184): its own permission, and the cash back out of this
         // till's drawer.
         .route(
             "/api/bills/{id}/void_settled",
             post(super::void_settled::void_settled_bill::<S>),
         )
+        // Asking HQ to correct a paid bill's issued e-invoice (ADR-0250): the void's own
+        // permission, and nothing moves until HQ approves.
+        .route(
+            "/api/bills/{id}/correction_request",
+            post(super::correction_request::request_correction::<S>),
+        )
         .route("/api/bills/{id}/discount", post(bills::discount_bill::<S>))
+        // Giving a line away (ADR-0219 decision 1): `billing.comp.apply`, PIN-flagged, so the
+        // approver rides with the request as it does for a waive.
+        .route("/api/bills/{id}/comp", post(super::comp::comp_line::<S>))
         // Waiving one of the bill's fees (ADR-0159 decision 5): `billing.fee.waive`, PIN-flagged,
         // so the approver rides with the request as it does for a void.
         .route(
@@ -288,6 +328,9 @@ where
             "/api/integrations",
             get(integrations::list_integrations::<S>),
         )
+        // A till's lookup through the cloud gateway (ADR-0214), to a person whose role grants
+        // `integrations.lookup.run`, checked in the handler.
+        .route("/api/gateway/calls", post(gateway::gateway_call::<S>))
         .route("/api/printers", get(printers::list_printers::<S>))
         .route("/api/printers/{id}/test", post(printers::test_printer::<S>))
 }

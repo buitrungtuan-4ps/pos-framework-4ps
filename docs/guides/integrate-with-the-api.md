@@ -3,7 +3,7 @@
 **Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-04
 
 For a **third party** — a delivery marketplace, an ERP, a loyalty app, an analytics tool — connecting
-to a Pizza 4P's cloud. Three parts, in the order you will need them: get a credential and make a
+to a POS Cloud. Three parts, in the order you will need them: get a credential and make a
 call, learn what the surface offers, then receive events as they happen.
 
 The other guides in this folder are for someone running the software. This one is for someone
@@ -22,9 +22,13 @@ calling it from outside.
 
 ### Getting a key
 
-Keys are minted by an operator in the back-office console, not self-served: **Settings → API keys →
-Issue**. Ask for the **scopes** you need (below) and you are handed a token **once**. It is shown a
+Keys are minted by an operator in the back-office console, not self-served: **Access & integrations →
+API keys → Create a key** (in Vietnamese, **Truy cập & tích hợp → Khóa API → Tạo khóa**). Ask for the **scopes** you need (below) and you are handed a token **once**. It is shown a
 single time and stored only as a hash, so if it is lost it is replaced, never recovered.
+
+To change a key without downtime, the operator **rotates** it: you receive the replacement once,
+and the old key keeps working for an agreed overlap (24 hours unless agreed otherwise, at most a
+week) so you can deploy the new token before the old one stops.
 
 A token looks like this, and the three parts matter:
 
@@ -52,13 +56,22 @@ for an integrator:
 | `place_orders` | `POST /v1/orders` and `GET /v1/orders` — the public order intake |
 | `read_rollups` | `GET /v1/stores/{store_id}/rollups/daily` — per-store daily activity |
 
-The remaining scopes (`read_config`, `relay_orders`, `publish_events`, `manage_devices`) are
-**store** credentials — a shop's own box holds them to pull its configuration and its queued orders
-and to publish its events. An integrator has no use
+The remaining scopes (`read_config`, `relay_orders`, `publish_events`, `manage_devices`,
+`call_gateway`) are **store** credentials — a shop's own box holds them to pull its configuration and
+its queued orders, to publish its events, and to make its external calls through the cloud. An integrator has no use
 for them and should not be given them.
 
 Ask only for what you use. A key with `place_orders` alone cannot read a single figure, which is the
 answer you want when a laptop goes missing.
+
+### Your key names you, and may name your addresses
+
+The operator records who the key is for (your organisation or system) and may pin it to the
+networks you call from, as CIDR blocks such as `203.0.113.0/24`
+([ADR-0287](../adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+A pinned key used from anywhere else is refused with `403` and `details` carrying
+`API_KEY_NETWORK_REFUSED`, even though it is otherwise valid. Tell the operator before your egress
+addresses change.
 
 ### Tenancy is the boundary
 
@@ -90,7 +103,7 @@ The ones you will meet:
 | `status` | HTTP | What to do |
 |---|---|---|
 | `UNAUTHENTICATED` | `401` | The token is missing, malformed, revoked or expired. Do not retry with it. |
-| `PERMISSION_DENIED` | `403` | The key lacks a scope. Ask the operator to reissue; retrying will not help. |
+| `PERMISSION_DENIED` | `403` | The key lacks a scope, or (`API_KEY_NETWORK_REFUSED` in `details`) is used from outside its networks. Ask the operator; retrying will not help. |
 | `INVALID_ARGUMENT` | `400` | A field is wrong. `details` names it. Fix and resend. |
 | `NOT_FOUND` | `404` | No such resource **within your tenant**. |
 | `FAILED_PRECONDITION` | `409` | The store refused it (a closed shift, an unsellable item). |
@@ -118,8 +131,10 @@ engineering around it. The default is set to bound a runaway retry loop, not to 
 
 ## Part 2 — The API tour
 
-The machine-readable contract is served live at **`GET /v1/openapi.json`** and is the authority; this
-section is the map.
+The machine-readable contract is served live at **`GET /v1/openapi.json`** and is the authority; the
+same document is rendered as a page to read in a browser at **`GET /v1/docs`** (no script, nothing
+loaded from elsewhere; [ADR-0287](../adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+This section is the map.
 
 Conventions worth knowing before the first call:
 
@@ -202,11 +217,20 @@ Rollups are computed from the store's event stream after it syncs. A store that 
 reports nothing for those days until it reconnects and drains — the figures are eventually complete,
 not live. For anything that must be immediate, use webhooks (Part 3).
 
-### QR ordering — `POST /v1/qr/orders`
+### QR ordering — `GET /v1/qr/menu` and `POST /v1/qr/orders`
 
-A guest-facing endpoint for a table QR code, authenticated by a signed table token rather than an
-API key, and subject to the store's own guardrails (what may be ordered, whether staff confirm).
-Documented in [ADR-0057](../adr/0057-qr-ordering.md); it is not a general integration path.
+Guest-facing endpoints for a table QR code, authenticated by a signed table token rather than an
+API key, and subject to the store's own guardrails (whether QR ordering is on, the store online,
+its business hours, a per-table rate limit, whether staff confirm). Documented in
+[ADR-0057](../adr/0057-qr-ordering.md) and [ADR-0224](../adr/0224-self-order-is-a-guest-page-and-a-kiosk.md);
+they are not a general integration path.
+
+`GET /v1/qr/menu?table_token=…&lang=…` answers the store's published QR-channel menu: each item's
+`menu_item_id`, its `name` in the language asked for (else the store's display language, else
+English), its `unit_price` in integer minor units, whether it is `available`, and the modifier
+groups it asks about, plus the `languages` the menu carries names in. Tax classes and item codes
+are not on it. Reads count against the table's `per_table_limit` on a counter of their own, so
+reading the menu never spends the table's order budget. Neither endpoint takes personal data.
 
 ### What is deliberately not here
 
@@ -225,6 +249,11 @@ Documented in [ADR-0057](../adr/0057-qr-ordering.md); it is not a general integr
 
 An operator registers your endpoint in the console (**Settings → Webhooks**) with an `https://` URL,
 and is shown a **signing secret** once. From then on the cloud pushes that store's events to you.
+The registration may name the **event types** you want, as `domain.resource.action` tokens from the
+event catalogue (`docs/snapshots/events.txt`), for example `sales.order.opened`; then you are sent
+only those, and the cursor moves past the rest, so a page holds only what you asked for and a
+quiet stretch sends nothing. Naming none sends every event. A token the catalogue does not hold is
+refused when the endpoint is registered (`event_types`, `UNKNOWN_EVENT_TYPE`).
 
 Three properties to build against
 ([ADR-0032](../adr/0032-webhooks.md)):

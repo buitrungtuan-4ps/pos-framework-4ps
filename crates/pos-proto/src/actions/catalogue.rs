@@ -4,7 +4,7 @@
 //! The entries of the action catalogue, by domain. A new act is a release: its route first, then
 //! its entry here, and for money its own ADR (ADR-0191 decision 5).
 
-use super::ActionEffect::{EdgeWrite, Money, Ui};
+use super::ActionEffect::{EdgeWrite, External, Money, Ui};
 use super::ActionFrequency::{Common, Rare};
 use super::ActionParamKind::{Amount, Count, Entered, Id, IdList, Text, Token};
 use super::{Action, optional, required};
@@ -85,6 +85,52 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "sales.tab.open",
+        effect: EdgeWrite,
+        params: &[optional("channel", Token)],
+        routes: &["POST /api/orders"],
+        permissions: ADD_LINE,
+        refusals: &["CAPABILITY_DISABLED"],
+        summary: "Open a bar tab, numbered for the day, that stays open across rounds",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.tab.label",
+        effect: EdgeWrite,
+        params: &[required("order_id", Id), optional("label", Text)],
+        routes: &["POST /api/tabs/{id}/label"],
+        permissions: ADD_LINE,
+        refusals: &["CAPABILITY_DISABLED", "GUEST_LABEL_OFF", "UNKNOWN_ORDER"],
+        summary: "Write or clear a guest's label on an open tab, kept on the store only",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.recipient.set",
+        effect: EdgeWrite,
+        params: &[
+            required("order_id", Id),
+            optional("name", Text),
+            optional("phone", Text),
+            optional("address", Text),
+        ],
+        routes: &["POST /api/orders/{id}/recipient"],
+        permissions: ADD_LINE,
+        refusals: &["RECIPIENT_OFF", "UNKNOWN_ORDER"],
+        summary: "Write or clear a delivery order's recipient, kept on the store only (ADR-0265)",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.order.close",
+        effect: EdgeWrite,
+        frequency: Rare,
+        params: &[required("order_id", Id), optional("reason_code_id", Id)],
+        routes: &["POST /api/orders/{id}/close"],
+        permissions: ADD_LINE,
+        refusals: &["UNKNOWN_ORDER", "ORDER_NOT_EMPTY", "CLOSE_REASON_NOT_VALID"],
+        summary: "Close a tableless order nothing was sold on, such as a tab opened by mistake",
+        ..BASE
+    },
+    Action {
         action_id: "sales.line.add",
         effect: EdgeWrite,
         params: &[
@@ -103,12 +149,84 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "sales.line.scan",
+        effect: EdgeWrite,
+        params: &[required("order_id", Id), required("code", Text)],
+        routes: &["POST /api/orders/{id}/scan"],
+        permissions: ADD_LINE,
+        refusals: &[
+            "UNKNOWN_CODE",
+            "PRICE_LABEL_NOT_OPEN_PRICE",
+            "WEIGHT_LABEL_NOT_SOLD",
+            "WEIGHT_REQUIRED",
+            "WEIGHT_BELOW_MINIMUM",
+            "PRICE_OUT_OF_RANGE",
+            "ITEM_NOT_SELLABLE",
+        ],
+        summary: "Add the item a scanned barcode, PLU, price label or weight label names, priced by \
+                  the edge",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.line.weigh",
+        effect: EdgeWrite,
+        params: &[
+            required("order_id", Id),
+            required("menu_item_id", Id),
+            required("source", Text),
+            optional("net_grams", Count),
+        ],
+        routes: &["POST /api/orders/{id}/weigh"],
+        permissions: ADD_LINE,
+        refusals: &[
+            "NOT_SOLD_BY_WEIGHT",
+            "MANUAL_WEIGHT_NOT_ALLOWED",
+            "SCALE_NOT_SETTLED",
+            "SCALE_ABSENT",
+            "WEIGHT_BELOW_MINIMUM",
+            "WEIGHT_ABOVE_MAXIMUM",
+            "ITEM_NOT_SELLABLE",
+        ],
+        summary: "Add a weighed item by the scale's settled weight or a typed one, priced per \
+                  kilogram by the edge",
+        ..BASE
+    },
+    Action {
         action_id: "sales.line.set_quantity",
         effect: EdgeWrite,
         params: &[required("order_line_id", Id), required("quantity", Count)],
         routes: &["POST /api/lines/{id}/quantity"],
         permissions: ADD_LINE,
         summary: "Change how many of a line",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.line.reprice",
+        effect: Money,
+        frequency: Rare,
+        params: &[
+            required("order_line_id", Id),
+            required("unit_price", Amount),
+            required("reason_code_id", Id),
+        ],
+        routes: &["POST /api/lines/{id}/price"],
+        permissions: &["billing.price.override"],
+        refusals: &[
+            "REASON_CODE_NOT_VALID",
+            "APPROVAL_REQUIRED",
+            "BILL_ALREADY_OPEN",
+            "PRICE_OUT_OF_RANGE",
+        ],
+        summary: "Override a line's price before its bill opens, with a reason",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.line.remove",
+        effect: EdgeWrite,
+        params: &[required("order_line_id", Id)],
+        routes: &["POST /api/lines/{id}/remove"],
+        permissions: ADD_LINE,
+        summary: "Take a line the kitchen never saw off an order, with no reason (ADR-0263)",
         ..BASE
     },
     Action {
@@ -123,6 +241,25 @@ pub const CATALOGUE: &[Action] = &[
         permissions: &["sales.line.add", "sales.line.void_fired"],
         refusals: &["VOID_REASON_NOT_VALID", "APPROVAL_REQUIRED"],
         summary: "Take a line off an order, with a reason",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.line.void_component",
+        effect: EdgeWrite,
+        frequency: Rare,
+        params: &[
+            required("order_line_id", Id),
+            required("component_index", Count),
+            required("reason_code_id", Id),
+        ],
+        routes: &["POST /api/lines/{id}/components/void"],
+        permissions: &["sales.line.add", "sales.line.void_fired"],
+        refusals: &[
+            "COMBO_COMPONENT_VOID_REFUSED",
+            "VOID_REASON_NOT_VALID",
+            "APPROVAL_REQUIRED",
+        ],
+        summary: "Take one dish off a combo, its share off the price (ADR-0295)",
         ..BASE
     },
     Action {
@@ -202,6 +339,15 @@ pub const CATALOGUE: &[Action] = &[
         routes: &["POST /api/tables/{id}/seat"],
         permissions: MANAGE_TABLES,
         summary: "Seat a free table and open its order",
+        ..BASE
+    },
+    Action {
+        action_id: "sales.table.count_guests",
+        effect: EdgeWrite,
+        params: &[required("table_id", Id), required("guest_count", Count)],
+        routes: &["POST /api/tables/{id}/guests"],
+        permissions: MANAGE_TABLES,
+        summary: "Record how many guests sit at a seated table (ADR-0254)",
         ..BASE
     },
     Action {
@@ -303,8 +449,79 @@ pub const CATALOGUE: &[Action] = &[
             "NOT_A_TILL",
             "PAYMENTS_DO_NOT_SUM_TO_TOTAL",
             "DRAWER_DAY_ENDED",
+            "CHECK_REQUIRED",
+            "E_INVOICE_SYMBOL_MISSING",
         ],
         summary: "Take payment for a bill and settle it",
+        ..BASE
+    },
+    Action {
+        action_id: "billing.payment.take",
+        effect: Money,
+        frequency: Rare,
+        params: &[
+            required("bill_id", Id),
+            required("payment", Entered),
+            optional("split_ways", Count),
+        ],
+        routes: &["POST /api/bills/{id}/payments"],
+        permissions: &["billing.payment.take", "cash.drawer.override_assignment"],
+        refusals: &[
+            "OPEN_SHIFT_REQUIRED",
+            "DRAWER_COUNTED",
+            "DRAWER_ASSIGNED_TO_ANOTHER",
+            "NOT_A_TILL",
+            "DRAWER_DAY_ENDED",
+            "CHECK_REQUIRED",
+            "PAYMENT_EXCEEDS_REMAINING",
+            "PART_PAYMENTS_OFF",
+            "E_INVOICE_SYMBOL_MISSING",
+        ],
+        summary: "Take one payment towards a bill; the last one settles it",
+        ..BASE
+    },
+    Action {
+        action_id: "billing.card.take",
+        effect: Money,
+        frequency: Rare,
+        params: &[
+            required("bill_id", Id),
+            required("amount", Entered),
+            optional("tip", Entered),
+            optional("split_ways", Count),
+        ],
+        routes: &["POST /api/bills/{id}/card"],
+        permissions: &["billing.payment.take"],
+        refusals: &[
+            "CARD_TERMINAL_NONE",
+            "CARD_TERMINAL_UNAVAILABLE",
+            "CARD_RESULT_UNKNOWN",
+            "PAYMENT_EXCEEDS_REMAINING",
+            "PART_PAYMENTS_OFF",
+            "OPEN_SHIFT_REQUIRED",
+            "CHECK_REQUIRED",
+        ],
+        summary: "Take a card through the card terminal (ADR-0230)",
+        ..BASE
+    },
+    Action {
+        action_id: "billing.card.resolve",
+        effect: Money,
+        frequency: Rare,
+        params: &[
+            required("bill_id", Id),
+            required("payment_id", Id),
+            required("action", Token),
+        ],
+        routes: &["POST /api/bills/{id}/card/{payment_id}/resolve"],
+        permissions: &["billing.payment.take"],
+        refusals: &[
+            "CARD_NOT_PARKED",
+            "CARD_ALREADY_CAPTURED",
+            "CARD_TERMINAL_NONE",
+            "CARD_TERMINAL_UNAVAILABLE",
+        ],
+        summary: "Resolve a card whose result is unknown: ask the terminal, confirm or cancel",
         ..BASE
     },
     Action {
@@ -327,6 +544,25 @@ pub const CATALOGUE: &[Action] = &[
             "REDUCTION_EXCEEDS_BILL",
         ],
         summary: "Take an amount off a bill, with a reason",
+        ..BASE
+    },
+    Action {
+        action_id: "billing.line.comp",
+        effect: Money,
+        frequency: Rare,
+        params: &[
+            required("bill_id", Id),
+            required("order_line_id", Id),
+            required("reason_code_id", Id),
+        ],
+        routes: &["POST /api/bills/{id}/comp"],
+        permissions: &["billing.comp.apply"],
+        refusals: &[
+            "REASON_CODE_NOT_VALID",
+            "APPROVAL_REQUIRED",
+            "ALREADY_COMPED",
+        ],
+        summary: "Give one line of an open bill away, whole, with a reason",
         ..BASE
     },
     Action {
@@ -406,6 +642,22 @@ pub const CATALOGUE: &[Action] = &[
             "DRAWER_ASSIGNED_TO_ANOTHER",
         ],
         summary: "Void a paid bill whole and give its money back, with a reason",
+        ..BASE
+    },
+    Action {
+        action_id: "fiscal.correction.request",
+        effect: EdgeWrite,
+        frequency: Rare,
+        params: &[required("bill_id", Id), optional("reason_code_id", Id)],
+        routes: &["POST /api/bills/{id}/correction_request"],
+        permissions: &["billing.bill.void_settled"],
+        refusals: &[
+            "VOID_REASON_NOT_VALID",
+            "APPROVAL_REQUIRED",
+            "CORRECTION_NOT_NEEDED",
+            "E_INVOICE_ISSUED",
+        ],
+        summary: "Ask HQ to correct a paid bill whose e-invoice was issued, with a reason",
         ..BASE
     },
     // ---- Cash ----
@@ -689,6 +941,23 @@ pub const CATALOGUE: &[Action] = &[
         permissions: DATA_RECORD_WRITE,
         refusals: &["UNKNOWN_CUSTOM_RECORD", "NOTHING_TO_PRINT"],
         summary: "Print a custom record's slip",
+        ..BASE
+    },
+    // ---- Through the cloud gateway (ADR-0198) ----
+    // A lookup the tenant declared, answered and drawn but never kept (ADR-0214). Its refusals
+    // (`GATEWAY_OFFLINE`, `_TIMEOUT`, `_REFUSED`, `_BUSY`) are the answer's, not ones the till can
+    // decide before it sends.
+    Action {
+        action_id: "integrations.lookup.run",
+        effect: External,
+        frequency: Rare,
+        params: &[
+            required("gateway_endpoint_id", Id),
+            required("values", Entered),
+        ],
+        routes: &["POST /api/gateway/calls"],
+        permissions: &["integrations.lookup.run"],
+        summary: "Look something up through one of the tenant's gateway endpoints",
         ..BASE
     },
 ];

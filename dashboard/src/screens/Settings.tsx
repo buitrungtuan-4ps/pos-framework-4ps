@@ -65,7 +65,7 @@ import { formatCount } from "../lib/format";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { writtenNote } from "../lib/setting-source";
+import { ownRouteNote, writtenNote } from "../lib/setting-source";
 import { honouredByEveryRelease, releaseStanding } from "../lib/semver";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
@@ -89,7 +89,7 @@ import {
 } from "../components/SettingConfirmation";
 import { PermissionsReadinessPanel } from "../components/PermissionsReadiness";
 import { isTemplates, templateCount } from "../lib/receipt-templates";
-import { ReceiptTemplatesEditor } from "./settings/receipt/ReceiptTemplatesEditor";
+import { LIST_KINDS, listLabel, listTakes, StructuredEditor } from "./settings/OrderChannelsEditor";
 import { toast } from "../components/Toast";
 import type {
   EffectiveSetting,
@@ -98,6 +98,7 @@ import type {
   SettingPublishReport,
   SettingPublishResult,
 } from "../api/schemas";
+import { HiddenNotices } from "../components/hidden-notices";
 
 const TENANT: SettingScope = "SETTING_SCOPE_TENANT";
 const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
@@ -119,10 +120,7 @@ const BOOL = "SETTING_KIND_BOOL";
 /** A set of receipt templates (ADR-0207), edited by its own structured editor. */
 const RECEIPT = "SETTING_KIND_RECEIPT_TEMPLATES";
 
-/**
- * What a whole number counts, in the operator's words: each unit's key takes the number as `count`.
- * A unit from a newer cloud is not here, and its number is shown bare rather than mislabelled.
- */
+/** What a whole number counts (each key takes it as `count`); a newer cloud's unit shows it bare. */
 const UNIT_LABEL: Readonly<Record<string, MessageKey>> = {
   SETTING_UNIT_SECONDS: "settings.unit.seconds",
   SETTING_UNIT_MINUTES: "settings.unit.minutes",
@@ -130,6 +128,9 @@ const UNIT_LABEL: Readonly<Record<string, MessageKey>> = {
   SETTING_UNIT_MINOR_UNITS: "settings.unit.minor_units",
   SETTING_UNIT_PERCENT: "settings.unit.percent",
   SETTING_UNIT_HOURS: "settings.unit.hours",
+  SETTING_UNIT_MILLISECONDS: "settings.unit.milliseconds",
+  // Days (ADR-0265) shares a line: this file is at its size limit.
+  SETTING_UNIT_GRAMS: "settings.unit.grams", SETTING_UNIT_DAYS: "settings.unit.days",
 };
 
 /**
@@ -220,7 +221,7 @@ function valueLabel(setting: SettingDefinition, value: Json | undefined): string
   if (typeof value === "boolean") {
     return value ? t("settings.on") : t("settings.off");
   }
-  return value === undefined ? "" : JSON.stringify(value);
+  return value === undefined ? "" : (listLabel(setting.kind, value) ?? JSON.stringify(value));
 }
 
 /** The bounds a whole number takes, when the catalogue gave both. */
@@ -250,7 +251,7 @@ function takes(setting: SettingDefinition, value: Json | undefined): boolean {
     case RECEIPT:
       return isTemplates(value);
     default:
-      return false;
+      return listTakes(setting.kind, value);
   }
 }
 
@@ -263,9 +264,9 @@ function editable(setting: SettingDefinition): boolean {
       return boundsOf(setting) !== null;
     case BOOL:
     case RECEIPT:
-      return true;
+      return !ownRouteNote(setting.setting_key);
     default:
-      return false;
+      return LIST_KINDS.includes(setting.kind);
   }
 }
 
@@ -286,16 +287,14 @@ function explained(caught: unknown, clearing: boolean): unknown {
   let key: MessageKey | null = null;
   if (reasons.includes("SCOPE_NOT_ALLOWED")) {
     key = "settings.notAtScope";
-  } else if (
-    reasons.includes("INVALID_ENUM_VALUE") ||
-    reasons.includes("OUT_OF_RANGE") ||
-    reasons.includes("INVALID_VALUE")
-  ) {
+  } else if (["INVALID_ENUM_VALUE", "OUT_OF_RANGE", "INVALID_VALUE"].some((reason) => reasons.includes(reason))) {
     key = "settings.refused.value";
   } else if (reasons.includes("UNKNOWN_TRANSLATION_KEY")) {
     key = "settings.refused.keyWithoutEnglish";
   } else if (reasons.includes("SECTION_REQUIRED")) {
     key = "settings.refused.sectionRequired";
+  } else if (["SETTING_FORBIDDEN_BY_COUNTRY", "SETTING_BEYOND_COUNTRY_LIMIT"].some((reason) => reasons.includes(reason))) {
+    key = "settings.refused.forbiddenByCountry";
   } else if (reasons.includes("UNKNOWN_SETTING")) {
     key = "settings.refused.unknownSetting";
   } else if (caught.status === 404) {
@@ -303,7 +302,7 @@ function explained(caught: unknown, clearing: boolean): unknown {
   } else if (caught.status === 409) {
     key = "settings.refused.archived";
   }
-  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details);
+  return key === null ? caught : new ApiError(caught.status, t(key), caught.canonical, caught.details, true);
 }
 
 /** A neutral notice: a fact the operator should know, not a failure. */
@@ -920,7 +919,7 @@ export function Settings() {
                       : t("settings.notSet")}
                   </p>
                   <Show when={!editable(setting())}>
-                    <p class="text-sm text-ink-muted">{t("settings.kindUnsupported")}</p>
+                    <p class="text-sm text-ink-muted">{t(ownRouteNote(setting().setting_key) ?? "settings.kindUnsupported")}</p>
                   </Show>
                 </div>
               }
@@ -960,8 +959,8 @@ export function Settings() {
                     hint={switchHint()}
                   />
                 </Match>
-                <Match when={setting().kind === RECEIPT}>
-                  <ReceiptTemplatesEditor tenantId={tenantId()} value={draft() ?? hereValue()} onChange={pick} disabled={writing.saving()} />
+                <Match when={setting().kind === RECEIPT || LIST_KINDS.includes(setting().kind)}>
+                  <StructuredEditor kind={setting().kind} tenantId={tenantId()} storeId={kind() === STORE ? target() : null} value={draft() ?? hereValue()} saved={hereValue()} fallback={setting().default} onChange={pick} disabled={writing.saving()} />
                 </Match>
                 <Match when={setting().kind === CHOICE}>
                   <SelectField
@@ -1175,7 +1174,7 @@ export function Settings() {
               </div>
             </Card>
 
-            <Notice lines={hiddenLines()} />
+            <HiddenNotices lines={hiddenLines()} store={storeName(target())} />
 
             <Show
               when={chosen()}

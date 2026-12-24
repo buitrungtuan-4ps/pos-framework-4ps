@@ -12,6 +12,7 @@ To find the files a change touches, start from the **[repository map](repository
 
 | Document | Purpose |
 |---|---|
+| [guides/first-30-minutes.md](guides/first-30-minutes.md) | For a partner: from a console account to a first test sale seen in the reports, in 30 minutes, with a Vietnamese summary |
 | [guides/start-from-zero.md](guides/start-from-zero.md) | From a fresh clone to a sale on your laptop, then the cloud on a real server |
 | [guides/bring-a-store-online.md](guides/bring-a-store-online.md) | From an empty store machine to a till taking money, driven from the console |
 
@@ -28,7 +29,7 @@ To find the files a change touches, start from the **[repository map](repository
 | [guides/run-the-simulator.md](guides/run-the-simulator.md) | Drive a virtual fleet through the real decisions |
 | [guides/integrate-with-the-api.md](guides/integrate-with-the-api.md) | For a third party: get a credential, call `/v1`, receive webhooks |
 | [guides/appliance.md](guides/appliance.md) | Turn a stock Debian or Ubuntu PC into a store appliance |
-| [guides/pos-station.md](guides/pos-station.md) | Install and run POS Station, the store's desktop shell |
+| [guides/pos-station.md](guides/pos-station.md) | Install and run POS Desktop, the store's desktop app |
 | [guides/replace-a-store-box.md](guides/replace-a-store-box.md) | Replace a dead store PC, or take over with a spare |
 | [guides/data-subject-requests.md](guides/data-subject-requests.md) | Fulfil an access or erasure request, including in the backups |
 | [deploy-runbook.md](deploy-runbook.md) | Fork, set secrets, and reach a live console with no command typed on the server |
@@ -58,10 +59,14 @@ To find the files a change touches, start from the **[repository map](repository
 | [generated/adr-index.md](generated/adr-index.md) | The ADRs nothing in the code cites, and any citation of an ADR that does not exist (generated). `cargo xtask gen-docs --adr-citations [ADR-NNNN]` prints which files cite each ADR |
 | [snapshots/](snapshots/) | The published contracts: [events](snapshots/events.txt), [permissions](snapshots/permissions.txt), [settings](snapshots/settings.txt), [capabilities](snapshots/capabilities.txt), [edge routes](snapshots/routes.txt), [acts](snapshots/actions.txt), [screen components](snapshots/components.txt). Each is generated, and CI refuses a removal |
 | [capacity-and-reliability.md](capacity-and-reliability.md) | Sizing numbers, load limits, and the failure and recovery matrix |
+| [quality-model.md](quality-model.md) | The ISO/IEC 25010 quality characteristics, what the product promises for each, and the gate that holds it |
 | [data-residency.md](data-residency.md) | Where each class of data rests and when it crosses a border, the mechanisms that make it visible, and what waits for a second cell. Not legal advice |
 | [gate-register.md](gate-register.md) | The gates only a person, a credential, hardware or an outside body can clear |
 | [production-readiness.md](production-readiness.md) | The open list between the tree and a shop that takes money |
 | [security-review.md](security-review.md) · [security-review-ws-d.md](security-review-ws-d.md) | The pre-production security review, and the ops-hardening pass |
+| [isms/README.md](isms/README.md) | ISO/IEC 27001 ISMS documents, AI-drafted and awaiting the ISMS lead's review: scope, policies, risk, SoA, registers, incident, continuity, people, audit, pentest scope |
+| [security-review-overhaul.md](security-review-overhaul.md) | Phase 9's security review of every surface roadmap-v4 added: the guest page, the kiosk, the gateway, webhooks, delivery intake, the NATS wake, CEL limits, personal custom data and the tab label |
+| [real-hardware-gates.md](real-hardware-gates.md) | The pilot's real-hardware gates (P13 to P17): the kiosk lockdown, 10 ms on the NUC and on phones, resource ceilings and peak load, with how to run each. Awaiting hardware |
 | [wcag-contrast-audit.md](wcag-contrast-audit.md) | The measured contrast ratio of every design token |
 | [metrics/baseline-2026-10.md](metrics/baseline-2026-10.md) | The size and shape of the code before the standardisation work |
 | [metrics/ci-2026-10-phase3.md](metrics/ci-2026-10-phase3.md) | What CI costs after phase 3 (CI runs what a change affects), against the baseline |
@@ -69,9 +74,16 @@ To find the files a change touches, start from the **[repository map](repository
 | [metrics/package-push-2026-11-phase-1-exit.md](metrics/package-push-2026-11-phase-1-exit.md) | Phases 0 and 1's exit record: the decisions and baselines, and a package version pinned in the console running on a real edge in 118 ms at p95, timed on every merge |
 | [metrics/till-latency-2026-11-phase-2-exit.md](metrics/till-latency-2026-11-phase-2-exit.md) | Phase 2's exit proof: every till act against ADR-0208's gate at 2×, on CI and locally, and the replays green normally and on two CPUs |
 | [metrics/custom-data-2026-11-phase-3-exit.md](metrics/custom-data-2026-11-phase-3-exit.md) | Phase 3's exit proof: a custom object type designed, synced, entered on a till, reported and printed, and a test that a personal value reaches no event and no log |
+| [metrics/console-designers-2026-11-phase-4-exit.md](metrics/console-designers-2026-11-phase-4-exit.md) | Phase 4's exit record: HQ builds and publishes a package in the console's designers with no JSON or CEL typed, and a test that the preview draws exactly what the till draws |
+| [metrics/gateway-functions-2026-11-phase-5-exit.md](metrics/gateway-functions-2026-11-phase-5-exit.md) | Phase 5's exit record: a till's lookup and a delivery order both go through the gateway, and a partner places an order through the public API; functions deferred by ADR-0216 |
+| [metrics/templates-2026-11-phase-6-exit.md](metrics/templates-2026-11-phase-6-exit.md) | Phase 6's exit record: the six business-type templates each sell end to end in every country, with what ADR-0218 to ADR-0224 shipped and what is left for phases 7 to 9 |
+| [metrics/countries-2026-11-phase-7-exit.md](metrics/countries-2026-11-phase-7-exit.md) | Phase 7's exit record, which is partial: Vietnam's and Japan's legal acceptance suites pass, India's only partly, and publishing a store's invoice symbol blocks the pilot. It lists what ADR-0225 to ADR-0229 shipped, the owner's decisions (Vietnam first, many vendors, the issue schedule), and what is still unverified against a real sandbox |
+| [metrics/devices-2026-11-phase-8-exit.md](metrics/devices-2026-11-phase-8-exit.md) | Phase 8's exit record: a card completes through the terminal port against the fake, the edge's container image, kiosk behaviour on any Windows edition, what is not verified without real hardware, and the owner's open decisions (the terminal vendor, the device purchases) |
+| [metrics/pilot-readiness-2026-11-phase-9.md](metrics/pilot-readiness-2026-11-phase-9.md) | Phase 9's pilot-readiness record for Milestone 2: a go/no-go checklist, green, amber or red with evidence, what blocks the pilot, and an AI-generated recommendation for the owner's decision |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed, when, and the upgrade notes |
 | [../SECURITY.md](../SECURITY.md) · [../MAINTAINERS.md](../MAINTAINERS.md) | Reporting a vulnerability; who owns which area |
 | [../packages/shared/README.md](../packages/shared/README.md) | The design tokens and the scripts both front ends share, and how they reach them |
+| [../packages/package-renderer/README.md](../packages/package-renderer/README.md) | The renderer of a package screen, which the till draws with and the console previews with |
 | `README.md` in every workspace crate, for example [pos-core](../crates/pos-core/README.md), [pos-edge](../crates/pos-edge/README.md), [store-sqlite](../crates/adapters/store-sqlite/README.md) | One crate each: what it is, what it owns, its workspace dependencies and dependents, entry points, governing ADRs, how to test it |
 | [../ui/README.md](../ui/README.md) · [../dashboard/public/fonts/README.md](../dashboard/public/fonts/README.md) · [../countries/vn/README.md](../countries/vn/README.md) · [../countries/jp/README.md](../countries/jp/README.md) · [../countries/in/README.md](../countries/in/README.md) | The till's front end, the console's self-hosted typeface, and each shipped country module |
 

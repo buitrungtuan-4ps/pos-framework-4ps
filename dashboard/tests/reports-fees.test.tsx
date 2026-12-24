@@ -52,7 +52,7 @@ describe("the Reports screen's fees", () => {
     localStorage.clear();
     vi.clearAllMocks();
     setLocale("en");
-    selectTenant(TENANT, "Pizza 4P's Vietnam");
+    selectTenant(TENANT, "Demo Pizza Vietnam");
     selectStore(STORE, "Bến Thành");
   });
   afterEach(() => {

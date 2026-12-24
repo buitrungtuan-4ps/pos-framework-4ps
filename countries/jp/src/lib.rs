@@ -98,6 +98,16 @@ impl CountryModule for Japan {
         "Japan"
     }
 
+    /// What the seller's tax registration is called on this country's paper (ADR-0269).
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        Some("登録番号")
+    }
+
+    /// The country's one civil time (ADR-0269).
+    fn civil_timezone(&self) -> Option<&'static str> {
+        Some("Asia/Tokyo")
+    }
+
     fn is_valid_tax_code(&self, tax_code: &str) -> bool {
         is_valid_registration_number(tax_code)
     }
@@ -107,6 +117,21 @@ impl CountryModule for Japan {
     /// second language are not required.
     fn receipt_required_sections(&self) -> Vec<ReceiptSection> {
         vec![ReceiptSection::Modifiers]
+    }
+
+    /// A weight typed by hand is refused (ADR-0223 decision 3): only a scale or a scale's label
+    /// sets a weight sold by it until phase 7's legal suite decides the country's trade law.
+    /// A qualified invoice rounds the consumption tax once per rate per invoice (ADR-0226
+    /// decision 1), to be confirmed by legal (`CONFORMANCE.md` R9).
+    fn tax_rounding_scope(&self) -> pos_proto::locale::TaxRoundingScope {
+        pos_proto::locale::TaxRoundingScope::PerRate
+    }
+
+    fn forbidden_settings(&self) -> Vec<pos_country::SettingDefault> {
+        vec![pos_country::SettingDefault {
+            setting_key: "weighing.manual_entry",
+            value: pos_country::SettingDefaultValue::Bool(true),
+        }]
     }
 }
 

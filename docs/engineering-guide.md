@@ -67,7 +67,7 @@ fmt → clippy -D warnings → unit tests (core: no database, no network)
 | `ui`, `replay-build`, `replay-shard` | `ui/`, `packages/shared/` or Rust. `replay-build` builds the UI and `examples/minimal-edge` once; three `replay-shard` jobs each run a third of the flows against it (`--shard=k/3`); `replay`, the required check, always runs and passes only when they did, or none had anything to run |
 | `dashboard` | `dashboard/`, `packages/shared/`, Rust or `deploy/` |
 | `console-replay` | `dashboard/`, `packages/shared/` or Rust |
-| `perf-gate` | `ui/`, `packages/shared/` or Rust. Builds the production till and a release `minimal-edge` and runs `ui/perf/gate.mjs`, the till's 10 ms tap budget at a 2x CPU throttle ([ADR-0208](adr/0208-a-tap-is-measured-to-its-frame-ready-and-gated-per-pull-request.md)). It blocks a pull request whose act is over budget |
+| `perf-gate` | `ui/`, `packages/shared/` or Rust. Builds the production till and a release `minimal-edge` and runs `ui/perf/gate.mjs`, the till's 10 ms tap budget at a 2x CPU throttle ([ADR-0208](adr/0208-a-tap-is-measured-to-its-frame-ready-and-gated-per-pull-request.md)), as two jobs at once, `perf-gate (http)` and `perf-gate (https)`, each measuring one transport on its own runner (`POS_PERF_TRANSPORT`). It blocks a pull request whose act is over budget on either |
 
 `crates/pos-proto`, `pos-core`, `pos-ports`, `Cargo.lock`, the root `Cargo.toml`, the toolchain and lint configs, `.cargo/`, `.config/`, `.github/`, `xtask/` and `tools/` count as all of Rust, and a file no rule names counts as everything. A push to `main` runs everything. A job skipped this way reports success to a required check. Every job is written to run anyway if `changes` itself fails, so a broken classifier runs more, never less. Run `cargo xtask affected --classes --crates` locally to see what a branch would run.
 
@@ -133,6 +133,8 @@ signed artifacts and manifest uploaded to the release store
 ring 0 (lab store) → observe → ring 1 → ring 2   (see architecture.md §4)
 ```
 
+**The SBOM** is `cargo xtask sbom --out sbom.cdx.json`: CycloneDX 1.5, every crate the lockfile resolves with its version, `pkg:cargo` URL and licence, named for `POS_EDGE_RELEASE_VERSION` and byte-identical for one lockfile, so `SHA256SUMS` covers it. The release workflow does not run it yet; adding that step (and attaching the file to the release) is a change to `release.yml`, which is the owner's to make.
+
 Manual signing with an offline key is a design decision, not missing automation: it guarantees there is no path by which a compromised pipeline can ship software to the entire fleet. When builds are fully stable this may become two signatures — a CI build key plus a maintainer promotion key — but the promotion key stays offline.
 
 ### Change history and release notes
@@ -160,9 +162,15 @@ CI enforces the mechanical part: a pull request that changes `crates/**`, `ui/**
 | Port contract tests | every PR | tens of seconds | Every implementation of a port passes the same suite |
 | Integration | on main | minutes | Real PostgreSQL and NATS in containers |
 | Fleet simulator | on main and nightly | long | Virtual stores: order load, network loss, OTA rings, nightly reconciliation |
+| Template-by-country matrix | a pull request touching a template or a country pack (its row or column), and nightly (all) | minutes | Each business-type template sold end to end in each country pack through an in-process edge (ADR-0200; `templates.yml`) |
 | Hardware | manual, by matrix | — | Printer models, payment terminals, sudden power loss |
 
 Only the last layer needs a human. **Property-based tests target the data-correctness laws** in [pos-spec.md](pos-spec.md) §14 — business date, line snapshots, split rounding, exclusive settlement — because those are the invariants where a subtle break costs money.
+
+**Debug builds optimise the password hasher.** `Cargo.toml` builds `argon2` and `blake2` at
+`opt-level = 3` in the dev and test profiles. Every sign-in hashes or verifies with production
+Argon2id parameters, and unoptimised that dominated any test that signs someone in: the cloud's
+in-process suite went from 270 s to 9 s on four cores. Results and parameters do not change.
 
 There is deliberately **no repository-wide coverage gate**: percentage targets are easy to game, especially by generated tests. The real safety net is contract tests plus the simulator. The single exception, enabled once more than three people work here, is that `pos-core` coverage must not decrease.
 
@@ -246,9 +254,9 @@ AI agents follow the same rules as humans, with three additional guardrails matc
 |---|---|
 | Licence contamination (a model reproducing code of unknown origin) | Review rule: no unexplained large blocks without provenance. `cargo-deny` cannot catch this — humans must. |
 | Subtle bugs that are syntactically correct and semantically wrong | The net is contract tests, the fleet simulator, and nightly reconciliation — not reading diffs |
-| Prompt injection through issues or third-party content | Agents run without secrets, hold least privilege, and cannot merge. The release path is immune because signing keys are offline. |
+| Prompt injection through issues or third-party content | Agents run without secrets and hold least privilege; one merges only under the owner's written authorisation, on green CI, and never a keys, cryptography or permissions change without a human reviewer. The release path is immune because signing keys are offline. |
 
-Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human always merges.
+Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human merges, or an agent under the owner's written authorisation on green CI (AGENTS.md §6).
 
 ## 11. Fork-and-deploy
 

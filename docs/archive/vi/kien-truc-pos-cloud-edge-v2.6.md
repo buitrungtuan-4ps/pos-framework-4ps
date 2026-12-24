@@ -614,11 +614,11 @@ Hai mức: (a) chưa có tầng global — đăng nhập từng cell, đủ cho 
 
 ```
 *.domain.com          → wildcard mặc định → cell nước gốc (VN)
-pizza4ps.domain.com   → (dùng wildcard)   → cell Việt Nam
+tenant.domain.com   → (dùng wildcard)   → cell Việt Nam
 sushitaro.domain.com  → record riêng      → cell Nhật (tạo qua CF API lúc lập tenant)
 ```
 
-Cơ chế: (a) tenant ở nước gốc dùng wildcard, không tốn record; tenant nước khác được cell của nó tự tạo một record qua Cloudflare API (`CF_DNS_API_TOKEN` sẵn có) — số record = số tenant ngoài nước gốc; (b) **chống trùng slug toàn cầu miễn phí**: tạo record chính là phép kiểm tra — record tồn tại nghĩa là slug có chủ; Cloudflare DNS là sổ cái duy nhất, không cần database chung giữa các cell; (c) cert: mỗi cell tự giữ một wildcard `*.domain.com` qua DNS-01 (Let's Encrypt cho phép nhiều bản cùng wildcard; khi vượt ~5 cell, giãn lịch gia hạn để tránh trần duplicate-certificate); (d) webhook vendor cũng phẳng: `pizza4ps.domain.com/webhooks/grab`. Nhãn nước chỉ tồn tại ở endpoint vận hành cho đội ops: `admin.vn.domain.com`, `admin.jp.domain.com` — người dùng không bao giờ thấy. `domain.com` gốc được phép làm trang định hướng (redirect tĩnh, không PII).
+Cơ chế: (a) tenant ở nước gốc dùng wildcard, không tốn record; tenant nước khác được cell của nó tự tạo một record qua Cloudflare API (`CF_DNS_API_TOKEN` sẵn có) — số record = số tenant ngoài nước gốc; (b) **chống trùng slug toàn cầu miễn phí**: tạo record chính là phép kiểm tra — record tồn tại nghĩa là slug có chủ; Cloudflare DNS là sổ cái duy nhất, không cần database chung giữa các cell; (c) cert: mỗi cell tự giữ một wildcard `*.domain.com` qua DNS-01 (Let's Encrypt cho phép nhiều bản cùng wildcard; khi vượt ~5 cell, giãn lịch gia hạn để tránh trần duplicate-certificate); (d) webhook vendor cũng phẳng: `tenant.domain.com/webhooks/grab`. Nhãn nước chỉ tồn tại ở endpoint vận hành cho đội ops: `admin.vn.domain.com`, `admin.jp.domain.com` — người dùng không bao giờ thấy. `domain.com` gốc được phép làm trang định hướng (redirect tĩnh, không PII).
 
 **Luồng bật quốc gia mới:** (1) tạo GitHub Environment + secrets VPS/GKE nước đó; (2) Run workflow → cell dựng ~10 phút; (3) thêm record `admin.cc.domain.com` → IP cell; (4) `/setup` cell mới → siêu quản trị (cùng người với cell khác cũng được — hai tài khoản, hai cell); (5) tạo tenant → record tenant tự sinh → export → quán kích hoạt. Trung thực về chi phí: công tắc ~15 phút, nhưng *vào một quốc gia* = viết `fiscal-cc` + locale pack + adapter vendor bản địa (tuần công việc) — toàn bộ là crate adapter, core không đổi một dòng.
 

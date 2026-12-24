@@ -82,8 +82,9 @@ const Channels = lazy(() =>
 const Config = lazy(() =>
   import("./screens/Config").then((module) => ({ default: module.Config })),
 );
+// The old Bố cục address opens the Màn hình bán tab inside Thực đơn (UX Phase 5).
 const Layout = lazy(() =>
-  import("./screens/Layout").then((module) => ({ default: module.Layout })),
+  import("./screens/catalog/LayoutRedirect").then((module) => ({ default: module.LayoutRedirect })),
 );
 const Devices = lazy(() =>
   import("./screens/Devices").then((module) => ({ default: module.Devices })),
@@ -124,6 +125,7 @@ const Floor = lazy(() =>
 const Media = lazy(() =>
   import("./screens/Media").then((module) => ({ default: module.Media })),
 );
+const Keys = lazy(() => import("./screens/Keys").then((module) => ({ default: module.Keys })));
 const MySecurity = lazy(() =>
   import("./screens/MySecurity").then((module) => ({ default: module.MySecurity })),
 );
@@ -151,8 +153,14 @@ const PackageDesigner = lazy(() =>
 const Settings = lazy(() =>
   import("./screens/Settings").then((module) => ({ default: module.Settings })),
 );
+const SettingsHistory = lazy(() =>
+  import("./screens/SettingsHistory").then((module) => ({ default: module.SettingsHistory })),
+);
 const StoreSettings = lazy(() =>
   import("./screens/StoreSettings").then((module) => ({ default: module.StoreSettings })),
+);
+const EInvoices = lazy(() =>
+  import("./screens/EInvoices").then((module) => ({ default: module.EInvoices })),
 );
 const StoreHub = lazy(() =>
   import("./screens/StoreHub").then((module) => ({ default: module.StoreHub })),
@@ -172,8 +180,23 @@ const Translations = lazy(() =>
 const Webhooks = lazy(() =>
   import("./screens/Webhooks").then((module) => ({ default: module.Webhooks })),
 );
+const GatewayEndpoints = lazy(() =>
+  import("./screens/GatewayEndpoints").then((module) => ({ default: module.GatewayEndpoints })),
+);
 const CustomData = lazy(() =>
   import("./screens/CustomData").then((module) => ({ default: module.CustomData })),
+);
+const Activity = lazy(() =>
+  import("./screens/Activity").then((module) => ({ default: module.Activity })),
+);
+const OpenStore = lazy(() =>
+  import("./screens/OpenStore").then((module) => ({ default: module.OpenStore })),
+);
+const StoreTechnician = lazy(() =>
+  import("./screens/StoreTechnician").then((module) => ({ default: module.StoreTechnician })),
+);
+const Wording = lazy(() =>
+  import("./screens/Wording").then((module) => ({ default: module.Wording })),
 );
 
 
@@ -216,7 +239,9 @@ const COMPONENTS: Record<ScreenId, Component> = {
   packages: Packages,
   packageDesigner: PackageDesigner,
   settings: Settings,
+  settingsHistory: SettingsHistory,
   storeSettings: StoreSettings,
+  einvoices: EInvoices,
   taxRates: TaxRates,
   fees: Fees,
   translations: Translations,
@@ -226,9 +251,15 @@ const COMPONENTS: Record<ScreenId, Component> = {
   activation: Activation,
   admins: Admins,
   webhooks: Webhooks,
+  gatewayEndpoints: GatewayEndpoints,
   mySessions: MySessions,
   mySecurity: MySecurity,
+  keys: Keys,
   customData: CustomData,
+  activity: Activity,
+  openStore: OpenStore,
+  storeTechnician: StoreTechnician,
+  wording: Wording,
 };
 
 const TENANT_SCOPED = (Object.keys(SCREENS) as ScreenId[]).filter(

@@ -36,8 +36,8 @@ use pos_proto::quantity::Quantity;
 use pos_proto::time::Timestamp;
 use pos_proto::{Open, SalesChannel};
 
-use crate::app::{Edge, OrderLineChoice};
-use crate::http::lines::LineResponse;
+use crate::app::{Edge, OrderLineChoice, OrderRecording};
+use crate::http::lines::{ChoiceRequest, LineResponse, requested_choices};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::queue::QueueNumberAuthority;
@@ -76,12 +76,22 @@ struct CounterOrderResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     bill_id: Option<String>,
+    /// What the store calls the delivery vendor the order came through, for its badge (ADR-0248
+    /// decision 5). Absent for any other order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    vendor_name: Option<String>,
+    /// Whether the app's quoted price differed from the store's menu past the vendor's tolerance
+    /// (ADR-0248 decision 1). Left off while false.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    price_differs: bool,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
     path = "/api/orders/open",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the counter's list of orders to collect"))),
     responses(
         (status = 200, body = Vec<CounterOrderResponse>, description = "Every counter order still owing money, with its queue number where it \
                                       was given one, its lines, `total_due`, and any bill open on it"),
@@ -116,6 +126,8 @@ where
                         .collect(),
                     total_due: order.total_due,
                     bill_id: order.bill_id.map(|id| id.to_string()),
+                    vendor_name: order.vendor_name.map(|name| name.as_str().to_owned()),
+                    price_differs: order.price_differs,
                 })
                 .collect();
             (StatusCode::OK, Json(body)).into_response()
@@ -167,6 +179,7 @@ pub(super) fn wall_clock(instant: Timestamp, zone: &StoreTimeZone) -> Option<Str
     get,
     path = "/api/bills/settled",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"))),
     responses(
         (status = 200, body = Vec<SettledBillResponse>, description = "Today's settled bills, newest first and capped: each with its order, \
                                       table or queue number, receipt number, total, settle time and the \
@@ -229,6 +242,106 @@ where
 pub(super) struct OpenOrderRequest {
     #[serde(default)]
     channel: Option<Open<SalesChannel>>,
+    /// A bar tab (ADR-0221): the order stays open across rounds and its `queue_number` is its tab
+    /// number. Refused on a store without `tabs_enabled`.
+    #[serde(default)]
+    tab: bool,
+    /// The order type staff picked, an active `ORDER_TYPE_*` token from the store's
+    /// `order_channels` list ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
+    /// decision 4). Its base kind sets the channel.
+    #[serde(default)]
+    order_type: Option<String>,
+    /// The source staff picked: `SALE_SOURCE_POS` or an active source the store lists.
+    #[serde(default)]
+    sale_source: Option<String>,
+}
+
+/// The channel and the recording an open asks for, checked against the store's lists
+/// (ADR-0260 decision 4), or the refusal to answer.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design: it is the refusal the handler returns"
+)]
+fn recorded_open(
+    request: &OpenOrderRequest,
+    lists: &pos_proto::order_channels::PublishedOrderChannels,
+    walk_in: SalesChannel,
+    kiosk: bool,
+) -> Result<(SalesChannel, OrderRecording), Response> {
+    use pos_proto::sale_channel::{OrderType, SaleToken};
+    let named = match request.channel.as_ref().map(Open::require) {
+        None => None,
+        Some(Ok(channel)) => Some(channel),
+        // A token this build does not know: refused, never guessed, since the channel sets the tax.
+        Some(Err(_)) => {
+            return Err(bad_request(
+                "channel is not a sales channel this edge knows",
+            ));
+        }
+    };
+    let order_type = match request.order_type.as_deref() {
+        None => None,
+        Some(text) => Some(
+            SaleToken::order_type(text)
+                .map_err(|_| bad_request("order_type is not an order type token"))?,
+        ),
+    };
+    let base = match &order_type {
+        None => None,
+        Some(token) => Some(lists.active_base(token).ok_or_else(|| {
+            super::refusal(
+                StatusCode::CONFLICT,
+                "ORDER_TYPE_NOT_OFFERED",
+                "the store does not offer this order type".to_owned(),
+            )
+        })?),
+    };
+    // The type's base kind sets the channel, so price and tax follow it and nothing else.
+    let from_type = base.map(|kind| match kind {
+        OrderType::DineIn => SalesChannel::DineIn,
+        OrderType::Delivery => SalesChannel::Delivery,
+        OrderType::Takeaway | OrderType::Unspecified => SalesChannel::Takeaway,
+    });
+    let channel = match (named, from_type) {
+        (Some(named), Some(typed)) if named != typed => {
+            return Err(bad_request(
+                "channel and order_type name different kinds of order",
+            ));
+        }
+        (Some(channel), _) | (None, Some(channel)) => channel,
+        (None, None) => walk_in,
+    };
+    let sale_source = match (request.sale_source.as_deref(), kiosk) {
+        // A kiosk's order is the kiosk's: the reserved source made real (decision 4).
+        (None, true) => Some(SaleToken::KIOSK),
+        (Some(_), true) => {
+            return Err(super::refusal(
+                StatusCode::FORBIDDEN,
+                "KIOSK_NOT_ALLOWED",
+                "a kiosk records its own source".to_owned(),
+            ));
+        }
+        (None, false) => None,
+        (Some(text), false) => {
+            let token = SaleToken::source(text)
+                .map_err(|_| bad_request("sale_source is not a sale source token"))?;
+            if !lists.till_may_record(&token) {
+                return Err(super::refusal(
+                    StatusCode::CONFLICT,
+                    "SALE_SOURCE_NOT_OFFERED",
+                    "the store does not list this sale source for the till".to_owned(),
+                ));
+            }
+            Some(token)
+        }
+    };
+    Ok((
+        channel,
+        OrderRecording {
+            order_type,
+            sale_source,
+        },
+    ))
 }
 
 /// A walk-in order the counter has just opened, with the number the guest will be called by.
@@ -247,19 +360,28 @@ struct OpenedOrderResponse {
     extensions(("x-permission" = json!("sales.line.add"))),
     request_body(
         content = OpenOrderRequest, description = "Optional `channel`, a `SALES_CHANNEL_*` token. Without one the order takes the \
-                       store's walk-in channel. The body may be left out",
+                       store's walk-in channel. `tab: true` opens a bar tab, whose queue number is its \
+                       tab number. Optional `order_type`, an active type of the store's `order_channels` \
+                       list, whose base kind sets the channel, and `sale_source`, `SALE_SOURCE_POS` or \
+                       an active source the store lists (ADR-0260); a kiosk's order records \
+                       `SALE_SOURCE_KIOSK`. The body may be left out",
         content_type = "application/json",
     ),
     responses(
         (status = 201, body = OpenedOrderResponse, description = "Opened: the `order_id`, the day's `queue_number` it is called by, and \
                                       its `business_date`"),
-        (status = 400, description = "The channel is not a sales channel this edge knows"),
+        (status = 400, description = "The channel is not a sales channel this edge knows, a token is malformed, or \
+                                      the channel and the order type's base kind disagree"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
         (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; or this box \
                                       was superseded by a replacement that holds the store's lease \
-                                      (`SUPERSEDED`)"),
-        (status = 409, description = "Refused: the person lacks the permission, or the record is not in a \
-                                      state the command applies to. `pos-error-reason` names which"),
+                                      (`SUPERSEDED`); or a kiosk asked for a tab or for a channel other than \
+                                      eat-in or takeaway, or named a source (`KIOSK_NOT_ALLOWED`)"),
+        (status = 409, description = "Refused: the person lacks the permission, the store does not keep tabs \
+                                      (`CAPABILITY_DISABLED`), the store does not offer the order type \
+                                      (`ORDER_TYPE_NOT_OFFERED`) or list the source for the till \
+                                      (`SALE_SOURCE_NOT_OFFERED`), or the record is not in a state the command \
+                                      applies to. `pos-error-reason` names which"),
         (status = 503, description = "The store is unavailable, and nothing was recorded"),
         (status = 500, description = "The edge could not apply the command"),
     ),
@@ -281,14 +403,36 @@ where
     Q: QueueNumberAuthority + 'static,
 {
     let request = body.map(|Json(request)| request).unwrap_or_default();
-    let walk_in = deps.edge.session().counter.walk_in_channel();
-    let channel = match request.channel.map(|channel| channel.require()) {
-        None => walk_in.sales_channel(),
-        Some(Ok(channel)) => channel,
-        // A token this build does not know: refused, never guessed, since the channel sets the tax.
-        Some(Err(_)) => return bad_request("channel is not a sales channel this edge knows"),
+    let session = deps.edge.session();
+    let kiosk = deps.edge.is_kiosk(actor.employee_id);
+    let (channel, recording) = match recorded_open(
+        &request,
+        &session.order_channels,
+        session.counter.walk_in_channel().sales_channel(),
+        kiosk,
+    ) {
+        Ok(open) => open,
+        Err(refusal) => return refusal,
     };
-    let opened = match deps.edge.open_counter_order(actor, channel).await {
+    // A kiosk opens a plain eat-in or takeaway order (ADR-0224 decision 4): never a tab, and never
+    // another channel, which would change the order's tax (phase 9 security review, finding K3).
+    if kiosk && (request.tab || !matches!(channel, SalesChannel::DineIn | SalesChannel::Takeaway)) {
+        return super::refusal(
+            StatusCode::FORBIDDEN,
+            "KIOSK_NOT_ALLOWED",
+            "a kiosk opens an eat-in or takeaway order only".to_owned(),
+        );
+    }
+    let opened = if request.tab {
+        deps.edge
+            .open_tab_recorded(actor, (channel, recording), &deps.queue)
+            .await
+    } else {
+        deps.edge
+            .open_counter_order_recorded(actor, channel, recording)
+            .await
+    };
+    let opened = match opened {
         Ok(opened) => opened,
         Err(error) => return error_response(&error),
     };
@@ -332,6 +476,14 @@ pub(super) struct OrderLineRequest {
     /// The guest's note for the kitchen, held in memory and never logged (ADR-0157).
     #[serde(default)]
     note: Option<String>,
+    /// The price of one the cashier typed, for an open-price item, within its published bounds
+    /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
+    /// decision 4). Required for such an item and ignored for any other.
+    #[serde(default)]
+    typed_unit_price: Option<Money>,
+    /// The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them.
+    #[serde(default)]
+    modifier_choices: Vec<ChoiceRequest>,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -344,7 +496,7 @@ pub(super) struct OrderLineRequest {
     ),
     request_body(
         content = OrderLineRequest, description = "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional \
-                       `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices \
+                       `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices \
                        the line at the order's channel",
         content_type = "application/json",
     ),
@@ -382,6 +534,7 @@ where
         Ok(note) => note,
         Err(refused) => return bad_request(refused.message()),
     };
+    let choices = requested_choices(&request.modifier_choices);
     let choice = OrderLineChoice {
         menu_item_id: request.menu_item_id,
         quantity: request.quantity,
@@ -389,10 +542,12 @@ where
         seat: request.seat,
         course_id: request.course_id,
         note_present: request.note_present,
+        typed_unit_price: request.typed_unit_price,
+        weight_source: None,
     };
     match deps
         .edge
-        .add_noted_line_to_order(actor, order_id, choice, note)
+        .add_chosen_line_to_order(actor, order_id, choice, &choices, note)
         .await
     {
         Ok(view) => Json(LineResponse::from(view)).into_response(),
@@ -403,14 +558,34 @@ where
 /// The counter's sub-router, to be merged behind the same gates as the rest of the domain surface.
 pub(crate) fn router<S, Q>(edge: Arc<Edge<S>>, queue: Q) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EventStore + pos_ports::subject_store::SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     Router::new()
         .route("/api/orders/open", get(open_orders::<S, Q>))
         .route("/api/bills/settled", get(settled_bills::<S, Q>))
         .route("/api/orders", post(open_order::<S, Q>))
+        .route("/api/tabs", get(super::tabs::open_tabs::<S, Q>))
+        .route("/api/tabs/{id}/label", post(super::tabs::label_tab::<S, Q>))
+        .route(
+            "/api/orders/{id}/recipient",
+            get(super::recipient::read_recipient::<S, Q>)
+                .post(super::recipient::write_recipient::<S, Q>),
+        )
+        .route(
+            "/api/orders/{id}/close",
+            post(super::tabs::close_order::<S, Q>),
+        )
         .route("/api/orders/{id}/lines", post(add_order_line::<S, Q>))
+        .route(
+            "/api/orders/{id}/scan",
+            post(super::scan::scan_line::<S, Q>),
+        )
+        .route(
+            "/api/orders/{id}/weigh",
+            post(super::weigh::weigh_line::<S, Q>),
+        )
+        .route("/api/scale", get(super::weigh::read_scale::<S, Q>))
         .with_state(Arc::new(CounterDeps { edge, queue }))
 }
 

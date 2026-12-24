@@ -26,6 +26,9 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_ports::event_store::EventStore;
+use pos_ports::subject_store::SubjectStore;
+
+use crate::delivery_answers::DeliveryAnswers;
 use pos_proto::ids::{OrderId, ReasonCodeId};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
@@ -57,11 +60,26 @@ struct RejectReasonResponse {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 struct WaitingOrderResponse {
     order_id: String,
-    /// The table the guest scanned. Always present: a held order is a tabled QR order by
-    /// definition (ADR-0116), and a screen that could not say which table would be useless.
+    /// The table the guest scanned, for a QR order; empty for a delivery order, which sits at no
+    /// table (ADR-0215 decision 5).
     table_id: String,
+    /// What the delivery vendor an order came through is called, where it came through one: the
+    /// heading a member of staff sees in place of a table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    vendor_name: Option<String>,
     items: Vec<WaitingLineResponse>,
     total: Money,
+    /// Whether confirming also sends the order to the kitchen, under the store's or the vendor's
+    /// `KITCHEN_RELEASE_CONFIRM_FIRES`
+    /// ([ADR-0247](../../../../docs/adr/0247-a-guest-or-vendor-order-reaches-the-kitchen-as-the-store-chooses.md)),
+    /// so the till names its button by what it does.
+    confirm_fires: bool,
+    /// Whether the app's quoted price differed from the store's menu past the vendor's tolerance
+    /// ([ADR-0248](../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
+    /// decision 1), so staff check the order before accepting it. Left off while false.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    price_differs: bool,
 }
 
 /// The queue, plus the reasons a refusal may cite.
@@ -86,6 +104,7 @@ pub(crate) struct RejectRequest {
     get,
     path = "/api/orders/awaiting-confirmation",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("guest orders waiting for staff, which every till on the floor shows"))),
     responses(
         (status = 200, body = WaitingResponse, description = "The guest orders waiting for staff, each with its table, lines and \
                                       total, and `reject_reasons`: the reasons a refusal may cite, in the \
@@ -107,15 +126,25 @@ where
         .into_iter()
         .map(|order_id| {
             let (lines, table_id) = edge.waiting_order_view(order_id);
-            let total = lines
-                .iter()
-                .try_fold(Money::zero(session.currency), |sum, line| {
-                    sum.checked_add(line.line_total)
-                })
-                .unwrap_or_else(|_| Money::zero(session.currency));
+            // What the bill will charge, tax and fees included, as the vendor is answered (ADR-0248
+            // decision 4); the lines' sum only if the order cannot be totalled.
+            let total = edge.order_totals(order_id).map_or_else(
+                |_| {
+                    lines
+                        .iter()
+                        .try_fold(Money::zero(session.currency), |sum, line| {
+                            sum.checked_add(line.line_total)
+                        })
+                        .unwrap_or_else(|_| Money::zero(session.currency))
+                },
+                |totals| totals.total_due,
+            );
             WaitingOrderResponse {
                 order_id: order_id.to_string(),
                 table_id: table_id.map(|id| id.to_string()).unwrap_or_default(),
+                vendor_name: edge
+                    .order_vendor(order_id)
+                    .map(|vendor| vendor.display_name.as_str().to_owned()),
                 items: lines
                     .into_iter()
                     .map(|line| WaitingLineResponse {
@@ -125,6 +154,8 @@ where
                     })
                     .collect(),
                 total,
+                confirm_fires: edge.confirm_fires(order_id),
+                price_differs: edge.order_price_differs(order_id),
             }
         })
         .collect();
@@ -155,7 +186,8 @@ where
         ("id" = String, Path, description = "The order's id, a ULID"),
     ),
     responses(
-        (status = 204, description = "Confirmed: the guest's order may now be fired"),
+        (status = 204, description = "Confirmed: the guest's order may now be fired, or, under \
+                                      `KITCHEN_RELEASE_CONFIRM_FIRES`, has been fired with its tickets printed"),
         (status = 400, description = "The id is not a ULID"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
         (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; or this box \
@@ -168,20 +200,42 @@ where
     ),
     tag = "orders",
 ))]
-/// `POST /api/orders/{id}/confirm` — release a guest's order to the kitchen.
+/// `POST /api/orders/{id}/confirm` — release a guest's order to the kitchen. A delivery order's
+/// slip prints once it is confirmed (ADR-0215 decision 3); the answer does not wait on the paper.
 pub(crate) async fn confirm_order<S>(
     State(edge): State<Arc<Edge<S>>>,
     Extension(actor): Extension<Actor>,
+    printers: Option<Extension<Arc<crate::printing::Printers>>>,
+    answers: Option<Extension<DeliveryAnswers>>,
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EventStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
     };
     match edge.confirm_inbound_order(actor, order_id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(fired) => {
+            // A ticket per line the confirmation sent (ADR-0247), after the commit as for any send.
+            let _tickets = super::lines::fired_with_tickets(
+                printers.as_ref().map(|Extension(printers)| printers),
+                &edge,
+                Some(actor.device_id),
+                fired,
+            )
+            .await;
+            crate::delivery_slips::confirmed(
+                printers
+                    .as_ref()
+                    .map(|Extension(printers)| printers.as_ref()),
+                answers.as_ref().map(|Extension(answers)| answers),
+                &edge,
+                order_id,
+            )
+            .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => error_response(&error),
     }
 }
@@ -212,10 +266,12 @@ where
     ),
     tag = "orders",
 ))]
-/// `POST /api/orders/{id}/reject` — refuse a guest's order, with a reason, and close it.
+/// `POST /api/orders/{id}/reject` — refuse a guest's order, with a reason, and close it. A delivery
+/// order is rejected with its vendor, citing the reason (ADR-0215 decision 4).
 pub(crate) async fn reject_order<S>(
     State(edge): State<Arc<Edge<S>>>,
     Extension(actor): Extension<Actor>,
+    answers: Option<Extension<DeliveryAnswers>>,
     Path(id): Path<String>,
     Json(request): Json<RejectRequest>,
 ) -> Response
@@ -225,11 +281,21 @@ where
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
     };
+    // Read before the refusal closes the order, which forgets its vendor.
+    let vendor = edge.order_vendor(order_id);
     match edge
         .reject_inbound_order(actor, order_id, request.reason_code_id)
         .await
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            crate::delivery_slips::refused(
+                answers.as_ref().map(|Extension(answers)| answers),
+                vendor.as_ref(),
+                order_id,
+                request.reason_code_id,
+            );
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => error_response(&error),
     }
 }

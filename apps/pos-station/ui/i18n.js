@@ -20,8 +20,8 @@ const STRINGS = {
   en: {
     "connect.title": "Connect to the store",
     "connect.lead":
-      "Pair this computer with the store server. You need its address and a six-digit pairing code: a manager gets one on the till's Devices screen, and the store server shows one when it starts.",
-    "connect.address_label": "Store server address or pairing link",
+      "Pair this computer with the POS Store Server. You need its address and a six-digit pairing code: a manager gets one on the till's Devices screen, and the POS Store Server shows one when it starts.",
+    "connect.address_label": "POS Store Server address or pairing link",
     "connect.address_placeholder": "192.168.1.10:8787",
     "connect.address_hint":
       "For example 192.168.1.10:8787. Or paste the whole link from the pairing QR — its code comes with it.",
@@ -30,8 +30,20 @@ const STRINGS = {
     "connect.code_hint": "Six digits. Leave it empty if you pasted the pairing link.",
     "connect.submit": "Connect",
     "connect.working": "Connecting…",
+    "connect.trust.title": "Trust this store",
+    "connect.trust.lead":
+      "This store's server encrypts its connection. This computer will trust the store's certificate, so it can check it is talking to your store server.",
+    "connect.trust.compare":
+      "Compare this fingerprint with POS Console → Devices. Trust it only if every character matches. On Windows, then confirm the certificate in the window Windows shows.",
+    "connect.trust.required": "This store accepts encrypted connections only.",
+    "connect.trust.accept": "The fingerprints match: trust this store",
+    "connect.trust.later": "Not now",
+    "connect.error.root_mismatch":
+      "The store's certificate did not check out, so nothing was trusted and this computer is not paired. Do not continue; tell whoever looks after your stores' IT.",
+    "connect.error.trust_refused":
+      "The certificate was not added. If Windows asked, choose Yes; otherwise see the POS Desktop guide.",
     "connect.notice.pairing_lost": "The store no longer accepts this computer. Enter a new pairing code.",
-    "connect.error.address_empty": "Enter the store server's address.",
+    "connect.error.address_empty": "Enter the POS Store Server's address.",
     "connect.error.address_scheme": "The address must start with http:// or https://, or have no prefix at all.",
     "connect.error.address_credentials": "The address must not contain a user name or password.",
     "connect.error.address_host": "That is not a valid address. Use host:port, for example 192.168.1.10:8787.",
@@ -46,15 +58,15 @@ const STRINGS = {
     "connect.error.unreachable":
       "No store server answered at that address. Check the address, and that this computer is on the store's network.",
     "status.pairing_not_saved":
-      "This computer's credential store refused the pairing, so it lasts only until POS Station quits. After a restart, pair again.",
+      "This computer's credential store refused the pairing, so it lasts only until POS Desktop quits. After a restart, pair again.",
     "error.not_allowed": "This page may not do that.",
     "error.unexpected": "Something unexpected happened. Try again.",
     "status.title": "Store status",
     "status.loading": "Loading…",
     "status.unknown": "—",
-    "status.mode.MODE_STATION": "This computer runs the store server.",
-    "status.mode.MODE_TERMINAL": "This computer is a till for the store server at {origin}.",
-    "status.edge": "Store server",
+    "status.mode.MODE_STATION": "This computer runs the POS Store Server.",
+    "status.mode.MODE_TERMINAL": "This computer is a till for the POS Store Server at {origin}.",
+    "status.edge": "POS Store Server",
     "status.edge.EDGE_UNSPECIFIED": "Checking…",
     "status.edge.EDGE_UP": "Running, version {version}",
     "status.edge.EDGE_DOWN": "Not responding",
@@ -62,7 +74,7 @@ const STRINGS = {
     "status.pairing.PAIRING_UNSPECIFIED": "Not confirmed yet",
     "status.pairing.PAIRING_PAIRED": "Paired",
     "status.pairing.PAIRING_LOST": "No longer paired",
-    "status.cloud": "Cloud link",
+    "status.cloud": "POS Cloud link",
     "status.cloud.CLOUD_LINK_ONLINE": "Connected",
     "status.cloud.CLOUD_LINK_OFFLINE": "Offline — selling normally",
     "status.cloud.CLOUD_LINK_UNSPECIFIED": "Not tried yet",
@@ -77,24 +89,24 @@ const STRINGS = {
     "status.printers.none": "The store has published no printers.",
     "status.printers.note":
       "The store server publishes which printers exist, not whether each one is switched on.",
-    "status.not_read.NOT_READ_TILL_CLOSED": "Open the till to see the cloud link, the backlog and the printers.",
+    "status.not_read.NOT_READ_TILL_CLOSED": "Open the till to see the POS Cloud link, the backlog and the printers.",
     "status.not_read.NOT_READ_SIGN_IN_NEEDED":
-      "Sign in on the till to see the cloud link, the backlog and the printers.",
-    "status.not_read.NOT_READ_EDGE_DOWN": "Unknown while the store server is not responding.",
+      "Sign in on the till to see the POS Cloud link, the backlog and the printers.",
+    "status.not_read.NOT_READ_EDGE_DOWN": "Unknown while the POS Store Server is not responding.",
     "status.not_read.NOT_READ_NOT_PAIRED": "Unknown until this computer is paired.",
-    "status.not_read.NOT_READ_FAILED": "The store server's answer could not be read.",
-    "status.agent": "Print agent",
+    "status.not_read.NOT_READ_FAILED": "The POS Store Server's answer could not be read.",
+    "status.agent": "POS Print Agent",
     "status.agent.PRINT_AGENT_STARTING": "Starting",
     "status.agent.PRINT_AGENT_RUNNING": "Running · restarts: {restarts}",
     "status.agent.PRINT_AGENT_WAITING": "Stopped; starting again in {seconds} s · restarts: {restarts}",
     "status.agent.PRINT_AGENT_MISSING": "Not installed with this build",
     "status.agent.PRINT_AGENT_STOPPED": "Stopped",
-    "status.app_version": "POS Station {version}",
+    "status.app_version": "POS Desktop {version}",
   },
   vi: {
     "connect.title": "Kết nối với cửa hàng",
     "connect.lead":
-      "Ghép nối máy tính này với máy chủ cửa hàng. Bạn cần địa chỉ của máy chủ và mã ghép nối sáu chữ số: quản lý lấy mã trên màn hình Thiết bị của máy bán hàng, và máy chủ cửa hàng hiện một mã khi khởi động.",
+      "Ghép nối máy tính này với máy chủ cửa hàng. Bạn cần địa chỉ của máy chủ và mã ghép nối sáu chữ số: quản lý lấy mã trên màn hình Thiết bị của quầy thu ngân, và máy chủ cửa hàng hiện một mã khi khởi động.",
     "connect.address_label": "Địa chỉ máy chủ cửa hàng hoặc link ghép nối",
     "connect.address_placeholder": "192.168.1.10:8787",
     "connect.address_hint":
@@ -104,6 +116,18 @@ const STRINGS = {
     "connect.code_hint": "Sáu chữ số. Để trống nếu bạn đã dán link ghép nối.",
     "connect.submit": "Kết nối",
     "connect.working": "Đang kết nối…",
+    "connect.trust.title": "Tin cậy cửa hàng này",
+    "connect.trust.lead":
+      "Máy chủ cửa hàng mã hóa kết nối. Máy tính này sẽ tin cậy chứng chỉ của cửa hàng để kiểm tra được rằng nó đang kết nối đúng máy chủ của cửa hàng.",
+    "connect.trust.compare":
+      "So sánh dấu vân tay này với POS Console → Thiết bị. Chỉ tin cậy khi mọi ký tự đều khớp. Trên Windows, sau đó xác nhận chứng chỉ trong cửa sổ Windows hiện ra.",
+    "connect.trust.required": "Cửa hàng này chỉ chấp nhận kết nối được mã hóa.",
+    "connect.trust.accept": "Dấu vân tay khớp: tin cậy cửa hàng này",
+    "connect.trust.later": "Để sau",
+    "connect.error.root_mismatch":
+      "Chứng chỉ của cửa hàng không hợp lệ, nên chưa tin cậy gì và máy tính này chưa được ghép nối. Đừng tiếp tục; hãy báo người phụ trách IT của cửa hàng.",
+    "connect.error.trust_refused":
+      "Chứng chỉ chưa được thêm. Nếu Windows hỏi, hãy chọn Yes; nếu không, xem hướng dẫn POS Desktop.",
     "connect.notice.pairing_lost": "Cửa hàng không còn chấp nhận máy tính này. Hãy nhập mã ghép nối mới.",
     "connect.error.address_empty": "Hãy nhập địa chỉ máy chủ cửa hàng.",
     "connect.error.address_scheme": "Địa chỉ phải bắt đầu bằng http:// hoặc https://, hoặc không có tiền tố nào.",
@@ -120,14 +144,14 @@ const STRINGS = {
     "connect.error.unreachable":
       "Không có máy chủ cửa hàng nào phản hồi ở địa chỉ này. Hãy kiểm tra địa chỉ và chắc rằng máy tính này đang ở trong mạng của cửa hàng.",
     "status.pairing_not_saved":
-      "Kho thông tin đăng nhập của máy tính này không lưu được việc ghép nối, nên nó chỉ có hiệu lực đến khi thoát POS Station. Sau khi khởi động lại, hãy ghép nối lại.",
+      "Kho thông tin đăng nhập của máy tính này không lưu được việc ghép nối, nên nó chỉ có hiệu lực đến khi thoát POS Desktop. Sau khi khởi động lại, hãy ghép nối lại.",
     "error.not_allowed": "Trang này không được phép làm việc đó.",
     "error.unexpected": "Đã xảy ra lỗi không mong muốn. Hãy thử lại.",
     "status.title": "Trạng thái cửa hàng",
     "status.loading": "Đang tải…",
     "status.unknown": "—",
     "status.mode.MODE_STATION": "Máy tính này chạy máy chủ cửa hàng.",
-    "status.mode.MODE_TERMINAL": "Máy tính này là máy bán hàng của máy chủ cửa hàng tại {origin}.",
+    "status.mode.MODE_TERMINAL": "Máy tính này là quầy thu ngân của máy chủ cửa hàng tại {origin}.",
     "status.edge": "Máy chủ cửa hàng",
     "status.edge.EDGE_UNSPECIFIED": "Đang kiểm tra…",
     "status.edge.EDGE_UP": "Đang chạy, phiên bản {version}",
@@ -136,7 +160,7 @@ const STRINGS = {
     "status.pairing.PAIRING_UNSPECIFIED": "Chưa xác nhận",
     "status.pairing.PAIRING_PAIRED": "Đã ghép nối",
     "status.pairing.PAIRING_LOST": "Không còn được ghép nối",
-    "status.cloud": "Kết nối cloud",
+    "status.cloud": "Kết nối POS Cloud",
     "status.cloud.CLOUD_LINK_ONLINE": "Đã kết nối",
     "status.cloud.CLOUD_LINK_OFFLINE": "Mất kết nối — vẫn bán bình thường",
     "status.cloud.CLOUD_LINK_UNSPECIFIED": "Chưa thử kết nối",
@@ -151,20 +175,20 @@ const STRINGS = {
     "status.printers.none": "Cửa hàng chưa có máy in nào.",
     "status.printers.note":
       "Máy chủ cửa hàng chỉ cho biết những máy in đã được cấu hình, không cho biết máy nào đang bật.",
-    "status.not_read.NOT_READ_TILL_CLOSED": "Mở máy bán hàng để xem kết nối cloud, số sự kiện chờ và máy in.",
+    "status.not_read.NOT_READ_TILL_CLOSED": "Mở quầy thu ngân để xem kết nối POS Cloud, số sự kiện chờ và máy in.",
     "status.not_read.NOT_READ_SIGN_IN_NEEDED":
-      "Đăng nhập trên máy bán hàng để xem kết nối cloud, số sự kiện chờ và máy in.",
+      "Đăng nhập trên quầy thu ngân để xem kết nối POS Cloud, số sự kiện chờ và máy in.",
     "status.not_read.NOT_READ_EDGE_DOWN": "Chưa rõ khi máy chủ cửa hàng không phản hồi.",
     "status.not_read.NOT_READ_NOT_PAIRED": "Chưa rõ cho đến khi máy tính này được ghép nối.",
     "status.not_read.NOT_READ_FAILED": "Không đọc được phản hồi của máy chủ cửa hàng.",
-    "status.agent": "Chương trình in",
+    "status.agent": "Dịch vụ in",
     "status.agent.PRINT_AGENT_STARTING": "Đang khởi động",
     "status.agent.PRINT_AGENT_RUNNING": "Đang chạy · số lần khởi động lại: {restarts}",
     "status.agent.PRINT_AGENT_WAITING":
       "Đã dừng; khởi động lại sau {seconds} giây · số lần khởi động lại: {restarts}",
     "status.agent.PRINT_AGENT_MISSING": "Bản cài đặt này không có chương trình in",
     "status.agent.PRINT_AGENT_STOPPED": "Đã dừng",
-    "status.app_version": "POS Station {version}",
+    "status.app_version": "POS Desktop {version}",
   },
 };
 

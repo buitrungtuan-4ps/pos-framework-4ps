@@ -11,13 +11,16 @@
 
 pub mod chain;
 pub mod channel;
+pub mod einvoice;
+pub mod email;
 pub mod eval;
 pub mod evaluator;
 pub mod model;
 pub mod probe;
 pub mod store;
 
-pub use channel::{AlertChannel, ChannelError, WebhookAlertChannel};
+pub use channel::{AlertChannel, BothChannels, ChannelError, WebhookAlertChannel};
+pub use email::EmailAlertChannel;
 pub use eval::{AlertThresholds, TenantAlertInput, WebhookRef, evaluate};
 pub use evaluator::{PassSummary, ReadModels, reconcile};
 pub use model::{AlertKind, AlertSeverity, FiringAlert};

@@ -1,8 +1,8 @@
-# POS Station
+# POS Desktop
 
 **Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-09-24
 
-POS Station is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
+POS Desktop (formerly POS Station; the code, binary and paths keep `pos-station`, ADR-0274) is the app a store runs on its own PCs: a Tauri v2 shell that loads the till from the
 store's edge, keeps the device's pairing in the operating system's credential store, and adds what a
 browser tab cannot — a tray on the store PC, and the print agent on a second machine. The decision is
 [ADR-0147](../adr/0147-pos-station-is-a-tauri-shell-over-the-edge.md) and its Amendment 1; it builds on
@@ -65,6 +65,43 @@ clause keeps a store PC a Station when the app starts before the edge's service 
    its requests stay root-relative. The script writes nothing unless `window.location.origin` is that
    edge.
 
+**Trust this store** ([ADR-0281](../adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+decision 3, [ADR-0286](../adr/0286-pos-desktop-hashes-the-store-lan-root-itself.md)). After the code
+is redeemed, the app reads `GET /api/pair/ca?format=json`. On a store whose `store_lan_tls` node is
+`OFFERED` or `REQUIRED`, with its HTTPS listener up, **connect** shows the store-LAN root's
+fingerprint instead of opening the till. The app computes that fingerprint itself from the root's
+DER, and refuses a root that does not hash to what the store server claimed (the pairing is undone
+and nothing is trusted). The person compares it with POS Console → Devices and chooses:
+
+- **The fingerprints match: trust this store.** On Windows the app runs
+  `certutil -user -addstore Root`, and Windows shows its own confirmation with the certificate's
+  thumbprint; answer **Yes**. The root goes into the current user's store, which the till's WebView2
+  trusts, and is also pinned in the credential store beside the token, under the HTTPS origin
+  (`https://<store server>:8443`). The app's own calls to that origin trust the pinned root alone,
+  the till opens from it (`https://` and `wss://`), and the print agent is given the root's file and
+  fingerprint to pin as well. On Linux the till's webview (WebKitGTK) reads the **system** store
+  only. The app adds the root to the user's NSS database when `certutil` (libnss3-tools) is there,
+  which serves a browser on the same machine, and pins it. While the store is `OFFERED` the till stays
+  on HTTP; for HTTPS, or before the store reaches `REQUIRED`, an administrator installs the root
+  system-wide: save it from `http://<store server>:8787/api/pair/ca` as
+  `/usr/local/share/ca-certificates/pos-store-lan-root.crt` and run `sudo update-ca-certificates`.
+- **Not now** (only while `OFFERED`): the app pairs over HTTP as before and asks again at the next
+  start. Under `REQUIRED` there is no HTTP to fall back to, and the page says so.
+
+A computer paired over HTTP before its store left `OFF` gets the same step at its next start. The
+store PC's own edge (a loopback address) is never moved: nothing crosses the LAN. The till itself does
+not move when the app owns the connection: the initialization script also sets
+`localStorage["pos-edge.shell"]`, which the till reads through [`credentials.ts`](../../ui/src/api/credentials.ts) (the POS App half of ADR-0281).
+
+**The manual check for the trust store**, which no test can do (it needs a real Windows profile):
+pair a Windows computer with a store in `OFFERED`; confirm the fingerprint on **connect** equals
+POS Console → Devices; choose **trust** and answer **Yes**; open `certmgr.msc` → *Trusted Root
+Certification Authorities* → *Certificates* and find the store-LAN root (its SHA-256 matches the
+Console's full fingerprint); the till opens at `https://…:8443`; the print agent's
+`print-agent.toml` names `store_root_path` and `store_root_sha256` and a test print comes out.
+Then delete the root in `certmgr.msc` and restart the app: the till must not open over HTTPS
+without it. On Linux, check `certutil -d sql:$HOME/.pki/nssdb -L` lists *POS store LAN root*.
+
 If the credential store refuses the token, the pairing still succeeds for this run — the code is
 single-use and already spent — and the status page says it will not survive a restart. That is the
 till's own rule: a device that cannot persist its token pairs again next session.
@@ -111,7 +148,8 @@ Linux's AppIndicator shows no tooltip, so the summary is also the first, disable
 
 The bundle ships `pos_print_agent` beside the app's executable (`bundle.externalBin`), and the app
 starts it the way its installers do (ADR-0112): a `print-agent.toml` in the app's data directory
-naming `edge_url` and `state_path` (rewritten at every start), the token in `POS_PRINT_AGENT_TOKEN`
+naming `edge_url` and `state_path` (rewritten at every start; with a pinned store-LAN root, also
+`store_root_path` and `store_root_sha256`, so the agent trusts that root alone), the token in `POS_PRINT_AGENT_TOKEN`
 (never in the file), and its durable log in `POS_PRINT_AGENT_LOG_FILE` under the app's log directory.
 It is restarted when it exits — after 1 s, doubling to 60 s, back to 1 s after a run of a minute —
 and killed on **Quit**; a job it was printing returns to the queue at its lease.
@@ -140,6 +178,51 @@ given), the binding also decides whose drawer the cash goes into: the computer's
 till's drawer, which springs at the receipt printer the console names for that terminal, and a
 computer bound to no till takes cards but no cash. So bind each till before the store opens, and
 mark the drawer on its receipt printer.
+
+## Kiosk, on any Windows edition
+
+[ADR-0201](../adr/0201-the-till-runs-on-every-device-class.md) decision 2 asks for kiosk behaviour
+that does not depend on the Windows edition: Home and Pro have no Shell Launcher or Assigned Access.
+The app provides it itself when `station.json` (in the app's configuration directory,
+`%APPDATA%\com.pizza4ps.pos-station\` on Windows) says `"kiosk": true`:
+
+- the till's window is **full screen, frameless and always on top**, with no close or minimise
+  button, whatever `till_full_screen` says (`src/kiosk.rs`, applied in `station.rs`);
+- a request to close it — Alt+F4, the taskbar — is **refused** (`on_window_event`);
+- the tray offers **no Quit**, so the app is not left by accident;
+- the till's own exit, a manager's code and PIN (ADR-0224 decision 4, `device.kiosk.exit`), takes
+  a kiosk till back to the floor for staff.
+
+**The store server locks a kiosk to its network address**
+([ADR-0283](../adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+decision 2). The kiosk's first request after the server starts, or after it is bound, fixes its
+address; its token used from any other machine is refused `KIOSK_DEVICE_MOVED`, and the kiosk
+screen says a manager should bind it again. Give a kiosk a **reserved address** on the store's
+router (a DHCP reservation), so a lease change does not move it. To move a kiosk on purpose, a
+manager signs in on it with code and PIN and binds it again on **This device**.
+
+It starts at sign-in through the installer's autostart, under a **dedicated local Windows account**
+with automatic sign-in, which the person setting up the NUC configures (*Settings → Accounts*, or
+`netplwiz`). Off by default: a machine that also does other work keeps its window.
+
+**What it is not.** Someone who knows Windows can still leave through Ctrl+Alt+Del or the sign-in
+screen; on Home and Pro kiosk behaviour makes leaving deliberate, not impossible. On Enterprise and
+IoT Enterprise, Shell Launcher or Assigned Access are extra hardening, never required. **Not built:**
+bringing the app back after the process itself is killed or crashes (a watchdog: a scheduled task
+set to restart on failure is the documented stopgap), and leaving the native kiosk with a PIN from
+the app itself — today an administrator of the machine turns `kiosk` off.
+
+**Tested on Linux CI:** the decisions (`kiosk.rs`'s tests) and that the app builds with them.
+**Not verified on hardware:** the manual check below has not been run on a NUC.
+
+### The manual check on a NUC
+
+1. Install the app, pair it, set `"kiosk": true`, and set the dedicated account to sign in by itself.
+2. Restart the machine: the till opens full screen with no title bar, on top of everything.
+3. Press Alt+F4, right-click the taskbar entry and choose *Close*: the till stays.
+4. Open the tray menu: no *Quit*.
+5. On a `DEVICE_CLASS_KIOSK` device, the till's exit asks for a manager's code and PIN.
+6. Record the edition (Home, Pro, Enterprise, LTSC), the build, and the result in the exit record.
 
 ## Security
 
@@ -245,7 +328,7 @@ because a fixed runtime never updates itself. `offlineInstaller` (the full Everg
 ours) is the middle choice.
 
 **Autostart.** `windows/installer-hooks.nsh` writes `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`
-→ `POS Station` on install (a per-machine installer, so every user of the store PC) and removes it on
+→ `POS Desktop` on install (a per-machine installer, so every user of the store PC) and removes it on
 uninstall.
 
 ### In CI
@@ -305,6 +388,7 @@ The app has no over-the-air update of its own yet, so there is no minisign step 
 | `serde`, `serde_json` | command payloads, `station.json`, the edge's JSON |
 | `ureq` 3 (`rustls`, `json`) | the six edge calls. Synchronous, on the app's own threads, so no async task blocks; ring and the bundled Mozilla roots, as in the workspace's own client |
 | `keyring` 3 | the credential store, with `key-vault-keyring`'s backends |
+| `sha2` 0.10 | the store-LAN root's SHA-256, computed here rather than taken from the store server ([ADR-0286](../adr/0286-pos-desktop-hashes-the-store-lan-root-itself.md)); already in the lock through Tauri |
 | `log` | the facade Tauri already logs through; `logging.rs` is a small stderr sink |
 
 Deliberately not taken: `tauri-plugin-shell` (the sidecar is spawned with `std::process`, and the
@@ -366,5 +450,15 @@ scrolling smooth.
 - **A persistent Linux credential store**: the Secret Service would survive a reboot but needs a
   desktop session running one — a decision, not a fix.
 - **Windows verification**: WebView2 on LTSC, the installer, the autostart hook and signing.
+- **Android and iOS** (ADR-0201 decision 1, roadmap-v4 phase 8): not built. A Tauri v2 mobile build
+  needs the app split into a library with a `#[tauri::mobile_entry_point]`, its desktop-only parts
+  (the tray, the print-agent sidecar, the OS keyring) behind `cfg(desktop)`, Terminal mode only, and
+  a token store on the Android Keystore or the iOS Keychain, which is a new dependency and needs its
+  ADR first. CI would then run `tauri android init` and `tauri android build --apk --debug` on an
+  Ubuntu runner (its Android SDK and NDK are preinstalled); an iOS build needs a macOS runner and a
+  signing identity, a release-owner cost. Until then a phone or tablet runs the till in its browser,
+  the fallback ADR-0201 decision 1 names.
+- **Camera scanning**: a camera needs a barcode plugin for the shell or a decoding library in the
+  webview, a new dependency either way; deferred. A keyboard-wedge scanner works.
 - **An agent that outlives a killed app**: a Job object on Windows and `PR_SET_PDEATHSIG` on Linux,
   both `unsafe` FFI this crate denies today.

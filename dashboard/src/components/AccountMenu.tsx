@@ -24,12 +24,13 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 
-import { LOCALES, type Locale, locale, localeName, setLocale, t } from "../i18n";
+import { useChainWording } from "../state/wording";
+import { LOCALES, type Locale, isAiDrafted, locale, localeName, setLocale, t } from "../i18n";
 import { useClickOutside } from "../lib/dismiss";
 import { useFocusEscape } from "../lib/escape";
 import { initials } from "../lib/format";
 import { setTheme, type Theme, theme, THEMES } from "../lib/theme";
-import { actingAdmin } from "../state/session";
+import { actingAdmin, tenantId } from "../state/session";
 import { screenHref, SCREENS } from "../state/screens";
 import { StatusBadge } from "./ui";
 
@@ -72,7 +73,45 @@ function onThemeKeyDown(event: KeyboardEvent, currentChoice: Theme) {
   }
 }
 
+/**
+ * The console's language, with each AI-drafted one labelled as such (ADR-0273 decision 1): on its
+ * option, and in full under the field while it is the one shown.
+ */
+function LanguagePicker() {
+  return (
+    <label class="flex flex-col gap-1">
+      <span class="text-xs uppercase tracking-wide text-ink-muted">{t("locale.label")}</span>
+      <select
+        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-2 text-sm text-ink"
+        value={locale()}
+        onChange={(event) => setLocale(event.currentTarget.value as Locale)}
+      >
+        <For each={LOCALES}>
+          {(code) => (
+            <option value={code}>
+              {isAiDrafted(code) ? `${localeName(code)} · ${t("language.ai_draft_short")}` : localeName(code)}
+            </option>
+          )}
+        </For>
+      </select>
+      <Show when={isAiDrafted(locale())}>
+        <span class="text-xs text-ink-muted" data-testid="ai-draft-label">
+          {t("language.ai_draft")}
+        </span>
+      </Show>
+      <Show when={tenantId() !== ""}>
+        <a class="text-xs text-accent underline" href={screenHref("wording", tenantId(), "")}>
+          {t("nav.wording")}
+        </a>
+      </Show>
+    </label>
+  );
+}
+
 export function AccountMenu(props: { onSignOut: () => void }) {
+  // The chain's corrections to the console's words, and the languages it marked reviewed, which
+  // this menu's language picker labels by (ADR-0273).
+  useChainWording();
   const [open, setOpen] = createSignal(false);
   const location = useLocation();
 
@@ -137,7 +176,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
       </button>
 
       <Show when={open()}>
-        <div class="absolute right-0 z-30 mt-1 w-72 rounded-token border border-line bg-surface shadow-overlay">
+        <div class="absolute end-0 z-30 mt-1 w-72 rounded-token border border-line bg-surface shadow-overlay">
           <Show when={admin()}>
             {(who) => (
               <div class="flex flex-col gap-1 border-b border-line px-3 py-3">
@@ -184,18 +223,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
               </For>
             </div>
 
-            <label class="flex flex-col gap-1">
-              <span class="text-xs uppercase tracking-wide text-ink-muted">{t("locale.label")}</span>
-              <select
-                class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-2 text-sm text-ink"
-                value={locale()}
-                onChange={(event) => setLocale(event.currentTarget.value as Locale)}
-              >
-                <For each={LOCALES}>
-                  {(code) => <option value={code}>{localeName(code)}</option>}
-                </For>
-              </select>
-            </label>
+            <LanguagePicker />
           </div>
 
           <ul class="flex flex-col p-2">
@@ -215,7 +243,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
               <button
                 type="button"
                 onClick={props.onSignOut}
-                class="flex min-h-touch w-full items-center rounded-token px-2 text-left text-sm text-danger transition-colors hover:bg-surface-raised"
+                class="flex min-h-touch w-full items-center rounded-token px-2 text-start text-sm text-danger transition-colors hover:bg-surface-raised"
               >
                 {t("action.logout")}
               </button>

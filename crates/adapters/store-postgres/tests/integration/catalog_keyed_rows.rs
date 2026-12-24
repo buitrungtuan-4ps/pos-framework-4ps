@@ -40,7 +40,7 @@ async fn place(
     amount: i64,
 ) -> Option<String> {
     catalog
-        .insert_placement(tenant, menu, item, None, &prices(amount), true)
+        .insert_placement(tenant, menu, item, None, (&prices(amount), "[]"), true)
         .await
         .expect("the insert must not raise")
 }
@@ -54,7 +54,15 @@ async fn reprice(
     expected: &str,
 ) -> RowUpdate {
     catalog
-        .update_placement_at(tenant, MENU, item, None, &prices(amount), true, expected)
+        .update_placement_at(
+            tenant,
+            MENU,
+            item,
+            None,
+            (&prices(amount), "[]"),
+            true,
+            expected,
+        )
         .await
         .expect("the comparison must not raise")
 }
@@ -276,5 +284,45 @@ fn a_layout_button_relabel_applies_only_at_the_version_the_read_carried() {
             relabel(&catalog, TENANT_A, "item-none", "Ghost", 0, &at_update).await,
             RowUpdate::NotFound
         );
+    });
+}
+
+/// A display category's parent is stored, read back and changed by its update (migration 0114,
+/// ADR-0288); a top-level one reads back with none.
+#[test]
+fn a_display_category_keeps_its_parent() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let catalog = store.catalog();
+        catalog
+            .insert_display_category("drinks", TENANT_A, "Drinks", None)
+            .await
+            .expect("insert the top");
+        let at_create = catalog
+            .insert_display_category("wine", TENANT_A, "Wine", Some("drinks"))
+            .await
+            .expect("insert the child");
+        let parent_of = |rows: &[store_postgres::CatalogTaxonomyRow], id: &str| {
+            rows.iter()
+                .find(|row| row.id == id)
+                .map(|row| row.parent_id.clone())
+        };
+        let rows = catalog
+            .fetch_display_categories(TENANT_A)
+            .await
+            .expect("list");
+        assert_eq!(parent_of(&rows, "drinks"), Some(None));
+        assert_eq!(parent_of(&rows, "wine"), Some(Some("drinks".to_owned())));
+
+        let moved = catalog
+            .set_display_category(TENANT_A, "wine", "Wine", None, "active", &at_create)
+            .await
+            .expect("update");
+        assert!(applied(moved).is_some());
+        let rows = catalog
+            .fetch_display_categories(TENANT_A)
+            .await
+            .expect("list");
+        assert_eq!(parent_of(&rows, "wine"), Some(None), "moved to the top");
     });
 }

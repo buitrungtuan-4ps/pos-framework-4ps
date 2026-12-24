@@ -15,14 +15,16 @@
 //   refusal rolls it back and the screen shows the refusal's own sentence. A write with no answer
 //   rolls back and the open orders are read again, because the edge may have made it.
 
+import { takeTypedPrice } from "./sell";
 import { createSignal } from "solid-js";
 
 import { api } from "../api/client";
 import type { LineRequest, MenuItemResponse, OrderLineRequest } from "../api/schemas";
 import { type Money, addMoney } from "../lib/money";
+import { type Choice, flatModifiers, type MenuView, unitPriceWith, wireChoices } from "./options";
 import { errorMessage } from "../lib/errors";
 import { editWrite } from "./edge-write";
-import { forgetGuests, recordGuests, seatSteps, tableFacts } from "./flows";
+import { forgetGuests, learnMissingGuests, recordGuests, seatSteps, tableFacts } from "./flows";
 import { hasReactions, react } from "./reactions";
 import { load } from "./engine";
 import { PENDING, type OrderLine, loadLiveOrders, moveOrder, state, updateStore, walkInOrder } from "./store";
@@ -128,8 +130,9 @@ export function seatAtOnce(tableId: string, refused: () => void, guestCount?: nu
 export async function addItem(
   tableId: string,
   item: MenuItemResponse,
-  modifiers: string[] = [],
+  choices: readonly Choice[] = [],
   note?: string,
+  menu?: MenuView,
 ): Promise<void> {
   if (!item.available || item.tax_rate === undefined || item.tax_rate === null) {
     throw new Error(`${item.display_name} is not sellable`);
@@ -138,7 +141,11 @@ export async function addItem(
   const walkIn = walkInOrder(tableId);
   // A walk-in's line names no price (the edge prices it at its own channel), so only a table's is
   // priced here.
-  const unitPrice = walkIn === undefined ? withModifiers(item, modifiers) : item.unit_price;
+  // The options as the edge's line takes them: once per unit in `modifier_menu_item_ids`
+  // (ADR-0127), and as a tree in `modifier_choices` (ADR-0291), which the edge prices and checks.
+  const modifiers = flatModifiers(choices);
+  const unitPrice =
+    walkIn !== undefined ? item.unit_price : menu === undefined ? withModifiers(item, modifiers) : unitPriceWith(item, choices, menu);
   const ghost = `${PENDING}${(provisionalCount += 1)}`;
   const line: OrderLine = {
     orderLineId: ghost,
@@ -153,6 +160,17 @@ export async function addItem(
     // The course the catalog puts the item on, where the store runs courses (ADR-0130).
     courseId: state.coursesEnabled ? (item.course_id ?? undefined) : undefined,
     modifierMenuItemIds: modifiers,
+    // The tree, so the line reads nested before the edge's event brings its own.
+    modifierChoices:
+      choices.length === 0
+        ? undefined
+        : choices.map((choice) => ({
+            menuItemId: choice.menuItemId,
+            groupId: choice.groupId,
+            quantity: choice.quantity,
+            parent: choice.parent,
+            name: menu?.items.get(choice.menuItemId)?.display_name ?? choice.menuItemId,
+          })),
     notePresent: note !== undefined,
     note,
     menuItemId: item.menu_item_id,
@@ -168,14 +186,16 @@ export async function addItem(
     return;
   }
   await editWrite("sales.line.add", {
-    undo: () =>
+    undo: (caught) => {
       updateStore((draft) => {
         delete draft.lines[ghost];
-      }),
+      });
+      learnMissingGuests(tableId, caught);
+    },
     send: () =>
       walkIn === undefined
-        ? api.addLine(tableId, tableLine(item, rate, unitPrice, line))
-        : api.addOrderLine(walkIn, counterLine(item, line)),
+        ? api.addLine(tableId, { ...tableLine(item, rate, unitPrice, line), ...choicesField(choices) })
+        : api.addOrderLine(walkIn, { ...counterLine(item, line), ...choicesField(choices) }),
     confirmed: (response) => addConfirmed(tableId, walkIn, ghost, line, response),
     reread: rereadOrders,
   });
@@ -250,6 +270,12 @@ function withModifiers(item: MenuItemResponse, modifiers: string[]): Money {
   return unitPrice;
 }
 
+// The options as a tree, when there are any: an edge older than the field ignores it and reads the
+// flat list, which still names every choice once per unit.
+function choicesField(choices: readonly Choice[]): { modifier_choices?: ReturnType<typeof wireChoices> } {
+  return choices.length === 0 ? {} : { modifier_choices: wireChoices(choices) };
+}
+
 // The request for a table's line: the price book's figures, with the modifiers' prices in them.
 function tableLine(
   item: MenuItemResponse,
@@ -278,6 +304,8 @@ function tableLine(
 function counterLine(item: MenuItemResponse, line: OrderLine): OrderLineRequest {
   return {
     menu_item_id: item.menu_item_id,
+    // An open-price item's price, as the cashier typed it (ADR-0222 decision 4); the edge bounds it.
+    typed_unit_price: takeTypedPrice(item.menu_item_id),
     quantity: { milli: 1000 },
     course_id: line.courseId,
     modifier_menu_item_ids: line.modifierMenuItemIds,

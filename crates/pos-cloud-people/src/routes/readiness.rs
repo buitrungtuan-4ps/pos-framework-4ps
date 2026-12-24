@@ -2,7 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! `GET /admin/stores/{store_id}/permissions/readiness`: what each role at a store lacks before the
-//! store enforces it.
+//! store enforces it; and `GET /admin/people/readiness`: how many of a tenant's stores do not check
+//! each person's permissions yet, and how many of them are ready to move.
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -71,6 +72,10 @@ where
             "/admin/stores/{store_id}/permissions/readiness",
             get(admin_permissions_readiness::<P, St, Rg, Grp, A, C>),
         )
+        .route(
+            "/admin/people/readiness",
+            get(admin_tenant_permissions_readiness::<P, St, Rg, Grp, A, C>),
+        )
         .with_state(ReadinessState {
             people,
             settings,
@@ -104,6 +109,12 @@ struct PermissionsReadiness {
     enforced_scope_id: Option<String>,
     roles: Vec<crate::people_readiness::RoleReadiness>,
     people_without_role: usize,
+    /// Each everyday permission no role at the store grants (ADR-0272 decision 3).
+    uncovered: Vec<crate::people_readiness::MissingPermission>,
+    /// Each permission held there only with approval that no role there grants directly.
+    without_approver: Vec<crate::people_readiness::MissingPermission>,
+    /// Whether the store may move to enforcing: nobody on its roster would be stuck.
+    ready: bool,
 }
 
 /// What a store runs for `permissions.enforced`, and the scope and id of the value it runs, or
@@ -132,6 +143,71 @@ fn enforced_at(
         )
 }
 
+/// What each role held at `store_id` does not grant, and what the roles there cover together
+/// ([`crate::people_readiness::store_readiness`]), read from the people store: every assignment
+/// that reaches the store and the tenant's people and roles. The readiness read answers it, and the
+/// enforce route refuses a store it does not find ready
+/// ([ADR-0272](../../../docs/adr/0272-a-store-moves-to-per-person-permissions-once-it-is-ready-and-the-switch-is-retired.md)).
+///
+/// # Errors
+///
+/// The `503` the people store's failure becomes.
+pub async fn read_store_readiness<P>(
+    people: &P,
+    tenant_id: TenantId,
+    store_id: StoreId,
+) -> Result<crate::people_readiness::StoreReadiness, Response>
+where
+    P: EmployeeStore + RoleTemplateStore + AssignmentStore,
+{
+    let (employees, roles) = read_people_and_roles(people, tenant_id).await?;
+    readiness_with(people, tenant_id, store_id, &employees, &roles).await
+}
+
+/// One store's readiness from the tenant's people and roles, read once by the caller.
+async fn readiness_with<P>(
+    people: &P,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    employees: &[Employee],
+    roles: &[RoleTemplate],
+) -> Result<crate::people_readiness::StoreReadiness, Response>
+where
+    P: AssignmentStore,
+{
+    let assignments = AssignmentStore::list_for_store(people, tenant_id, store_id)
+        .await
+        .map_err(|error| people_error_response(&error))?;
+    Ok(crate::people_readiness::store_readiness(
+        employees,
+        roles,
+        &assignments,
+    ))
+}
+
+/// The tenant's people and roles, as the readiness of any of its stores is computed from.
+async fn read_people_and_roles<P>(
+    people: &P,
+    tenant_id: TenantId,
+) -> Result<(Vec<Employee>, Vec<RoleTemplate>), Response>
+where
+    P: EmployeeStore + RoleTemplateStore,
+{
+    let employees: Vec<Employee> = EmployeeStore::list(people, tenant_id)
+        .await
+        .map_err(|error| people_error_response(&error))?
+        .into_iter()
+        .map(|row| row.record)
+        .collect();
+    let roles: Vec<RoleTemplate> = RoleTemplateStore::list(people, tenant_id)
+        .await
+        .map_err(|error| people_error_response(&error))?
+        .into_iter()
+        .map(|row| row.record)
+        .collect();
+    Ok((employees, roles))
+}
+
 #[utoipa::path(
     get,
     path = "/admin/stores/{store_id}/permissions/readiness",
@@ -153,7 +229,12 @@ fn enforced_at(
                                       directly nor with approval, as `id`, `group` and `risk`, low \
                                       risk first and catalogue order within a level; and \
                                       `people_without_role`, how many people at the store hold no \
-                                      active role there. No person is named"),
+                                      active role there; `uncovered`, each everyday permission no \
+                                      role at the store grants; `without_approver`, each \
+                                      permission held there only with approval that no role there \
+                                      grants directly; and `ready`, whether the store may move to \
+                                      enforcing (a role is held, nobody lacks one, both lists are \
+                                      empty; ADR-0272). No person is named"),
         (status = 400, description = "store_id or tenant_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.read", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -211,20 +292,10 @@ where
         Err(error) => return settings_store_error_response(&error),
     };
     let (enforced, source) = enforced_at(&values, &placement);
-    let assignments =
-        match AssignmentStore::list_for_store(&state.people, tenant_id, store_id).await {
-            Ok(assignments) => assignments,
-            Err(error) => return people_error_response(&error),
-        };
-    let employees: Vec<Employee> = match EmployeeStore::list(&state.people, tenant_id).await {
-        Ok(employees) => employees.into_iter().map(|row| row.record).collect(),
-        Err(error) => return people_error_response(&error),
+    let readiness = match read_store_readiness(&state.people, tenant_id, store_id).await {
+        Ok(readiness) => readiness,
+        Err(refusal) => return refusal,
     };
-    let roles: Vec<RoleTemplate> = match RoleTemplateStore::list(&state.people, tenant_id).await {
-        Ok(roles) => roles.into_iter().map(|row| row.record).collect(),
-        Err(error) => return people_error_response(&error),
-    };
-    let readiness = crate::people_readiness::store_readiness(&employees, &roles, &assignments);
     let (enforced_scope, enforced_scope_id) = match source {
         Some((scope, scope_id)) => (Some(scope.as_wire()), Some(scope_id)),
         None => (None, None),
@@ -236,8 +307,138 @@ where
             enforced,
             enforced_scope,
             enforced_scope_id,
+            ready: readiness.ready(),
             roles: readiness.roles,
             people_without_role: readiness.people_without_role,
+            uncovered: readiness.uncovered,
+            without_approver: readiness.without_approver,
+        }),
+    )
+        .into_response()
+}
+
+/// One store that does not check each person's permissions yet, in the tenant-wide count.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+struct StoreNotChecking {
+    store_id: String,
+    /// Whether the store may move to enforcing now (the store read's `ready`).
+    ready: bool,
+}
+
+/// What `GET /admin/people/readiness` answers.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+struct TenantPermissionsReadiness {
+    /// The tenant's active stores.
+    stores: usize,
+    /// How many of them do not check each person's permissions yet.
+    not_checking: usize,
+    /// How many of those are ready to move.
+    ready: usize,
+    /// Each active store not checking yet, in the registry's order, with whether it is ready.
+    not_checking_stores: Vec<StoreNotChecking>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/admin/people/readiness",
+    security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("console.people.read"))),
+    params(
+        ("tenant_id" = String, Query, description = "The tenant (a 26-character ULID)"),
+    ),
+    responses(
+        (status = 200, body = TenantPermissionsReadiness, description = "`stores`, the tenant's \
+                                      active stores; `not_checking`, how many of them run \
+                                      `permissions.enforced = false`; `ready`, how many of those \
+                                      the store read finds ready to move; and \
+                                      `not_checking_stores`, each such store as `store_id` and \
+                                      `ready`. It compares roles with the catalogue and nothing \
+                                      else, and names no person (ADR-0272)"),
+        (status = 400, description = "tenant_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.people.read", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 503, description = "The people store, the settings store, the registry or the \
+                                      store groups is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
+    ),
+    tag = "people",
+)]
+/// `GET /admin/people/readiness` — how many of a tenant's active stores do not check each person's
+/// permissions yet, and how many of those are ready to move
+/// ([ADR-0272](../../../docs/adr/0272-a-store-moves-to-per-person-permissions-once-it-is-ready-and-the-switch-is-retired.md)).
+///
+/// Each store is resolved and judged exactly as the store read does it; the tenant's people and
+/// roles are read once. What anybody did at the till is not read (ADR-0070).
+async fn admin_tenant_permissions_readiness<P, St, Rg, Grp, A, C>(
+    State(state): State<ReadinessState<P, St, Rg, Grp, A, C>>,
+    headers: HeaderMap,
+    Query(query): Query<ReadinessQuery>,
+) -> Response
+where
+    P: EmployeeStore + RoleTemplateStore + AssignmentStore + Clone + Send + Sync + 'static,
+    St: SettingsStore + Clone + Send + Sync + 'static,
+    Rg: RegistryStore + Clone + Send + Sync + 'static,
+    Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
+    if let Err(denied) = require_permission(
+        &state.admin,
+        &state.clock,
+        &headers,
+        ConsolePermission::ReadPeople,
+    )
+    .await
+    {
+        return denied;
+    }
+    let tenant_id = match parse_ulid_fields([("tenant_id", &query.tenant_id)]) {
+        Ok([tenant_id]) => TenantId::new(tenant_id),
+        Err(refusal) => return refusal,
+    };
+    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+        Ok(layout) => layout,
+        Err(refusal) => return refusal,
+    };
+    let values = match state.settings.list(tenant_id).await {
+        Ok(values) => values,
+        Err(error) => return settings_store_error_response(&error),
+    };
+    let (employees, roles) = match read_people_and_roles(&state.people, tenant_id).await {
+        Ok(read) => read,
+        Err(refusal) => return refusal,
+    };
+    let active: Vec<StoreId> = layout
+        .stores
+        .iter()
+        .filter(|store| store.status == crate::registry::EntityStatus::Active)
+        .map(|store| store.store_id)
+        .collect();
+    let mut not_checking_stores = Vec::new();
+    for store_id in &active {
+        let Some(placement) = layout.placement(*store_id) else {
+            continue;
+        };
+        if enforced_at(&values, &placement).0 {
+            continue;
+        }
+        match readiness_with(&state.people, tenant_id, *store_id, &employees, &roles).await {
+            Ok(readiness) => not_checking_stores.push(StoreNotChecking {
+                store_id: store_id.to_string(),
+                ready: readiness.ready(),
+            }),
+            Err(refusal) => return refusal,
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(TenantPermissionsReadiness {
+            stores: active.len(),
+            not_checking: not_checking_stores.len(),
+            ready: not_checking_stores
+                .iter()
+                .filter(|store| store.ready)
+                .count(),
+            not_checking_stores,
         }),
     )
         .into_response()

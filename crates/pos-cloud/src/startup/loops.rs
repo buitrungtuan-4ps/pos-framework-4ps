@@ -33,12 +33,14 @@ pub(crate) struct Loops {
     cursor: Option<JoinHandle<Result<(), PortError>>>,
     projector: JoinHandle<()>,
     retention: Option<JoinHandle<()>>,
+    operational_retention: JoinHandle<()>,
     webhook: JoinHandle<()>,
     alert: JoinHandle<()>,
     scheduled_publish: JoinHandle<()>,
     people_republish: JoinHandle<()>,
     metrics: Option<JoinHandle<()>>,
     config_wake: Option<JoinHandle<()>>,
+    einvoice: JoinHandle<()>,
 }
 
 impl Loops {
@@ -57,22 +59,26 @@ impl Loops {
             .zip(consumer)
             .map(|(queue, consumer)| config_wake_sender(queue, &consumer, store));
         let projector = rollup_projector(config, store);
-        let retention = retention_cron(config, store);
+        let retention = Some(retention_cron(config, store));
+        let operational_retention = operational_retention(config, store);
         let webhook = webhook_dispatcher(config, store);
         let alert = alert_evaluator(config, store, stream_probe).await;
         let scheduled_publish = scheduled_publish_activator(config, store);
         let people_republish = people_republisher(store, audit);
         let metrics = metrics_heartbeat(config);
+        let einvoice = einvoice_submitter(store);
         Ok(Self {
             cursor,
             projector,
             retention,
+            operational_retention,
             webhook,
             alert,
             scheduled_publish,
             people_republish,
             metrics,
             config_wake,
+            einvoice,
         })
     }
 
@@ -94,6 +100,8 @@ impl Loops {
             task.abort();
             let _ = task.await;
         }
+        self.operational_retention.abort();
+        let _ = self.operational_retention.await;
         self.webhook.abort();
         let _ = self.webhook.await;
         self.alert.abort();
@@ -110,7 +118,44 @@ impl Loops {
             task.abort();
             let _ = task.await;
         }
+        self.einvoice.abort();
+        let _ = self.einvoice.await;
     }
+}
+
+/// The e-invoice submitter (ADR-0241), which always runs: it reads each active store's log for
+/// issued invoices and submits them through the sandbox provider, the only one until the owner
+/// chooses a vendor. `POS_DEMO_EINVOICE=refuse` or `=timeout` scripts the sandbox for a demo.
+pub(crate) fn einvoice_submitter(store: &PostgresStore) -> JoinHandle<()> {
+    let provider = pos_cloud::einvoice::sandbox::SandboxEInvoice::new();
+    match std::env::var("POS_DEMO_EINVOICE").as_deref() {
+        Ok("refuse") => provider.set_mode(pos_cloud::einvoice::sandbox::SandboxMode::Refuse),
+        Ok("timeout") => provider.set_mode(pos_cloud::einvoice::sandbox::SandboxMode::TimeOut),
+        _ => {}
+    }
+    tracing::info!("e-invoice submitter started, through the sandbox provider");
+    tokio::spawn(pos_cloud::einvoice::feed::run(
+        store.clone(),
+        store.clone(),
+        Arc::new(store.einvoice_submissions()),
+        // A void of an invoiced bill is corrected under the store's `einvoice.correction_kind`.
+        pos_cloud::einvoice::corrections::Corrector {
+            settings: Arc::new(pos_cloud::einvoice::corrections::Trees(
+                store.config_trees(),
+            )),
+            ledger: Arc::new(store.einvoice_symbols()),
+            // A store's correction request waits here for HQ (ADR-0250).
+            requests: Arc::new(store.einvoice_correction_requests()),
+            // A vendor's number for an invoice issued "number pending" (ADR-0251).
+            numbers: Arc::new(pos_cloud::einvoice::vendor_numbers::Published {
+                trees: store.config_trees(),
+                clock: SystemClock,
+            }),
+        },
+        provider,
+        SystemClock,
+        shutdown_signal(),
+    ))
 }
 
 /// The production ingest feed, if configured, and the probe the alert evaluator reads the stream
@@ -215,39 +260,51 @@ pub(crate) fn rollup_projector(config: &CloudConfig, store: &PostgresStore) -> J
     ))
 }
 
-/// The retention / PII-masking cron, when a retention period is configured.
-pub(crate) fn retention_cron(
-    config: &CloudConfig,
-    store: &PostgresStore,
-) -> Option<JoinHandle<()>> {
-    // The retention / PII-masking cron, only if a retention period is configured. The period is a
-    // legal decision, not a code default (ADR-0035), so an absent `retention_days` leaves the cron
-    // off rather than masking on a guessed schedule. When on, it sweeps the subject store fleet-wide
-    // and masks every record past its period; masking (not deletion) keeps the books reconcilable,
-    // and erasure/access requests stay escalated to the Data Protection contact, never on this cron.
-    let retention_task = config.retention_days.map(|days| {
-        let interval = Duration::from_secs(config.retention_sweep_interval_secs);
+/// The retention / PII-masking cron. It always runs: a record kept with its own expiry, such as a
+/// delivery order's recipient under its store's retention (ADR-0215), is masked when that comes.
+/// Records without one are swept only when a retention period is configured.
+pub(crate) fn retention_cron(config: &CloudConfig, store: &PostgresStore) -> JoinHandle<()> {
+    // The period is a legal decision, not a code default (ADR-0035), so an absent `retention_days`
+    // masks nothing on a guessed schedule: only the records whose expiry was decided when they were
+    // kept are masked then. Masking (not deletion) keeps the books reconcilable, and erasure/access
+    // requests stay escalated to the Data Protection contact, never on this cron.
+    let interval = Duration::from_secs(config.retention_sweep_interval_secs);
+    if let Some(days) = config.retention_days {
         tracing::info!(
             retention_days = days,
             interval_secs = config.retention_sweep_interval_secs,
             "retention/PII-masking cron started"
         );
-        tokio::spawn(retention::run(
-            store.subjects(),
-            RetentionPolicy::from_days(days),
-            SystemClock,
-            store.task_health(),
-            interval,
-            shutdown_signal(),
-        ))
-    });
-    if retention_task.is_none() {
+    } else {
         tracing::warn!(
-            "no retention_days configured; the PII-masking cron is off (set it from the country's \
-             configured retention period — ADR-0035)"
+            interval_secs = config.retention_sweep_interval_secs,
+            "no retention_days configured; the PII-masking cron masks only records kept with their \
+             own expiry (set it from the country's configured retention period — ADR-0035)"
         );
     }
-    retention_task
+    tokio::spawn(retention::run(
+        store.subjects(),
+        config.retention_days.map(RetentionPolicy::from_days),
+        SystemClock,
+        store.task_health(),
+        interval,
+        shutdown_signal(),
+    ))
+}
+
+/// The operational-records sweep (ADR-0282 decision 6), which always runs, daily.
+pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore) -> JoinHandle<()> {
+    tracing::info!(
+        days = config.operational_retention_days,
+        "operational retention sweep started"
+    );
+    tokio::spawn(pos_cloud::operational_retention::run(
+        store.clone(),
+        config.operational_retention_days,
+        SystemClock,
+        store.task_health(),
+        shutdown_signal(),
+    ))
 }
 
 /// The webhook dispatcher, which always runs.
@@ -269,7 +326,11 @@ pub(crate) fn webhook_dispatcher(config: &CloudConfig, store: &PostgresStore) ->
         TlsWebhookSender::new(webhook_timeout),
         SystemClock,
         store.task_health(),
-        webhook_interval,
+        webhook::runner::DispatchSettings {
+            interval: webhook_interval,
+            // Checked by `CloudConfig::validate` at boot, so a malformed list never reaches here.
+            allowed_hosts: config.webhook_allowed_hosts().unwrap_or_default(),
+        },
         shutdown_signal(),
     ))
 }
@@ -294,6 +355,8 @@ pub(crate) async fn alert_evaluator(
         jetstream_capacity_percent: config.alert_jetstream_capacity_percent,
         projector_stale_slack_secs: config.alert_projector_stale_slack_secs,
         print_agent_stalled_secs: config.alert_print_agent_stalled_secs,
+        store_disk_free_percent: config.alert_store_disk_free_percent,
+        store_disk_free_mib: config.alert_store_disk_free_mib,
     };
     tracing::info!(
         interval_secs = config.alert_eval_interval_secs,
@@ -308,6 +371,7 @@ pub(crate) async fn alert_evaluator(
             // The same ledger ingest files chain findings into (ADR-0132), so a finding raises its
             // alert on the next tick (ADR-0073 amendment 2026-10-31).
             chain_findings: Some(Arc::new(store.chain_anchors())),
+            einvoice_submissions: Some(Arc::new(store.einvoice_submissions())),
         },
         store.task_health(),
         store.alerts(),
@@ -320,9 +384,24 @@ pub(crate) async fn alert_evaluator(
     ))
 }
 
-/// The off-console alert channel, when `alert_webhook_url` and its secret are configured and the
-/// URL passes the SSRF vetting.
+/// The off-console alert channels: the webhook, when `alert_webhook_url` and its secret are
+/// configured and the URL passes the SSRF vetting, and email, when `[alert_email]` is (ADR-0282).
 async fn alert_channel(
+    config: &CloudConfig,
+    webhook_timeout: Duration,
+) -> Option<
+    alerts::BothChannels<alerts::WebhookAlertChannel<TlsWebhookSender>, alerts::EmailAlertChannel>,
+> {
+    let email = config.alert_email.clone().map(|settings| {
+        // The host only: the recipients are people's addresses and the password is the deployer's.
+        tracing::info!(smtp_host = %settings.smtp_host, "alert email channel armed");
+        alerts::EmailAlertChannel::new(settings)
+    });
+    alerts::BothChannels::of(alert_webhook(config, webhook_timeout).await, email)
+}
+
+/// The webhook channel, when configured and vetted (ADR-0073 slice 4).
+async fn alert_webhook(
     config: &CloudConfig,
     webhook_timeout: Duration,
 ) -> Option<alerts::WebhookAlertChannel<TlsWebhookSender>> {
@@ -518,12 +597,14 @@ mod tests {
             cursor: Some(stuck("cursor", &stopped)),
             projector: stuck("projector", &stopped),
             retention: Some(stuck("retention", &stopped)),
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
             people_republish: stuck("people_republish", &stopped),
             metrics: Some(stuck("metrics", &stopped)),
             config_wake: Some(stuck("config_wake", &stopped)),
+            einvoice: stuck("einvoice", &stopped),
         };
         let archive_retention = Some(stuck("archive_retention", &stopped));
 
@@ -538,12 +619,14 @@ mod tests {
                 "projector",
                 "retention",
                 "archive_retention",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",
                 "people_republish",
                 "metrics",
                 "config_wake",
+                "einvoice",
             ]
         );
     }
@@ -555,12 +638,14 @@ mod tests {
             cursor: None,
             projector: stuck("projector", &stopped),
             retention: None,
+            operational_retention: stuck("operational_retention", &stopped),
             webhook: stuck("webhook", &stopped),
             alert: stuck("alert", &stopped),
             scheduled_publish: stuck("scheduled_publish", &stopped),
             people_republish: stuck("people_republish", &stopped),
             metrics: None,
             config_wake: None,
+            einvoice: stuck("einvoice", &stopped),
         };
 
         tokio::time::timeout(Duration::from_secs(10), loops.wind_down(None))
@@ -571,10 +656,12 @@ mod tests {
             *stopped.lock().expect("not poisoned"),
             [
                 "projector",
+                "operational_retention",
                 "webhook",
                 "alert",
                 "scheduled_publish",
                 "people_republish",
+                "einvoice",
             ]
         );
     }

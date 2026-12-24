@@ -9,6 +9,9 @@
 //! API-key tables) is proven by `store-postgres`'s own integration suite.
 
 mod assignment_contract;
+#[path = "cloud/registry_apps.rs"]
+mod registry_apps;
+use registry_apps::{registry_app_over, starting_settings_over};
 mod confirmed_values;
 mod employee_contract;
 // Each business area's route tests, in a directory beside this file.
@@ -18,18 +21,30 @@ mod admin;
 mod admin_management;
 #[path = "cloud/alerts.rs"]
 mod alerts;
+#[path = "cloud/api_key_partner.rs"]
+mod api_key_partner;
 #[path = "cloud/archives.rs"]
 mod archives;
 #[path = "cloud/audit.rs"]
 mod audit;
 #[path = "cloud/capabilities.rs"]
 mod capabilities;
+#[path = "cloud/catalog_availability.rs"]
+mod catalog_availability;
+#[path = "cloud/catalog_item_codes.rs"]
+mod catalog_item_codes;
 #[path = "cloud/catalog_items.rs"]
 mod catalog_items;
 #[path = "cloud/catalog_menus.rs"]
 mod catalog_menus;
+#[path = "cloud/catalog_option_groups.rs"]
+mod catalog_option_groups;
+#[path = "cloud/catalog_price_rules.rs"]
+mod catalog_price_rules;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
+#[path = "cloud/catalog_quote.rs"]
+mod catalog_quote;
 #[path = "cloud/catalog_taxonomy.rs"]
 mod catalog_taxonomy;
 #[path = "cloud/cell_standing.rs"]
@@ -64,6 +79,10 @@ mod device_revoke;
 mod device_tills;
 #[path = "cloud/devices.rs"]
 mod devices;
+#[path = "cloud/einvoices.rs"]
+mod einvoices;
+#[path = "cloud/fake_floor.rs"]
+mod fake_floor;
 #[path = "cloud/fee_menu_publish.rs"]
 mod fee_menu_publish;
 #[path = "cloud/fee_preview.rs"]
@@ -72,10 +91,27 @@ mod fee_preview;
 mod fees;
 #[path = "cloud/fleet.rs"]
 mod fleet;
+#[path = "cloud/fleet_rows.rs"]
+mod fleet_rows;
+use fleet_rows::store_in_handover;
+#[path = "cloud/admin_keys.rs"]
+mod admin_keys;
+#[path = "cloud/connectors.rs"]
+mod connectors;
 #[path = "cloud/floor.rs"]
 mod floor;
+#[path = "cloud/floor_tree.rs"]
+mod floor_tree;
+#[path = "cloud/gateway_calls.rs"]
+mod gateway_calls;
+#[path = "cloud/gateway_endpoints.rs"]
+mod gateway_endpoints;
+#[path = "cloud/grants_fake.rs"]
+mod grants_fake;
 #[path = "cloud/hq_rollups.rs"]
 mod hq_rollups;
+#[path = "cloud/integration_health.rs"]
+mod integration_health;
 #[path = "cloud/integrations.rs"]
 mod integrations;
 #[path = "cloud/inventory.rs"]
@@ -102,6 +138,8 @@ mod packages;
 mod people;
 #[path = "cloud/people_enforced.rs"]
 mod people_enforced;
+#[path = "cloud/people_grants.rs"]
+mod people_grants;
 #[path = "cloud/people_pins.rs"]
 mod people_pins;
 mod people_republish_contract;
@@ -109,20 +147,32 @@ mod people_republish_contract;
 mod people_republisher;
 #[path = "cloud/people_scopes.rs"]
 mod people_scopes;
+#[path = "cloud/pricing_contract.rs"]
+mod pricing_contract;
+#[path = "cloud/qr_menu.rs"]
+mod qr_menu;
 #[path = "cloud/reason_codes.rs"]
 mod reason_codes;
 #[path = "cloud/reconcile.rs"]
 mod reconcile;
 #[path = "cloud/registry.rs"]
 mod registry;
+#[path = "cloud/sealing_keys.rs"]
+mod sealing_keys;
 #[path = "cloud/settings.rs"]
 mod settings;
 #[path = "cloud/settings_country.rs"]
 mod settings_country;
+#[path = "cloud/settings_law.rs"]
+mod settings_law;
 #[path = "cloud/settings_nodes.rs"]
 mod settings_nodes;
+#[path = "cloud/settings_print_bindings.rs"]
+mod settings_print_bindings;
 #[path = "cloud/store_groups.rs"]
 mod store_groups;
+#[path = "cloud/store_lan.rs"]
+mod store_lan;
 #[path = "cloud/subjects.rs"]
 mod subjects;
 #[path = "cloud/sync.rs"]
@@ -144,6 +194,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use tower::ServiceExt as _;
 
+use fake_floor::FakeFloor;
 use pos_cloud::activation::{
     ActivationCodeStore, ActivationStoreError, DeviceCredential, IssuedCode, hash_code,
 };
@@ -183,16 +234,15 @@ use pos_cloud::devices::{
 use pos_cloud::fees::InMemoryFeeRules;
 use pos_cloud::fleet::{FleetRow, FleetStore, FleetStoreError, OtaReportStore, PrintAgentStanding};
 use pos_cloud::floorplan::{
-    Area, AreaStore, AreaUpdate, FloorStoreError, NewArea, NewRoutingRule, NewStation, NewTable,
-    RoutingRule, RoutingRuleId, RoutingRuleStore, Station, StationStore, StationUpdate, Table,
-    TableStore, TableUpdate,
+    AreaStore, AreaUpdate, AreaWriteOutcome, NewArea, NewRoutingRule, NewStation, NewTable,
+    RoutingRuleId, RoutingRuleStore, StationStore, StationUpdate, TableStore, TableUpdate,
 };
 use pos_cloud::health::{TaskHealth, TaskHealthError, TaskHealthStore};
 use pos_cloud::http::CloudApp;
 use pos_cloud::inventory::{InventoryStore, InventoryStoreError};
 use pos_cloud::lease::{
     Region, RegionAcknowledgement, RegionAcknowledgementError, RegionAcknowledgementStore,
-    RegionWrite, StorePlacement,
+    RegionWrite,
 };
 use pos_cloud::media::{
     MediaId, MediaStore, MediaStoreError, MediaSummary, NewMediaAsset, Rendition,
@@ -219,7 +269,6 @@ use pos_cloud::relay::{
     OrderQueueId, OrderQueueStore, OrderRecord, OrderRelay, OrderStatus, PendingOrder,
     QueuedOrderPayload, StoreOutcome, orders_sync_router_with_cap,
 };
-use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_groups::{
     BatchResult, ConfigBatch, ConfigBatchId, StoreGroup, StoreGroupId, StoreGroupStore,
     StoreGroupStoreError,
@@ -394,6 +443,8 @@ impl ApiKeyAdminStore for FakeKeys {
                 scopes: key.scope_wire_names(),
                 revoked: key.revoked,
                 expires_at_ms: key.expires_at_ms(),
+                label: key.label.clone(),
+                allowed_networks: key.allowed_network_strings(),
             })
             .collect())
     }
@@ -403,6 +454,17 @@ impl ApiKeyAdminStore for FakeKeys {
         match rows.get_mut(&id) {
             Some(key) if !key.revoked => {
                 key.revoked = true;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    async fn cut_expiry(&self, id: ApiKeyId, until: Timestamp) -> Result<bool, ApiKeyStoreError> {
+        let mut rows = self.rows.lock().expect("lock");
+        match rows.get_mut(&id) {
+            Some(key) if !key.revoked => {
+                key.expires_at = Some(key.expires_at.map_or(until, |at| at.min(until)));
                 Ok(true)
             }
             _ => Ok(false),
@@ -1019,6 +1081,9 @@ type Retirements = HashMap<(TenantId, StoreId), (i64, String)>;
 /// The print-agent standings a store last reported, keyed as `store_liveness` is (ADR-0112).
 type RecordedAgents = HashMap<(TenantId, StoreId), Vec<PrintAgentStanding>>;
 
+/// The tills' last reads one heartbeat reported (B7.3).
+type DeviceReads = Vec<pos_cloud::config_tree::DeviceReadBeat>;
+
 /// The config-tree store, keyed by `(tenant, store)` exactly as the real table. `seen` mirrors the
 /// `store_liveness` upsert so a test can assert the config pull recorded the store's contact.
 #[derive(Clone, Default)]
@@ -1037,6 +1102,12 @@ struct FakeConfigTrees {
     /// The package a heartbeat last reported (migration 0090, ADR-0189).
     packages: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::PackageBeat>>>,
     config_wakes: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::ConfigWakeBeat>>>,
+    /// The tills' last reads a heartbeat reported (migration 0094, B7.3).
+    device_reads: Arc<Mutex<HashMap<(TenantId, StoreId), DeviceReads>>>,
+    /// The disk reading a heartbeat last reported (migration 0111, ADR-0284).
+    disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
+    /// The store-LAN device counts a heartbeat last reported (migration 0113, ADR-0281).
+    store_lan: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::StoreLanBeat>>>,
     /// A store's recorded answer to its region difference, mirroring
     /// `store_region_acknowledgement` ([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).
     /// One row per store and overwritten, exactly as the table is.
@@ -1453,6 +1524,36 @@ impl ConfigTreeStore for FakeConfigTrees {
         sync::record_beat(&self.config_wakes, (tenant, store), beat)
     }
 
+    async fn record_device_reads_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        reads: &[pos_cloud::config_tree::DeviceReadBeat],
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.device_reads, (tenant, store), &reads.to_vec())
+    }
+
+    async fn record_disk_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        beat: &pos_cloud::config_tree::DiskBeat,
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.disks, (tenant, store), beat)
+    }
+
+    async fn record_store_lan_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        beat: &pos_cloud::config_tree::StoreLanBeat,
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.store_lan, (tenant, store), beat)
+    }
+
     async fn record_store_heartbeat(
         &self,
         tenant: TenantId,
@@ -1516,6 +1617,7 @@ impl WebhookEndpointStore for FakeWebhooks {
                 url: row.url.clone(),
                 cursor: row.cursor.as_ref().map(ToString::to_string),
                 disabled: row.disabled,
+                event_types: row.event_types.clone(),
             })
             .collect())
     }
@@ -2278,6 +2380,38 @@ async fn the_openapi_document_is_served() {
     );
 }
 
+#[tokio::test]
+async fn the_reference_page_is_served_as_html_without_a_key() {
+    let response = http::router(app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    ))
+    .oneshot(get("/v1/docs", None))
+    .await
+    .expect("route the request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(content_type.starts_with("text/html"), "{content_type}");
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("read the body")
+        .to_bytes();
+    let page = String::from_utf8(bytes.to_vec()).expect("the page is UTF-8");
+    assert!(page.contains("<code>/v1/orders</code>"));
+    assert!(
+        !page.contains("/admin/login"),
+        "the console surface is not on the page"
+    );
+}
+
 // --- Rollup reset-cursor-and-replay (`POST /admin/stores/{id}/rollups/reset`) -------------------
 
 #[tokio::test]
@@ -2835,6 +2969,9 @@ struct DeviceRow {
     receipt_second_language: Option<ReceiptSecondLanguage>,
     /// A till's own float, set in the console (ADR-0167 decision 4). `None` is the store's.
     opening_float_minor: Option<i64>,
+    /// A till's device class token, set in the console (ADR-0201 decision 3). `None` is the
+    /// screen's.
+    device_class: Option<String>,
     status: DeviceProposalStatus,
     /// This row's version, as the adapter's `xmin::text` is: a token, not a number a caller may
     /// reason about. Bumped by every write that changes the row.
@@ -2900,6 +3037,7 @@ impl DeviceProposalStore for FakeDevices {
             receipt_language: None,
             receipt_second_language: None,
             opening_float_minor: None,
+            device_class: None,
             status: DeviceProposalStatus::Pending,
             version: self.mint(),
         });
@@ -2942,6 +3080,7 @@ impl DeviceProposalStore for FakeDevices {
                     .receipt_second_language
                     .map(|language| language.as_wire().to_owned()),
                 opening_float_minor: row.opening_float_minor,
+                device_class: row.device_class.clone(),
                 status: row.status.as_wire().to_owned(),
                 version: row.version.to_string(),
             })
@@ -2996,6 +3135,7 @@ impl DeviceProposalStore for FakeDevices {
             receipt_language: None,
             receipt_second_language: None,
             opening_float_minor: None,
+            device_class: None,
             // Created resolved. The console write by a named admin *is* the decision, because
             // nothing on a LAN announces itself as a till for anyone to approve (ADR-0112).
             status: DeviceProposalStatus::Approved,
@@ -3067,6 +3207,18 @@ impl DeviceProposalStore for FakeDevices {
     ) -> Result<DeviceWriteOutcome, DeviceProposalError> {
         Ok(self.write_approved(tenant, id, expected, |row| {
             row.opening_float_minor = opening_float_minor;
+        }))
+    }
+
+    async fn set_device_class(
+        &self,
+        tenant: TenantId,
+        id: DeviceProposalId,
+        device_class: Option<pos_proto::devices::DeviceClass>,
+        expected: &str,
+    ) -> Result<DeviceWriteOutcome, DeviceProposalError> {
+        Ok(self.write_approved(tenant, id, expected, |row| {
+            row.device_class = device_class.map(|class| class.as_wire().to_owned());
         }))
     }
 }
@@ -3600,6 +3752,53 @@ async fn the_sync_surface_is_refused_once_the_connection_is_over_its_budget() {
     );
 }
 
+/// Vendor webhooks are throttled per client address before any signature is checked (ADR-0283
+/// decision 3, finding V1): one address over its budget is refused, another is not, so a prober
+/// spends only its own share.
+#[tokio::test]
+async fn vendor_webhooks_are_throttled_per_client_address_before_the_signature() {
+    let state = app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    );
+    let throttle = state.sync_throttle();
+    let router = http::router(state).layer(axum::middleware::from_fn_with_state(
+        throttle,
+        http::throttle_sync,
+    ));
+    let from = |address: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/connectors/01J0000000000000000000TNT1/01J0000000000000000000CNN1/orders")
+            .header("x-forwarded-for", address)
+            .body(Body::empty())
+            .expect("a request")
+    };
+    let mut refused = None;
+    for attempt in 0..=100 {
+        let answer = router
+            .clone()
+            .oneshot(from("203.0.113.9"))
+            .await
+            .expect("route the webhook");
+        if answer.status() == StatusCode::TOO_MANY_REQUESTS {
+            refused = Some(attempt);
+            break;
+        }
+    }
+    assert_eq!(refused, Some(100), "the 101st in one second is refused");
+    let elsewhere = router
+        .oneshot(from("198.51.100.4"))
+        .await
+        .expect("route the other address");
+    assert_ne!(
+        elsewhere.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "one address's flood must not spend another's budget"
+    );
+}
+
 /// The `/v1/orders` budget (roadmap **Q5**), which nothing bounded before.
 ///
 /// One tenant could hold the intake open indefinitely: every call authenticated, resolved the store
@@ -3956,6 +4155,44 @@ async fn a_signed_qr_order_is_accepted_and_awaits_staff_confirmation() {
         Some(true),
         "a QR order (a table order) waits for staff by default (ADR-0057)"
     );
+}
+
+/// The intake is idempotent on a reference within the store and channel, so a guest who sends
+/// another table's reference gets an order of their own, never the other table's order back (phase 9
+/// security review, finding G4).
+#[tokio::test]
+async fn one_reference_from_two_tables_is_two_orders() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let other_table = TableId::new(Ulid::from_u128(0x0E));
+    let (known, _price) = known_menu_item();
+    let trees = FakeConfigTrees::default();
+    seed_versions(
+        &trees,
+        tenant(),
+        order_store(),
+        &[(NOW_MS, serde_json::json!({ "qr_ordering_enabled": true }))],
+    );
+    let router = qr_router(secret.clone(), FakeIntake::new(), trees, clock());
+    for table in [qr_table(), other_table] {
+        let token = mint_table_token(&secret, tenant(), order_store(), table);
+        let response = router
+            .clone()
+            .oneshot(post_json(
+                "/v1/qr/orders",
+                &qr_body(&token, "qr-same", known),
+            ))
+            .await
+            .expect("route the QR order");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(value["created"].as_bool(), Some(true), "{table}");
+    }
 }
 
 #[tokio::test]
@@ -4376,7 +4613,7 @@ async fn registry_with(stores: &[(StoreId, bool)]) -> FakeRegistry {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await
@@ -5499,21 +5736,16 @@ fn registry_app_over_people(
     people: FakePeople,
     audit: Arc<dyn AuditRecorder>,
 ) -> axum::Router {
-    let app = app_all(
-        Cloud::new(FakeStore::new()),
-        FakeRollups::default(),
-        FakeKeys::default(),
-        admin.clone(),
-        FakeConfigTrees::default(),
-        FakeWebhooks::default(),
-    );
-    http::router(app).merge(http::registry_router(
-        registry,
+    let config_trees = FakeConfigTrees::default();
+    let starting_settings = starting_settings_over(&registry, &config_trees);
+    registry_app_over(
         admin,
-        clock(),
+        registry,
+        people,
+        config_trees,
         audit,
-        Arc::new(RoleSeeder::new(people)),
-    ))
+        starting_settings,
+    )
 }
 
 // --- Fleet liveness read model (ADR-0068 slice 3) ----------------------------------------------
@@ -5608,45 +5840,6 @@ fn fleet_app_with_audit(
         config_trees,
         audit,
     ))
-}
-
-/// One fleet row in a chosen handover state, so the four wire answers can be asserted side by side.
-fn store_in_handover(
-    store_id: StoreId,
-    authoritative: Option<u64>,
-    superseded: Option<u64>,
-    retired_at: Option<Timestamp>,
-) -> FleetRow {
-    FleetRow {
-        store_id,
-        name: "Thảo Điền".to_owned(),
-        status: EntityStatus::Active,
-        last_seen_at: Some(seen_ago(1_000)),
-        last_config_pull_at: Some(seen_ago(1_000)),
-        config_version_held: Some("v-current".to_owned()),
-        config_version_published: Some("v-current".to_owned()),
-        relay_backlog: 0,
-        relay_oldest_pending_at: None,
-        installed_version: None,
-        self_test_ok: None,
-        reported_at: None,
-        // Reporting the authoritative generation, empty, from one beat — the shape that reads as
-        // settled once a handover has actually happened.
-        outbox_depth: Some(0),
-        outbox_reported_at: Some(seen_ago(1_000)),
-        lease_generation_held: authoritative,
-        lease_reported_at: Some(seen_ago(1_000)),
-        lease_generation_authoritative: authoritative,
-        edge_placement: StorePlacement::NeverIssued,
-        region: None,
-        superseded_generation: superseded,
-        retired_at,
-        retired_by: retired_at.map(|_| "01ADMINADMINADMINADMINADMI".to_owned()),
-        print_agents: None,
-        print_agents_reported_at: None,
-        package: None,
-        config_wake: None,
-    }
 }
 
 // --- Background-task health (ADR-0068 slice 4) -------------------------------------------------
@@ -5874,7 +6067,7 @@ async fn a_second_writer_holding_a_stale_version_is_refused_and_clobbers_nothing
         .clone()
         .oneshot(patch_with_etag(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             &both_read,
         ))
@@ -5909,7 +6102,7 @@ async fn a_second_writer_holding_a_stale_version_is_refused_and_clobbers_nothing
         .expect("route the listing");
     let rows = json_body(listed).await;
     assert_eq!(
-        rows[0]["name"], "Pizza 4P's",
+        rows[0]["name"], "Demo Pizza",
         "the refused write must not have applied: {rows}"
     );
     assert_eq!(
@@ -5952,7 +6145,7 @@ async fn the_etag_a_listing_hands_out_is_the_one_a_write_sends_back() {
     let renamed = router
         .oneshot(patch_with_etag(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             &from_list,
         ))
@@ -6003,7 +6196,7 @@ async fn a_write_without_if_match_is_refused_and_names_the_header_as_the_field()
     let refused = router
         .oneshot(patch_with_cookie(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
         ))
         .await
@@ -6041,7 +6234,7 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
         .clone()
         .oneshot(patch_with_raw_if_match(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             "*",
         ))
@@ -6058,7 +6251,7 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
     let malformed = router
         .oneshot(patch_with_raw_if_match(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "active" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "active" }),
             &cookie,
             "W/\"1\"",
         ))
@@ -6176,7 +6369,7 @@ async fn an_owner_session_may_create_in_the_registry() {
     let created = router
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -6321,6 +6514,7 @@ struct FakeCatalog {
     menus: Arc<Mutex<Vec<Versioned<Menu>>>>,
     menu_sections: Arc<Mutex<Vec<Versioned<MenuSection>>>>,
     placements: Arc<Mutex<Vec<Versioned<MenuPlacement>>>>,
+    price_rules: Arc<Mutex<Vec<pos_cloud::catalog::MenuPriceRule>>>,
     next_version: Arc<Mutex<u64>>,
 }
 
@@ -6639,6 +6833,7 @@ impl CatalogStore for FakeCatalog {
                     return Ok(UpdateOutcome::VersionMismatch);
                 }
                 row.record.name.clone_from(&category.name);
+                row.record.parent_display_category_id = category.parent_display_category_id;
                 row.record.status = category.status;
                 row.etag = version.clone();
                 return Ok(UpdateOutcome::Updated(version));
@@ -6859,6 +7054,56 @@ impl CatalogStore for FakeCatalog {
         row.record = course.clone();
         row.etag = version.clone();
         Ok(UpdateOutcome::Updated(version))
+    }
+
+    async fn list_price_rules(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<pos_cloud::catalog::MenuPriceRule>, CatalogStoreError> {
+        let mut rules: Vec<pos_cloud::catalog::MenuPriceRule> = self
+            .price_rules
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|rule| rule.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rules.sort_by(|a, b| {
+            (a.menu_id, a.sales_channel.as_wire(), &a.price_list_code).cmp(&(
+                b.menu_id,
+                b.sales_channel.as_wire(),
+                &b.price_list_code,
+            ))
+        });
+        Ok(rules)
+    }
+
+    async fn put_price_rule(
+        &self,
+        rule: &pos_cloud::catalog::MenuPriceRule,
+    ) -> Result<(), CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        rules.retain(|held| !held.same_key(rule));
+        rules.push(rule.clone());
+        Ok(())
+    }
+
+    async fn delete_price_rule(
+        &self,
+        tenant_id: TenantId,
+        menu_id: MenuId,
+        sales_channel: &str,
+        price_list_code: Option<&pos_proto::menu::PriceListCode>,
+    ) -> Result<bool, CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        let before = rules.len();
+        rules.retain(|held| {
+            !(held.tenant_id == tenant_id
+                && held.menu_id == menu_id
+                && held.sales_channel.as_wire() == sales_channel
+                && held.price_list_code.as_ref() == price_list_code)
+        });
+        Ok(rules.len() != before)
     }
 
     async fn create_menu(&self, menu: &Menu) -> Result<Version, CatalogStoreError> {
@@ -7484,6 +7729,7 @@ fn ota_app_hosting(
         clock(),
         Arc::new(NoopAuditRecorder),
         releases,
+        Arc::new(pos_cloud::einvoice::symbols::InMemorySymbolLedger::default()),
     ))
 }
 
@@ -7508,6 +7754,7 @@ fn ota_app_with_audit(
         clock(),
         audit,
         FakeOtaArtifacts::default(),
+        Arc::new(pos_cloud::einvoice::symbols::InMemorySymbolLedger::default()),
     ))
 }
 
@@ -7910,173 +8157,6 @@ async fn the_employee_page_partitions_the_roster_and_every_page_reports_the_whol
     );
 }
 
-/// The floor master-data store as two in-memory lists — the same `AreaStore`/`TableStore` seams the
-/// binary implements over the tenant-and-store-scoped `floor_areas`/`floor_tables` tables. Areas and
-/// tables are archived, never removed (Track M2, ADR-0072).
-#[derive(Clone, Default)]
-struct FakeFloor {
-    areas: Arc<Mutex<Vec<Versioned<Area>>>>,
-    tables: Arc<Mutex<Vec<Versioned<Table>>>>,
-    stations: Arc<Mutex<Vec<Versioned<Station>>>>,
-    rules: Arc<Mutex<Vec<RoutingRule>>>,
-    next_version: Arc<Mutex<u64>>,
-}
-
-impl FakeFloor {
-    /// The next version, as the store-postgres adapter's `xmin::text` is: a token, not a number the
-    /// caller may reason about. One counter across all three entities — a version is compared only
-    /// against the row it came from, so sharing the sequence proves nothing depends on it.
-    fn mint(&self) -> Version {
-        let mut next = self.next_version.lock().expect("lock");
-        *next += 1;
-        Version::new(next.to_string())
-    }
-}
-
-impl AreaStore for FakeFloor {
-    async fn create(&self, area: &NewArea) -> Result<Version, FloorStoreError> {
-        let version = self.mint();
-        self.areas.lock().expect("lock").push(Versioned::new(
-            Area {
-                area_id: area.area_id,
-                tenant_id: area.tenant_id,
-                store_id: area.store_id,
-                name: area.name.clone(),
-                status: EntityStatus::Active,
-            },
-            version.clone(),
-        ));
-        Ok(version)
-    }
-
-    async fn list(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> Result<Vec<Versioned<Area>>, FloorStoreError> {
-        let mut rows: Vec<Versioned<Area>> = self
-            .areas
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|area| area.record.tenant_id == tenant && area.record.store_id == store_id)
-            .cloned()
-            .collect();
-        rows.reverse(); // stored oldest-first; the read is newest-first.
-        Ok(rows)
-    }
-
-    async fn get(
-        &self,
-        tenant: TenantId,
-        area_id: AreaId,
-    ) -> Result<Option<Versioned<Area>>, FloorStoreError> {
-        Ok(self
-            .areas
-            .lock()
-            .expect("lock")
-            .iter()
-            .find(|area| area.record.tenant_id == tenant && area.record.area_id == area_id)
-            .cloned())
-    }
-
-    async fn update(
-        &self,
-        update: &AreaUpdate,
-        expected: &Version,
-    ) -> Result<UpdateOutcome, FloorStoreError> {
-        let version = self.mint();
-        let mut rows = self.areas.lock().expect("lock");
-        let Some(row) = rows.iter_mut().find(|area| {
-            area.record.tenant_id == update.tenant_id && area.record.area_id == update.area_id
-        }) else {
-            return Ok(UpdateOutcome::NotFound);
-        };
-        if &row.etag != expected {
-            return Ok(UpdateOutcome::VersionMismatch);
-        }
-        row.record.name.clone_from(&update.name);
-        row.record.status = update.status;
-        row.etag = version.clone();
-        Ok(UpdateOutcome::Updated(version))
-    }
-}
-
-impl TableStore for FakeFloor {
-    async fn create(&self, table: &NewTable) -> Result<Version, FloorStoreError> {
-        let version = self.mint();
-        self.tables.lock().expect("lock").push(Versioned::new(
-            Table {
-                table_id: table.table_id,
-                tenant_id: table.tenant_id,
-                store_id: table.store_id,
-                area_id: table.area_id,
-                label: table.label.clone(),
-                seats: table.seats,
-                position: table.position,
-                status: EntityStatus::Active,
-            },
-            version.clone(),
-        ));
-        Ok(version)
-    }
-
-    async fn list(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> Result<Vec<Versioned<Table>>, FloorStoreError> {
-        let mut rows: Vec<Versioned<Table>> = self
-            .tables
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|table| table.record.tenant_id == tenant && table.record.store_id == store_id)
-            .cloned()
-            .collect();
-        rows.reverse();
-        Ok(rows)
-    }
-
-    async fn get(
-        &self,
-        tenant: TenantId,
-        table_id: TableId,
-    ) -> Result<Option<Versioned<Table>>, FloorStoreError> {
-        Ok(self
-            .tables
-            .lock()
-            .expect("lock")
-            .iter()
-            .find(|table| table.record.tenant_id == tenant && table.record.table_id == table_id)
-            .cloned())
-    }
-
-    async fn update(
-        &self,
-        update: &TableUpdate,
-        expected: &Version,
-    ) -> Result<UpdateOutcome, FloorStoreError> {
-        let version = self.mint();
-        let mut rows = self.tables.lock().expect("lock");
-        let Some(row) = rows.iter_mut().find(|table| {
-            table.record.tenant_id == update.tenant_id && table.record.table_id == update.table_id
-        }) else {
-            return Ok(UpdateOutcome::NotFound);
-        };
-        if &row.etag != expected {
-            return Ok(UpdateOutcome::VersionMismatch);
-        }
-        row.record.area_id = update.area_id;
-        row.record.label.clone_from(&update.label);
-        row.record.seats = update.seats;
-        row.record.position = update.position;
-        row.record.status = update.status;
-        row.etag = version.clone();
-        Ok(UpdateOutcome::Updated(version))
-    }
-}
-
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
@@ -8099,6 +8179,7 @@ async fn floor_store_creates_lists_updates_scoped_by_tenant_and_store() {
             tenant_id: mine,
             store_id: front,
             name: "Terrace".to_owned(),
+            parent_area_id: None,
         },
     )
     .await
@@ -8111,6 +8192,7 @@ async fn floor_store_creates_lists_updates_scoped_by_tenant_and_store() {
             tenant_id: other,
             store_id: back,
             name: "Hall".to_owned(),
+            parent_area_id: None,
         },
     )
     .await
@@ -8131,12 +8213,13 @@ async fn floor_store_creates_lists_updates_scoped_by_tenant_and_store() {
                 tenant_id: mine,
                 name: "Front terrace".to_owned(),
                 status: EntityStatus::Archived,
+                parent_area_id: None,
             },
             &areas[0].etag,
         )
         .await
         .expect("update area"),
-        UpdateOutcome::Updated(_)
+        AreaWriteOutcome::Written(_)
     ));
     let terrace_view = AreaStore::get(&store, mine, terrace)
         .await
@@ -8210,135 +8293,6 @@ async fn floor_store_creates_lists_updates_scoped_by_tenant_and_store() {
             .expect("get")
             .is_none()
     );
-}
-
-impl StationStore for FakeFloor {
-    async fn create(&self, station: &NewStation) -> Result<Version, FloorStoreError> {
-        let version = self.mint();
-        self.stations.lock().expect("lock").push(Versioned::new(
-            Station {
-                station_id: station.station_id,
-                tenant_id: station.tenant_id,
-                store_id: station.store_id,
-                name: station.name.clone(),
-                backup_station_id: station.backup_station_id,
-                is_default: station.is_default,
-                late_after_seconds: station.late_after_seconds,
-                ticket_language: station
-                    .ticket_language
-                    .map(|language| language.as_wire().to_owned()),
-                status: EntityStatus::Active,
-            },
-            version.clone(),
-        ));
-        Ok(version)
-    }
-
-    async fn list(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> Result<Vec<Versioned<Station>>, FloorStoreError> {
-        let mut rows: Vec<Versioned<Station>> = self
-            .stations
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|station| {
-                station.record.tenant_id == tenant && station.record.store_id == store_id
-            })
-            .cloned()
-            .collect();
-        rows.reverse();
-        Ok(rows)
-    }
-
-    async fn get(
-        &self,
-        tenant: TenantId,
-        station_id: StationId,
-    ) -> Result<Option<Versioned<Station>>, FloorStoreError> {
-        Ok(self
-            .stations
-            .lock()
-            .expect("lock")
-            .iter()
-            .find(|station| {
-                station.record.tenant_id == tenant && station.record.station_id == station_id
-            })
-            .cloned())
-    }
-
-    async fn update(
-        &self,
-        update: &StationUpdate,
-        expected: &Version,
-    ) -> Result<UpdateOutcome, FloorStoreError> {
-        let version = self.mint();
-        let mut rows = self.stations.lock().expect("lock");
-        let Some(row) = rows.iter_mut().find(|station| {
-            station.record.tenant_id == update.tenant_id
-                && station.record.station_id == update.station_id
-        }) else {
-            return Ok(UpdateOutcome::NotFound);
-        };
-        if &row.etag != expected {
-            return Ok(UpdateOutcome::VersionMismatch);
-        }
-        row.record.name.clone_from(&update.name);
-        row.record.backup_station_id = update.backup_station_id;
-        row.record.is_default = update.is_default;
-        row.record.late_after_seconds = update.late_after_seconds;
-        row.record.ticket_language = update
-            .ticket_language
-            .map(|language| language.as_wire().to_owned());
-        row.record.status = update.status;
-        row.etag = version.clone();
-        Ok(UpdateOutcome::Updated(version))
-    }
-}
-
-impl RoutingRuleStore for FakeFloor {
-    async fn create(&self, rule: &NewRoutingRule) -> Result<(), FloorStoreError> {
-        self.rules.lock().expect("lock").push(RoutingRule {
-            rule_id: rule.rule_id,
-            tenant_id: rule.tenant_id,
-            store_id: rule.store_id,
-            station_id: rule.station_id,
-            menu_item_id: rule.menu_item_id,
-            course_id: rule.course_id,
-            sort: rule.sort,
-        });
-        Ok(())
-    }
-
-    async fn list(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> Result<Vec<RoutingRule>, FloorStoreError> {
-        let mut rows: Vec<RoutingRule> = self
-            .rules
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|rule| rule.tenant_id == tenant && rule.store_id == store_id)
-            .cloned()
-            .collect();
-        rows.sort_by_key(|rule| rule.sort); // the seam reads rules in `sort` order.
-        Ok(rows)
-    }
-
-    async fn remove(
-        &self,
-        tenant: TenantId,
-        rule_id: RoutingRuleId,
-    ) -> Result<bool, FloorStoreError> {
-        let mut rows = self.rules.lock().expect("lock");
-        let before = rows.len();
-        rows.retain(|rule| !(rule.tenant_id == tenant && rule.rule_id == rule_id));
-        Ok(rows.len() != before)
-    }
 }
 
 #[tokio::test]
@@ -8574,6 +8528,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
 struct FakeAssignments {
     rows: Arc<Mutex<Vec<Assignment>>>,
     groups: FakeStoreGroups,
+    grants: grants_fake::FakeGrants,
 }
 
 impl FakeAssignments {
@@ -8799,6 +8754,7 @@ async fn the_in_memory_assignment_store_holds_the_contract() {
         ..FakeAssignments::default()
     };
     assignment_contract::holds(&assignments, &groups, 0).await;
+    assignment_contract::grants_hold(&assignments, &groups, 0).await;
 }
 
 /// The in-memory employee store holds the seam's rule for staff codes, the one `PostgresPeople` is
@@ -9512,7 +9468,7 @@ async fn a_closed_set_refusal_names_the_field_and_a_stable_reason() {
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9525,7 +9481,7 @@ async fn a_closed_set_refusal_names_the_field_and_a_stable_reason() {
     let refused = router
         .oneshot(patch_with_cookie(
             &format!("/admin/tenants/{tenant_id}"),
-            &serde_json::json!({ "name": "Pizza 4P's", "status": "retired" }),
+            &serde_json::json!({ "name": "Demo Pizza", "status": "retired" }),
             &cookie,
         ))
         .await
@@ -9677,7 +9633,7 @@ async fn an_absence_is_enveloped_and_names_no_field() {
         .clone()
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9728,7 +9684,7 @@ async fn an_absence_is_enveloped_and_names_no_field() {
 /// reach exactly which grant to go after. The `401`/`403`/credential refusals are the sites where
 /// the temptation to be helpful is strongest, so the absence is asserted rather than assumed.
 #[tokio::test]
-async fn an_authorisation_refusal_names_no_field() {
+async fn an_authorisation_refusal_names_no_field_and_the_missing_permission() {
     let admin = provisioned_admin();
     let cookie = role_session_cookie(&admin, AdminRole::Viewer, "viewer-token").await;
     let router = registry_app(admin, FakeRegistry::default());
@@ -9736,7 +9692,7 @@ async fn an_authorisation_refusal_names_no_field() {
     let refused = router
         .oneshot(post_with_cookie(
             "/admin/tenants",
-            &serde_json::json!({ "name": "Pizza 4P's" }),
+            &serde_json::json!({ "name": "Demo Pizza" }),
             &cookie,
         ))
         .await
@@ -9751,7 +9707,14 @@ async fn an_authorisation_refusal_names_no_field() {
     assert_eq!(body["error"]["message"], "insufficient permissions");
     assert!(
         body["error"]["details"].is_null(),
-        "which permission was missing is exactly what a prober wants: {body}"
+        "a refusal is not about a field: {body}"
+    );
+    // A signed-in person is told which permission they lack, so the console can say who to ask
+    // (ADR-0294 decision 4). A key's scope refusal still names nothing.
+    assert_eq!(body["error"]["missing_permission"], "console.orgs.manage");
+    assert_eq!(
+        body["error"]["missing_permission_label_key"],
+        "permission.console.orgs.manage"
     );
 }
 
@@ -10643,12 +10606,15 @@ fn store_group_app_with_fees(
             registry.clone(),
             config_trees.clone(),
             http::batch_nodes(
-                catalog.clone(),
+                (
+                    catalog.clone(),
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                people.clone(),
+                (people.clone(), config_trees.clone()),
                 FakeFloor::default(),
                 fee_rules.clone(),
                 registry.clone(),
@@ -10659,14 +10625,17 @@ fn store_group_app_with_fees(
             audit,
         ))
         .merge(http::config_preview_router(
-            config_trees,
+            config_trees.clone(),
             http::batch_nodes(
-                catalog,
+                (
+                    catalog,
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                FakePeople::default(),
+                (FakePeople::default(), config_trees),
                 FakeFloor::default(),
                 fee_rules,
                 registry,
@@ -10754,12 +10723,15 @@ fn people_preview_app(
     .merge(http::config_preview_router(
         config.clone(),
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            people,
+            (people, config.clone()),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             FakeRegistry::default(),
@@ -10988,14 +10960,17 @@ fn config_release_app(
         scheduled,
         groups,
         registry.clone(),
-        config_trees,
+        config_trees.clone(),
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            FakePeople::default(),
+            (FakePeople::default(), config_trees),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             registry,
@@ -11566,6 +11541,9 @@ fn settings_app_with_packages(
         packages,
         releases,
     );
+    // A rollback writes back the setting values it restored, as the binary wires it (ADR-0246).
+    let rollback = http::rollback_settings(settings.clone(), registry.clone(), groups.clone());
+    let app = app.with_rollback_settings(rollback);
     // The package catch-up over the very same fakes, handed to the OTA report route below
     // (ADR-0189 decision 5); its worker runs on the test's runtime.
     let (catch_up, worker) = http::package_catch_up(

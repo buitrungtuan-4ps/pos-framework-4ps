@@ -646,3 +646,107 @@ fn a_right_approval_pin_clears_the_count() {
         );
     });
 }
+
+/// ADR-0263: a line the kitchen never saw comes off the order with no reason and no manager, as
+/// its own event; a restart keeps it off; and a sent line is never removable, only voided.
+#[test]
+fn an_unsent_line_is_removed_without_a_reason_and_a_sent_one_is_not() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let (removed, sent) = {
+            let edge = edge_over(store.clone());
+            let removed = a_seated_line(&edge).await;
+            let gone = edge
+                .remove_line(server(), removed)
+                .await
+                .expect("the person who took the order takes it back off");
+            assert_eq!(gone.state, OrderLineState::Voided);
+
+            let sent = edge
+                .add_line(server(), table(), a_line())
+                .await
+                .expect("adds")
+                .order_line_id;
+            edge.fire_line(server(), sent, Some(station()))
+                .await
+                .expect("fires");
+            let refused = edge.remove_line(server(), sent).await;
+            assert!(
+                matches!(refused, Err(AppError::Domain(_))),
+                "a sent line is a void, with its reason, got {refused:?}"
+            );
+            (removed, sent)
+        };
+
+        let types = logged(&store).await;
+        assert!(
+            types.contains(&"sales.order_line.removed".to_owned()),
+            "got {types:?}"
+        );
+        assert!(
+            !types.contains(&"sales.order_line.voided".to_owned()),
+            "a removal is not a void, got {types:?}"
+        );
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("rebuilds from the log");
+        assert_eq!(edge.line_state(removed), Some(OrderLineState::Voided));
+        assert_eq!(edge.line_state(sent), Some(OrderLineState::Fired));
+    });
+}
+
+/// The ids of the lines the live read lists, across every open order.
+fn live_line_ids(edge: &Edge<FakeStore>) -> Vec<OrderLineId> {
+    edge.live_orders()
+        .into_iter()
+        .flat_map(|order| order.lines.into_iter().map(|line| line.order_line_id))
+        .collect()
+}
+
+/// A removed line was never on the order for anyone, so the live read a till rebuilds from leaves
+/// it out, before a restart and after; a void of an unsent line, with its reason, stays listed
+/// as `VOIDED` for the till to strike through.
+#[test]
+fn the_live_read_leaves_a_removed_line_out_and_keeps_a_void() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let (removed, voided, kept) = {
+            let edge = edge_over(store.clone());
+            let removed = a_seated_line(&edge).await;
+            let voided = edge
+                .add_line(server(), table(), a_line())
+                .await
+                .expect("adds")
+                .order_line_id;
+            let kept = edge
+                .add_line(server(), table(), a_line())
+                .await
+                .expect("adds")
+                .order_line_id;
+            edge.remove_line(server(), removed).await.expect("removes");
+            edge.void_line(server(), voided, keyed_wrong(), None)
+                .await
+                .expect("an unsent line can still be voided with a reason");
+            (removed, voided, kept)
+        };
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("rebuilds from the log");
+        let listed = live_line_ids(&edge);
+        assert!(!listed.contains(&removed), "got {listed:?}");
+        assert!(listed.contains(&voided), "got {listed:?}");
+        assert!(listed.contains(&kept), "got {listed:?}");
+    });
+}
+
+/// The same on the live path, with no restart between the removal and the read.
+#[test]
+fn a_line_removed_now_leaves_the_live_read_at_once() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let removed = a_seated_line(&edge).await;
+        assert!(live_line_ids(&edge).contains(&removed));
+        edge.remove_line(server(), removed).await.expect("removes");
+        assert!(!live_line_ids(&edge).contains(&removed));
+    });
+}

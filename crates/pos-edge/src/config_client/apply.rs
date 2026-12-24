@@ -18,7 +18,16 @@ use super::{
 
 use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
+use pos_proto::einvoice::PublishedEInvoice;
+use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
+use pos_proto::scan::PublishedScan;
+use pos_proto::store_lan::PublishedStoreLanTls;
+use pos_proto::tabs::PublishedTabs;
+use pos_proto::vendors::PublishedVendors;
+use pos_proto::weighing::PublishedWeighing;
+use pos_proto::wording::PublishedWording;
 
 /// The store's display language from the `locale` node, and the `menu` node in it (ADR-0066,
 /// ADR-0074).
@@ -168,6 +177,11 @@ pub(super) fn apply_store_identity(session: &mut EdgeSession, document: &serde_j
     {
         session.devices = devices;
     }
+    // A kiosk's own record, for each terminal the published node makes a kiosk (ADR-0224
+    // decision 4): only this signed node turns a terminal into one, never a local setting or a
+    // device's claim.
+    let devices = session.devices.clone();
+    session.staff.derive_kiosks(&devices);
     // The `integrations` node (ADR-0153): the vendor connections that serve this store. Absent
     // leaves the session's as the base has it — empty on a box that never synced, which keeps every
     // family on its offline path; unparseable does the same, so a bad publish never switches a
@@ -178,6 +192,17 @@ pub(super) fn apply_store_identity(session: &mut EdgeSession, document: &serde_j
         .and_then(|text| serde_json::from_str::<PublishedIntegrations>(&text).ok())
     {
         session.integrations = integrations;
+    }
+    // The `vendors` node (ADR-0215 decision 5): the delivery vendors this store takes, and whether
+    // staff confirm each one's orders. Absent or unparseable leaves the session's as it is, as for
+    // `integrations`, so a bad publish never changes how an order is held mid-service.
+    if let Some(vendors) = document
+        .get("vendors")
+        .and_then(|value| serde_json::to_string(value).ok())
+        .and_then(|text| serde_json::from_str::<PublishedVendors>(&text).ok())
+        .filter(PublishedVendors::is_valid)
+    {
+        session.vendors = vendors;
     }
     // The `store_profile` node (ADR-0106): who this store legally is, as the receipt prints it. An
     // absent or unparseable node leaves the previous profile in place, which is the never-blank rule
@@ -405,7 +430,8 @@ pub(super) fn apply_bill_rules(session: &mut EdgeSession, document: &serde_json:
     }
 }
 
-/// The `tender_keys`, `counter` and `backup` nodes of settings (ADR-0160).
+/// The `tender_keys`, `counter`, `scan`, `weighing`, `einvoice`, `kiosk`, `tabs` and `backup` nodes of settings
+/// (ADR-0160).
 pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_json::Value) {
     // The `tender_keys` node (ADR-0160 decision 2): the keys the pay screen offers. A node of
     // settings like `shift`, so absent puts the defaults back and a node that is not an object keeps
@@ -434,6 +460,56 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
                 .and_then(|text| serde_json::from_str::<PublishedCounter>(&text).ok())
             {
                 session.counter = counter;
+            }
+        }
+    }
+    apply_order_channels(document, session);
+    apply_wording(document, session);
+    // The `scan` node (ADR-0222 decision 2): how quickly a scanner's keystrokes arrive. A node of
+    // settings like `counter`: absent puts the default back, a node that is not an object keeps the
+    // last ([`PublishedScan`]).
+    match document.get(PublishedScan::NODE) {
+        None => session.scan = PublishedScan::default(),
+        Some(value) => {
+            if let Ok(scan) = serde_json::from_value::<PublishedScan>(value.clone()) {
+                session.scan = scan;
+            }
+        }
+    }
+    // The `weighing` node (ADR-0223), read as `scan` is.
+    match document.get(PublishedWeighing::NODE) {
+        None => session.weighing = PublishedWeighing::default(),
+        Some(value) => {
+            if let Ok(weighing) = serde_json::from_value::<PublishedWeighing>(value.clone()) {
+                session.weighing = weighing;
+            }
+        }
+    }
+    // The `einvoice` node (ADR-0225): when a settle issues an e-invoice and its symbol, read as
+    // `scan` is.
+    match document.get(PublishedEInvoice::NODE) {
+        None => session.einvoice = PublishedEInvoice::default(),
+        Some(value) => {
+            if let Ok(einvoice) = serde_json::from_value::<PublishedEInvoice>(value.clone()) {
+                session.einvoice = einvoice;
+            }
+        }
+    }
+    // The `kiosk` node (ADR-0224): how long an untouched kiosk order waits, read as `scan` is.
+    match document.get(PublishedKiosk::NODE) {
+        None => session.kiosk = PublishedKiosk::default(),
+        Some(value) => {
+            if let Ok(kiosk) = serde_json::from_value::<PublishedKiosk>(value.clone()) {
+                session.kiosk = kiosk;
+            }
+        }
+    }
+    // The `tabs` node (ADR-0221): whether a tab may carry a label. A node of settings like `scan`.
+    match document.get(PublishedTabs::NODE) {
+        None => session.tabs = PublishedTabs::default(),
+        Some(value) => {
+            if let Ok(tabs) = serde_json::from_value::<PublishedTabs>(value.clone()) {
+                session.tabs = tabs;
             }
         }
     }
@@ -521,6 +597,8 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
         // A bool cannot fail to parse, so unlike its siblings this one applies unconditionally —
         // which is also what makes turning the posture back off a publish rather than a release.
         session.prices_include_tax = locale.prices_include_tax;
+        // How tax rounds is the law of the country this binary serves, not a setting (ADR-0226).
+        session.tax_rounding_scope = crate::countries::registry().tax_rounding_scope();
         // Likewise: both have a `serde(default)` that *is* the previous behaviour, so applying them
         // unconditionally is what lets a store turn cash rounding off, or clear its quick-cash keys,
         // by publishing — rather than by waiting for a build (ADR-0105). A non-positive increment is
@@ -564,13 +642,19 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
     // default back, unparseable keeps the last. Read apart from the country's fields above, so a
     // store whose locale the cloud has not published yet still rounds as its settings say.
     match document.get(LocaleSettings::NODE) {
-        None => session.tax_rounding = LocaleSettings::default().tax_rounding(),
+        None => {
+            session.tax_rounding = LocaleSettings::default().tax_rounding();
+            session.combo_tax_mode = LocaleSettings::default().combo_tax_mode();
+            session.combo_component_void = LocaleSettings::default().combo_component_void();
+        }
         Some(value) => {
             if let Some(settings) = serde_json::to_string(value)
                 .ok()
                 .and_then(|text| serde_json::from_str::<LocaleSettings>(&text).ok())
             {
                 session.tax_rounding = settings.tax_rounding();
+                session.combo_tax_mode = settings.combo_tax_mode();
+                session.combo_component_void = settings.combo_component_void();
             }
         }
     }
@@ -699,4 +783,41 @@ pub(super) fn apply_origins(origins: &Origins, document: &serde_json::Value) {
             "the origins node was refused whole; keeping the origins already applied"
         ),
     }
+}
+
+/// The `order_channels` node (ADR-0260): the store's order types and sale sources. Absent puts the
+/// built-ins back; a node that is not an object keeps the last, and a list that does not read as
+/// entries reads as absent ([`PublishedOrderChannels`]).
+fn apply_order_channels(document: &serde_json::Value, session: &mut EdgeSession) {
+    match document.get(PublishedOrderChannels::NODE) {
+        None => session.order_channels = PublishedOrderChannels::default(),
+        Some(value) => {
+            if let Ok(lists) = serde_json::from_value::<PublishedOrderChannels>(value.clone()) {
+                session.order_channels = lists;
+            }
+        }
+    }
+}
+
+/// The `wording` node (ADR-0273): HQ's corrections to the till's words. Absent clears them; each
+/// text the node carries that a value may not hold is dropped ([`PublishedWording`]). The console's
+/// texts are not kept: the till never shows them.
+fn apply_wording(document: &serde_json::Value, session: &mut EdgeSession) {
+    session.wording = document
+        .get(PublishedWording::NODE)
+        .and_then(|value| serde_json::from_value::<PublishedWording>(value.clone()).ok())
+        .map(|wording| PublishedWording {
+            console: pos_proto::wording::Texts::new(),
+            ..wording
+        })
+        .unwrap_or_default();
+}
+
+/// The `store_lan_tls` node (ADR-0281): whether HTTPS is served on the LAN. An unreadable node
+/// reads as absent, so it never turns HTTP off.
+pub(super) fn apply_store_lan_tls(session: &mut EdgeSession, document: &serde_json::Value) {
+    session.store_lan_tls = document
+        .get(PublishedStoreLanTls::NODE)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default();
 }

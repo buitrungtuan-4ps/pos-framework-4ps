@@ -1,4 +1,4 @@
-# Pizza 4P's — pos_cloud country cell, one VPS, Docker Compose (ADR-0044).
+# POS Cloud (pos_cloud) — one country cell, one VPS, Docker Compose (ADR-0044).
 #
 # Five containers: a Caddy TLS ingress in front of the four backends P7 targets —
 # pos_cloud, PostgreSQL, NATS (JetStream), Garage. Sized to ~1.4 GB across the four
@@ -32,12 +32,13 @@
 # Bring-up, once bootstrap.sh has written ./secrets/*:  docker compose up -d --build
 name: pos-cloud
 
-# Every container caps its logs so a chatty day cannot fill the disk.
+# Every container caps its logs so a chatty day cannot fill the disk. The caps are configuration
+# (ADR-0282 decision 7): LOG_MAX_SIZE and LOG_MAX_FILES in ./.env, defaulting to 10m and 3.
 x-logging: &default-logging
   driver: json-file
   options:
-    max-size: "10m"
-    max-file: "3"
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILES:-3}"
 
 services:
   caddy:

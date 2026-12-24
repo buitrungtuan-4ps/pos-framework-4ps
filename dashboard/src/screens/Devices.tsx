@@ -55,14 +55,18 @@ import {
   DataTable,
   EmptyState,
   FormPanel,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { StoreLanCard } from "./devices/StoreLanCard";
+import { ActivationPanel } from "./Activation";
 import { AuditTrail } from "../components/AuditTrail";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
+import { createTerminalClass } from "./devices/terminal-class";
+import { technicalColumn } from "../components/technical-column";
+import { HiddenNotices } from "../components/hidden-notices";
 
 // What each paper is called on screen (ADR-0160). 80 mm at 42 characters a line is what every
 // printer was taken to be before an operator could say, so it is what a printer nobody set shows.
@@ -128,6 +132,15 @@ const RECEIPT_SECOND_LANGUAGES = [
 // cloud knows and this console does not.
 const languageLabel = (token: string | null) =>
   token === null ? t("devices.receiptLanguageStore") : tFromServer(`settings.value.${token}`, token);
+
+// The first release whose till draws for the device class its terminal names (ADR-0201 decision 3).
+// An older edge ignores the field, and its tills read their class from the screen.
+const DEVICE_CLASS_SINCE = "0.14.1";
+
+/** A terminal's ids, folded away. */
+function terminalIdColumn(): Column<DeviceProposalSummary> {
+  return technicalColumn((row) => row.id, t("devices.id"));
+}
 
 export function Devices() {
   const [rows, setRows] = createSignal<DeviceProposalSummary[] | null>(null);
@@ -279,7 +292,7 @@ export function Devices() {
   const offersPaper = () => offersDeviceField(PAPER_SINCE);
   const tillFloat = () => deviceFieldStanding(TILL_FLOAT_SINCE);
   const offersTillFloat = () => offersDeviceField(TILL_FLOAT_SINCE);
-  const offersTillActions = () => offersTillReceipts() || offersTillFloat();
+  const offersTillActions = () => offersTillReceipts() || offersTillFloat() || offersDeviceField(DEVICE_CLASS_SINCE);
   // The currency a float is typed in, once the store's config is read and names one.
   const floatCurrency = () => {
     const config = storeConfig();
@@ -298,6 +311,8 @@ export function Devices() {
   // (ADR-0094) — so it owes the reader a reload and a sentence when somebody else got there first.
   const conditionalFleet = <T,>(write: () => Promise<T>) =>
     withStaleReload(write, loadFleet, t("devices.stale"));
+  // A till's device class: its column, action and form (`./devices/terminal-class.tsx`).
+  const tillClass = createTerminalClass({ conditional: conditionalFleet, reload: loadFleet });
 
   // Memoized device filters avoid re-filtering `fleet()` on every table render or accessor call.
   const terminals = createMemo(() => (fleet() ?? []).filter((device) => device.kind === "terminal"));
@@ -533,6 +548,18 @@ export function Devices() {
     });
   };
 
+  /** What the terminals card cannot offer this store's release, one sentence each. */
+  const tillNotices = () => {
+    const store = chosenStoreName() || storeId();
+    const at = (since: string) => ({ store, installed: installed() ?? "", since });
+    return [
+      ...(tillReceipts() === "older" ? [t("devices.receiptHidden", at(TILL_RECEIPTS_SINCE))] : []),
+      ...(tillReceipts() === "unknown" ? [t("devices.receiptUnknown", at(TILL_RECEIPTS_SINCE))] : []),
+      ...(tillFloat() === "older" ? [t("devices.floatHidden", at(TILL_FLOAT_SINCE))] : []),
+      ...(tillFloat() === "unknown" ? [t("devices.floatUnknown", at(TILL_FLOAT_SINCE))] : []),
+    ];
+  };
+
   const columns = (): Column<DeviceProposalSummary>[] => [
     // The two facts that identify the thing being approved (production-readiness O3). The cloud has
     // always served them and this screen dropped both, so an operator was asked to approve a kind
@@ -559,16 +586,9 @@ export function Devices() {
       header: t("devices.kind"),
       cell: (row) => row.kind,
     },
-    {
-      key: "id",
-      header: t("devices.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          <div>{row.id}</div>
-          <div>{row.store_id}</div>
-        </TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => (
+        <><div>{row.id}</div><div>{row.store_id}</div></>
+      ), t("devices.id")),
   ];
 
   const terminalColumns = (): Column<DeviceProposalSummary>[] => [
@@ -589,15 +609,9 @@ export function Devices() {
         </span>
       ),
     },
-    {
-      key: "id",
-      header: t("devices.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>
-          <div>{row.id}</div>
-        </TechnicalDetails>
-      ),
-    },
+    // Shown on every release, as the float is (ADR-0201 decision 3).
+    tillClass.column,
+    terminalIdColumn(),
   ];
 
   // A till's receipts, offered only where the store's release honours them or cannot say.
@@ -682,7 +696,11 @@ export function Devices() {
   return (
     <div>
       <PageHeader title={t("devices.title")} description={t("devices.description")} />
+      <ActivationPanel />
       <RequireContext need="tenant">
+        <div class="mb-6">
+          <StoreLanCard />
+        </div>
         <Card
           title={t("devices.pending")}
         >
@@ -726,40 +744,7 @@ export function Devices() {
           >
             <p class="mb-3 text-sm text-ink-muted">{t("devices.terminalsHint")}</p>
             <Show when={storeId()} fallback={<p class="text-sm text-ink-muted">{t("context.storeRequired")}</p>}>
-              <Show when={tillReceipts() === "older"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.receiptHidden", {
-                    store: chosenStoreName() || storeId(),
-                    installed: installed() ?? "",
-                    since: TILL_RECEIPTS_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillReceipts() === "unknown"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.receiptUnknown", {
-                    store: chosenStoreName() || storeId(),
-                    since: TILL_RECEIPTS_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillFloat() === "older"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.floatHidden", {
-                    store: chosenStoreName() || storeId(),
-                    installed: installed() ?? "",
-                    since: TILL_FLOAT_SINCE,
-                  })}
-                </p>
-              </Show>
-              <Show when={tillFloat() === "unknown"}>
-                <p class="mb-3 text-sm text-ink-muted">
-                  {t("devices.floatUnknown", {
-                    store: chosenStoreName() || storeId(),
-                    since: TILL_FLOAT_SINCE,
-                  })}
-                </p>
-              </Show>
+              <HiddenNotices class="mb-3" lines={tillNotices()} store={chosenStoreName() || storeId()} />
               <Show
                 when={
                   offersTillFloat() &&
@@ -807,6 +792,7 @@ export function Devices() {
                               {t("devices.chooseFloat")}
                             </Button>
                           </Show>
+                          <Show when={offersDeviceField(DEVICE_CLASS_SINCE)}>{tillClass.action(row)}</Show>
                         </div>
                       )
                     : undefined
@@ -1063,6 +1049,8 @@ export function Devices() {
             placeholder={t("devices.floatStore")}
           />
         </FormPanel>
+
+        <tillClass.Panel />
 
         <ConfirmDialog
           open={rejection.mode() === "confirming"}

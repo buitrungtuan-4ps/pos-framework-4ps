@@ -30,6 +30,8 @@ struct TableQrState<F, A, C> {
     admin: A,
     clock: C,
     secret: TableTokenSecret,
+    /// The guest page's own origin when the deployment set one (ADR-0283 decision 1).
+    guest_origin: Option<String>,
 }
 
 /// One table's printable QR: its id, the label a host reads, and the signed token the guest's QR
@@ -47,6 +49,12 @@ struct TableQrEntry {
 struct TableQrView {
     store_id: String,
     tokens: Vec<TableQrEntry>,
+    /// The guest page's own origin (`https://order.example.com`) to print each code with, when the
+    /// deployment serves the guest page on a host of its own (ADR-0283 decision 1); absent, the
+    /// console prints its own origin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    guest_origin: Option<String>,
 }
 
 /// Builds the table-QR sub-router ([ADR-0072](../../../docs/adr/0072-floor-and-kitchen.md),
@@ -56,7 +64,13 @@ struct TableQrView {
 /// each of a store's active tables so the console can print a QR sheet. Wired only when a table-token
 /// secret is configured (the same gate the guest QR endpoint uses — a token no verifier would accept
 /// is not worth minting). The token is not PII; it is the public value printed on the code.
-pub fn table_qr_router<F, A, C>(floor: F, admin: A, clock: C, secret: TableTokenSecret) -> Router
+pub fn table_qr_router<F, A, C>(
+    floor: F,
+    admin: A,
+    clock: C,
+    secret: TableTokenSecret,
+    guest_origin: Option<String>,
+) -> Router
 where
     F: TableStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
@@ -69,6 +83,7 @@ where
             admin,
             clock,
             secret,
+            guest_origin,
         })
 }
 
@@ -85,7 +100,9 @@ where
         (status = 200, body = TableQrView, description = "`store_id` and `tokens`: for each active table, `table_id`, \
                                       `label`, and `token`, the signed value its printed QR code \
                                       carries, binding the tenant, store and table and no personal \
-                                      data. Served only where a table-token secret is configured"),
+                                      data; and `guest_origin` when the guest page has a host of its \
+                                      own, which the code's address uses. Served only where a \
+                                      table-token secret is configured"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -139,6 +156,7 @@ where
         Json(TableQrView {
             store_id: store_id.to_string(),
             tokens,
+            guest_origin: state.guest_origin.clone(),
         }),
     )
         .into_response()

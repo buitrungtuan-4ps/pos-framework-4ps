@@ -8,8 +8,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{parse_ulid_fields, ulid_refusal};
 use pos_cloud_api::version::Versioned;
+use pos_core::tree::{TreeLink, TreeRefusal, tree_change_refusal};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{DisplayCategoryId, DisplaySubcategoryId, TenantId};
 
@@ -21,10 +22,12 @@ use super::{CatalogState, catalog_entropy_unavailable, catalog_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::catalog::{CatalogStore, DisplayCategory, DisplaySubcategory};
+use crate::catalog_compiler::MAX_DISPLAY_DEPTH;
 use crate::registry::EntityStatus;
 use crate::routes::{
     RegistryTenantQuery, entity_status_refusal, if_match, not_found, parse_entity_status,
-    version_mismatch, versioned_created, versioned_ok,
+    parse_optional_ulid, unprocessable_violations, version_mismatch, versioned_created,
+    versioned_ok,
 };
 use crate::version::UpdateOutcome;
 
@@ -82,15 +85,16 @@ where
     extensions(("x-permission" = json!("console.catalog.manage"))),
     security(("session_cookie" = [])),
     request_body(
-        content = CreateDisplayCategoryRequest, description = "`tenant_id` and the category's `name`, as the till's layout shows it",
+        content = CreateDisplayCategoryRequest, description = "`tenant_id` and the category's `name`, as the till's layout shows it, and optionally `parent_display_category_id`, the category it sits under",
         content_type = "application/json",
     ),
     responses(
         (status = 201, body = Versioned<DisplayCategory>, description = "Created, active, with the id minted here. The body is the \
                                       record and the ETag carries its version. Audited"),
-        (status = 400, description = "tenant_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 400, description = "tenant_id or parent_display_category_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "The parent is unknown, would make a loop, or would make the tree deeper than four levels", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "catalog taxonomy",
@@ -121,6 +125,12 @@ where
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
     };
+    let Ok(parent_display_category_id) = parse_optional_ulid(
+        request.parent_display_category_id.as_deref(),
+        DisplayCategoryId::new,
+    ) else {
+        return ulid_refusal(&["parent_display_category_id"]);
+    };
     let Some(display_category_id) =
         mint_ulid(state.clock.now().as_milliseconds_since_epoch()).map(DisplayCategoryId::new)
     else {
@@ -130,8 +140,12 @@ where
         display_category_id,
         tenant_id,
         name: request.name,
+        parent_display_category_id,
         status: EntityStatus::Active,
     };
+    if let Some(refusal) = parent_refusal(&state.catalog, &record).await {
+        return refusal;
+    }
     match state.catalog.create_display_category(&record).await {
         Ok(version) => {
             audit_action(
@@ -163,7 +177,7 @@ where
                                                      Required; a wildcard is refused"),
     ),
     request_body(
-        content = UpdateDisplayCategoryRequest, description = "`tenant_id`, and the category's `name` and `status` (`active` or `archived`) as they should now stand",
+        content = UpdateDisplayCategoryRequest, description = "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
         content_type = "application/json",
     ),
     responses(
@@ -176,6 +190,7 @@ where
         (status = 404, description = "The tenant has no display category with that id", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The display category changed since you read it: re-read it and try \
                                       again", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "The parent is unknown, would make a loop, or would make the tree deeper than four levels", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "catalog taxonomy",
@@ -216,12 +231,22 @@ where
     let Some(status) = parse_entity_status(&request.status) else {
         return entity_status_refusal();
     };
+    let Ok(parent_display_category_id) = parse_optional_ulid(
+        request.parent_display_category_id.as_deref(),
+        DisplayCategoryId::new,
+    ) else {
+        return ulid_refusal(&["parent_display_category_id"]);
+    };
     let record = DisplayCategory {
         display_category_id,
         tenant_id,
         name: request.name,
+        parent_display_category_id,
         status,
     };
+    if let Some(refusal) = parent_refusal(&state.catalog, &record).await {
+        return refusal;
+    }
     let expected = match if_match(&headers) {
         Ok(expected) => expected,
         Err(refusal) => return refusal,
@@ -484,4 +509,45 @@ where
         Ok(UpdateOutcome::NotFound) => not_found("display sub-category"),
         Err(error) => catalog_error_response(&error),
     }
+}
+
+/// The `422` when `record`'s parent is unknown, would make a cycle, or would make the tree deeper
+/// than [`MAX_DISPLAY_DEPTH`] levels ([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md)),
+/// or `None` when it may be stored. A top-level category is checked by nothing: moving one to the
+/// top can only make the tree shallower.
+async fn parent_refusal<Cat: CatalogStore>(
+    catalog: &Cat,
+    record: &DisplayCategory,
+) -> Option<Response> {
+    let parent = record.parent_display_category_id?;
+    let links: Vec<TreeLink<DisplayCategoryId>> =
+        match catalog.list_display_categories(record.tenant_id).await {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| TreeLink {
+                    id: row.record.display_category_id,
+                    parent: row.record.parent_display_category_id,
+                })
+                .collect(),
+            Err(error) => return Some(catalog_error_response(&error)),
+        };
+    let change = TreeLink {
+        id: record.display_category_id,
+        parent: Some(parent),
+    };
+    let id = record.display_category_id;
+    let violation = match tree_change_refusal(&links, change, MAX_DISPLAY_DEPTH)? {
+        TreeRefusal::ParentNotFound => {
+            format!(
+                "parent_display_category_id {parent} is not one of this tenant's display categories"
+            )
+        }
+        TreeRefusal::Cycle => {
+            format!("display category {id} cannot sit under {parent}: that would make a loop")
+        }
+        TreeRefusal::TooDeep => format!(
+            "display category {id} cannot sit under {parent}: the tree may be at most {MAX_DISPLAY_DEPTH} levels deep"
+        ),
+    };
+    Some(unprocessable_violations(&[violation]))
 }

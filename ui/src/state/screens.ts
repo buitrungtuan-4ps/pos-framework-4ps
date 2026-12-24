@@ -32,6 +32,8 @@ export const SCREENS = {
   counterOrder: { path: "/order/:id" },
   // The staff-confirmation queue (ADR-0116): the screen the QR hold had no way to reach.
   guests: { path: "/guests", key: "confirm.title" },
+  // A bar's open tabs (ADR-0221), where the store keeps them.
+  tabs: { path: "/tabs", key: "tabs.title" },
   today: { path: "/today", key: "today.title" },
   // A package's custom records (ADR-0194): drawn from the default package's `records` screen.
   records: { path: "/records", key: "records.title" },
@@ -40,6 +42,9 @@ export const SCREENS = {
   devices: { path: "/devices", key: "devices.title" },
   setup: { path: "/setup", key: "setup.title" },
   signIn: { path: "/signin", key: "signin.title" },
+  // A screen the running package version adds, by its `screen_id` (ADR-0190): drawn from the
+  // version, since the release has no screen of that id.
+  versionScreen: { path: "/screen/:id" },
 } as const satisfies Record<string, Screen>;
 
 /** Every screen's id. A `ScreenId` that is not in [`SCREENS`] does not compile. */

@@ -20,6 +20,10 @@ use employees::{
     admin_create_employee, admin_get_employee, admin_list_employees, admin_set_employee_pin,
     admin_update_employee,
 };
+use grant_resolution::{
+    admin_get_grant_resolution, admin_preview_grant_resolution, admin_set_grant_resolution,
+};
+use grants::{admin_create_grant, admin_list_grants, admin_revoke_grant};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::session::PublishedSession;
@@ -45,6 +49,8 @@ mod assignments;
 mod capabilities;
 mod checks;
 mod employees;
+mod grant_resolution;
+mod grants;
 mod publish;
 mod readiness;
 mod requests;
@@ -52,7 +58,7 @@ mod roles;
 
 pub use capabilities::{capabilities_router, config_capabilities_router};
 pub use publish::people_publish_router;
-pub use readiness::permissions_readiness_router;
+pub use readiness::{permissions_readiness_router, read_store_readiness};
 
 // What the batch fan-out, the store groups and the people republisher use, and the handler the
 // console's OpenAPI document names.
@@ -65,10 +71,19 @@ pub use employees::{
     __path_admin_create_employee, __path_admin_get_employee, __path_admin_list_employees,
     __path_admin_set_employee_pin, __path_admin_update_employee,
 };
+pub use grant_resolution::{
+    __path_admin_get_grant_resolution, __path_admin_preview_grant_resolution,
+    __path_admin_set_grant_resolution,
+};
+pub use grants::{__path_admin_create_grant, __path_admin_list_grants, __path_admin_revoke_grant};
 pub use publish::__path_admin_publish_permissions;
 pub use publish::republish_people;
-pub use publish::{PermissionsPublishResult, PermissionsPublisher, permissions_nodes};
-pub use readiness::__path_admin_permissions_readiness;
+pub use publish::{
+    PermissionsPublishResult, PermissionsPublisher, permissions_nodes, store_country,
+};
+pub use readiness::{
+    __path_admin_permissions_readiness, __path_admin_tenant_permissions_readiness,
+};
 pub use requests::people_error_response;
 pub use roles::{
     __path_admin_create_role, __path_admin_get_role, __path_admin_list_permissions,
@@ -363,6 +378,23 @@ where
         .route(
             "/admin/assignments/{assignment_id}",
             delete(admin_remove_assignment::<P, R, Cfg, A, C>),
+        )
+        .route(
+            "/admin/grants",
+            get(admin_list_grants::<P, R, Cfg, A, C>).post(admin_create_grant::<P, R, Cfg, A, C>),
+        )
+        .route(
+            "/admin/grants/{grant_id}",
+            delete(admin_revoke_grant::<P, R, Cfg, A, C>),
+        )
+        .route(
+            "/admin/people/grant-resolution",
+            get(admin_get_grant_resolution::<P, R, Cfg, A, C>)
+                .put(admin_set_grant_resolution::<P, R, Cfg, A, C>),
+        )
+        .route(
+            "/admin/people/grant-resolution/preview",
+            get(admin_preview_grant_resolution::<P, R, Cfg, A, C>),
         )
         .with_state(PeopleState {
             people,

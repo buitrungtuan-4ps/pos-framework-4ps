@@ -15,6 +15,7 @@ Everything in `src/lib.rs` is a constant, per
 | Numbers | `1,234,567` — see the caveat below |
 | Language | `en` |
 | Tax code | GSTIN: 15 characters — state code, PAN, entity digit, `Z`, checksum |
+| Tax caption, timezone | `GSTIN` on the seller's line; `Asia/Kolkata` (the console's suggestions, [ADR-0269](../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)) |
 
 ## Why India is the pack that needed ADR-0104
 
@@ -62,4 +63,4 @@ bills in [`tests/conformance.rs`](tests/conformance.rs) that exercise them.
 ## Depends on / used by
 
 - **Depends on** (workspace crates): `pos-country`, `pos-ports`, `pos-proto`; in tests, `pos-contract-tests`, `pos-fakes`.
-- **Used by** (workspace crates): `pos-cloud`, `pos-edge`.
+- **Used by** (workspace crates): `pos-cloud`, `pos-edge`, `pos-simulator`; in tests, `pos-business-types`.

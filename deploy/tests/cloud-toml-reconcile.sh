@@ -505,6 +505,44 @@ expect_completed; expect_says "region   backups rest in VN"
 rm -f .env
 
 # --------------------------------------------------------------------------------------------------
+# guest_host (ADR-0283 decision 1): derived from caddy.env's GUEST_DOMAIN, written above the first
+# table header like trusted_proxy_hops, replaced when it changes, and never written for a value
+# that is not a host name (it is spliced into a sed expression).
+# --------------------------------------------------------------------------------------------------
+g_start="$(line_of '^  # guest_host is DERIVED')"
+g_end="$(awk -v s="$g_start" 'NR>s && /^  fi$/ {print NR; exit}' "$BOOTSTRAP")"
+if [ -z "$g_start" ] || [ -z "$g_end" ]; then
+  fail "could not locate the guest_host reconcile in bootstrap.sh"
+else
+  { echo 'set -euo pipefail'; echo 'SECRETS="$PWD/secrets"'; echo 'CADDY_DOMAIN=cloud.example.com'
+    echo 'CADDY_GUEST_DOMAIN="$1"'; sed -n "${g_start},${g_end}p" "$BOOTSTRAP"; } > "$WORK/guest.sh"
+  rm -rf secrets && mkdir -p secrets
+  printf 'bind = "x"\n\n[artifacts]\nbucket = "b"\n' > secrets/cloud.toml
+  bash "$WORK/guest.sh" order.example.com >/dev/null
+  if [ "$(sed -n '/^guest_host/=' secrets/cloud.toml)" -lt "$(sed -n '/^\[artifacts\]/=' secrets/cloud.toml)" ] \
+     && grep -q '^guest_host = "order.example.com"$' secrets/cloud.toml; then
+    pass "H1 guest_host is written above the first table"
+  else
+    fail "H1 guest_host is written above the first table"; cat secrets/cloud.toml >&2
+  fi
+  bash "$WORK/guest.sh" new.example.com >/dev/null
+  if [ "$(grep -c '^guest_host' secrets/cloud.toml)" = 1 ] && grep -q '^guest_host = "new.example.com"$' secrets/cloud.toml; then
+    pass "H2 a changed GUEST_DOMAIN replaces guest_host"
+  else
+    fail "H2 a changed GUEST_DOMAIN replaces guest_host"; cat secrets/cloud.toml >&2
+  fi
+  out="$(bash "$WORK/guest.sh" 'bad/host;x' 2>&1)"
+  if grep -q '^guest_host = "new.example.com"$' secrets/cloud.toml && printf '%s' "$out" | grep -q 'not a lower-case host name'; then
+    pass "H3 a value that is not a host name is refused"
+  else
+    fail "H3 a value that is not a host name is refused"
+  fi
+  printf 'bind = "x"\n' > secrets/cloud.toml
+  bash "$WORK/guest.sh" "" >/dev/null
+  if grep -q guest_host secrets/cloud.toml; then fail "H4 an empty GUEST_DOMAIN writes nothing"; else pass "H4 an empty GUEST_DOMAIN writes nothing"; fi
+fi
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of

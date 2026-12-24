@@ -6,9 +6,13 @@ import { ApproverFields, createApprover } from "../components/ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "../components/DiscountPanel";
 import { VOID_BILL, VoidBillPanel, useVoidBill } from "../components/VoidBillPanel";
 import { BillEnded } from "../components/BillEnded";
+import { CardParked, useCardTerminal } from "../components/CardTerminal";
+import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
-import { receiptLine } from "../state/settle-act";
+import { ObjectFields } from "../components/ObjectFields";
+import { PrintedCheck } from "../components/PrintedCheck";
+import { invoiceLine, receiptLine, taxCodeLooksValid } from "../state/settle-act";
 import { usePayActs } from "../state/pay-acts";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
@@ -21,9 +25,10 @@ import type {
   FeeLine,
   PaymentRequest,
   ReprintResponse,
+  VoidBillResponse,
 } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
-import { WhyUnavailable } from "../components/StoreData";
+import { WhyNoReason } from "../components/StoreData";
 import {
   formatQuantity,
   money,
@@ -52,10 +57,10 @@ import {
 import { errorMessage } from "../lib/errors";
 import { endedElsewhere } from "../state/closing";
 import { openForPay } from "../state/open-for-pay";
-import { useSplitPlan } from "../state/split-plan";
+import { PartPayments } from "../components/PartPayments";
 import { useSplitActs } from "../state/split-acts";
 import { printOutcomeKey } from "../lib/print";
-import { RegionsContext, type Regions } from "../package/regions";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { asksApprover, can } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
@@ -75,16 +80,16 @@ function reduced(totals: CheckResponse): boolean {
   return totals.discount_total.amount_minor > 0 || totals.comp_total.amount_minor > 0;
 }
 
-// The label for a payment method in a split's list of shares.
-function methodKey(method: string): MessageKey {
-  switch (method) {
-    case "PAYMENT_METHOD_CARD":
-      return "pay.method_card";
-    case "PAYMENT_METHOD_QR":
-      return "pay.method_qr";
-    default:
-      return "pay.method_cash";
+// What voiding a part-paid bill gave back, as the voided panel says it: the cash from the drawer
+// and what other tenders reverse. Null where the void gave nothing back, as an unpaid bill's does.
+function givenBackLine(voided: VoidBillResponse): string | null {
+  const cash = voided.cash_returned;
+  const other = voided.other_reversed;
+  if ((cash?.amount_minor ?? 0) === 0 && (other?.amount_minor ?? 0) === 0) {
+    return null;
   }
+  const none = { currency_code: cash?.currency_code ?? other?.currency_code ?? "", amount_minor: 0 };
+  return t("pay.void_gave_back", { cash: formatAmount(cash ?? none), other: formatAmount(other ?? none) });
 }
 
 // Whether a set of tip keys is still worth offering: every key positive, and no two the same.
@@ -136,12 +141,12 @@ export function Pay() {
   // only read while the pad is open, so tapping a quick key again puts that key back in charge.
   const [typing, setTyping] = createSignal(false);
   const [typedText, setTypedText] = createSignal("");
-  // Splitting the bill evenly between guests who each pay their own share. `ways` is how many shares
-  // and `taken` the shares already paid. They are held here until the last share lands and then
-  // sent in one settle, because the edge settles a bill in one step: its payments must add up to the
-  // total exactly (`pos_core::billing::settle`), and a half-paid bill is not a state it has. The
-  // plan is kept per bill for the tab (`../state/split-plan`), so leaving or reloading keeps it.
-  const { ways, setWays, taken, setTaken } = useSplitPlan(billId, () => done() !== null || voided());
+  // Splitting the bill evenly between guests who each pay their own share (ADR-0220). `ways` is how
+  // many shares; each share but the last is a payment the edge records as it is taken, and the last
+  // settles, so what is paid is the bill's read on every till, after a reload too, never this tab's.
+  const [ways, setWays] = createSignal<number | null>(null);
+  // The change owed on the share just taken, shown with the shares until the next.
+  const [shareChange, setShareChange] = createSignal(0);
   // The change handed back on the settle that closed the bill, summed over its payments, for the
   // settled panel: one payment's change, or what a split's cash shares were owed between them.
   const [givenChange, setGivenChange] = createSignal(0);
@@ -158,6 +163,7 @@ export function Pay() {
   const [buyerName, setBuyerName] = createSignal("");
   const [buyerTaxCode, setBuyerTaxCode] = createSignal("");
   const [buyerAddress, setBuyerAddress] = createSignal("");
+  const [buyerEmail, setBuyerEmail] = createSignal("");
   // What the guest owes, as the edge assembled it (E5). Null until it arrives; the screen shows no
   // amount rather than a guess, because the till no longer has the means to guess one.
   const [check, setCheck] = createSignal<CheckResponse | null>(null);
@@ -173,6 +179,8 @@ export function Pay() {
   // are one pair for the void, the discount and the waive: only one of their panels is ever open,
   // and they live for the length of one refusal and are cleared with the panel.
   const [voided, setVoided] = createSignal(false);
+  // What voiding a part-paid bill gave back (ADR-0220 decision 4), or null where nothing was paid.
+  const [givenBack, setGivenBack] = createSignal<string | null>(null);
   const approver = createApprover();
   // The fee whose waive is being reasoned about (ADR-0159 decision 5), and the name of the last one
   // waived, which the screen says back. The manager fields are the void's and the discount's: only
@@ -196,9 +204,11 @@ export function Pay() {
       return;
     }
     setPreBill(null);
-    await print.run("billing.check.print", () => api.printBillCheck(id), (printed) =>
-      setPreBill(printed.prints[0] ?? null),
-    );
+    await print.run("billing.check.print", () => api.printBillCheck(id), (printed) => {
+      setPreBill(printed.prints[0] ?? null);
+      // The check read now carries it, fresh (ADR-0218), and the pay pad reads it before it pays.
+      void showBill(id);
+    });
   };
 
   // What the bill on screen owes, read by its own id. Once a table is split, the table's check is
@@ -214,6 +224,8 @@ export function Pay() {
       if (billId() === id) {
         setCheck(bill);
         setCovered(bill.order_line_ids);
+        // A split begun on another till, or before a reload, carries on where it got to.
+        setWays(bill.payments?.at(-1)?.split_ways ?? ways());
       }
     } catch (caught) {
       const olderEdge =
@@ -257,10 +269,9 @@ export function Pay() {
   // The store's currency, taken from the edge's own figure rather than assumed — a store on any other
   // currency then renders and tenders correctly with no change here.
   const currency = () => check()?.total_due.currency_code ?? "";
-  // What a split has put against the bill so far, and what is left of it.
-  const takenApplied = () =>
-    taken().reduce((sum, payment) => sum + payment.applied_to_bill.amount_minor, 0);
-  const remaining = () => total() - takenApplied();
+  // The payments the edge has recorded against the bill so far, and what is left of it.
+  const taken = () => check()?.payments ?? [];
+  const remaining = () => check()?.remaining?.amount_minor ?? total();
   // What this payment is for: the whole bill, or in a split the next guest's share. A share is what
   // is left divided by the shares still to pay, rounded up, and the last share is whatever remains,
   // so the shares add up to the total exactly (the edge refuses anything else) and none is more than
@@ -372,6 +383,7 @@ export function Pay() {
       name,
       tax_code: optional(buyerTaxCode()),
       address: optional(buyerAddress()),
+      email: optional(buyerEmail()),
     };
   };
 
@@ -383,9 +395,20 @@ export function Pay() {
       setGivenChange(change);
       setDone(bill);
     },
-    onVoided: () => {
+    onVoided: (voided) => {
       voiding.closeVoid();
+      setGivenBack(givenBackLine(voided));
       setVoided(true);
+    },
+    onTaken: (_answer, change) => {
+      setShareChange(change);
+      setTender(null);
+      setTyping(false);
+      setTypedText("");
+      const id = billId();
+      if (id !== null) {
+        void showBill(id);
+      }
     },
   });
   const paying = { busy: acts.busy };
@@ -395,21 +418,17 @@ export function Pay() {
   });
   // The bill on screen settled or voided on another till; not asked while this till's own act is out.
   const ended = () => (done() === null && !voided() && paying.busy() === null ? endedElsewhere(params.id, billId()) : null);
-  const pay = (payments: PaymentRequest[]) => acts.pay(payments, total(), buyer());
-
-  // Records one payment. Outside a split, or on a split's last share, that settles the bill with
-  // every payment taken; before the last share it keeps this one and clears the pad for the next
-  // guest.
+  // Records one payment. Outside a split, or on a split's last share, that settles the bill, which
+  // counts the shares already taken; before the last share the edge takes this one on its own and
+  // the pad is cleared for the next guest.
   const record = (payment: PaymentRequest) => {
     const n = ways();
+    setShareChange(0);
     if (n !== null && taken().length + 1 < n) {
-      setTaken([...taken(), payment]);
-      setTender(null);
-      setTyping(false);
-      setTypedText("");
+      acts.take({ payment, ways: n, remaining: remaining(), before: taken().length }, check()?.check_printed);
       return;
     }
-    void pay([...taken(), payment]);
+    acts.pay([payment], remaining(), buyer(), check()?.check_printed);
   };
 
   // Starts an even split. The tip row goes with it and the tip is cleared: a tip is taken on a
@@ -422,15 +441,7 @@ export function Pay() {
     setTypedText("");
   };
 
-  const cancelSplit = () => {
-    setWays(null);
-    setTaken([]);
-  };
-
-  // Gives a taken share back: that guest has not paid it after all. The shares still to pay are
-  // worked out again from what is left.
-  const untake = (index: number) =>
-    setTaken(taken().filter((_, position) => position !== index));
+  const cancelSplit = () => setWays(null);
 
   const payCash = () => {
     // No note chosen means "exact", and exact now means the sale plus the tip — otherwise adding a
@@ -444,7 +455,12 @@ export function Pay() {
     });
   };
 
-  const payCard = () =>
+  // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
+  const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
+    onCaptured: (answer) => (answer.settled ? setDone(answer.settled) : void showBill(answer.bill_id)),
+    onByHand: () => cardByHand() });
+  const payCard = () => void card.take();
+  const cardByHand = () =>
     record({
       method: "PAYMENT_METHOD_CARD",
       // A card takes the sale plus whatever tip was added — there is no note to choose and no
@@ -481,11 +497,12 @@ export function Pay() {
     setTypedText("");
     setTip(0);
     setWays(null);
-    setTaken([]);
+    setShareChange(0);
     setGivenChange(0);
     setBuyerName("");
     setBuyerTaxCode("");
     setBuyerAddress("");
+    setBuyerEmail("");
     discount.closeDiscount();
     voiding.closeVoid();
     setBillId(id);
@@ -679,7 +696,9 @@ export function Pay() {
   const voidedPanel = () => (
     <div class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="bill-voided">
       <p class="text-lg font-semibold">{t("pay.void_done")}</p>
-      <p class="mt-1 text-sm text-ink-muted">{t("pay.void_done_hint")}</p>
+      <p class="mt-1 text-sm text-ink-muted" data-outcome={givenBack() === null ? undefined : "void-gave-back"}>
+        {givenBack() ?? t("pay.void_done_hint")}
+      </p>
       <button
         type="button"
         class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
@@ -863,7 +882,8 @@ export function Pay() {
               </p>
             )}
           </Show>
-
+          <PrintedCheck printed={check()?.check_printed} class="mt-1" />
+          <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
           <RefusalPanel message={acts.refusal()} onDismiss={acts.dismiss} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
@@ -883,7 +903,7 @@ export function Pay() {
             screen that asked "split?" first would make every split a tap longer and every other
             settle no shorter.
           */}
-          <Show when={can("billing.payment.take")}>
+          <Show when={can("billing.payment.take") && splitWays().length > 0}>
           <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.split")}</h2>
           <div
             class={
@@ -913,58 +933,7 @@ export function Pay() {
             </For>
           </div>
           </Show>
-          <Show when={ways()}>
-            {(n) => (
-              <div class="mt-3 rounded-token border border-line bg-surface p-3">
-                <p class="text-sm text-ink-muted">
-                  {t("pay.share_of", { part: taken().length + 1, count: n() })}
-                </p>
-                <p class="text-2xl font-semibold tabular-nums" data-outcome="share-due">
-                  {formatAmount(money(currency(), due()))}
-                </p>
-                <Show when={taken().length > 0}>
-                  <ul class="mt-2 flex list-none flex-col gap-1 p-0">
-                    <For each={taken()}>
-                      {(payment, index) => (
-                        <li
-                          class="flex items-center justify-between gap-2 text-sm"
-                          data-outcome="share-taken"
-                        >
-                          <span>
-                            {t("pay.share_taken", {
-                              part: index() + 1,
-                              method: t(methodKey(payment.method)),
-                            })}
-                          </span>
-                          <span class="flex items-center gap-2">
-                            <span class="tabular-nums">{formatAmount(payment.applied_to_bill)}</span>
-                            <button
-                              type="button"
-                              class="min-h-touch rounded-token border border-line px-3"
-                              onClick={() => untake(index())}
-                            >
-                              {t("pay.share_untake")}
-                            </button>
-                          </span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                  <p class="mt-2 text-sm text-ink-muted">
-                    {t("pay.remaining")}:{" "}
-                    <span class="tabular-nums">{formatAmount(money(currency(), remaining()))}</span>
-                  </p>
-                </Show>
-                <button
-                  type="button"
-                  class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
-                  onClick={() => cancelSplit()}
-                >
-                  {t("pay.split_cancel")}
-                </button>
-              </div>
-            )}
-          </Show>
+          <PartPayments check={check()} ways={ways()} due={due()} change={shareChange()} onCancel={cancelSplit} />
 
           {/*
             Splitting by item (ADR-0128): pick the lines one guest is paying for and split them off
@@ -1097,6 +1066,9 @@ export function Pay() {
                 onInput={(event) => setBuyerTaxCode(event.currentTarget.value)}
               />
             </label>
+            <Show when={!taxCodeLooksValid(buyerTaxCode())}>
+              <p class="mt-1 text-sm text-danger" data-outcome="buyer-tax-code-shape">{t("pay.buyer_tax_code_shape")}</p>
+            </Show>
             <label class="mt-2 block text-sm">
               {t("pay.buyer_address")}
               <input
@@ -1104,6 +1076,15 @@ export function Pay() {
                 class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
                 value={buyerAddress()}
                 onInput={(event) => setBuyerAddress(event.currentTarget.value)}
+              />
+            </label>
+            <label class="mt-2 block text-sm">
+              {t("pay.buyer_email")}
+              <input
+                type="email"
+                class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
+                value={buyerEmail()}
+                onInput={(event) => setBuyerEmail(event.currentTarget.value)}
               />
             </label>
           </details>
@@ -1177,16 +1158,20 @@ export function Pay() {
               {t(paying.busy() === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
             </button>
             </Show>
+            {/* Through the card terminal where the edge has one, by hand where it has none (ADR-0230). */}
             <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
+              <CardParked card={card} />
+              <Show when={card.parked() === null}>
               <button
                 type="button"
                 class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-                disabled={check() === null || paying.busy() !== null}
+                disabled={check() === null || paying.busy() !== null || card.busy()}
                 data-step="payCard"
                 onClick={() => payCard()}
               >
-                {t(paying.busy() === "PAYMENT_METHOD_CARD" ? "pay.paying" : "pay.card")}
+                {t(paying.busy() === "PAYMENT_METHOD_CARD" || card.busy() ? "pay.paying" : "pay.card")}
               </button>
+              </Show>
             </Show>
             <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
               <button
@@ -1203,6 +1188,8 @@ export function Pay() {
           </div>
           </Show>
 
+          {/* Giving a whole line away (ADR-0219), its own panel. */}
+          <CompPanel billId={billId()} lineIds={covered() ?? []} disabled={taken().length > 0} onComped={setCheck} />
           {/* Taking money off and voiding the bill: each its own panel, shared with the counter. */}
           <Show
             when={discount.open()}
@@ -1212,12 +1199,17 @@ export function Pay() {
                 type="button"
                 class="mt-6 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
                 disabled={billId() === null || reasonsFor(DISCOUNT).length === 0 || taken().length > 0}
-                aria-describedby="why-reasons"
+                aria-describedby="why-discount"
                 data-step="askDiscount"
                 onClick={() => discount.askDiscount()}
               >
                 {t("pay.discount")}
               </button>
+              <Show when={taken().length > 0} fallback={<WhyNoReason action={DISCOUNT} id="why-discount" />}>
+                <span id="why-discount" class="text-sm text-ink-muted" data-outcome="why-unavailable">
+                  {t("pay.why_discount_taken")}
+                </span>
+              </Show>
               </Show>
             }
           >
@@ -1231,14 +1223,14 @@ export function Pay() {
               <button
                 type="button"
                 class="mt-6 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
-                disabled={billId() === null || reasonsFor(VOID_BILL).length === 0 || taken().length > 0}
+                disabled={billId() === null || reasonsFor(VOID_BILL).length === 0}
                 aria-describedby="why-reasons"
                 data-step="askVoidBill"
                 onClick={() => voiding.askVoidBill()}
               >
                 {t("pay.void")}
               </button>
-              <WhyUnavailable entry="reason_codes" id="why-reasons" />
+              <WhyNoReason action={VOID_BILL} id="why-reasons" />
               </Show>
             }
           >
@@ -1255,6 +1247,9 @@ export function Pay() {
           <p class="mt-2 tabular-nums">
             {receiptLine(bill())}
           </p>
+          <Show when={invoiceLine(bill())}>
+            {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
+          </Show>
           {/* The change is what the cashier acts on next, so it is the largest figure here (UX-15). */}
           <Show when={givenChange() > 0}>
             <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), givenChange()))}</span></p>

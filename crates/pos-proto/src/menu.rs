@@ -27,11 +27,69 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::campaign::PublishedSchedule;
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
+use crate::item_codes::ItemCodes;
+use crate::locale::{ComboComponentVoid, ComboTaxMode};
 use crate::money::Money;
 use crate::text::DisplayName;
-use crate::wire_enum::Open;
+use crate::ulid::Ulid;
+use crate::wire_enum;
+use crate::wire_enum::{Open, is_absent};
+
+wire_enum! {
+    /// What an item is ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 6). `Unspecified` is a standard item, which every item was before.
+    ItemKind, prefix = "ITEM_KIND";
+    /// A combo: its groups are its slots, its price is the combo price, and its line's price is
+    /// split over the chosen components by standalone price
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+    Combo = "COMBO",
+}
+
+wire_enum! {
+    /// How an option in a group is priced
+    /// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 3). `Unspecified` reads as [`Inherit`](Self::Inherit), or as [`Free`](Self::Free)
+    /// under a combo.
+    OptionPriceMode, prefix = "OPTION_PRICE_MODE";
+    /// The option's master item's price on the channel.
+    Inherit = "INHERIT",
+    /// Its own amount.
+    Fixed = "FIXED",
+    /// The master item's price plus an amount, which may be negative.
+    ItemPlusAmount = "ITEM_PLUS_AMOUNT",
+    /// The master item's price plus a share of it, in basis points.
+    ItemPlusPercent = "ITEM_PLUS_PERCENT",
+    /// Nothing.
+    Free = "FREE",
+}
+
+wire_enum! {
+    /// How a channel's price is derived from its base channel's
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 1). `Unspecified` reads as [`None`](Self::None).
+    PriceAdjustMode, prefix = "PRICE_ADJUST_MODE";
+    /// The base price itself.
+    None = "NONE",
+    /// The base price plus an amount, which may be negative.
+    PlusAmount = "PLUS_AMOUNT",
+    /// The base price plus a share of it, in basis points.
+    PlusPercent = "PLUS_PERCENT",
+}
+
+wire_enum! {
+    /// How a group's choices add up to the line's price (ADR-0291 decision 7). `Unspecified` reads
+    /// as [`Sum`](Self::Sum).
+    GroupPricingMode, prefix = "GROUP_PRICING_MODE";
+    /// Every choice's price, added.
+    Sum = "SUM",
+    /// The dearest choice's price: a half-and-half pizza at its dearer half.
+    Max = "MAX",
+    /// The mean of the choices' prices, rounded up to the minor unit.
+    AverageRoundUp = "AVERAGE_ROUND_UP",
+}
 
 /// One sellable item in the store's catalog: what it is called, what it costs, and how it is taxed.
 ///
@@ -93,11 +151,127 @@ pub struct MenuEntry {
     /// that omits it loads unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub course_id: Option<CourseId>,
-    /// Whether the item can be sold right now. An item present but 86'd (out of stock, or an operator
-    /// has paused it) is refused rather than promised. Absent in the document means available: an
-    /// item on the menu is sellable unless something says otherwise.
+    /// Whether the item can be sold right now: one 86'd (out of stock, or paused) is refused rather
+    /// than promised. Absent in the document means available, as an item on the menu is.
     #[serde(default = "available_by_default")]
     pub available: bool,
+    /// Its `barcodes`, `plu` and `open_price`; absent when it has none (ADR-0222).
+    #[serde(default, skip_serializing_if = "ItemCodes::is_empty")]
+    pub codes: ItemCodes,
+    /// Whether the item may be sold as a line of its own. `false` for an item the catalog carries
+    /// only because a group offers it as an option at its own price, with no price of its own on
+    /// this channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Absent means `true`, as every entry was before.
+    #[serde(default = "available_by_default", skip_serializing_if = "is_true")]
+    pub standalone: bool,
+    /// This item's own rules for the groups it attaches, where they differ from the group's, in
+    /// the order [`modifier_group_ids`](Self::modifier_group_ids) names them (ADR-0291 decision 4).
+    /// Empty for an item whose groups all apply as authored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifier_assignments: Vec<MenuModifierAssignment>,
+    /// The weekly windows the item is sold in, in the store's local time
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes, which
+    /// may wrap past midnight. Empty means always; outside every window the edge refuses a line as
+    /// it refuses an 86'd item. Left out of the document while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub availability: Vec<PublishedSchedule>,
+    /// Whether the item is a combo (ADR-0291 decision 6). Left out of the document for a standard
+    /// item.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub kind: Open<ItemKind>,
+    /// This combo's own tax mode, above the store's `locale.combo_tax_mode` (ADR-0295 decision
+    /// 3). Absent (`UNSPECIFIED`) for no override and on every item that is not a combo.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_tax_mode: Open<ComboTaxMode>,
+    /// This combo's own rule for voiding one component, above the store's
+    /// `locale.combo_component_void` (ADR-0295 decision 9). Absent for no override.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_component_void: Open<ComboComponentVoid>,
+}
+
+/// Whether a flag holds its default `true`, so it is left out of the document.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// Whether a flag holds its default `false`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One option of a group as a store reads it: the item and what this link sets, its price already
+/// resolved for the channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+/// decision 10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuOption {
+    /// The item offered.
+    pub menu_item_id: MenuItemId,
+    /// What choosing one adds, before the group's pricing mode.
+    pub price: Money,
+    /// Chosen before anyone taps.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preselected: bool,
+    /// How many of it one line may take. Absent means one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub max_quantity: u16,
+}
+
+/// The default [`MenuOption::max_quantity`].
+const fn one() -> u16 {
+    1
+}
+
+/// Whether a quantity holds its default of one.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_one(value: &u16) -> bool {
+    *value == 1
+}
+
+/// One item's own rule for a group it attaches (ADR-0291 decision 4): the counts it requires, and
+/// the options whose price or preselection differ on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuModifierAssignment {
+    /// The group.
+    pub modifier_group_id: ModifierGroupId,
+    /// The fewest choices on this item.
+    pub min_select: u16,
+    /// The most choices on this item.
+    pub max_select: u16,
+    /// Options as they stand on this item, replacing the group's option of the same item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub option_overrides: Vec<MenuOption>,
+    /// On a combo's slot, what one of each option weighs when the combo's price is split
+    /// (ADR-0295 decision 4): its item's standalone price on this channel, or its authored
+    /// `allocation_price`. The edge multiplies it by the quantity chosen. Empty on any other item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allocation_weights: Vec<MenuAllocationWeight>,
+}
+
+/// What one option of a combo's slot weighs when the combo's price is split (ADR-0295 decision 4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuAllocationWeight {
+    /// The option's item.
+    pub menu_item_id: MenuItemId,
+    /// One of it, in the channel's currency; above zero.
+    pub allocation_weight: Money,
 }
 
 /// The default for [`MenuEntry::available`] when a document omits it: an item on the menu is for sale.
@@ -123,6 +297,13 @@ impl MenuEntry {
             modifier_group_ids: Vec::new(),
             course_id: None,
             available: true,
+            codes: ItemCodes::default(),
+            standalone: true,
+            modifier_assignments: Vec::new(),
+            availability: Vec::new(),
+            kind: Open::default(),
+            combo_tax_mode: Open::default(),
+            combo_component_void: Open::default(),
         }
     }
 
@@ -268,9 +449,44 @@ pub struct MenuModifierGroup {
     /// recipe (ADR-0066 entity 4), which is why a fired line consumes the base recipe plus one per
     /// modifier (`docs/pos-spec.md` §8) rather than needing a second kind of thing.
     pub member_menu_item_ids: Vec<MenuItemId>,
+    /// The options with their resolved prices, in display order (ADR-0291 decision 10). Empty for a
+    /// group authored before options, whose members are priced as their own items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<MenuOption>,
+    /// How the choices add up; absent reads as `SUM` (ADR-0291 decision 7).
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub pricing_mode: Open<GroupPricingMode>,
+    /// Each choice is 1/N of one item: half-and-half.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split: bool,
+    /// Preset notes: printed for the kitchen, not the guest (ADR-0291 decision 8).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kitchen_only: bool,
 }
 
 impl MenuModifierGroup {
+    /// A group with a rule and members and none of ADR-0291's link data.
+    #[must_use]
+    pub fn new(
+        modifier_group_id: ModifierGroupId,
+        display_name: DisplayName,
+        (min_select, max_select): (u16, u16),
+        member_menu_item_ids: Vec<MenuItemId>,
+    ) -> Self {
+        Self {
+            modifier_group_id,
+            display_name,
+            display_name_translations: BTreeMap::new(),
+            min_select,
+            max_select,
+            member_menu_item_ids,
+            options: Vec::new(),
+            pricing_mode: Open::from_known(GroupPricingMode::Unspecified),
+            split: false,
+            kitchen_only: false,
+        }
+    }
+
     /// Whether a guest must choose from this group — `min_select >= 1`, and nothing else.
     #[must_use]
     pub const fn required(&self) -> bool {
@@ -283,21 +499,6 @@ impl MenuModifierGroup {
         self.display_name_translations
             .get(locale)
             .unwrap_or(&self.display_name)
-    }
-
-    /// Whether `chosen` satisfies this group's rule, counting only members of it.
-    ///
-    /// The count is of *this group's* members among the whole selection, so one call per attached
-    /// group answers the whole question and a modifier belonging to no attached group is left for
-    /// the caller to refuse separately — two different mistakes, two different refusals.
-    #[must_use]
-    pub fn satisfied_by(&self, chosen: &[MenuItemId]) -> bool {
-        let count = chosen
-            .iter()
-            .filter(|id| self.member_menu_item_ids.contains(id))
-            .count();
-        let count = u16::try_from(count).unwrap_or(u16::MAX);
-        count >= self.min_select && count <= self.max_select
     }
 }
 
@@ -537,6 +738,21 @@ pub struct MenuBook {
     /// [`MenuCatalog`] already is. `#[serde(default)]` so a book that omits it still loads.
     #[serde(default)]
     fallback: MenuCatalog,
+    /// The menu the book was compiled from, the head of its inheritance chain
+    /// ([ADR-0267](../../../docs/adr/0267-a-stores-menu-node-names-the-menu-it-was-compiled-from.md)).
+    ///
+    /// The cloud sets it so its console can tell which menu a store runs; the edge reads it and
+    /// decides nothing with it. Absent from a book compiled before it existed, and omitted then, so
+    /// an older book loads and round-trips unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, nullable = false))]
+    menu_id: Option<Ulid>,
+    /// Each price list's catalog
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 3), at most [`MAX_PRICE_LISTS`]. Omitted while empty, so a book with none
+    /// round-trips byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    price_lists: Vec<PriceListCatalog>,
 }
 
 impl MenuBook {
@@ -547,6 +763,8 @@ impl MenuBook {
         Self {
             channels: Vec::new(),
             fallback: MenuCatalog::new(),
+            menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -556,6 +774,8 @@ impl MenuBook {
         Self {
             channels,
             fallback: MenuCatalog::new(),
+            menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -574,6 +794,19 @@ impl MenuBook {
     pub fn with_fallback(mut self, fallback: MenuCatalog) -> Self {
         self.fallback = fallback;
         self
+    }
+
+    /// Names the menu the book was compiled from (ADR-0267).
+    #[must_use]
+    pub const fn with_menu_id(mut self, menu_id: Ulid) -> Self {
+        self.menu_id = Some(menu_id);
+        self
+    }
+
+    /// The menu the book was compiled from, when the book names one (ADR-0267).
+    #[must_use]
+    pub const fn menu_id(&self) -> Option<Ulid> {
+        self.menu_id
     }
 
     /// Every channel row.
@@ -603,6 +836,59 @@ impl MenuBook {
             .map_or(&self.fallback, |row| &row.catalog)
     }
 
+    /// Adds a price list's catalog under `sales_channel` (ADR-0300 decision 3).
+    #[must_use]
+    pub fn with_price_list(
+        mut self,
+        sales_channel: SalesChannel,
+        price_list_code: PriceListCode,
+        catalog: MenuCatalog,
+    ) -> Self {
+        self.price_lists.push(PriceListCatalog {
+            sales_channel: Open::from_known(sales_channel),
+            price_list_code,
+            catalog,
+        });
+        self
+    }
+
+    /// Every price list's catalog.
+    #[must_use]
+    pub fn price_lists(&self) -> &[PriceListCatalog] {
+        &self.price_lists
+    }
+
+    /// The price list catalog for `price_list_code` under `sales_channel`, if the book carries one.
+    #[must_use]
+    pub fn price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: &PriceListCode,
+    ) -> Option<&MenuCatalog> {
+        self.price_lists
+            .iter()
+            .find(|row| {
+                !row.sales_channel.is_unrecognised()
+                    && row.sales_channel.known() == sales_channel
+                    && row.price_list_code == *price_list_code
+            })
+            .map(|row| &row.catalog)
+    }
+
+    /// The catalog an order on `sales_channel` from a vendor that names `price_list_code` is
+    /// priced from (ADR-0300 decision 4): the list's catalog when the book carries it, otherwise
+    /// the channel's, as [`catalog_for`](Self::catalog_for) answers.
+    #[must_use]
+    pub fn catalog_for_price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: Option<&PriceListCode>,
+    ) -> &MenuCatalog {
+        price_list_code
+            .and_then(|code| self.price_list(sales_channel, code))
+            .unwrap_or_else(|| self.catalog_for(sales_channel))
+    }
+
     /// Whether the book prices nothing at all — no channel row and an empty fallback.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -610,621 +896,12 @@ impl MenuBook {
     }
 }
 
+mod choice;
+pub use choice::ModifierChoice;
+mod combo;
+pub use combo::{ComboComponentShare, LineTaxPart};
+mod price_list;
+pub use price_list::{MAX_PRICE_LIST_CODE_LEN, MAX_PRICE_LISTS, PriceListCatalog, PriceListCode};
+
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
-    use crate::enums::SalesChannel;
-    use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
-    use crate::money::{CurrencyCode, Money};
-    use crate::text::DisplayName;
-    use crate::ulid::Ulid;
-
-    fn item(n: u128) -> MenuItemId {
-        MenuItemId::new(Ulid::from_u128(n))
-    }
-
-    fn vnd(minor: i64) -> Money {
-        Money::new(CurrencyCode::VND, minor)
-    }
-
-    fn food_class() -> TaxClassId {
-        TaxClassId::new(Ulid::from_u128(1))
-    }
-
-    fn margherita() -> MenuEntry {
-        MenuEntry::new(
-            item(500),
-            DisplayName::new("Margherita"),
-            vnd(150_000),
-            food_class(),
-        )
-    }
-
-    #[test]
-    fn a_catalog_finds_an_item_it_carries_and_not_one_it_does_not() {
-        let catalog = MenuCatalog::new().with(margherita());
-        assert_eq!(catalog.len(), 1);
-        assert!(!catalog.is_empty());
-
-        let found = catalog.get(item(500)).expect("the store carries it");
-        assert_eq!(found.unit_price, vnd(150_000));
-        assert_eq!(found.display_name.as_str(), "Margherita");
-
-        assert!(
-            catalog.get(item(999)).is_none(),
-            "an item the store does not carry is not found — the caller refuses it, never guesses"
-        );
-    }
-
-    #[test]
-    fn an_empty_catalog_is_the_no_menu_published_state() {
-        let catalog = MenuCatalog::new();
-        assert!(catalog.is_empty());
-        assert!(catalog.get(item(500)).is_none());
-    }
-
-    #[test]
-    fn an_entry_is_available_unless_marked_out_of_stock() {
-        assert!(
-            margherita().available,
-            "an item on the menu is for sale by default"
-        );
-        assert!(
-            !margherita().out_of_stock().available,
-            "an 86'd item is not"
-        );
-    }
-
-    #[test]
-    fn a_catalog_round_trips_through_json() {
-        let catalog = MenuCatalog::new().with(margherita()).with(
-            MenuEntry::new(
-                item(501),
-                DisplayName::new("Coke"),
-                vnd(30_000),
-                food_class(),
-            )
-            .out_of_stock(),
-        );
-
-        let json = serde_json::to_string(&catalog).expect("serialise");
-        let back: MenuCatalog = serde_json::from_str(&json).expect("deserialise");
-        assert_eq!(back, catalog);
-    }
-
-    #[test]
-    fn available_defaults_to_true_when_the_document_omits_it() {
-        // A cloud that publishes only the fields it needs must not accidentally 86 an item by
-        // leaving `available` out: an item present on the menu is for sale.
-        let json = format!(
-            r#"{{"items":[{{"menu_item_id":"{}","display_name":"Pho","unit_price":{{"currency_code":"VND","amount_minor":80000}},"tax_class_id":"{}"}}]}}"#,
-            item(500),
-            food_class()
-        );
-        let catalog: MenuCatalog = serde_json::from_str(&json).expect("deserialise");
-        assert!(
-            catalog.get(item(500)).expect("present").available,
-            "an omitted `available` field means the item is for sale"
-        );
-    }
-
-    #[test]
-    fn an_unknown_field_does_not_make_the_catalog_unusable() {
-        // A newer cloud adds a field a store has not learned, to an entry. The store must still apply
-        // the menu, or it stops being manageable — the same forward-compatibility rule the event
-        // envelope and the locale pack follow. The future field is placed on the entry (not inside the
-        // strict `Money` shape, which is a different contract that rejects unknown fields).
-        let json = format!(
-            r#"{{"items":[{{"a_field_from_the_future":true,"menu_item_id":"{}","display_name":"Margherita","unit_price":{{"currency_code":"VND","amount_minor":150000}},"tax_class_id":"{}","available":true}}]}}"#,
-            item(500),
-            food_class()
-        );
-        let back: MenuCatalog = serde_json::from_str(&json).expect("deserialise");
-        assert_eq!(
-            back,
-            MenuCatalog::new().with(margherita()),
-            "an unknown field must not make a menu catalog unusable, nor change what it means"
-        );
-    }
-
-    fn priced(price: i64) -> MenuEntry {
-        MenuEntry::new(
-            item(500),
-            DisplayName::new("Margherita"),
-            vnd(price),
-            food_class(),
-        )
-    }
-
-    #[test]
-    fn a_menu_book_prices_a_channel_specifically_and_falls_back_otherwise() {
-        // Dine-in has its own price; delivery has none, so it takes the fallback. This is the whole
-        // point of the book: one item, different money per channel, with the tested reprice contract
-        // untouched.
-        let book = MenuBook::new()
-            .with(
-                SalesChannel::DineIn,
-                MenuCatalog::new().with(priced(150_000)),
-            )
-            .with_fallback(MenuCatalog::new().with(priced(170_000)));
-
-        assert_eq!(
-            book.catalog_for(SalesChannel::DineIn)
-                .get(item(500))
-                .expect("dine-in")
-                .unit_price,
-            vnd(150_000),
-            "the channel's own catalog wins"
-        );
-        assert_eq!(
-            book.catalog_for(SalesChannel::Delivery)
-                .get(item(500))
-                .expect("fallback")
-                .unit_price,
-            vnd(170_000),
-            "a channel with no row of its own takes the fallback"
-        );
-        assert!(!book.is_empty());
-    }
-
-    #[test]
-    fn an_empty_menu_book_prices_nothing_anywhere() {
-        let book = MenuBook::new();
-        assert!(book.is_empty());
-        assert!(
-            book.catalog_for(SalesChannel::DineIn).is_empty(),
-            "with no rows and no fallback, every channel gets an empty catalog and refuses every line"
-        );
-    }
-
-    #[test]
-    fn a_menu_book_round_trips_through_json() {
-        let book = MenuBook::new()
-            .with(
-                SalesChannel::DineIn,
-                MenuCatalog::new().with(priced(150_000)),
-            )
-            .with(
-                SalesChannel::Delivery,
-                MenuCatalog::new().with(priced(180_000)),
-            )
-            .with_fallback(MenuCatalog::new().with(priced(160_000)));
-
-        let json = serde_json::to_string(&book).expect("serialise");
-        let back: MenuBook = serde_json::from_str(&json).expect("deserialise");
-        assert_eq!(back, book);
-    }
-
-    #[test]
-    fn a_menu_book_without_a_fallback_field_loads() {
-        // The fallback is `#[serde(default)]`, so a book that publishes only its channels still
-        // applies — the same forward-compatibility the catalog and locale pack follow.
-        let book: MenuBook = serde_json::from_str(r#"{"channels":[]}"#).expect("deserialise");
-        assert!(
-            book.is_empty(),
-            "no channels and a defaulted empty fallback"
-        );
-    }
-
-    fn translated() -> MenuEntry {
-        margherita().with_name_translations(BTreeMap::from([
-            ("vi".to_owned(), DisplayName::new("Bánh Margherita")),
-            ("ja".to_owned(), DisplayName::new("マルゲリータ")),
-        ]))
-    }
-
-    #[test]
-    fn localized_name_picks_the_locale_and_falls_back_to_the_default() {
-        let entry = translated();
-        assert_eq!(entry.localized_name("vi").as_str(), "Bánh Margherita");
-        assert_eq!(entry.localized_name("ja").as_str(), "マルゲリータ");
-        assert_eq!(
-            entry.localized_name("en").as_str(),
-            "Margherita",
-            "a locale the item is not translated into falls back to the default name"
-        );
-    }
-
-    #[test]
-    fn localizing_a_catalog_resolves_every_entry_or_keeps_its_default() {
-        // The store's display language applied once: a translated item shows its localized name, an
-        // untranslated one keeps its default, and the lookup by id is unchanged.
-        let catalog = MenuCatalog::new().with(translated()).with(MenuEntry::new(
-            item(501),
-            DisplayName::new("Coke"),
-            vnd(30_000),
-            food_class(),
-        ));
-        let vietnamese = catalog.localized("vi");
-        assert_eq!(
-            vietnamese
-                .get(item(500))
-                .expect("translated item")
-                .display_name
-                .as_str(),
-            "Bánh Margherita"
-        );
-        assert_eq!(
-            vietnamese
-                .get(item(501))
-                .expect("untranslated item")
-                .display_name
-                .as_str(),
-            "Coke",
-            "an item with no translation keeps its default name"
-        );
-    }
-
-    #[test]
-    fn translations_round_trip_and_an_entry_without_them_omits_the_field() {
-        // The translations map is additive and `skip_serializing_if` empty, so an entry without any
-        // translations serialises exactly as before (no new key) while a translated one round-trips.
-        let with = MenuCatalog::new().with(translated());
-        let json = serde_json::to_string(&with).expect("serialise");
-        assert_eq!(
-            serde_json::from_str::<MenuCatalog>(&json).expect("deserialise"),
-            with
-        );
-
-        let without =
-            serde_json::to_string(&MenuCatalog::new().with(margherita())).expect("serialise");
-        assert!(
-            !without.contains("display_name_translations"),
-            "an entry with no translations does not carry the field on the wire"
-        );
-    }
-
-    fn group_id(n: u128) -> ModifierGroupId {
-        ModifierGroupId::new(Ulid::from_u128(n))
-    }
-
-    /// A "Size" group: exactly one of two, so required.
-    fn size_group() -> MenuModifierGroup {
-        MenuModifierGroup {
-            modifier_group_id: group_id(700),
-            display_name: DisplayName::new("Size"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 1,
-            max_select: 1,
-            member_menu_item_ids: vec![item(801), item(802)],
-        }
-    }
-
-    /// Toppings: up to two, none required.
-    fn toppings_group() -> MenuModifierGroup {
-        MenuModifierGroup {
-            modifier_group_id: group_id(701),
-            display_name: DisplayName::new("Extra toppings"),
-            display_name_translations: BTreeMap::new(),
-            min_select: 0,
-            max_select: 2,
-            member_menu_item_ids: vec![item(810), item(811), item(812)],
-        }
-    }
-
-    /// Required is `min_select >= 1` and nothing else — the decision ADR-0127 makes rather than
-    /// carrying a second flag that could disagree with the number beside it.
-    #[test]
-    fn required_is_the_minimum_and_not_a_second_flag() {
-        assert!(size_group().required(), "one of one is required");
-        assert!(!toppings_group().required(), "none of two is optional");
-    }
-
-    /// The rule counts **this group's** members among the whole selection, so one call per attached
-    /// group answers the whole question — and a modifier belonging to no attached group is left for
-    /// the caller to refuse separately, because those are two different mistakes.
-    #[test]
-    fn a_group_counts_only_its_own_members() {
-        let size = size_group();
-        assert!(size.satisfied_by(&[item(801)]), "exactly one size chosen");
-        assert!(
-            !size.satisfied_by(&[]),
-            "no size chosen, and one is required"
-        );
-        assert!(
-            !size.satisfied_by(&[item(801), item(802)]),
-            "two sizes is above the maximum"
-        );
-        // Toppings are not this group's business, so they neither satisfy nor break it.
-        assert!(
-            size.satisfied_by(&[item(801), item(810), item(811)]),
-            "one size plus two toppings still satisfies the size rule"
-        );
-    }
-
-    #[test]
-    fn an_optional_group_is_satisfied_by_nothing_and_broken_by_too_much() {
-        let toppings = toppings_group();
-        assert!(toppings.satisfied_by(&[]));
-        assert!(toppings.satisfied_by(&[item(810), item(811)]));
-        assert!(!toppings.satisfied_by(&[item(810), item(811), item(812)]));
-    }
-
-    /// Attachment is inverted on the way down: the entry names the groups, so the till asks once
-    /// per tap instead of scanning every group in the book looking for itself.
-    #[test]
-    fn an_entry_names_its_groups_and_the_catalog_resolves_them() {
-        let pizza = MenuEntry::new(
-            item(500),
-            DisplayName::new("Margherita"),
-            vnd(149_000),
-            food_class(),
-        )
-        .with_modifier_groups(vec![group_id(700), group_id(701)]);
-        let catalog = MenuCatalog::new()
-            .with(pizza)
-            .with_modifier_group(size_group())
-            .with_modifier_group(toppings_group());
-
-        let groups = catalog.groups_for(item(500));
-        assert_eq!(groups.len(), 2);
-        assert_eq!(
-            groups
-                .first()
-                .expect("the size group")
-                .display_name
-                .as_str(),
-            "Size"
-        );
-        assert_eq!(
-            groups
-                .get(1)
-                .expect("the toppings group")
-                .display_name
-                .as_str(),
-            "Extra toppings"
-        );
-
-        // An item nobody attached anything to asks nothing, which is most of a menu.
-        assert!(catalog.groups_for(item(501)).is_empty());
-    }
-
-    /// A partial publish is a real state. An entry naming a group the catalog has not carried yet
-    /// skips that group rather than refusing the item — a till that stopped selling a pizza over a
-    /// late-arriving "extra cheese" would be worse than one that asks a question fewer.
-    #[test]
-    fn a_group_that_did_not_arrive_is_skipped_rather_than_refusing_the_item() {
-        let pizza = MenuEntry::new(
-            item(500),
-            DisplayName::new("Margherita"),
-            vnd(149_000),
-            food_class(),
-        )
-        .with_modifier_groups(vec![group_id(700), group_id(999)]);
-        let catalog = MenuCatalog::new()
-            .with(pizza)
-            .with_modifier_group(size_group());
-
-        let groups = catalog.groups_for(item(500));
-        assert_eq!(groups.len(), 1, "the one that arrived, and no refusal");
-        assert_eq!(
-            groups
-                .first()
-                .expect("the one that arrived")
-                .modifier_group_id,
-            group_id(700)
-        );
-    }
-
-    /// The additive claim, checked rather than asserted in a comment: a book written before this
-    /// field existed still loads, and its items attach nothing.
-    #[test]
-    fn a_book_that_predates_modifier_groups_still_loads() {
-        let older = r#"{"items":[{"menu_item_id":"00000000000000000000000FE4","display_name":"Margherita","unit_price":{"currency_code":"VND","amount_minor":149000},"tax_class_id":"00000000000000000000000001","available":true}]}"#;
-        let catalog: MenuCatalog =
-            serde_json::from_str(older).expect("a book without the field still loads");
-        assert_eq!(catalog.items().len(), 1);
-        assert!(catalog.modifier_groups().is_empty());
-        assert!(
-            catalog
-                .items()
-                .first()
-                .expect("the one item")
-                .modifier_group_ids
-                .is_empty()
-        );
-    }
-
-    /// Localizing a catalog must not empty it of anything but a name.
-    ///
-    /// `localized` rebuilt the catalog with `from_items`, which carries no modifier groups — so a
-    /// store that published a display language served a menu with no groups on it. Every item that
-    /// must be asked about ("what size?", "which base?") arrived at the till attaching nothing, and
-    /// was sold without the question. It is a whole ADR's worth of behaviour turned off by setting a
-    /// locale, which is why this asserts on the groups rather than on the names.
-    #[test]
-    fn localizing_a_catalog_keeps_its_modifier_groups() {
-        let pizza = translated().with_modifier_groups(vec![group_id(700)]);
-        let catalog = MenuCatalog::new()
-            .with(pizza)
-            .with_modifier_group(size_group())
-            .with_modifier_group(toppings_group());
-
-        let vietnamese = catalog.localized("vi");
-        assert_eq!(
-            vietnamese.modifier_groups().len(),
-            2,
-            "a store that set a display language still gets every group the cloud published"
-        );
-        assert_eq!(
-            vietnamese.groups_for(item(500)).len(),
-            1,
-            "and the attachment still resolves, so the till still asks the question"
-        );
-        assert_eq!(
-            vietnamese
-                .get(item(500))
-                .expect("the pizza")
-                .display_name
-                .as_str(),
-            "Bánh Margherita",
-            "the name it was localized for is still resolved"
-        );
-    }
-
-    /// The group's own name is resolved too, and by the same call — a half-localized catalog (items
-    /// in Vietnamese, "Size" in English) is the state that would come of carrying the groups across
-    /// untouched, and it is not what ADR-0074's "applied once, at the edge" means.
-    #[test]
-    fn localizing_a_catalog_resolves_its_group_names() {
-        let mut size = size_group();
-        size.display_name_translations
-            .insert("vi".to_owned(), DisplayName::new("Cỡ"));
-        let catalog = MenuCatalog::new()
-            .with(margherita().with_modifier_groups(vec![group_id(700), group_id(701)]))
-            .with_modifier_group(size)
-            .with_modifier_group(toppings_group());
-
-        let vietnamese = catalog.localized("vi");
-        let groups = vietnamese.groups_for(item(500));
-        assert_eq!(
-            groups
-                .first()
-                .expect("the size group")
-                .display_name
-                .as_str(),
-            "Cỡ"
-        );
-        assert_eq!(
-            groups
-                .get(1)
-                .expect("the toppings group")
-                .display_name
-                .as_str(),
-            "Extra toppings",
-            "a group with no translation for the locale keeps its default name"
-        );
-    }
-
-    fn course_id(n: u128) -> CourseId {
-        CourseId::new(Ulid::from_u128(n))
-    }
-
-    /// "Main", third in the sequence.
-    fn main_course() -> MenuCourse {
-        MenuCourse::new(course_id(900), DisplayName::new("Main"), 20)
-    }
-
-    /// The whole reason a course rides on the catalog rather than on the line: an entry names one,
-    /// and the catalog resolves it to a name and a position.
-    #[test]
-    fn an_entry_names_its_course_and_the_catalog_resolves_it() {
-        let catalog = MenuCatalog::new()
-            .with(margherita().with_course(course_id(900)))
-            .with_course(main_course());
-
-        let resolved = catalog.course_for(item(500)).expect("the pizza is a main");
-        assert_eq!(resolved.display_name.as_str(), "Main");
-        assert_eq!(resolved.sort, 20);
-        assert_eq!(catalog.courses().len(), 1);
-    }
-
-    /// The forgiving posture `groups_for` takes, applied to the second entity that needs it: a
-    /// partial publish is a real state, and a till that dropped a pizza because its course arrived
-    /// late would stop selling over a word on a ticket.
-    #[test]
-    fn a_course_the_catalog_does_not_carry_resolves_to_none_rather_than_refusing() {
-        let catalog = MenuCatalog::new().with(margherita().with_course(course_id(999)));
-        assert_eq!(catalog.course_for(item(500)), None);
-        assert_eq!(
-            catalog.course_for(item(404)),
-            None,
-            "and an item the catalog does not carry at all is the same answer, not a different one"
-        );
-        assert!(
-            catalog.get(item(500)).expect("still on the menu").available,
-            "the item is still for sale"
-        );
-    }
-
-    /// An item on no course is the state every store is in until somebody authors one.
-    #[test]
-    fn an_item_on_no_course_resolves_to_none_and_does_not_carry_the_field_on_the_wire() {
-        let catalog = MenuCatalog::new()
-            .with(margherita())
-            .with_course(main_course());
-        assert_eq!(catalog.course_for(item(500)), None);
-
-        // The entry's own JSON, not the catalog's: the `MenuCourse` beside it carries a `course_id`
-        // of its own, which is a different field and would make a whole-document search say nothing.
-        let json = serde_json::to_string(&margherita()).expect("serialise");
-        assert!(
-            !json.contains("course_id"),
-            "an entry on no course does not carry the field on the wire"
-        );
-        assert!(
-            serde_json::to_string(&margherita().with_course(course_id(900)))
-                .expect("serialise")
-                .contains("course_id"),
-            "and one on a course does"
-        );
-    }
-
-    #[test]
-    fn courses_round_trip_through_json() {
-        let catalog = MenuCatalog::new()
-            .with(margherita().with_course(course_id(900)))
-            .with_course(main_course().with_name_translations(BTreeMap::from([(
-                "vi".to_owned(),
-                DisplayName::new("Món chính"),
-            )])));
-
-        let json = serde_json::to_string(&catalog).expect("serialise");
-        assert_eq!(
-            serde_json::from_str::<MenuCatalog>(&json).expect("deserialise"),
-            catalog
-        );
-    }
-
-    /// The additive claim, checked rather than asserted in a comment: a book written before courses
-    /// existed still loads, and its items are on no course.
-    #[test]
-    fn a_book_that_predates_courses_still_loads() {
-        let older = r#"{"items":[{"menu_item_id":"00000000000000000000000FE4","display_name":"Margherita","unit_price":{"currency_code":"VND","amount_minor":150000},"tax_class_id":"00000000000000000000000001","available":true}]}"#;
-        let catalog: MenuCatalog =
-            serde_json::from_str(older).expect("a book without the field still loads");
-        assert_eq!(catalog.items().len(), 1);
-        assert!(catalog.courses().is_empty());
-        assert_eq!(catalog.course_for(item(500)), None);
-    }
-
-    /// Localizing must carry the courses across, and resolve their names in the same pass — the
-    /// mistake `from_items` already made once with the modifier groups, and would have made again.
-    #[test]
-    fn localizing_a_catalog_keeps_and_resolves_its_courses() {
-        let catalog = MenuCatalog::new()
-            .with(margherita().with_course(course_id(900)))
-            .with_course(main_course().with_name_translations(BTreeMap::from([(
-                "vi".to_owned(),
-                DisplayName::new("Món chính"),
-            )])))
-            .with_course(MenuCourse::new(
-                course_id(901),
-                DisplayName::new("Dessert"),
-                30,
-            ));
-
-        let vietnamese = catalog.localized("vi");
-        assert_eq!(vietnamese.courses().len(), 2, "both courses come across");
-        assert_eq!(
-            vietnamese
-                .course_for(item(500))
-                .expect("the pizza")
-                .display_name
-                .as_str(),
-            "Món chính",
-        );
-        assert_eq!(
-            vietnamese
-                .courses()
-                .get(1)
-                .expect("the dessert")
-                .display_name
-                .as_str(),
-            "Dessert",
-            "a course with no translation for the locale keeps its default name"
-        );
-    }
-}
+mod tests;

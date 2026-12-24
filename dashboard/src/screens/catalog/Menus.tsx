@@ -9,10 +9,9 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../../api/client";
-import type { ETag } from "../../api/types";
 import { t } from "../../i18n";
 import { formatAmount } from "../../state/money";
-import { addToRelease, describePublish, previewNode } from "../../lib/publish-copy";
+import { describePublish, previewNode } from "../../lib/publish-copy";
 import { usePublishedNodes } from "../../lib/published";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { storeId, storeName, tenantId } from "../../state/session";
@@ -20,8 +19,6 @@ import {
   Banner,
   Button,
   Card,
-  ComboboxField,
-  CheckboxField,
   MoneyField,
   SelectField,
   TextField,
@@ -37,9 +34,11 @@ import {
   TechnicalDetails,
 } from "../../components/kit";
 import { toast } from "../../components/Toast";
-import { emptyPriceSheet, errorMessage, isStale, StatusCell, unsellableMessage } from "./shared";
-import { SALES_CHANNELS, channelLabel, isKnownChannel } from "../../lib/channels";
+import { errorMessage, isStale, StatusCell, unsellableMessage } from "./shared";
+import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import type { KnownSalesChannel } from "../../lib/channels";
+import { forSaleLabel } from "../../lib/sale-windows";
+import { PlacementEditor, type PlacementTarget } from "./PlacementEditor";
 import type { ChannelPrice, Menu, MenuPlacement, MenuSection } from "../../api/schemas";
 
 export function CatalogMenus() {
@@ -66,16 +65,8 @@ export function CatalogMenus() {
   const [draftSectionName, setDraftSectionName] = createSignal("");
   const [draftSectionSort, setDraftSectionSort] = createSignal("0");
 
-  // Placement editor drawer.
-  const [placementOpen, setPlacementOpen] = createSignal(false);
-  // Non-null while editing a placement already on the menu, carrying the version it was read at:
-  // the update is conditional on that version (ADR-0095). `null` means the drawer is adding one.
-  const [placementEditing, setPlacementEditing] = createSignal<{ etag: ETag } | null>(null);
-  const [placementItem, setPlacementItem] = createSignal("");
-  const [placementCurrency, setPlacementCurrency] = createSignal("VND");
-  const [placementSection, setPlacementSection] = createSignal("");
-  const [placementAvailable, setPlacementAvailable] = createSignal(true);
-  const [priceSheet, setPriceSheet] = createSignal(emptyPriceSheet());
+  // Placement editor drawer: open on a placement to edit, or on `null` to add one.
+  const [placementTarget, setPlacementTarget] = createSignal<PlacementTarget | null>(null);
   const [pendingRemove, setPendingRemove] = createSignal<MenuPlacement | null>(null);
 
   // Bulk price editor (a Drawer over the current menu's placements).
@@ -384,103 +375,9 @@ export function CatalogMenus() {
 
   // --- placements ---
 
-  const resetPlacementEditor = () => {
-    setPlacementOpen(false);
-    setPlacementEditing(null);
-    setPlacementItem("");
-    setPlacementCurrency("VND");
-    setPlacementSection("");
-    setPlacementAvailable(true);
-    setPriceSheet(emptyPriceSheet());
-  };
-
-  const openAddPlacement = () => {
-    resetPlacementEditor();
-    setPlacementOpen(true);
-  };
-
-  const openEditPlacement = (placement: MenuPlacement) => {
-    const sheet = emptyPriceSheet();
-    let currency = "VND";
-    for (const price of placement.prices) {
-      if (price.sales_channel) {
-        sheet[price.sales_channel] = price.unit_price.amount_minor;
-        currency = price.unit_price.currency_code;
-      }
-    }
-    setPlacementItem(placement.menu_item_id);
-    setPlacementSection(placement.menu_section_id ?? "");
-    setPlacementCurrency(currency);
-    setPlacementAvailable(placement.available);
-    setPriceSheet(sheet);
-    setPlacementEditing({ etag: placement.etag });
-    setPlacementOpen(true);
-  };
-
-  const setChannelAmount = (channel: KnownSalesChannel, amount: number | null) =>
-    setPriceSheet({ ...priceSheet(), [channel]: amount });
-
-  const pricesFromSheet = (
-    sheet: Record<string, number | null>,
-    currency: string,
-  ): ChannelPrice[] => {
-    const prices: ChannelPrice[] = [];
-    // The known channels in editor order, then any a newer cloud priced, kept as they were.
-    for (const channel of [...SALES_CHANNELS, ...Object.keys(sheet).filter((c) => !isKnownChannel(c))]) {
-      const amount = sheet[channel] ?? null;
-      if (amount !== null) {
-        prices.push({
-          sales_channel: channel,
-          unit_price: { currency_code: currency, amount_minor: amount },
-        });
-      }
-    }
-    return prices;
-  };
-
-  const savePlacement = async () => {
-    const item = placementItem();
-    if (!item) {
-      toast.error(t("catalog.itemRequired"));
-      return;
-    }
-    const currency = placementCurrency().trim() || "VND";
-    const prices = pricesFromSheet(priceSheet(), currency);
-    setBusy(true);
-    try {
-      const editing = placementEditing();
-      if (editing) {
-        await api.updatePlacement(
-          tenantId(),
-          selectedMenu(),
-          item,
-          editing.etag,
-          prices,
-          placementAvailable(),
-          placementSection() || null,
-        );
-      } else {
-        // A placement's identity is the `(menu, item)` pair chosen here, so adding an item already
-        // on the menu is refused rather than repricing it — and since the per-channel prices are the
-        // price-change journal (ADR-0069), that overwrite left no `before` behind (ADR-0095).
-        await api.createPlacement(
-          tenantId(),
-          selectedMenu(),
-          item,
-          prices,
-          placementAvailable(),
-          placementSection() || null,
-        );
-      }
-      toast.ok(t("catalog.placementSaved"));
-      resetPlacementEditor();
-      await loadMenuDetail(selectedMenu());
-    } catch (caught) {
-      toast.error(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const resetPlacementEditor = () => setPlacementTarget(null);
+  const openAddPlacement = () => setPlacementTarget({ placement: null });
+  const openEditPlacement = (placement: MenuPlacement) => setPlacementTarget({ placement });
 
   const removePlacement = async () => {
     const placement = pendingRemove();
@@ -706,7 +603,7 @@ export function CatalogMenus() {
     {
       key: "available",
       header: t("catalog.available"),
-      cell: (row) => (row.available ? t("catalog.availableYes") : t("catalog.availableNo")),
+      cell: (row) => forSaleLabel(row.available, row.availability),
     },
   ];
 
@@ -864,7 +761,6 @@ export function CatalogMenus() {
           <PublishBar
             label={t("catalog.publishTo", { store: storeName() })}
             publishedAtMs={published.publishedAtMs("menu")}
-            addToRelease={addToRelease("menu", tenantId())}
             preview={previewNode("menu", tenantId(), storeId(), { menu_id: publishMenu() })}
             describe={describePublish}
             publishLabel={t("action.publish")}
@@ -1001,80 +897,22 @@ export function CatalogMenus() {
         </div>
       </Drawer>
 
-      {/* Placement editor */}
-      <Drawer
-        open={placementOpen()}
-        title={placementEditing() ? t("catalog.editPlacement") : t("catalog.addPlacement")}
-        closeLabel={t("action.close")}
-        onClose={resetPlacementEditor}
-        footer={
-          <>
-            <Button variant="secondary" onClick={resetPlacementEditor}>
-              {t("action.cancel")}
-            </Button>
-            <Button data-step="savePlacement" disabled={busy()} onClick={() => void savePlacement()}>
-              {t("catalog.savePlacement")}
-            </Button>
-          </>
-        }
-      >
-        <div class="flex flex-col gap-4">
-          <ComboboxField
-            label={t("catalog.item")}
-            value={placementItem()}
-            options={activeItems().map((item) => ({
-              value: item.menu_item_id,
-              label: item.name,
-              keywords: Object.values(item.name_translations),
-            }))}
-            onChange={setPlacementItem}
-            placeholder={t("catalog.chooseItem")}
-            searchLabel={t("catalog.searchItems")}
-            emptyLabel={t("picker.noMatch")}
-            // Which item a placement is for is fixed once it exists: changing it would be a
-            // different placement, so an edit offers everything else and not this.
-            disabled={placementEditing() !== null}
+      <Show when={placementTarget()} keyed>
+        {(target) => (
+          <PlacementEditor
+            target={target}
+            tenantId={tenantId()}
+            menuId={selectedMenu()}
+            items={activeItems()}
+            sections={activeSections()}
+            currencies={currencyOptions()}
+            busy={busy()}
+            setBusy={setBusy}
+            onClose={resetPlacementEditor}
+            onSaved={() => loadMenuDetail(selectedMenu())}
           />
-          <SelectField
-            label={t("catalog.currency")}
-            value={placementCurrency()}
-            options={currencyOptions().map((code) => ({ value: code, label: code }))}
-            onChange={setPlacementCurrency}
-          />
-          <SelectField
-            label={t("catalog.section")}
-            value={placementSection()}
-            options={activeSections().map((row) => ({
-              value: row.menu_section_id,
-              label: row.name,
-            }))}
-            onChange={setPlacementSection}
-            placeholder={t("catalog.sectionNone")}
-          />
-          <div>
-            <p class="mb-1 text-sm font-medium text-ink">{t("catalog.prices")}</p>
-            <p class="mb-3 text-xs text-ink-muted">{t("catalog.pricesHint")}</p>
-            <div class="grid gap-3">
-              <For each={SALES_CHANNELS}>
-                {(channel) => (
-                  <MoneyField
-                    data-step="setChannelAmount"
-                    label={channelLabel(channel)}
-                    currencyCode={placementCurrency()}
-                    value={priceSheet()[channel] ?? null}
-                    onChange={(amount) => setChannelAmount(channel, amount)}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-          <CheckboxField
-            label={t("catalog.availableLabel")}
-            checked={placementAvailable()}
-            onChange={setPlacementAvailable}
-          />
-        </div>
-      </Drawer>
+        )}
+      </Show>
 
       {/* Bulk price editor */}
       <Drawer

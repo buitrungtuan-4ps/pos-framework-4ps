@@ -39,6 +39,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     ),
     (15, include_str!("../migrations/0015_chain_checkpoint.sql")),
     (16, include_str!("../migrations/0016_subject_expiry.sql")),
+    (17, include_str!("../migrations/0017_outbox_event_type.sql")),
 ];
 
 /// Applies every migration the database has not yet seen.

@@ -13,7 +13,7 @@ use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::envelope::{EventEnvelope, EventPayload, EventTypeRef, RawPayload};
 use pos_proto::events::{
-    DeviceActivationCompleted, DeviceAdmissionGranted, DeviceAdmissionRevoked,
+    DeviceActivationCompleted, DeviceAdmissionGranted, DeviceAdmissionRevoked, EventType,
 };
 use pos_proto::ids::{DeviceId, OrderLineId, StoreId};
 
@@ -172,9 +172,89 @@ impl<S: EventStore> Edge<S> {
             pin_lockout: Arc::new(Lockout::new()),
             package: PackageStanding::default(),
             config_wake: ConfigWakeStanding::default(),
+            device_reads: super::DeviceReads::default(),
             labels: RwLock::new(Arc::new(crate::labels::LabelGrid::default())),
             custom_writes: tokio::sync::Mutex::new(super::record_slip::FreshSlips::default()),
+            invoicing: tokio::sync::Mutex::new(()),
+            issue_limit: RwLock::new(None),
+            scale: Arc::new(super::orders::NoScale),
+            card_terminal: None,
+            manual_weight_forbidden: std::sync::atomic::AtomicBool::new(false),
+            modifier_rows_law: RwLock::new(None),
         })
+    }
+
+    /// The same edge, reading `scale` for a weighed line
+    /// ([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)). A real
+    /// scale's driver is an adapter (phase 8); until a composition passes one, every read answers
+    /// that no scale is connected.
+    #[must_use]
+    pub fn with_scale<G>(mut self, scale: G) -> Self
+    where
+        G: pos_ports::scale::Scale + std::fmt::Debug + 'static,
+    {
+        self.scale = Arc::new(scale);
+        self
+    }
+
+    /// The same edge, taking a card through `terminal`
+    /// ([ADR-0230](../../../../docs/adr/0230-a-card-is-taken-through-the-terminal-port-and-an-unknown-result-parks-the-bill.md)
+    /// decision 1). Without one, `POST /api/bills/{id}/card` answers `CARD_TERMINAL_NONE` and a
+    /// card is recorded by hand, as before.
+    #[must_use]
+    pub fn with_card_terminal<T>(mut self, terminal: T) -> Self
+    where
+        T: pos_ports::payment::PaymentTerminal + 'static,
+    {
+        self.card_terminal = Some(super::bills::CardTerminal(Arc::new(terminal)));
+        self
+    }
+
+    /// Refuses every weight typed by hand from now on, as this binary's country pack forbids one
+    /// (ADR-0223 decision 3), whatever the store's setting says.
+    pub fn forbid_manual_weight(&self) {
+        self.manual_weight_forbidden
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Records that this binary's country requires a receipt's modifier rows (ADR-0298 decision
+    /// 1), and whether it forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` besides.
+    pub fn require_modifier_rows(&self, optional_forbidden: bool) {
+        if let Ok(mut held) = self.modifier_rows_law.write() {
+            *held = Some(optional_forbidden);
+        }
+    }
+
+    /// Whether a receipt prints its modifier rows whatever its template says: while the country
+    /// requires them, unless the store's `receipt.modifier_rows` is `OPTIONAL` and the country does
+    /// not forbid that value. The country's required list, as the setting edits it, is the one rule
+    /// the cloud's template check reads too.
+    #[must_use]
+    pub fn modifier_rows_required(&self) -> bool {
+        let law = self.modifier_rows_law.read().map_or(None, |held| *held);
+        law.is_some_and(|optional_forbidden| {
+            optional_forbidden
+                || self.session().receipt.modifier_rows()
+                    != pos_proto::receipt::ReceiptModifierRows::Optional
+        })
+    }
+
+    /// Holds every e-invoice schedule to `limit`, the latest this binary's country lets an invoice
+    /// be issued after its sale (ADR-0229 decision 2), whatever the store's setting says.
+    pub fn limit_invoice_issue(&self, limit: Option<pos_proto::einvoice::IssueLimit>) {
+        if let Ok(mut held) = self.issue_limit.write() {
+            *held = limit;
+        }
+    }
+
+    /// Whether a weight may be typed by hand here: the store's `weighing.manual_entry`, unless the
+    /// country forbids it.
+    #[must_use]
+    pub fn manual_weight_allowed(&self) -> bool {
+        !self
+            .manual_weight_forbidden
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && self.session().weighing.manual_entry()
     }
 
     /// The PIN lockout sign-ins and approvals share ([`Lockout`], ADR-0030).
@@ -203,6 +283,12 @@ impl<S: EventStore> Edge<S> {
         &self.config_wake
     }
 
+    /// Which package version each paired till last read (roadmap-v3 B7.3).
+    #[must_use]
+    pub const fn device_reads(&self) -> &super::DeviceReads {
+        &self.device_reads
+    }
+
     /// What the status bar shows: how many events wait for the cloud, how worried to be about it,
     /// and whether the cloud was reachable on the drain's last pass.
     ///
@@ -221,8 +307,20 @@ impl<S: EventStore> Edge<S> {
             self.sync.record_depth(depth, now);
             depth
         };
+        // The settled bills among them: what staff read as "N hóa đơn chờ gửi" (ADR-0264).
+        let bills = if let Some(bills) = self.sync.cached_bills(now) {
+            bills
+        } else {
+            let bills = self
+                .store
+                .outbox_depth_of(self.identity.store_id, EventType::BillingBillSettled)
+                .await?;
+            self.sync.record_bills(bills, now);
+            bills
+        };
         Ok(SyncReport {
             outbox_depth: depth,
+            outbox_bills: bills,
             outbox_level: OutboxLevel::of(depth, OUTBOX_PLANNED_DEPTH),
             cloud_link: self.sync.cloud_link(),
             last_sync_time: self.sync.last_sync_time(),

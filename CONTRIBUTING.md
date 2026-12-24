@@ -52,7 +52,7 @@ If `just preflight` fails, fix that before anything else. Do not invent alternat
 - Keep pull requests small and single-purpose — around 400 changed lines is the guideline, not a hard limit.
 - Fill in the pull-request template completely. Empty checkboxes are treated as unfinished work.
 - Label AI-assisted work `ai-assisted`. It does not lower the bar; it makes provenance traceable.
-- Squash merge. A human presses the button.
+- Squash merge. A human presses the button, or an AI agent the owner has authorised in writing, on green CI; keys, signing, cryptography and permissions changes need a human reviewer first (AGENTS.md §6).
 
 **Size rules** ([ADR-0170](docs/adr/0170-repository-layout-code-naming-and-size-rules.md) decision 3) are checked by `cargo xtask code-stats --check`, in `just preflight` and the `rules` job:
 
@@ -111,5 +111,7 @@ Every fix references its issue number. Every release states its SemVer, its `PRO
 The ten-point list at the end of [`docs/design-principles.md`](docs/design-principles.md), plus: does it belong in this layer, are the tests meaningful rather than coverage padding, and would someone reading this in a year understand why. Disagreements that outlast a day become an ADR rather than a longer comment thread.
 
 ## 8. Security
+
+**Review ownership is reported, never edited.** `cargo xtask codeowners`, which `just preflight` runs, checks that `CODEOWNERS` names an owner for every path `AGENTS.md` §6 says needs an owner's review and that every line names a well-formed owner. `cargo xtask codeowners --github <owner/repo>` also prints the default branch's protection (code-owner review, approvals, linear history, required checks, admin enforcement, force pushes) through one read-only `gh api` call. It never changes a setting: branch protection is the repository owner's to set ([ADR-0284](docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md) decision 4).
 
 Never commit secrets, keys, or `.env` files — CI scans for them, but the scan is a safety net, not a permission slip. Never modify signing keys, release workflows, or branch protection. Report suspected vulnerabilities privately per `SECURITY.md`; do not open a public issue.

@@ -502,6 +502,132 @@ async fn a_tills_float_is_published_as_set_cleared_to_the_stores_and_audited() {
     );
 }
 
+/// Says which class of device the terminal `id` is, at `version`, and answers the status and the
+/// body, `null` for a `204`.
+async fn post_till_device_class(
+    router: &axum::Router,
+    cookie: &str,
+    id: &str,
+    version: &str,
+    body: &serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let response = router
+        .clone()
+        .oneshot(post_config_with_etag(
+            &format!("/admin/devices/proposals/{id}/device-class"),
+            body,
+            cookie,
+            version,
+        ))
+        .await
+        .expect("route the till's device class");
+    let status = response.status();
+    let body = body_bytes(response).await;
+    (
+        status,
+        serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+/// A till's device class (**ADR-0201** decision 3): a token this release does not know, the
+/// unspecified one, and a device that is not a terminal are refused and write nothing; a class is
+/// saved under the conditional write, published verbatim, cleared back to the screen's, and each
+/// save is audited. A terminal nobody set publishes no class at all.
+#[tokio::test]
+async fn a_tills_device_class_is_checked_published_as_set_cleared_and_audited() {
+    let keys = FakeKeys::default();
+    let audit = FakeAudit::default();
+    let router = device_publish_app_with(
+        &keys,
+        FakeConfigTrees::default(),
+        FakeRollups::default(),
+        Arc::new(AuditSink::new(audit.clone())),
+    );
+    let cookie = admin_cookie(&router).await;
+    let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ManageDevices]);
+    let store_ulid = store_id().as_ulid().to_string();
+    let tenant_ulid = tenant().as_ulid().to_string();
+    let counter = propose_printer(&router, &token, &store_ulid, "Counter", "192.0.2.10:9100").await;
+    approve_on_network(&router, &cookie, &tenant_ulid, &counter, None).await;
+    let bar = create_terminal(&router, &cookie, &tenant_ulid, &store_ulid, "Bar till").await;
+    let body = |class: &str| serde_json::json!({ "tenant_id": tenant_ulid.clone(), "device_class": class });
+    let unset = published_device(&router, &cookie, &tenant_ulid, &store_ulid, &bar).await;
+    assert!(
+        unset.get("device_class").is_none(),
+        "a terminal nobody set publishes no class: {unset}"
+    );
+
+    let version = approved_device_version(&router, &token, &store_ulid, &bar).await;
+    for refused_class in ["DEVICE_CLASS_WRIST", "DEVICE_CLASS_UNSPECIFIED", "tablet"] {
+        let (status, refused) =
+            post_till_device_class(&router, &cookie, &bar, &version, &body(refused_class)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused_class}");
+        assert_eq!(
+            refused["error"]["details"][0]["field"], "device_class",
+            "{refused}"
+        );
+        assert_eq!(
+            refused["error"]["details"][0]["reason"], "INVALID_ENUM_VALUE",
+            "{refused}"
+        );
+    }
+    let at = approved_device_version(&router, &token, &store_ulid, &counter).await;
+    let (status, refused) = post_till_device_class(
+        &router,
+        &cookie,
+        &counter,
+        &at,
+        &body("DEVICE_CLASS_TABLET"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a printer runs no till");
+    assert_eq!(
+        refused["error"]["details"][0]["reason"], "WRONG_KIND",
+        "{refused}"
+    );
+
+    let tablet = body("DEVICE_CLASS_TABLET");
+    let (status, _) = post_till_device_class(&router, &cookie, &bar, &version, &tablet).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = post_till_device_class(&router, &cookie, &bar, &version, &tablet).await;
+    assert_eq!(
+        status,
+        StatusCode::PRECONDITION_FAILED,
+        "a second manager holding the old version is told to re-read"
+    );
+    let published = published_device(&router, &cookie, &tenant_ulid, &store_ulid, &bar).await;
+    assert_eq!(
+        published["device_class"], "DEVICE_CLASS_TABLET",
+        "{published}"
+    );
+
+    let version = approved_device_version(&router, &token, &store_ulid, &bar).await;
+    let cleared = serde_json::json!({ "tenant_id": tenant_ulid.clone() });
+    let (status, _) = post_till_device_class(&router, &cookie, &bar, &version, &cleared).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let cleared = published_device(&router, &cookie, &tenant_ulid, &store_ulid, &bar).await;
+    assert!(
+        cleared.get("device_class").is_none(),
+        "a class left out is the screen's again: {cleared}"
+    );
+
+    let recorded = audit.list(None, 50).await.expect("list audit entries");
+    let classes: Vec<_> = recorded
+        .iter()
+        .rev()
+        .filter(|entry| entry.action == "device_proposal.set_device_class")
+        .map(|entry| entry.after.clone())
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            Some(serde_json::json!({ "device_class": "DEVICE_CLASS_TABLET" })),
+            Some(serde_json::json!({ "device_class": null })),
+        ],
+        "each saved class is recorded, and the refused ones are not"
+    );
+}
+
 /// The X/Z report names each till among the day's drawers from the store's published devices node
 /// as it is served (**ADR-0167** decision 13): a till the node lists by the name it gives there, and
 /// neither the store's drawer nor a till the node no longer lists, which the console labels itself.
@@ -571,4 +697,173 @@ async fn the_xz_report_names_each_tills_drawer_from_the_published_devices_node()
         report["cash"]["paid_in"], 60_000,
         "the store's figures sit where they always did"
     );
+}
+
+/// The X/Z report names each delivery app among the day's channel lines and in-app payments from
+/// the store's `vendors` node as it is served (**ADR-0259** decision 5); an app the node no longer
+/// lists has no name, and its figures stand.
+#[tokio::test]
+async fn the_xz_report_names_each_delivery_app_from_the_vendors_node() {
+    use pos_cloud::cloud::ChannelSales;
+    use pos_cloud::config_tree::{ConfigTreeState, ConfigTreeStore as _, PublishedVersion};
+    use pos_proto::ids::ConfigVersionId;
+
+    let grab = Ulid::from_u128(0x0EE1).to_string();
+    let gone = Ulid::from_u128(0x0EE9).to_string();
+    let trees = FakeConfigTrees::default();
+    let vendors = serde_json::json!({ "vendors": [{
+        "vendor_id": grab, "display_name": "GrabFood", "staff_confirm": false, "prep_minutes": 15,
+    }] });
+    let state = ConfigTreeState {
+        layers: [
+            serde_json::json!({}),
+            serde_json::json!({}),
+            serde_json::json!({ "vendors": vendors.clone() }),
+            serde_json::json!({}),
+        ],
+        history: vec![PublishedVersion {
+            id: ConfigVersionId::new(Ulid::from_u128(0xC0F1)),
+            effective: serde_json::json!({ "vendors": vendors }),
+            nodes: vec!["vendors".to_owned()],
+        }],
+        k: 8,
+    };
+    trees
+        .save(tenant(), store_id(), &state, None)
+        .await
+        .expect("seed the tree");
+    let rollups = FakeRollups::default();
+    let router = device_publish_app_with(
+        &FakeKeys::default(),
+        trees,
+        rollups.clone(),
+        Arc::new(NoopAuditRecorder),
+    );
+    let cookie = admin_cookie(&router).await;
+    let mut seeded = StoredRollups::default();
+    let mut day = pos_cloud::dashboard::rollup::empty_revenue("2026-03-15");
+    day.by_channel = vec![ChannelSales {
+        source: "SALE_SOURCE_APP".to_owned(),
+        vendor_id: Some(grab.clone()),
+        order_type: "ORDER_TYPE_DELIVERY".to_owned(),
+        base_order_type: "ORDER_TYPE_DELIVERY".to_owned(),
+        bills: 1,
+        sales: 188_000,
+    }];
+    day.by_app_tender = BTreeMap::from([(grab.clone(), 188_000), (gone.clone(), 50_000)]);
+    seeded.revenue.insert("2026-03-15".to_owned(), day);
+    rollups
+        .save(tenant(), store_id(), &seeded)
+        .await
+        .expect("seed the rollup");
+
+    let response = router
+        .oneshot(get_with_cookie(
+            &format!(
+                "/admin/stores/{}/reports/xz?tenant_id={}&business_date=2026-03-15",
+                store_id().as_ulid(),
+                tenant().as_ulid()
+            ),
+            &cookie,
+        ))
+        .await
+        .expect("route the report");
+    assert_eq!(response.status(), StatusCode::OK);
+    let report = json_body(response).await;
+    assert_eq!(
+        report["vendor_names"],
+        serde_json::json!({ grab.as_str(): "GrabFood" }),
+        "{report}"
+    );
+    assert_eq!(report["revenue"]["by_app_tender"][gone.as_str()], 50_000);
+    assert_eq!(report["revenue"]["by_channel"][0]["sales"], 188_000);
+}
+
+/// The X/Z report names each order type and source token among the day's lines from the store's
+/// `order_channels` node as it is served (**ADR-0260** decision 6); a built-in the node leaves
+/// unnamed has no name, and the figures stand. Fake configuration only.
+#[tokio::test]
+async fn the_xz_report_names_the_stores_order_types_and_sources() {
+    use pos_cloud::cloud::ChannelSales;
+    use pos_cloud::config_tree::{ConfigTreeState, ConfigTreeStore as _, PublishedVersion};
+    use pos_proto::ids::ConfigVersionId;
+
+    let lists = serde_json::json!({
+        "order_types": [
+            { "order_type": "ORDER_TYPE_TAKEAWAY", "base_order_type": "ORDER_TYPE_TAKEAWAY" },
+            { "order_type": "ORDER_TYPE_PICKUP", "base_order_type": "ORDER_TYPE_TAKEAWAY",
+              "names": { "en": "Pick-up", "vi": "Tự đến lấy" } }
+        ],
+        "sources": [{ "source": "SALE_SOURCE_HOTLINE", "names": { "en": "Hotline", "vi": "Tổng đài" } }]
+    });
+    let trees = FakeConfigTrees::default();
+    let state = ConfigTreeState {
+        layers: [
+            serde_json::json!({ "order_channels": lists.clone() }),
+            serde_json::json!({}),
+            serde_json::json!({}),
+            serde_json::json!({}),
+        ],
+        history: vec![PublishedVersion {
+            id: ConfigVersionId::new(Ulid::from_u128(0xC0F2)),
+            effective: serde_json::json!({ "order_channels": lists }),
+            nodes: vec!["order_channels".to_owned()],
+        }],
+        k: 8,
+    };
+    trees
+        .save(tenant(), store_id(), &state, None)
+        .await
+        .expect("seed the tree");
+    let rollups = FakeRollups::default();
+    let router = device_publish_app_with(
+        &FakeKeys::default(),
+        trees,
+        rollups.clone(),
+        Arc::new(NoopAuditRecorder),
+    );
+    let cookie = admin_cookie(&router).await;
+    let line = |source: &str, order_type: &str, sales| ChannelSales {
+        source: source.to_owned(),
+        vendor_id: None,
+        order_type: order_type.to_owned(),
+        base_order_type: "ORDER_TYPE_TAKEAWAY".to_owned(),
+        bills: 1,
+        sales,
+    };
+    let mut seeded = StoredRollups::default();
+    let mut day = pos_cloud::dashboard::rollup::empty_revenue("2026-03-15");
+    day.by_channel = vec![
+        line("SALE_SOURCE_HOTLINE", "ORDER_TYPE_PICKUP", 70_000),
+        line("SALE_SOURCE_POS", "ORDER_TYPE_TAKEAWAY", 90_000),
+    ];
+    seeded.revenue.insert("2026-03-15".to_owned(), day);
+    rollups
+        .save(tenant(), store_id(), &seeded)
+        .await
+        .expect("seed the rollup");
+
+    let response = router
+        .oneshot(get_with_cookie(
+            &format!(
+                "/admin/stores/{}/reports/xz?tenant_id={}&business_date=2026-03-15",
+                store_id().as_ulid(),
+                tenant().as_ulid()
+            ),
+            &cookie,
+        ))
+        .await
+        .expect("route the report");
+    assert_eq!(response.status(), StatusCode::OK);
+    let report = json_body(response).await;
+    assert_eq!(
+        report["order_type_names"],
+        serde_json::json!({ "ORDER_TYPE_PICKUP": { "en": "Pick-up", "vi": "Tự đến lấy" } }),
+        "{report}"
+    );
+    assert_eq!(
+        report["source_names"],
+        serde_json::json!({ "SALE_SOURCE_HOTLINE": { "en": "Hotline", "vi": "Tổng đài" } })
+    );
+    assert_eq!(report["revenue"]["by_channel"][0]["sales"], 70_000);
 }

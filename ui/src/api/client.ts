@@ -10,6 +10,8 @@ import { clearDeviceToken, deviceToken, edgeBase, rememberPairing } from "./cred
 import { observeEdgeVersion } from "./edgeVersion";
 import { type LeaseStanding, observeLeaseStanding } from "./leaseStanding";
 import type {
+  RecipientBody,
+  FieldsRequest,
   ActivateAccepted,
   ActivationStanding,
   BatchCloseRequest,
@@ -27,6 +29,9 @@ import type {
   CounterOrder,
   CountShiftRequest,
   DiscountRequest,
+  CompRequest,
+  RepriceRequest,
+  RepriceResponse,
   DiscountResponse,
   DrawersResponse,
   FireRequest,
@@ -43,6 +48,7 @@ import type {
   OpenDrawerRequest,
   OpenDrawerResponse,
   OpenedOrder,
+  Tab,
   OpenShiftRequest,
   OrderLineRequest,
   PairAccepted,
@@ -54,11 +60,19 @@ import type {
   ReprintResponse,
   SettledBill,
   CustomDataResponse,
+  LookupRequest,
+  LookupResponse,
   CustomRecordsResponse,
   RecordSlipResponse,
   NewRecordRequest,
   SubjectResponse,
   SettleRequest,
+  TakePaymentRequest,
+  TakePaymentResponse,
+  CardRequest,
+  CardResponse,
+  ParkedCardResponse,
+  ResolveRequest,
   ShiftResponse,
   ShiftXResponse,
   StoreXResponse,
@@ -74,9 +88,14 @@ import type {
   TransferResponse,
   VoidBillResponse,
   VoidSettledResponse,
+  CorrectionRequestBody,
+  CorrectionRequestResponse,
+  VoidComponentRequest,
   VoidRequest,
   WaitingResponse,
   WaiveFeeRequest,
+  WeighRequest,
+  ScaleResponse,
 } from "./schemas";
 
 export class ApiError extends Error {
@@ -275,17 +294,28 @@ export interface SessionState {
   // The edge stays the authority: it refuses what the person may not do whatever the till shows.
   permissions?: string[];
   permissions_with_approval?: string[];
+  // The ids of the roles the signed-in person holds, sorted, which choose a package screen's role
+  // variant and a role's home (ADR-0213). Empty when nobody is signed in; absent from an edge too
+  // old to send them, which reads as no role: the base.
+  role_ids?: string[];
   // The store's display language (a BCP 47 tag), sent whoever is signed in, so a device that has
   // never signed in draws its sign-in screen in it. Absent where the store sets none, and from an
   // edge too old to send it.
   display_language?: string;
+  // The class of device this one is, where the store's `devices` node names one on the till the
+  // device is bound to (ADR-0201 decision 3). Absent where it names none, and from an edge too old
+  // to send it: the till then reads the class from its screen.
+  device_class?: string;
+  // How many seconds an untouched kiosk order waits before the kiosk gives it up, from the store's
+  // `kiosk.abandon_seconds` (ADR-0224). Absent from an edge too old to send it: two minutes.
+  kiosk_abandon_seconds?: number;
 }
 
 // The outcome of a sign-in attempt: the signed-in employee, or a refusal the screen can explain
 // (a wrong code/PIN, or a lockout with the instant it lifts). Never leaks whether a code exists.
 export type SignInResult =
   | { ok: true; employeeId: string }
-  | { ok: false; outcome: "wrong" | "locked_out"; remaining?: number; untilMs?: number };
+  | { ok: false; outcome: "wrong" | "locked_out" | "kiosk_exit_not_allowed"; remaining?: number; untilMs?: number };
 
 /**
  * A refused sign-in read out of a response body, or `undefined` when the body is not one.
@@ -330,6 +360,10 @@ export const api = {
       `/api/tables/${tableId}/seat`,
       guestCount === undefined ? undefined : { guest_count: guestCount },
     ),
+  // A seated table's guest count, given in place when a flow asks for it before the first dish
+  // (ADR-0254). The latest count wins.
+  countGuests: (tableId: string, guestCount: number) =>
+    request<TableResponse>("POST", `/api/tables/${tableId}/guests`, { guest_count: guestCount }),
   cleanTable: (tableId: string) =>
     request<TableResponse>("POST", `/api/tables/${tableId}/clean`),
   // A table seated by mistake goes straight back to the floor, while nothing is sold on it
@@ -418,8 +452,14 @@ export const api = {
   // Void a line, citing a reason the store holds for voiding. The same request either way: the edge
   // decides whether a manager is needed (a fired line) or not (an ordinary cancel), so the till does
   // not have to encode the rule twice. A `403` means the approval is missing or was refused.
+  // A line the kitchen never saw, off the order with no reason (ADR-0263).
+  removeLine: (lineId: string) => request<LineResponse>("POST", `/api/lines/${lineId}/remove`),
   voidLine: (lineId: string, request_: VoidRequest) =>
     request<LineResponse>("POST", `/api/lines/${lineId}/void`, request_),
+  // Void one dish of a combo (ADR-0295 decision 9): `component_index` counts the line's
+  // `component_shares` as the live read lists them, and the reason and approver are a line void's.
+  voidComponent: (lineId: string, request_: VoidComponentRequest) =>
+    request<LineResponse>("POST", `/api/lines/${lineId}/components/void`, request_),
 
   // Void a bill before it settles. Always needs a manager: a bill is money whether or not the
   // kitchen started. A settled one is refused with a 409 — reversing that is a refund.
@@ -430,11 +470,20 @@ export const api = {
   // back out of this till's drawer. The answer says what to hand back and what the slip did.
   voidSettledBill: (billId: string, request_: VoidRequest) =>
     request<VoidSettledResponse>("POST", `/api/bills/${billId}/void_settled`, request_),
+  // A manager asks HQ to correct a paid bill's issued e-invoice (ADR-0250): no money moves, and the
+  // till voids the bill only once HQ approves.
+  requestCorrection: (billId: string, request_: CorrectionRequestBody) =>
+    request<CorrectionRequestResponse>("POST", `/api/bills/${billId}/correction_request`, request_),
 
   // Money off a bill before it settles. The response is the whole re-priced bill rather than an
   // acknowledgement, so the screen never subtracts a discount itself and arrives at a different tax.
   discountBill: (billId: string, request_: DiscountRequest) =>
     request<DiscountResponse>("POST", `/api/bills/${billId}/discount`, request_),
+  // A whole line given away on an open bill, and a line's price changed before its bill opens, each
+  // with a reason and, where the person may not, an approver (ADR-0219).
+  compLine: (billId: string, comp: CompRequest) => request<CheckResponse>("POST", `/api/bills/${billId}/comp`, comp),
+  repriceLine: (lineId: string, reprice: RepriceRequest) =>
+    request<RepriceResponse>("POST", `/api/lines/${lineId}/price`, reprice),
 
   // One fee off one bill (ADR-0159 decision 5). The answer is the bill as it now stands, as the
   // discount's is, so the screen never takes the fee off itself and misses its tax.
@@ -448,8 +497,28 @@ export const api = {
   // The counter starts its own order (ADR-0146): a tableless order and its queue number, on
   // `channel` where the cashier asked the guest, and on the store's walk-in channel without one
   // (ADR-0160 decision 2).
-  openOrder: (channel?: string) =>
-    request<OpenedOrder>("POST", "/api/orders", channel === undefined ? {} : { channel }),
+  // With the type and source staff picked from the store's lists (ADR-0260), where they did.
+  openOrder: (channel?: string, recording?: { order_type?: string; sale_source?: string }) =>
+    request<OpenedOrder>("POST", "/api/orders", { ...(channel === undefined ? {} : { channel }), ...recording }),
+  // The line a scanned code names, priced by the edge, which reads a scale's label (ADR-0222).
+  scanLine: (orderId: string, code: string) => request<LineResponse>("POST", `/api/orders/${orderId}/scan`, { code }),
+  // A weighed item's line from the scale or a typed weight, and what the scale reads (ADR-0223).
+  weighLine: (orderId: string, body: WeighRequest) => request<LineResponse>("POST", `/api/orders/${orderId}/weigh`, body),
+  readScale: () => request<ScaleResponse>("GET", "/api/scale"),
+  // Bar tabs (ADR-0221): open one, numbered for the day; list the open ones; label one where the
+  // store keeps labels; and close one nothing was sold on, with the store's reason. A tab opens on
+  // `channel` where the cashier asked the guest, and on the store's walk-in channel without one.
+  openTab: (channel?: string) =>
+    request<OpenedOrder>("POST", "/api/orders", channel === undefined ? { tab: true } : { tab: true, channel }),
+  openTabs: () => request<Tab[]>("GET", "/api/tabs"),
+  // A delivery order's recipient, kept on the store only (ADR-0265).
+  recipient: (orderId: string) => request<RecipientBody>("GET", `/api/orders/${orderId}/recipient`),
+  setRecipient: (orderId: string, recipient: RecipientBody) =>
+    request<void>("POST", `/api/orders/${orderId}/recipient`, recipient),
+  labelTab: (orderId: string, label: string) =>
+    request<unknown>("POST", `/api/tabs/${orderId}/label`, { label }),
+  closeOrder: (orderId: string, reasonCodeId?: string) =>
+    request<unknown>("POST", `/api/orders/${orderId}/close`, reasonCodeId === undefined ? {} : { reason_code_id: reasonCodeId }),
   addOrderLine: (orderId: string, line: OrderLineRequest) =>
     request<LineResponse>("POST", `/api/orders/${orderId}/lines`, line),
 
@@ -474,12 +543,29 @@ export const api = {
     request<BillResponse>("POST", `/api/orders/${orderId}/bill`),
   settleBill: (billId: string, settle: SettleRequest) =>
     request<BillResponse>("POST", `/api/bills/${billId}/settle`, settle),
+  // One payment towards a bill, recorded as it is taken; the last one settles it (ADR-0220).
+  takePayment: (billId: string, take: TakePaymentRequest) =>
+    request<TakePaymentResponse>("POST", `/api/bills/${billId}/payments`, take),
+  // A card through the card terminal, the card a bill is parked on, and resolving it (ADR-0230).
+  takeCard: (billId: string, card: CardRequest) =>
+    request<CardResponse>("POST", `/api/bills/${billId}/card`, card),
+  parkedCard: (billId: string) => request<ParkedCardResponse>("GET", `/api/bills/${billId}/card`),
+  resolveCard: (billId: string, paymentId: string, resolve: ResolveRequest) =>
+    request<CardResponse>("POST", `/api/bills/${billId}/card/${paymentId}/resolve`, resolve),
   // Today's settled bills, newest first, and a copy of one's receipt: the original under the same
   // number, marked COPY, and counted (ADR-0164). A bill that has not settled has no receipt to copy.
   settledBills: () => request<SettledBill[]>("GET", "/api/bills/settled"),
   // A package's custom records (ADR-0194): one object type's, newest first, entering one and
   // changing one. No answer carries a personal value; one subject's are read on their own, by a
   // person holding `data.personal.read`, and every read is audited (ADR-0206).
+  // One existing object's custom fields (an order, line, bill, table or shift), read and set
+  // (ADR-0194, ADR-0206). Neither answer carries a personal value.
+  objectCustomFields: (object: string, objectId: string) =>
+    request<CustomDataResponse>(
+      "GET",
+      `/api/custom-fields?object=${encodeURIComponent(object)}&object_id=${encodeURIComponent(objectId)}`,
+    ),
+  setCustomFields: (body: FieldsRequest) => request<CustomDataResponse>("POST", "/api/custom-fields", body),
   customRecords: (objectTypeId: string) =>
     request<CustomRecordsResponse>("GET", `/api/custom-records?object_type_id=${encodeURIComponent(objectTypeId)}`),
   createCustomRecord: (body: NewRecordRequest) =>
@@ -491,6 +577,8 @@ export const api = {
   printRecordSlip: (customRecordId: string) =>
     request<RecordSlipResponse>("POST", `/api/custom-records/${customRecordId}/slip`),
   subject: (subjectId: string) => request<SubjectResponse>("GET", `/api/subjects/${subjectId}`),
+  // A lookup through the cloud gateway (ADR-0214): the endpoint's declared result, never kept.
+  lookup: (body: LookupRequest) => request<LookupResponse>("POST", "/api/gateway/calls", body),
   // What the store has taken today (ADR-0160): `403` unless the person's own role grants
   // `reports.takings.view`, whether or not the store enforces each person's own set.
   takings: () => request<TakingsResponse>("GET", "/api/reports/takings"),
@@ -626,6 +714,8 @@ export const api = {
   // Who (if anyone) is signed in on this device (S0b). Throws `isUnauthorized` if the device is not
   // paired, which the app treats the same as a missing token — route to pairing.
   session: () => request<SessionState>("GET", "/api/session"),
+  // A kiosk signs in as its own staff record, with no PIN (ADR-0224 decision 4).
+  kioskSignIn: () => request<{ employee_id: string }>("POST", "/api/session/kiosk"),
 
   // Sign a member of staff in with their badge code and PIN (S0b, ADR-0084). Returns a structured
   // result rather than throwing on a wrong PIN, so the screen can show the attempts left or the
@@ -649,6 +739,10 @@ export const api = {
     // The body decides, not the status: a refused sign-in and an unpaired device are both `401`, and
     // reading the status alone dropped the device token on every mistyped PIN — the tablet bounced
     // back to pairing, and the screen's three refusal messages could never be reached.
+    // A kiosk refuses a right PIN from someone who may not leave it (ADR-0224 decision 4).
+    if (response.headers.get("pos-error-reason") === "KIOSK_EXIT_NOT_ALLOWED") {
+      return { ok: false, outcome: "kiosk_exit_not_allowed" };
+    }
     const body = await response.text().catch(() => "");
     const refusal = signInRefusal(body);
     if (refusal !== undefined) {

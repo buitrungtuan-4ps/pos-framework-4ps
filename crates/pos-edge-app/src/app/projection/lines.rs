@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use pos_core::inventory::StockMovement;
-use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, StationId};
+use pos_proto::ids::{MenuItemId, ModifierGroupId, OrderId, OrderLineId, StationId};
 // Only the `#[cfg(test)]` stock read names it; the fold itself works in `StockMovement`s.
 #[cfg(test)]
 use pos_proto::ids::IngredientId;
@@ -40,6 +40,11 @@ impl Projection {
             self.live.insert(order_id);
         } else {
             self.live.remove(&order_id);
+        }
+        if settled || refused || closed {
+            self.tabs.remove(&order_id);
+            self.openers.remove(&order_id);
+            self.price_flagged.remove(&order_id);
         }
         // Paid, and served at no table: its food is still coming while a line waits for a bump.
         // "At a table" is where the order opened as well as where a table points now: a table
@@ -165,6 +170,15 @@ impl Projection {
         self.refresh_live(order_id);
     }
 
+    /// Takes a line off the order before the kitchen saw it (ADR-0263): `VOIDED`, as a void, and
+    /// marked removed, so the live read leaves it out.
+    pub(in crate::app) fn remove_line(&mut self, line_id: OrderLineId) {
+        if let Some(record) = self.lines.get_mut(&line_id) {
+            record.removed = true;
+        }
+        self.set_line_state(line_id, OrderLineState::Voided);
+    }
+
     /// Records when a line went to the kitchen, beside the state change that sent it.
     ///
     /// Its own method rather than a second argument to [`Self::set_line_state`], because a void and
@@ -229,6 +243,21 @@ impl Projection {
         for order_id in orders {
             self.refresh_live(order_id);
         }
+    }
+
+    /// Whether every line of `order_id` still on it has been bumped: the kitchen has made it. An
+    /// order with no such line is not made.
+    pub(in crate::app) fn order_made(&self, order_id: OrderId) -> bool {
+        let lines: Vec<OrderLineId> = self
+            .identified_lines_for_order(order_id)
+            .into_iter()
+            .filter(|(_, record)| record.state != OrderLineState::Voided)
+            .map(|(line_id, _)| line_id)
+            .collect();
+        !lines.is_empty()
+            && lines
+                .iter()
+                .all(|line_id| self.bumped_lines.contains(line_id))
     }
 
     /// Every bumped line, in id order — the current prepared set a KDS reads on (re)connect so a
@@ -357,6 +386,38 @@ impl Projection {
     ) {
         if let Some(record) = self.lines.get_mut(&order_line_id) {
             record.quantity = quantity;
+            record.line_total = line_total;
+        }
+    }
+
+    /// Takes a voided component off a combo line (ADR-0295 decision 9): the first component of
+    /// that item in that slot.
+    pub(in crate::app) fn void_component(
+        &mut self,
+        order_line_id: OrderLineId,
+        component: (MenuItemId, Option<ModifierGroupId>),
+        amount_delta: Money,
+    ) {
+        if let Some(record) = self.lines.get_mut(&order_line_id) {
+            let found = record.component_shares.iter().position(|share| {
+                share.menu_item_id == component.0 && share.modifier_group_id == component.1
+            });
+            if let Some(index) = found {
+                record.void_component(index, amount_delta);
+            }
+        }
+    }
+
+    /// Records a line's price overridden (ADR-0219 decision 2): its price of one and its total
+    /// move, and the price it was added at stays.
+    pub(in crate::app) fn reprice_line(
+        &mut self,
+        order_line_id: OrderLineId,
+        unit_price: Money,
+        line_total: Money,
+    ) {
+        if let Some(record) = self.lines.get_mut(&order_line_id) {
+            record.unit_price = unit_price;
             record.line_total = line_total;
         }
     }

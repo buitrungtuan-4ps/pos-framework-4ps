@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Pizza 4P's POS Till API",
+    "title": "POS Store Server till API",
     "description": "The `/api` surface the till, the kitchen display and POS Station call on a store's edge, generated from the handlers (ADR-0177). A device presents its pairing token as a bearer token, and most routes also need a person signed in on it. A refusal is plain text, with its AIP-193 reason in the `pos-error-reason` header where the edge names one.",
     "license": {
       "name": "LicenseRef-Proprietary",
@@ -126,7 +126,193 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"
+      }
+    },
+    "/api/bills/{id}/card": {
+      "get": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`GET /api/bills/{id}/card` — the card a bill is parked on, which a till that reloads shows amber.",
+        "operationId": "parked_card",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card attempt this bill is parked on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParkedCardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device"
+          },
+          "404": {
+            "description": "The bill is not parked on a card"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "the card payment state of a bill being paid at this till"
+      },
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/card` — take a card through the terminal (ADR-0230 decision 2).",
+        "operationId": "take_card",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`amount`, with an optional `tip` and `split_ways`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The terminal answered: captured (and recorded, settling the bill when it covered it), declined (nothing recorded) or unknown (the bill is parked)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, `split_ways` is not 2 to 20, or the store takes no card"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or a kiosk outside its own order"
+          },
+          "409": {
+            "description": "No terminal (`CARD_TERMINAL_NONE`), a parked bill (`CARD_RESULT_UNKNOWN`), more than the bill owes, or the refusals a payment makes"
+          },
+          "503": {
+            "description": "The terminal was not reached (`CARD_TERMINAL_UNAVAILABLE`); nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.payment.take"
+      }
+    },
+    "/api/bills/{id}/card/{payment_id}/resolve": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/card/{payment_id}/resolve` — resolve a parked card (ADR-0230 decision 3).",
+        "operationId": "resolve_card",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "description": "The parked attempt's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`action`: `LOOK_UP`, `CONFIRM` or `CANCEL`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Captured (recorded), declined (the park ends) or still unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, or the action is not one of the three"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device"
+          },
+          "409": {
+            "description": "The bill is not parked on that card (`CARD_NOT_PARKED`), a cancel of a card the terminal took (`CARD_ALREADY_CAPTURED`), no terminal, a `CONFIRM` without the manager `billing.card_confirm_approval` asks for (`APPROVAL_REQUIRED`, `APPROVAL_REFUSED`, ADR-0243), or the refusals a payment makes"
+          },
+          "503": {
+            "description": "The terminal was not reached; nothing changed"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.payment.take"
       }
     },
     "/api/bills/{id}/check": {
@@ -176,7 +362,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/bills/{id}/check/print": {
@@ -227,6 +414,141 @@
           }
         ],
         "x-permission": "billing.bill.open"
+      }
+    },
+    "/api/bills/{id}/comp": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/comp` — give one line of an open bill away (ADR-0219 decision 1).",
+        "description": "Records `billing.comp.applied` for the line's whole total and, where somebody approved it,\n`security.permission.overridden`, then answers with the bill as it now stands, so the till\nredraws it from the edge's arithmetic: the comp lowers the taxable base as a discount does.",
+        "operationId": "comp_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`order_line_id`, a line the bill covers, and `reason_code_id`, published for `REASON_ACTION_COMP`, with `approver_code` and `approver_pin` of somebody who may comp where the person acting may not. Both are secrets and are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the bill now owes, in the shape `GET /api/orders/{id}/check` answers with, from the edge's own arithmetic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; the comp needs an approval that was missing or refused, or the approver is locked out; or this box was superseded by a replacement"
+          },
+          "409": {
+            "description": "Refused: the bill does not cover the line or it was voided (`UNKNOWN_LINE`), the line is already comped (`ALREADY_COMPED`), the reason is not one published for a comp (`REASON_CODE_NOT_VALID`), the bill is not open, or the person lacks the permission. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.comp.apply"
+      }
+    },
+    "/api/bills/{id}/correction_request": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/correction_request` — ask HQ to correct a paid bill's issued e-invoice\n(ADR-0245 route b, ADR-0250).",
+        "operationId": "request_correction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`reason_code_id`, a void reason from the managed list, with `approver_code` and `approver_pin` of somebody who holds `billing.bill.void_settled` where the person acting does not hold it directly",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded as `fiscal.correction.requested`: HQ decides in the console, and the store may void the bill once it approves. Nothing is issued and no money moves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; the request needs an approval that was missing or refused, or the approver is locked out"
+          },
+          "409": {
+            "description": "Refused: the bill is not settled (`TRANSITION_REFUSED`), it needs no request (`CORRECTION_NOT_NEEDED`: no invoice, already approved, or the till may void it), HQ corrects it in the console (`E_INVOICE_ISSUED`), the reason is missing or not one for voiding a bill (`VOID_REASON_NOT_VALID`), or the person lacks the permission. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.bill.void_settled"
       }
     },
     "/api/bills/{id}/discount": {
@@ -444,6 +766,76 @@
         "x-permission": "billing.bill.split"
       }
     },
+    "/api/bills/{id}/payments": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/payments` — take one payment towards a bill (ADR-0220).",
+        "operationId": "take_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`payment`, with its `method`, `tendered`, `applied_to_bill` and optional `tip`; `split_ways` where it is one of an even split's shares; and `approver_code` and `approver_pin` where cash goes into a drawer assigned to somebody else. Both are secrets and are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakePaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Taken: what the bill's payments now come to and what remains, what came of opening the drawer, and the settled bill when this payment covered what remained",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakePaymentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, the method is unknown or not accepted as tender here, nothing is applied, or `split_ways` is not 2 to 20"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; cash into somebody else's drawer needs an approval that was missing or refused, or the approver is locked out; or this box was superseded by a replacement"
+          },
+          "409": {
+            "description": "Refused: more than the bill still owes (`PAYMENT_EXCEEDS_REMAINING`), a part payment at a store that takes a bill in one (`PART_PAYMENTS_OFF`), the drawer or shift refusals a settle makes, or the bill is not open. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": [
+          "billing.payment.take",
+          "cash.drawer.override_assignment"
+        ]
+      }
+    },
     "/api/bills/{id}/receipt/reprint": {
       "post": {
         "tags": [
@@ -645,7 +1037,7 @@
           "bills"
         ],
         "summary": "`POST /api/bills/{id}/void` — void a bill before it settles, citing a reason from the store's\nmanaged list (ADR-0115, roadmap B2.2).",
-        "description": "Always needs a manager's PIN: a bill is money whether or not the kitchen started, so unlike a\nline there is no unfired shape to let through. A settled bill is refused by the bill machine —\nreversing one is a refund, with its own permission and its own reason.",
+        "description": "Always needs a manager's PIN: a bill is money whether or not the kitchen started, so unlike a\nline there is no unfired shape to let through. A settled bill is refused by the bill machine —\nreversing one is a refund, with its own permission and its own reason. A bill that holds\npayments taken one at a time gives each back (ADR-0220 decision 4): its cash out of the drawer of\nthe till this device is, which opens for it, and every other tender recorded as reversed.",
         "operationId": "void_bill",
         "parameters": [
           {
@@ -671,7 +1063,7 @@
         },
         "responses": {
           "200": {
-            "description": "Voided: the `state` the bill came to rest in",
+            "description": "Voided: the `state` the bill came to rest in and, where payments had been taken towards it, the cash given back, the other tenders reversed and what came of opening the drawer",
             "content": {
               "application/json": {
                 "schema": {
@@ -855,7 +1247,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "published field declarations, configuration every screen reads"
       },
       "post": {
         "tags": [
@@ -961,7 +1354,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "records the store's screens list; a personal value stays masked by its own rule"
       },
       "post": {
         "tags": [
@@ -1064,7 +1458,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one record a screen opens; a personal value stays masked by its own rule"
       }
     },
     "/api/custom-records/{id}/slip": {
@@ -1263,7 +1658,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; and each table's live state. Empty until a floor is published. The ETag tags this body",
+            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; each table's live state; and, for each seated table, when it sat down (`seated_times`) and its recorded guest count (`guest_counts`). Empty until a floor is published. The ETag tags this body",
             "content": {
               "application/json": {
                 "schema": {
@@ -1286,7 +1681,73 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published floor plan and each table's live state, which every till draws"
+      }
+    },
+    "/api/gateway/calls": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "`POST /api/gateway/calls` — runs one lookup through the cloud gateway.",
+        "operationId": "gateway_call",
+        "requestBody": {
+          "description": "The endpoint, the act's key on a retry, and the endpoint's request fields as `values`. No value is logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The endpoint's declared result, the call's id and its key. Nothing is kept and no event is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The endpoint id is not a ULID, the key is malformed, there are more than 32 values, or a value is missing, undeclared or of the wrong kind (`INVALID_ARGUMENT`)"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in, or the person's role lacks integrations.lookup.run (`PERMISSION_DENIED`)"
+          },
+          "404": {
+            "description": "The tenant has no enabled endpoint with that id (`UNKNOWN_GATEWAY_ENDPOINT`)"
+          },
+          "409": {
+            "description": "The key was used for another endpoint in the last 24 hours (`INVALID_ARGUMENT`)"
+          },
+          "429": {
+            "description": "A limit or the endpoint's breaker held the call back (`GATEWAY_BUSY`)"
+          },
+          "502": {
+            "description": "The target answered with its own error or without the declared fields, or the cloud could not reach it (`GATEWAY_REFUSED`)"
+          },
+          "503": {
+            "description": "The cloud cannot be reached or did not take the call (`GATEWAY_OFFLINE`)"
+          },
+          "504": {
+            "description": "No answer within the endpoint's deadline (`GATEWAY_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "integrations.lookup.run"
       }
     },
     "/api/integrations": {
@@ -1321,7 +1782,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "which integrations the store has, published configuration"
       }
     },
     "/api/kds/bump": {
@@ -1426,6 +1888,80 @@
           {
             "till_session": []
           }
+        ],
+        "x-any-signed-in-person": "the published till layout"
+      }
+    },
+    "/api/lines/{id}/components/void": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off\nthe line (ADR-0295 decision 9).",
+        "operationId": "void_combo_component",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The combo line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`component_index`, then what a line void takes: `reason_code_id` and, where the void needs a manager, `approver_code` and `approver_pin`, which are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidComponentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The combo line, repriced without the component; the last component voids the line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in, or the needed manager approval was missing or refused"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such component, or the rule is to void the whole combo), a reason that is not a void reason, or what voiding the line would refuse"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": [
+          "sales.line.add",
+          "sales.line.void_fired"
         ]
       }
     },
@@ -1496,6 +2032,73 @@
         "x-permission": "sales.line.fire"
       }
     },
+    "/api/lines/{id}/price": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/price` — override a line's price before its bill opens (ADR-0219\ndecision 2).",
+        "operationId": "reprice_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`unit_price`, in minor units and above zero, and `reason_code_id`, published for `REASON_ACTION_PRICE_OVERRIDE`, with `approver_code` and `approver_pin` of somebody who may override a price where the person acting may not. Both are secrets and are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The line's new price of one and its total, from the edge's own arithmetic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepriceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, or the price is not above zero"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; the override needs an approval that was missing or refused, or the approver is locked out; or this box was superseded by a replacement"
+          },
+          "409": {
+            "description": "Refused: no such line or it was voided (`UNKNOWN_LINE`), its order has a bill (`BILL_ALREADY_OPEN`), the reason is not one published for an override (`REASON_CODE_NOT_VALID`), the price is above the store's published multiple of the price the line was added at (`PRICE_OUT_OF_RANGE`), or the person lacks the permission. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.price.override"
+      }
+    },
     "/api/lines/{id}/quantity": {
       "post": {
         "tags": [
@@ -1548,6 +2151,66 @@
           },
           "409": {
             "description": "Refused: the person lacks the permission, or the record is not in a state the command applies to. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
+    "/api/lines/{id}/remove": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/remove` — take a line the kitchen never saw off the order, with no reason\n([ADR-0263](../../../../docs/adr/0263-a-line-never-sent-to-the-kitchen-is-removed-without-a-reason.md)).",
+        "description": "It takes no body. A sent line is refused, and stays `POST /api/lines/{id}/void`'s.",
+        "operationId": "remove_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The line, now `ORDER_LINE_STATE_VOIDED`: off the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: the person lacks `sales.line.add`, or the line was already sent to the kitchen, which is a void with its reason, or is gone. `pos-error-reason` names which"
           },
           "500": {
             "description": "The edge could not apply the command"
@@ -1681,7 +2344,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published locale and currency"
       }
     },
     "/api/menu": {
@@ -1742,7 +2406,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published menu every till sells from"
       }
     },
     "/api/menu/{id}/restore": {
@@ -1867,7 +2532,7 @@
         "description": "The channel the till names wins. A till that names none gets the store's walk-in channel, which\nis takeaway under `WALK_IN_CHANNEL_ASK` too: there the till names the guest's answer, so only a\ntill from before the setting names none, and it gets the takeaway order it always opened.",
         "operationId": "open_order",
         "requestBody": {
-          "description": "Optional `channel`, a `SALES_CHANNEL_*` token. Without one the order takes the store's walk-in channel. The body may be left out",
+          "description": "Optional `channel`, a `SALES_CHANNEL_*` token. Without one the order takes the store's walk-in channel. `tab: true` opens a bar tab, whose queue number is its tab number. Optional `order_type`, an active type of the store's `order_channels` list, whose base kind sets the channel, and `sale_source`, `SALE_SOURCE_POS` or an active source the store lists (ADR-0260); a kiosk's order records `SALE_SOURCE_KIOSK`. The body may be left out",
           "content": {
             "application/json": {
               "schema": {
@@ -1889,16 +2554,16 @@
             }
           },
           "400": {
-            "description": "The channel is not a sales channel this edge knows"
+            "description": "The channel is not a sales channel this edge knows, a token is malformed, or the channel and the order type's base kind disagree"
           },
           "401": {
             "description": "This device is not paired: no token, or one the edge does not accept"
           },
           "403": {
-            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`); or a kiosk asked for a tab or for a channel other than eat-in or takeaway, or named a source (`KIOSK_NOT_ALLOWED`)"
           },
           "409": {
-            "description": "Refused: the person lacks the permission, or the record is not in a state the command applies to. `pos-error-reason` names which"
+            "description": "Refused: the person lacks the permission, the store does not keep tabs (`CAPABILITY_DISABLED`), the store does not offer the order type (`ORDER_TYPE_NOT_OFFERED`) or list the source for the till (`SALE_SOURCE_NOT_OFFERED`), or the record is not in a state the command applies to. `pos-error-reason` names which"
           },
           "500": {
             "description": "The edge could not apply the command"
@@ -1944,7 +2609,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "guest orders waiting for staff, which every till on the floor shows"
       }
     },
     "/api/orders/kitchen": {
@@ -1980,7 +2646,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the kitchen board's tickets"
       }
     },
     "/api/orders/live": {
@@ -1989,7 +2656,7 @@
           "orders"
         ],
         "summary": "`GET /api/orders/live` — every open order with its lines.",
-        "description": "A pure read of the projection: no decision, no write, and nothing that can fail. An order the\nstore has settled is gone from it, which is what keeps the answer the size of the store's live\ntrading rather than of its history.",
+        "description": "A pure read of the projection: no decision, no write, and nothing that can fail. An order the\nstore has settled is gone from it, which is what keeps the answer the size of the store's live\ntrading rather than of its history. A line taken off before the kitchen saw it is left out too\n(ADR-0263): it was never on the order for anyone, where a void stays listed as `VOIDED`.",
         "operationId": "live_orders",
         "responses": {
           "200": {
@@ -2016,7 +2683,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open orders a till or a kitchen board rebuilds from"
       }
     },
     "/api/orders/open": {
@@ -2057,7 +2725,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the counter's list of orders to collect"
       }
     },
     "/api/orders/{id}/bill": {
@@ -2164,7 +2833,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/orders/{id}/check/print": {
@@ -2217,12 +2887,79 @@
         "x-permission": "billing.bill.open"
       }
     },
+    "/api/orders/{id}/close": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/orders/{id}/close` — close an open tableless order nothing was sold on, such as a\ntab opened by mistake, with the reason given (ADR-0221).",
+        "operationId": "close_order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "An optional `reason_code_id`, from the store's reasons for `REASON_ACTION_CLOSE_ORDER`; owed where the list gives one. The body may be left out",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Closed: the `order_id`, gone from the counter's and the tabs' lists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosedOrderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+          },
+          "409": {
+            "description": "Refused: the person lacks the permission, the order is not an open one without a table (`UNKNOWN_ORDER`), something is sold on it or a bill is open (`ORDER_NOT_EMPTY`), or the reason is not one the store lists for closing, or is missing where it lists one (`CLOSE_REASON_NOT_VALID`)"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
     "/api/orders/{id}/confirm": {
       "post": {
         "tags": [
           "orders"
         ],
-        "summary": "`POST /api/orders/{id}/confirm` — release a guest's order to the kitchen.",
+        "summary": "`POST /api/orders/{id}/confirm` — release a guest's order to the kitchen. A delivery order's\nslip prints once it is confirmed (ADR-0215 decision 3); the answer does not wait on the paper.",
         "operationId": "confirm_order",
         "parameters": [
           {
@@ -2237,7 +2974,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Confirmed: the guest's order may now be fired"
+            "description": "Confirmed: the guest's order may now be fired, or, under `KITCHEN_RELEASE_CONFIRM_FIRES`, has been fired with its tickets printed"
           },
           "400": {
             "description": "The id is not a ULID"
@@ -2436,7 +3173,7 @@
           }
         ],
         "requestBody": {
-          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
+          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
           "content": {
             "application/json": {
               "schema": {
@@ -2484,12 +3221,123 @@
         "x-permission": "sales.line.add"
       }
     },
+    "/api/orders/{id}/recipient": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`GET /api/orders/{id}/recipient` — the recipient kept for a delivery order (ADR-0265).",
+        "operationId": "read_recipient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The delivery order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recipient kept for the order: any of `name`, `phone` and `address`. Empty where none is kept, where it was masked, or where the store keeps no recipients. Each read is audited by order and person, never by value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "Refused: the person lacks `sales.line.add`"
+          },
+          "503": {
+            "description": "The store is unavailable"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "a delivery order's recipient, masked by its own rule (ADR-0215)"
+      },
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/orders/{id}/recipient` — write or clear a delivery order's recipient, where the store\nkeeps them (ADR-0265).",
+        "operationId": "write_recipient",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The delivery order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Any of `name` (120 characters), `phone` (32) and `address` (500), with no control character; a part empty or absent is not kept, and all three empty clear the recipient. Kept on the store only, never in an event, a log or the cloud",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Written, or cleared"
+          },
+          "400": {
+            "description": "The id is not a ULID, or a part is too long or has a control character"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+          },
+          "409": {
+            "description": "Refused: the person lacks the permission, the store keeps no recipients (`RECIPIENT_OFF`), or the order is no open delivery order (`UNKNOWN_ORDER`)"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
     "/api/orders/{id}/reject": {
       "post": {
         "tags": [
           "orders"
         ],
-        "summary": "`POST /api/orders/{id}/reject` — refuse a guest's order, with a reason, and close it.",
+        "summary": "`POST /api/orders/{id}/reject` — refuse a guest's order, with a reason, and close it. A delivery\norder is rejected with its vendor, citing the reason (ADR-0215 decision 4).",
         "operationId": "reject_order",
         "parameters": [
           {
@@ -2544,12 +3392,146 @@
         "x-permission": "sales.order.confirm_qr"
       }
     },
+    "/api/orders/{id}/scan": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/orders/{id}/scan` — add the line a scanned code names.",
+        "operationId": "scan_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`code`: the digits a scanner read, a barcode, a PLU or a variable-measure label",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The line the code names, one of the item, priced by the edge: at the menu's price, or at a price label's within an open-price item's bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, or the code is not 1 to 14 digits"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "Refused: no item carries the code (`UNKNOWN_CODE`), a price label names a fixed-price item (`PRICE_LABEL_NOT_OPEN_PRICE`), a weight label (`WEIGHT_LABEL_NOT_SOLD`), a price label outside the item's bounds (`PRICE_OUT_OF_RANGE`), or what adding a line refuses"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
+    "/api/orders/{id}/weigh": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/orders/{id}/weigh` — add a weighed item's line.",
+        "operationId": "weigh_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The weighed item, and the scale or a typed weight",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeighRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The weighed line: its net grams at the item's price per kilogram, rounded once, its weight's source recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, the source is not the scale or a hand, or a typed weight names no grams"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "Refused: the item is sold by the piece (`NOT_SOLD_BY_WEIGHT`), a typed weight where the store takes none (`MANUAL_WEIGHT_NOT_ALLOWED`), a scale that has not settled (`SCALE_NOT_SETTLED`) or does not answer (`SCALE_ABSENT`), a net weight out of bounds (`WEIGHT_BELOW_MINIMUM`, `WEIGHT_ABOVE_MAXIMUM`), or what adding a line refuses"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
     "/api/package": {
       "get": {
         "tags": [
           "published configuration"
         ],
-        "summary": "`GET /api/package` — the package this store runs and its last refusal.",
+        "summary": "`GET /api/package` — the package this store runs and its last refusal. The till asking is\nrecorded as having read the running version, for the heartbeat's per-device report (B7.3).",
         "operationId": "package_standing",
         "responses": {
           "200": {
@@ -2573,7 +3555,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published package the till runs"
       }
     },
     "/api/pair": {
@@ -2620,6 +3603,49 @@
         },
         "security": [],
         "x-public-reason": "a pairing code a manager minted, spent once (ADR-0030)"
+      }
+    },
+    "/api/pair/ca": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "`GET /api/pair/ca`: the store's root and its HTTPS standing.",
+        "operationId": "pair_ca",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "description": "`json`, `der` or `mobileconfig`; absent for PEM.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "With `format=json`: the store's `mode`, the `https_port` while HTTPS is served, and the root (`root_pem`, `fingerprint`, `fingerprint_sha256`), each `null` until the store server holds one. Otherwise the root itself: PEM (`application/x-pem-file`), `format=der` (`application/x-x509-ca-cert`) or `format=mobileconfig`, an Apple configuration profile (`application/x-apple-aspen-config`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorePairCa"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A `format` that is none of these (`INVALID_ARGUMENT`)"
+          },
+          "404": {
+            "description": "A download asked for before the store server holds a root (`STORE_LAN_ROOT_ABSENT`)"
+          }
+        },
+        "security": [],
+        "x-public-reason": "nothing: a root certificate is public, and a device reads it before it is paired (ADR-0281)"
       }
     },
     "/api/pair/codes": {
@@ -2686,7 +3712,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the store's paired devices, which a till lists to pick a printer or a drawer"
       }
     },
     "/api/pair/revoke": {
@@ -2760,7 +3787,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "this device's own pairing"
       }
     },
     "/api/print/agent": {
@@ -2934,7 +3962,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print queue the print agent drains"
       }
     },
     "/api/print/jobs/{job_id}/ack": {
@@ -2976,7 +4005,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print agent confirms a job it printed"
       }
     },
     "/api/printers": {
@@ -3011,7 +4041,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published printers a till routes to"
       }
     },
     "/api/printers/{id}/test": {
@@ -3107,7 +4138,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published reason codes a refusal or void offers"
       }
     },
     "/api/reports/takings": {
@@ -3144,6 +4176,42 @@
         "x-permission": "reports.takings.view"
       }
     },
+    "/api/scale": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`GET /api/scale` — what the scale says now.",
+        "operationId": "read_scale",
+        "responses": {
+          "200": {
+            "description": "What the scale beside the till says now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "No scale answers (`SCALE_ABSENT`)"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "the scale reading a till weighs with"
+      }
+    },
     "/api/session": {
       "get": {
         "tags": [
@@ -3153,7 +4221,7 @@
         "operationId": "current_session",
         "responses": {
           "200": {
-            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval; the till's idle lock; the opening float; and the store's display language",
+            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one",
             "content": {
               "application/json": {
                 "schema": {
@@ -3170,7 +4238,44 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "who is signed in on this device"
+      }
+    },
+    "/api/session/kiosk": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "`POST /api/session/kiosk` — sign this device in as its kiosk's own staff record, with no PIN\n(ADR-0224 decision 4). The till calls it when it starts on a kiosk.",
+        "operationId": "kiosk_sign_in",
+        "responses": {
+          "200": {
+            "description": "Signed in as the kiosk's own staff record: the body carries its `employee_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "This device is not bound to a kiosk terminal, or the store publishes no staff record for it; or the kiosk is locked to another network address (`KIOSK_DEVICE_MOVED`, ADR-0283)"
+          },
+          "503": {
+            "description": "The sign-in could not be recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "a kiosk signs in as itself, gated by the device's pairing"
       }
     },
     "/api/session/sign-in": {
@@ -3206,14 +4311,15 @@
             "description": "Refused: `outcome` is `wrong` or `locked_out`, with `remaining` attempts or `locked_until_ms`. A wrong code and a wrong PIN answer the same; an unpaired device also gets 401"
           },
           "503": {
-            "description": "The sign-in could not be recorded"
+            "description": "The sign-in could not be recorded, or, on a store with a kiosk terminal, whether this device is a kiosk cannot be read"
           }
         },
         "security": [
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing in, gated by the badge code and PIN"
       }
     },
     "/api/session/sign-out": {
@@ -3235,7 +4341,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing out of one's own session"
       }
     },
     "/api/shifts": {
@@ -3270,7 +4377,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the shift list the drawer screens read; moves under reports.takings.view (ADR-0294 decision 3)"
       },
       "post": {
         "tags": [
@@ -3370,7 +4478,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open shift a till takes cash on; its totals move under reports.takings.view (ADR-0294 decision 3)"
       }
     },
     "/api/shifts/{id}/close": {
@@ -4075,7 +5184,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the sync state every till shows in its status bar"
       }
     },
     "/api/tables/{id}": {
@@ -4121,7 +5231,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one table's state, which every till draws"
       }
     },
     "/api/tables/{id}/bill": {
@@ -4226,7 +5337,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/tables/{id}/check/print": {
@@ -4336,6 +5448,72 @@
         "x-permission": "sales.table.manage"
       }
     },
+    "/api/tables/{id}/guests": {
+      "post": {
+        "tags": [
+          "floor"
+        ],
+        "summary": "`POST /api/tables/{id}/guests` — record how many guests sit at a seated table\n([ADR-0254](../../../../docs/adr/0254-a-seated-tables-guest-count-is-recorded-in-place.md)),\nfor a flow that asks the count before the first dish. The latest count wins.",
+        "operationId": "count_guests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The table's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestCountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded on the table's open order; the table keeps its `state`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, or the body is not `{\"guest_count\": <number>}` of at least 1"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "Refused: the person lacks the permission, or nobody sits at the table. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.table.manage"
+      }
+    },
     "/api/tables/{id}/lines": {
       "post": {
         "tags": [
@@ -4355,7 +5533,7 @@
           }
         ],
         "requestBody": {
-          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`",
+          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
           "content": {
             "application/json": {
               "schema": {
@@ -4597,6 +5775,159 @@
         ]
       }
     },
+    "/api/tabs": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`GET /api/tabs` — every open tab.",
+        "operationId": "open_tabs",
+        "responses": {
+          "200": {
+            "description": "Every open tab not moved to a table, by number: its order, `tab_number`, any `label`, `total_due`, its last round's time and any bill open on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TabResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed"
+          },
+          "409": {
+            "description": "The figures cannot be assembled, for instance a line whose tax class the store has published no rate for. `pos-error-reason` names why"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "the open bar tabs a till lists"
+      }
+    },
+    "/api/tabs/{id}/label": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/tabs/{id}/label` — write or clear a guest's label on an open tab, where the store\nkeeps labels (ADR-0221 decision 2).",
+        "operationId": "label_tab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tab's order id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`label`, up to 32 characters with no control character; empty or absent clears it. Kept on the store only, never in an event, a log or the cloud",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TabLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Written, or cleared: the tab's `order_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelledTabResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID, or the label is longer than 32 characters or has a control character"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+          },
+          "409": {
+            "description": "Refused: the person lacks the permission, the store keeps no tabs (`CAPABILITY_DISABLED`) or no labels (`GUEST_LABEL_OFF`), or the order is no open tab (`UNKNOWN_ORDER`)"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.line.add"
+      }
+    },
+    "/api/wording": {
+      "get": {
+        "tags": [
+          "published configuration"
+        ],
+        "summary": "`GET /api/wording` — the store's published wording overrides for the till.",
+        "operationId": "till_wording",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The ETag of the copy the till holds",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HQ's corrections to the till's words, by language and message key, and the languages HQ marked reviewed. Empty until HQ writes a text. The ETag tags this body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordingResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match names the current ETag: nothing changed, and no body is sent"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "the published wording overrides"
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -4668,14 +5999,18 @@
             "description": "This device is not paired: no token, or one the edge does not accept"
           },
           "403": {
-            "description": "The request comes from an origin the edge does not permit"
+            "description": "The request comes from an origin the edge does not permit, or the device is bound to a kiosk terminal, which never opens the store's stream"
+          },
+          "503": {
+            "description": "The store has a kiosk terminal and this device's binding cannot be read, so whether it is a kiosk is unknown"
           }
         },
         "security": [
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the live feed of committed events every device follows"
       }
     }
   },
@@ -4760,6 +6095,41 @@
         "type": "string",
         "description": "A `AreaId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "AssignmentResponse": {
+        "type": "object",
+        "description": "One item's own rule for one of its groups (ADR-0291 decision 4).",
+        "required": [
+          "modifier_group_id",
+          "min_select",
+          "max_select",
+          "option_overrides"
+        ],
+        "properties": {
+          "max_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most choices on this item.",
+            "minimum": 0
+          },
+          "min_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The fewest choices on this item.",
+            "minimum": 0
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group."
+          },
+          "option_overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "Options priced or preselected differently on this item, in place of the group's."
+          }
+        }
       },
       "BatchCloseRequest": {
         "type": "object",
@@ -4902,6 +6272,18 @@
             "$ref": "#/components/schemas/DrawerOutcomeSchema",
             "description": "What came of opening the cash drawer on a settle that took cash: `OPENED`, `NO_DRAWER` or\n`DRAWER_UNAVAILABLE` ([ADR-0165](../../../../docs/adr/0165-cash-paid-in-and-out-is-counted-in-the-drawer-and-a-no-sale-opening-needs-a-manager.md)). Absent when no cash was taken, because nothing\nwas asked of the drawer."
           },
+          "invoice_lookup_code": {
+            "type": "string",
+            "description": "The code a guest looks that e-invoice up by: the last ten characters of its id."
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "The e-invoice the settle issued with it, `1C26MAA/00000042`, when it issued one there and\nthen ([ADR-0242](../../../../docs/adr/0242-a-receipt-prints-its-invoice-number-and-lookup-code.md)\ndecision 1). Absent for a deferred invoice, which has no number yet."
+          },
+          "invoice_number_pending": {
+            "type": "boolean",
+            "description": "True when the settle issued its e-invoice \"number pending\": the vendor gives the number\nlater, and the lookup code works meanwhile\n([ADR-0251](../../../../docs/adr/0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md)).\nAbsent otherwise."
+          },
           "print_receipt": {
             "type": "boolean"
           },
@@ -4914,6 +6296,13 @@
           "receipt_print": {
             "type": "string",
             "description": "What came of that print: `PRINTED`, `NO_PRINTER`, `PRINTER_UNAVAILABLE`, `UNPRINTABLE_TEXT`,\nor absent when the settle asked for no receipt (ADR-0100). Until this field existed the till\nrendered \"Printing receipt…\" over a store with no printer wired at all."
+          },
+          "receipt_prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptPaper"
+            },
+            "description": "Each paper the settle printed, where the store's print bindings print more than the one\nreceipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):\nthe binding, which copy of it, and what came of it. The first is the original, which\n`receipt_print` reports. Absent when the settle printed the one receipt, as before."
           },
           "state": {
             "type": "string",
@@ -5069,6 +6458,71 @@
         "description": "A calendar date, YYYY-MM-DD",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
       },
+      "CardRequest": {
+        "type": "object",
+        "description": "A card a till asks the terminal to take.",
+        "required": [
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What it applies to the bill."
+          },
+          "split_ways": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many equal shares an even split divided the bill into, 2 to 20, when it is one of them.",
+            "minimum": 0
+          },
+          "tip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "The tip on it, taken on the terminal with the amount."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CardResponse": {
+        "type": "object",
+        "description": "What came of a card.",
+        "required": [
+          "bill_id",
+          "payment_id",
+          "outcome"
+        ],
+        "properties": {
+          "bill_id": {
+            "$ref": "#/components/schemas/BillId"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`PAYMENT_OUTCOME_CAPTURED`, `PAYMENT_OUTCOME_DECLINED` or `PAYMENT_OUTCOME_UNKNOWN`: the\nlast parks the bill."
+          },
+          "paid_total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the bill's payments now come to and what remains, after a capture."
+          },
+          "payment_id": {
+            "$ref": "#/components/schemas/PaymentId"
+          },
+          "remaining": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "settled": {
+            "$ref": "#/components/schemas/BillResponse",
+            "description": "The settled bill, when the capture covered what remained."
+          }
+        }
+      },
       "CategoryResponse": {
         "type": "object",
         "description": "One display category: a tab or section on the till.",
@@ -5086,6 +6540,13 @@
             },
             "description": "Buttons placed directly under the category — a flat category has only these."
           },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "description": "The categories below this one, to any depth the cloud allows (ADR-0288). Left off when there\nare none. A sub-category the cloud mirrored from a child for older tills is not repeated in\n`subcategories`."
+          },
           "display_category_id": {
             "$ref": "#/components/schemas/DisplayCategoryId"
           },
@@ -5099,6 +6560,77 @@
               "$ref": "#/components/schemas/SubcategoryResponse"
             },
             "description": "Nested sub-categories, in display order."
+          }
+        }
+      },
+      "ChannelLineResponse": {
+        "type": "object",
+        "description": "One line of the settled bills by channel and order type (ADR-0259 decision 4).",
+        "required": [
+          "source",
+          "order_type",
+          "base_order_type",
+          "bill_count",
+          "sales_amount"
+        ],
+        "properties": {
+          "base_order_type": {
+            "type": "string",
+            "description": "The base kind they were served as, which the X groups by: `ORDER_TYPE_DINE_IN`,\n`_TAKEAWAY` or `_DELIVERY`, or `ORDER_TYPE_UNSPECIFIED` where the order did not say\n([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)\ndecision 2)."
+          },
+          "base_order_type_names": {
+            "type": "object",
+            "description": "What the store calls that base kind, by language; absent where it names it not.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DisplayName"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "bill_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "What the store calls that app; absent otherwise or for one it no longer lists."
+          },
+          "order_type": {
+            "type": "string",
+            "description": "How they were served, an `ORDER_TYPE_*` token: a built-in or one the store lists\n([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md))."
+          },
+          "order_type_names": {
+            "type": "object",
+            "description": "What the store calls that type, by language; absent where it names it not.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DisplayName"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "sales_amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the orders came from, a `SALE_SOURCE_*` token."
+          },
+          "source_names": {
+            "type": "object",
+            "description": "What the store calls the source, by language; absent where it names it not.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DisplayName"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "The delivery app's connection, for `SALE_SOURCE_APP`."
           }
         }
       },
@@ -5122,6 +6654,65 @@
         ],
         "description": "One fee as the till shows it: the line the settle records, and whether staff may waive it."
       },
+      "CheckPayment": {
+        "type": "object",
+        "description": "One payment taken towards an open bill, as the till lists it.",
+        "required": [
+          "method",
+          "amount",
+          "taken_time"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What it applied to the bill, change and tip apart."
+          },
+          "method": {
+            "type": "string",
+            "description": "The tender, a `PAYMENT_METHOD_*` value."
+          },
+          "split_ways": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many equal shares an even split asked for, when it was one of them.",
+            "minimum": 0
+          },
+          "taken_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was taken, in milliseconds since the epoch."
+          }
+        }
+      },
+      "CheckPrintedResponse": {
+        "type": "object",
+        "description": "A printed check's marker, as the till shows it.",
+        "required": [
+          "printed_time",
+          "total_due",
+          "copy",
+          "stale"
+        ],
+        "properties": {
+          "copy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which check of the order or part it was, from 1.",
+            "minimum": 0
+          },
+          "printed_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it printed, in milliseconds since the epoch."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Whether the order has changed since it printed, so the paper no longer shows what is owed."
+          },
+          "total_due": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What it showed as owed."
+          }
+        }
+      },
       "CheckResponse": {
         "type": "object",
         "description": "What a table owes, as the till shows it.",
@@ -5134,6 +6725,10 @@
           "fee_lines"
         ],
         "properties": {
+          "check_printed": {
+            "$ref": "#/components/schemas/CheckPrintedResponse",
+            "description": "The last check printed for this order, or for this part of its split bill\n([ADR-0218](../../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)), on\nevery till: when, what it showed, which copy, and whether the order has changed since\n(`stale`). Absent until one is printed, and once the order is paid."
+          },
           "comp_total": {
             "$ref": "#/components/schemas/Money"
           },
@@ -5148,6 +6743,21 @@
             },
             "description": "Each fee charged ([ADR-0159](../../../../docs/adr/0159-a-fee-is-configuration.md) decision 4),\nin rule order: the rule, its code and its name, what it charged and the tax on it, as the\nsettle records them, except that the name is the store's display language where the\ncurrent rule translates it. Part by part for a table whose bill is split, as each part\ncomputes its own. Empty where no fee applies, which is every bill at a store with no\n`fees` node. The till shows each line, and its total is still `total_due`. A fee waived on\nthe bill charges nothing and is not listed (decision 5)."
           },
+          "paid_total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What has been paid towards it so far, one payment at a time\n([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md) decision\n3), on every till. Absent until a payment is taken."
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckPayment"
+            },
+            "description": "Each payment taken towards it while it is open, in the order taken: how, how much and\nwhen, naming nobody (ADR-0220 decision 3). Empty until a payment is taken."
+          },
+          "remaining": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What it still owes: `total_due` less `paid_total`. Absent until a payment is taken."
+          },
           "subtotal": {
             "$ref": "#/components/schemas/Money",
             "description": "The sum of the order's live line totals, before tax."
@@ -5159,6 +6769,34 @@
           "total_due": {
             "$ref": "#/components/schemas/Money",
             "description": "What the guest owes — the figure the bill will settle against."
+          }
+        }
+      },
+      "ChoiceRequest": {
+        "type": "object",
+        "description": "One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from\nits own menu.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
           }
         }
       },
@@ -5258,6 +6896,23 @@
         ],
         "description": "What the claim page shows, as `GET /api/claim` answers it."
       },
+      "CloseOrderRequest": {
+        "type": "object",
+        "description": "Why an empty tableless order is closed.",
+        "properties": {
+          "reason_code_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCodeId",
+                "description": "A reason from the store's list for `REASON_ACTION_CLOSE_ORDER`, owed where the list gives\none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CloseRequest": {
         "type": "object",
         "description": "A close's optional body: the approver for another till's drawer, and the reason for an over or\nshort the store asks one of (ADR-0167 decision 12).",
@@ -5286,6 +6941,18 @@
           }
         }
       },
+      "ClosedOrderResponse": {
+        "type": "object",
+        "description": "The order closed.",
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
+          }
+        }
+      },
       "CodePage": {
         "type": "string",
         "description": "The character set a printer's firmware can render directly.\n\nAnything outside it becomes a bitmap. The list is short because it only needs to cover\nwhat the fleet actually contains; an unrecognised page is\n[`CodePage::Unsupported`], which forces bitmap rendering for everything and is therefore\nalways safe.",
@@ -5295,6 +6962,123 @@
           "Japanese932",
           "Unsupported"
         ]
+      },
+      "CompRequest": {
+        "type": "object",
+        "description": "A comp as a till asks for it: which line, why, and the badge and PIN of somebody who holds\n`billing.comp.apply` where the person acting needs one. No amount: what a comp takes off is the\nline's whole total, and that is the edge's to say.",
+        "required": [
+          "order_line_id",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_line_id": {
+            "$ref": "#/components/schemas/OrderLineId"
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
+          }
+        }
+      },
+      "ComponentShareResponse": {
+        "type": "object",
+        "description": "One dish of a combo line and its share of the line's total now (ADR-0295).",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "extras_amount",
+          "allocated_amount"
+        ],
+        "properties": {
+          "allocated_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Its share of the line's total now, extras included."
+          },
+          "extras_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What its own options charge, for the whole line, inside `allocated_amount`."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The dish's item."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The slot it was chosen in. Omitted for a choice recorded without its group."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it, per one combo.",
+            "minimum": 0
+          }
+        }
+      },
+      "CorrectionRequestBody": {
+        "type": "object",
+        "description": "A correction request as a till sends it: the reason, and the approver's code and PIN where the\nperson acting does not hold `billing.bill.void_settled` directly. Both are secrets and are\nnever logged.",
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_code_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCodeId",
+                "description": "A reason from the store's `VOID_BILL` list; required while\n`einvoice.correction_reason_required` is on."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CorrectionRequestResponse": {
+        "type": "object",
+        "description": "The request as it was recorded, for the till to show while it waits for HQ.",
+        "required": [
+          "bill_id",
+          "amount",
+          "kind",
+          "requested_time"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The amount asked back: the bill's total."
+          },
+          "bill_id": {
+            "$ref": "#/components/schemas/BillId"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The kind the cloud will issue once HQ approves, such as `EINVOICE_KIND_ADJUSTMENT`."
+          },
+          "requested_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
       },
       "CountRequest": {
         "type": "object",
@@ -5377,6 +7161,10 @@
           "order_id": {
             "type": "string"
           },
+          "price_differs": {
+            "type": "boolean",
+            "description": "Whether the app's quoted price differed from the store's menu past the vendor's tolerance\n(ADR-0248 decision 1). Left off while false."
+          },
           "queue_number": {
             "type": "integer",
             "format": "int64",
@@ -5385,6 +7173,10 @@
           },
           "total_due": {
             "$ref": "#/components/schemas/Money"
+          },
+          "vendor_name": {
+            "type": "string",
+            "description": "What the store calls the delivery vendor the order came through, for its badge (ADR-0248\ndecision 5). Absent for any other order."
           }
         }
       },
@@ -5907,9 +7699,26 @@
             "$ref": "#/components/schemas/AreaId",
             "description": "The area's identity."
           },
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many areas this one sits inside: zero at the top, and always `path.len()`. Computed by\nthe cloud when it publishes, so a reader never walks the tree. Omitted while zero.",
+            "minimum": 0
+          },
           "name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show: \"Terrace\", \"Main hall\"."
+          },
+          "parent_area_id": {
+            "$ref": "#/components/schemas/AreaId",
+            "description": "The area this one sits inside, or `None` for an area at the top: a floor is simply a\ntop-level area ([ADR-0211](../../../docs/adr/0211-an-area-may-sit-inside-another-area.md)).\nOmitted from the wire when absent, so a store whose areas are all at the top publishes\nexactly what it published before."
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaId"
+            },
+            "description": "The ids of the areas this one sits inside, from the top down to its parent; empty at the\ntop. The area itself is not in it, so a breadcrumb is the path's names and then this\narea's. Computed by the cloud when it publishes. Omitted while empty."
           },
           "tables": {
             "type": "array",
@@ -5939,12 +7748,25 @@
           "floor",
           "stations",
           "table_states",
-          "seated_times"
+          "seated_times",
+          "guest_counts"
         ],
         "properties": {
           "floor": {
             "$ref": "#/components/schemas/FloorPlan",
             "description": "The areas and their tables."
+          },
+          "guest_counts": {
+            "type": "object",
+            "description": "How many guests sit at each seated table, keyed by table id, for the seated tables whose\ncount was recorded ([`Edge::seated_guest_count`]).\n\nThe live read lists orders with lines, so a till that reloads or resyncs over a table seated\na minute ago with nothing ordered would otherwise never learn its count. A table in\n`seated_times` and absent here was seated without a count.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "seated_times": {
             "type": "object",
@@ -6023,6 +7845,10 @@
             "$ref": "#/components/schemas/OpenStepKind_StepKind",
             "description": "Required or optional."
           },
+          "offline": {
+            "$ref": "#/components/schemas/OfflineBranch",
+            "description": "What the flow does when the step's act cannot reach the cloud\n([ADR-0214](../../../docs/adr/0214-a-tills-external-lookup-is-one-catalogue-act.md)\ndecision 5). Absent by default; a required step whose act is `ACTION_EFFECT_EXTERNAL` is\nrefused at publish without one."
+          },
           "prerequisites": {
             "type": "array",
             "items": {
@@ -6059,6 +7885,21 @@
             "format": "int32",
             "description": "Zero-based row from the top.",
             "minimum": 0
+          }
+        }
+      },
+      "GuestCountRequest": {
+        "type": "object",
+        "description": "How many guests sit at a seated table (ADR-0254).",
+        "required": [
+          "guest_count"
+        ],
+        "properties": {
+          "guest_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many guests, at least one.",
+            "minimum": 1
           }
         }
       },
@@ -6112,6 +7953,27 @@
           "version": {
             "type": "string",
             "description": "The binary's version."
+          }
+        }
+      },
+      "InAppResponse": {
+        "type": "object",
+        "description": "What one delivery app's in-app payments applied (ADR-0259 decision 5).",
+        "required": [
+          "vendor_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "What the store calls it; absent for an app the store no longer lists."
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "The app's connection."
           }
         }
       },
@@ -6169,6 +8031,18 @@
           "ticket_language": {
             "$ref": "#/components/schemas/OpenReceiptLanguage_ReceiptLanguage",
             "description": "The language this station's kitchen tickets print in: their fixed labels, and each item's and\nmodifier's name where the menu translates it. The same choices as a receipt's. Read it through\n[`KitchenStation::ticket_language`], which reads an absent or unknown value as the store's\ndisplay language. Left off the wire while absent, so a station that sets none is written as\nbefore."
+          }
+        }
+      },
+      "LabelledTabResponse": {
+        "type": "object",
+        "description": "The tab labelled.",
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
           }
         }
       },
@@ -6244,7 +8118,7 @@
       },
       "LineRequest": {
         "type": "object",
-        "description": "A line as a device asks for it to be added — the amounts captured from the menu it holds.",
+        "description": "A line as a device asks for it to be added. The amounts, name and tax rate are the device's copy\nof the menu; the edge prices the line itself and reads them only for an open-price item's typed\nprice (ADR-0290).",
         "required": [
           "menu_item_id",
           "display_name",
@@ -6273,6 +8147,13 @@
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree, each under the item or the option it is chosen for\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Optional: a device that sends none, or does not know the field, adds a line\nfrom `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may\nbe left empty, or must list the same items."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -6323,6 +8204,10 @@
           "state"
         ],
         "properties": {
+          "order_check_print": {
+            "type": "string",
+            "description": "What came of its order's order check, the one slip per order the fire printed for the pass\nwhere the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent\nwhere none was printed, which is every store with no such binding."
+          },
           "order_id": {
             "type": "string"
           },
@@ -6375,6 +8260,7 @@
         "description": "One line of an open order, with everything a screen needs to draw it and act on it.",
         "required": [
           "order_line_id",
+          "menu_item_id",
           "display_name",
           "quantity",
           "line_total",
@@ -6387,6 +8273,13 @@
           "bumped": {
             "type": "boolean",
             "description": "Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired\nonce it is made, and this is what stops a kitchen display re-showing a ticket it has bumped."
+          },
+          "component_shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComponentShareResponse"
+            },
+            "description": "For a combo, each dish still on the line with its share of the line's total now\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),\nin the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided\ndish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is\nthe one to send. The shares sum to `line_total`. Omitted for every other line, and on a line\nan older edge recorded before combos."
           },
           "course_id": {
             "type": "string",
@@ -6402,6 +8295,17 @@
           "line_total": {
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The item it sells. What a device that reloaded reads where it would have read the add's\nevent: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295)."
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "The options as a tree, each under the item or the option it was chosen for (`parent_index`),\nwith its group, quantity, published price and the name it had when the line was added\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Omitted when empty: a line sent with the flat list only, or recorded before."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -6483,6 +8387,10 @@
           "table_id": {
             "type": "string",
             "description": "The table it sits on. Absent for a counter order, which has none."
+          },
+          "vendor_name": {
+            "type": "string",
+            "description": "What the store calls the delivery vendor the order came through, for the kitchen's badge\n(ADR-0248 decision 5). Absent for any other order."
           }
         }
       },
@@ -6547,6 +8455,61 @@
           }
         }
       },
+      "LookupRequest": {
+        "type": "object",
+        "description": "A till's lookup.",
+        "required": [
+          "gateway_endpoint_id"
+        ],
+        "properties": {
+          "gateway_endpoint_id": {
+            "type": "string",
+            "description": "The endpoint, a ULID the package names."
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The act's key, 1 to 64 letters, digits, `-` and `_`: sent again on a retry of the same act,\nwhich gets the first answer back. Absent, the edge names one."
+          },
+          "values": {
+            "type": "object",
+            "description": "The endpoint's request fields by name, each of its declared kind.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LookupResponse": {
+        "type": "object",
+        "description": "A lookup's result, drawn by the till and never kept.",
+        "required": [
+          "call_id",
+          "idempotency_key",
+          "result"
+        ],
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "description": "The cloud's id for the call, a ULID: what its log names it by."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "The key the call was made under, the till's or the one the edge named."
+          },
+          "result": {
+            "type": "object",
+            "description": "The endpoint's declared response fields, by name.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "MenuItemId": {
         "type": "string",
         "description": "A `MenuItemId`: a ULID, 26 Crockford base-32 characters",
@@ -6563,12 +8526,33 @@
           "tax_rate",
           "modifier_group_ids",
           "available",
-          "sold_out"
+          "sold_out",
+          "sold_by_weight",
+          "standalone",
+          "modifier_assignments"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows it is sold in, in the store's local time\n([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)\ndecision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may\nwrap past midnight. Absent means always. Outside every window `available` is `false` and the\nedge refuses a line for it as `ITEM_NOT_SELLABLE`."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item can be sold right now. An item present but 86'd is shown and refused, not\nhidden, so staff can see why it cannot be ordered."
+          },
+          "barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The barcodes a till indexes to resolve a scan without asking the edge\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 2). Absent where the item has none; the edge still prices the line."
+          },
+          "combo_component_void": {
+            "type": "string",
+            "description": "For a combo, the rule for voiding one of its dishes, resolved: the combo's own\n`combo_component_void`, else the store's `locale.combo_component_void`, as a\n`COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till\noffers \"void this dish\" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.\nAbsent on every item that is not a combo."
           },
           "course_id": {
             "$ref": "#/components/schemas/CourseId",
@@ -6578,9 +8562,20 @@
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show the guest, already in the store's display language."
           },
+          "kind": {
+            "type": "string",
+            "description": "What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose\ngroups are its slots\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).\nAbsent for a standard item, and from an edge older than the field."
+          },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId",
             "description": "The item's identifier, which a line names."
+          },
+          "modifier_assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignmentResponse"
+            },
+            "description": "This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the\noptions it prices or preselects differently. A group not listed keeps its own rule."
           },
           "modifier_group_ids": {
             "type": "array",
@@ -6589,9 +8584,25 @@
             },
             "description": "The modifier groups the till must ask about before this item is sold\n([ADR-0127](../../../../docs/adr/0127-modifier-groups-reach-the-edge.md)).\n\nIds, not copies: the groups themselves are listed once on the response below, because one\n\"Size\" group attached to forty pizzas would otherwise be forty copies of the same rule on\nevery menu read."
           },
+          "open_price": {
+            "$ref": "#/components/schemas/OpenPrice",
+            "description": "The bounds of the price a cashier types for an open-price item (decision 4)."
+          },
+          "plu": {
+            "type": "string",
+            "description": "The PLU a cashier keys for it, one to five digits."
+          },
+          "sold_by_weight": {
+            "type": "boolean",
+            "description": "Whether it is sold by the kilogram, its price per kilogram and its line in net grams\n([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)): the till\nweighs it rather than adding one. `false` on a till reading an edge older than the field."
+          },
           "sold_out": {
             "type": "boolean",
             "description": "Whether staff marked it sold out at this store, which `available` already accounts for.\nCarried apart so a till can offer to restore it: an item the console published as\nunavailable is not the till's to bring back."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "Whether it sells as a line of its own. `false` for an item offered only as an option, which\nthe edge refuses as a line (`ITEM_NOT_SELLABLE`), so the till keeps it off the grid."
           },
           "tax_class_id": {
             "$ref": "#/components/schemas/TaxClassId",
@@ -6628,6 +8639,18 @@
           "tip_percents",
           "split_ways_max",
           "walk_in_channel",
+          "order_types",
+          "sale_sources",
+          "check_before_payment",
+          "scan_keystroke_window_ms",
+          "weighing_manual_entry",
+          "weighing_min_grams",
+          "barcode_enabled",
+          "pay_first_enabled",
+          "tabs_enabled",
+          "tab_guest_label",
+          "delivery_recipient",
+          "part_payments",
           "modifier_groups",
           "courses_enabled",
           "courses"
@@ -6643,6 +8666,14 @@
             },
             "description": "The payment methods this store accepts, as their wire names, or `None` when the store\nrestricts nothing and every method is on ([ADR-0080](../../../docs/adr/0080-channels-and-tender.md)).\n\n`None` rather than \"all seven listed\" so the till can tell \"no restriction published\" from \"a\nrestriction that happens to allow everything\" — and so a method added to the enum later is\naccepted by an unrestricted store without a config change."
           },
+          "barcode_enabled": {
+            "type": "boolean",
+            "description": "Whether the store sells by barcode (`barcode_enabled`), which turns on the till's scan\nlistener and its code index (decision 7)."
+          },
+          "check_before_payment": {
+            "type": "boolean",
+            "description": "Whether the store takes payment only once a check showing what the bill now comes to has\nbeen printed, from its `billing` node\n([ADR-0218](../../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)): `false`\nuntil a store turns it on. The pay screen refuses such a payment before it paints, with the\nedge's own `CHECK_REQUIRED`; a till reading an edge older than the field takes it as `false`\nand the edge still refuses."
+          },
           "courses": {
             "type": "array",
             "items": {
@@ -6657,6 +8688,10 @@
           "currency": {
             "$ref": "#/components/schemas/CurrencyCode",
             "description": "The store's currency — every amount below is in it."
+          },
+          "delivery_recipient": {
+            "type": "boolean",
+            "description": "Whether staff may type a delivery order's recipient: the store's `counter.delivery_recipient`\non (ADR-0265). The till then asks for a name, phone and address on a delivery order, kept on\nthe store only."
           },
           "items": {
             "type": "array",
@@ -6676,6 +8711,33 @@
             },
             "description": "Every modifier group any item above attaches, listed once\n([ADR-0127](../../../../docs/adr/0127-modifier-groups-reach-the-edge.md)).\n\nEmpty on a store that has published none, which is every store until the console attaches\none — and the till then asks nothing, exactly as it did before this field existed."
           },
+          "order_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedOrderType"
+            },
+            "description": "The active order types the counter offers on a new order, the store's `default` first, from\nits `order_channels` node\n([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)):\nthe three built-ins until it lists its own. A till older than the field ignores it, and a\ntill reading an edge older than the field offers eat in and take away as before."
+          },
+          "part_payments": {
+            "type": "boolean",
+            "description": "Whether the store takes a bill in parts, one payment at a time, from its `billing` node\n([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md)): `true`\nuntil a store turns it off. The pay screen offers its even split only where it is on; a till\nreading an edge older than the field offers none, since that edge takes no part payment."
+          },
+          "pay_first_enabled": {
+            "type": "boolean",
+            "description": "Whether the store pays first (`pay_first_enabled`): settling an order with no table sends\nits unsent lines to the kitchen\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 6), so the till does not ask to send them before payment."
+          },
+          "sale_sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedSource"
+            },
+            "description": "The sources the till may record beyond its own, `SALE_SOURCE_POS`: the store's active\ncustom sources, empty until it lists one."
+          },
+          "scan_keystroke_window_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most milliseconds between two keystrokes of one barcode scan, from the `scan` node\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 2): 50 until a store sets it. A till reading an edge older than the field uses 50."
+          },
           "seats_enabled": {
             "type": "boolean",
             "description": "Whether this store assigns items to seats (§10 `Capability::Seats`, authored on the\n`capabilities` node, and **off by default** — most counters have no seats to speak of).\n\nJoins this response in the change that consumes it, which is the rule this module's header\nsets: `seat` has ridden `sales.order_line.added` and `LineDraft` since they were written, the\nadd route has accepted it all along, and nothing has ever set it — because the till had no way\nto know whether the store wanted to be asked."
@@ -6686,9 +8748,17 @@
             "description": "The most guests the pay screen's even split offers, from the store's `tender_keys` node\n(ADR-0160 decision 2): it offers every number from two up to this one. `6` until a store sets\nits own, at most `12`. A till reading an edge older than the field offers two to six.",
             "minimum": 0
           },
+          "tab_guest_label": {
+            "type": "boolean",
+            "description": "Whether staff may type a guest's label on a tab: tabs on and the store's `tabs.guest_label`\non, which the cloud writes only with a recorded confirmation (ADR-0221 decision 2)."
+          },
           "tables_enabled": {
             "type": "boolean",
             "description": "Whether this store runs table service (§10 `Capability::Tables`, **on** by default).\n\nThe one flag that decides what the till's home screen is. A counter cafe has no floor plan,\nand `Capability::PayFirst` is declared incompatible with this one in the capability model's\nown validity rules — so a store with it off being shown a room full of tables it does not\nhave is not a cosmetic problem, it is the till describing a different shop."
+          },
+          "tabs_enabled": {
+            "type": "boolean",
+            "description": "Whether the store keeps bar tabs (`tabs_enabled`), which shows the till's tabs list\n([ADR-0221](../../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md))."
           },
           "tip_percents": {
             "type": "array",
@@ -6706,6 +8776,16 @@
           "walk_in_channel": {
             "type": "string",
             "description": "The channel the counter opens a walk-in on, from the store's `counter` node (ADR-0160\ndecision 2): `WALK_IN_CHANNEL_TAKEAWAY` until a store sets its own, `WALK_IN_CHANNEL_DINE_IN`,\nor `WALK_IN_CHANNEL_ASK`, where the cashier asks each guest. A value the edge cannot read is\nsent as takeaway, the channel it opens such a store's walk-ins on.\n\nThe counter shows a walk-in the book of the channel it opens on. A till older than the field\nignores it, and a till reading an edge older than the field shows the takeaway book, the\nchannel that edge opens every walk-in on."
+          },
+          "weighing_manual_entry": {
+            "type": "boolean",
+            "description": "Whether a weighed item's weight may be typed by hand, from the `weighing` node\n([ADR-0223](../../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md)): `false`\nuntil the store's country pack or the store turns it on, and on a till reading an older edge."
+          },
+          "weighing_min_grams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The least net grams a weighed line may carry: 1 until a store sets it.",
+            "minimum": 0
           }
         }
       },
@@ -6755,6 +8835,46 @@
           }
         }
       },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
+          }
+        }
+      },
       "ModifierGroupId": {
         "type": "string",
         "description": "A `ModifierGroupId`: a ULID, 26 Crockford base-32 characters",
@@ -6768,12 +8888,20 @@
           "display_name",
           "min_select",
           "max_select",
-          "member_menu_item_ids"
+          "member_menu_item_ids",
+          "options",
+          "pricing_mode",
+          "split",
+          "kitchen_only"
         ],
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show, already in the store's display language — the same resolution the item's\nown name gets ([ADR-0074](../../../../docs/adr/0074-localization-and-tax.md))."
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen and not on the guest receipt."
           },
           "max_select": {
             "type": "integer",
@@ -6797,6 +8925,21 @@
           "modifier_group_id": {
             "$ref": "#/components/schemas/ModifierGroupId",
             "description": "The group's identifier, which an item above names."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "The options with what belongs to each link, in display order, each priced for this channel\nalready ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Empty for a group authored before options, whose members price as their items."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the chosen options add up: a `GROUP_PRICING_MODE_*` token (`SUM`, `MAX`,\n`AVERAGE_ROUND_UP`); `UNSPECIFIED` reads as `SUM`."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half): the ticket prints \"½\"."
           }
         }
       },
@@ -6935,6 +9078,78 @@
         "description": "A `ObjectTypeId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
       },
+      "OfferedOrderType": {
+        "type": "object",
+        "description": "An order type as the counter offers it (ADR-0260).",
+        "required": [
+          "order_type",
+          "base_order_type",
+          "names",
+          "default"
+        ],
+        "properties": {
+          "base_order_type": {
+            "type": "string",
+            "description": "Its base kind, `ORDER_TYPE_DINE_IN`, `_TAKEAWAY` or `_DELIVERY`, which sets the channel."
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether it is the store's default."
+          },
+          "names": {
+            "type": "object",
+            "description": "Its names by language; empty for a built-in the store left unnamed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "order_type": {
+            "type": "string",
+            "description": "Its `ORDER_TYPE_*` token, which `POST /api/orders` takes as `order_type`."
+          }
+        }
+      },
+      "OfferedSource": {
+        "type": "object",
+        "description": "A sale source as the till offers it (ADR-0260).",
+        "required": [
+          "source",
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "type": "object",
+            "description": "Its names by language.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "description": "Its `SALE_SOURCE_*` token, which `POST /api/orders` takes as `sale_source`."
+          }
+        }
+      },
+      "OfflineBranch": {
+        "type": "object",
+        "description": "A step's offline branch: exactly one of skipping it with a note, or going to another step of\nthe same flow.",
+        "properties": {
+          "skip_note_key": {
+            "type": "string",
+            "description": "Skip the step, showing the text of this translation key."
+          },
+          "step_id": {
+            "type": "string",
+            "description": "Go to this step of the same flow instead."
+          }
+        }
+      },
       "OpenCustomFieldType_CustomFieldType": {
         "type": "string",
         "description": "A `CustomFieldType` token: CUSTOM_FIELD_TYPE_UNSPECIFIED, CUSTOM_FIELD_TYPE_INT, CUSTOM_FIELD_TYPE_BOOL, CUSTOM_FIELD_TYPE_CHOICE, CUSTOM_FIELD_TYPE_DATE, CUSTOM_FIELD_TYPE_QUANTITY, CUSTOM_FIELD_TYPE_TEXT, or one a newer build sent, which is kept as it arrived"
@@ -6984,6 +9199,10 @@
           }
         }
       },
+      "OpenFlowGuardScope_FlowGuardScope": {
+        "type": "string",
+        "description": "A `FlowGuardScope` token: FLOW_GUARD_SCOPE_UNSPECIFIED, FLOW_GUARD_SCOPE_ENTERED, FLOW_GUARD_SCOPE_CHANNELS, FLOW_GUARD_SCOPE_ALL_ORDERS, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenOrderRequest": {
         "type": "object",
         "description": "A walk-in order as the counter asks for it (ADR-0146). Without a channel it takes the store's\nwalk-in channel, `counter.walk_in_channel`: takeaway, the ordinary counter order, unless the store\nsets its walk-ins to be eaten in (ADR-0160 decision 2).",
@@ -6997,12 +9216,48 @@
                 "type": "null"
               }
             ]
+          },
+          "order_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The order type staff picked, an active `ORDER_TYPE_*` token from the store's\n`order_channels` list ([ADR-0260](../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)\ndecision 4). Its base kind sets the channel."
+          },
+          "sale_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source staff picked: `SALE_SOURCE_POS` or an active source the store lists."
+          },
+          "tab": {
+            "type": "boolean",
+            "description": "A bar tab (ADR-0221): the order stays open across rounds and its `queue_number` is its tab\nnumber. Refused on a store without `tabs_enabled`."
           }
         }
       },
       "OpenPaymentMethod_PaymentMethod": {
         "type": "string",
-        "description": "A `PaymentMethod` token: PAYMENT_METHOD_UNSPECIFIED, PAYMENT_METHOD_CASH, PAYMENT_METHOD_CARD, PAYMENT_METHOD_QR, PAYMENT_METHOD_VOUCHER, PAYMENT_METHOD_GIFT_CARD, PAYMENT_METHOD_OTHER, or one a newer build sent, which is kept as it arrived"
+        "description": "A `PaymentMethod` token: PAYMENT_METHOD_UNSPECIFIED, PAYMENT_METHOD_CASH, PAYMENT_METHOD_CARD, PAYMENT_METHOD_QR, PAYMENT_METHOD_VOUCHER, PAYMENT_METHOD_GIFT_CARD, PAYMENT_METHOD_OTHER, PAYMENT_METHOD_VENDOR, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenPrice": {
+        "type": "object",
+        "description": "The bounds a cashier types an open-price item's price within, both inclusive and above zero.",
+        "required": [
+          "minimum",
+          "maximum"
+        ],
+        "properties": {
+          "maximum": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The most the price may be."
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The least the price may be."
+          }
+        }
       },
       "OpenReactionTrigger_ReactionTrigger": {
         "type": "string",
@@ -7098,9 +9353,17 @@
         "type": "string",
         "description": "A `SalesChannel` token: SALES_CHANNEL_UNSPECIFIED, SALES_CHANNEL_DINE_IN, SALES_CHANNEL_TAKEAWAY, SALES_CHANNEL_DELIVERY, SALES_CHANNEL_QR, SALES_CHANNEL_API, or one a newer build sent, which is kept as it arrived"
       },
+      "OpenScaleState_ScaleState": {
+        "type": "string",
+        "description": "A `ScaleState` token: SCALE_STATE_UNSPECIFIED, SCALE_STATE_STABLE, SCALE_STATE_UNSTABLE, SCALE_STATE_OVERLOADED, SCALE_STATE_UNDER_ZERO, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenStepKind_StepKind": {
         "type": "string",
         "description": "A `StepKind` token: STEP_KIND_UNSPECIFIED, STEP_KIND_REQUIRED, STEP_KIND_OPTIONAL, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenWeightSource_WeightSource": {
+        "type": "string",
+        "description": "A `WeightSource` token: WEIGHT_SOURCE_UNSPECIFIED, WEIGHT_SOURCE_LABEL, WEIGHT_SOURCE_SCALE, WEIGHT_SOURCE_MANUAL, or one a newer build sent, which is kept as it arrived"
       },
       "OpenedOrderResponse": {
         "type": "object",
@@ -7121,6 +9384,36 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "OptionResponse": {
+        "type": "object",
+        "description": "One option of a group, priced for the channel the menu was read for (ADR-0291).",
+        "required": [
+          "menu_item_id",
+          "price",
+          "preselected",
+          "max_quantity"
+        ],
+        "properties": {
+          "max_quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it one line may take.",
+            "minimum": 0
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item, named in `items` above."
+          },
+          "preselected": {
+            "type": "boolean",
+            "description": "Chosen before anyone taps."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What one of it adds, before the group's pricing mode."
           }
         }
       },
@@ -7155,6 +9448,13 @@
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
           },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them."
+          },
           "modifier_menu_item_ids": {
             "type": "array",
             "items": {
@@ -7182,6 +9482,17 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "typed_unit_price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "The price of one the cashier typed, for an open-price item, within its published bounds\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 4). Required for such an item and ignored for any other."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -7346,6 +9657,35 @@
           }
         ],
         "description": "A fixed parameter's value."
+      },
+      "ParkedCardResponse": {
+        "type": "object",
+        "description": "The attempt a bill is parked on.",
+        "required": [
+          "bill_id",
+          "payment_id",
+          "amount",
+          "tip"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "bill_id": {
+            "$ref": "#/components/schemas/BillId"
+          },
+          "payment_id": {
+            "$ref": "#/components/schemas/PaymentId"
+          },
+          "tip": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "PaymentId": {
+        "type": "string",
+        "description": "A `PaymentId`: a ULID, 26 Crockford base-32 characters",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
       },
       "PaymentRequest": {
         "type": "object",
@@ -7706,14 +10046,43 @@
           },
           {
             "type": "string",
-            "description": "A [`PropertyKind::TranslationKey`] or a [`PropertyKind::Token`]."
+            "description": "A [`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] or a [`PropertyKind::Field`]."
           },
           {
             "$ref": "#/components/schemas/ActionBinding",
             "description": "A [`PropertyKind::Action`]."
           }
         ],
-        "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`] and a [`PropertyKind::Token`] are both text."
+        "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] and a [`PropertyKind::Field`] are\nall text."
+      },
+      "PublishedSchedule": {
+        "type": "object",
+        "description": "A weekly schedule window. Wire mirror of `pos_core::campaign::Schedule`; the window is half-open\nand may wrap past midnight (`start_minute > end_minute`).",
+        "required": [
+          "days",
+          "start_minute",
+          "end_minute"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The weekday bitmask, `Monday` = bit 0 — the same 7-bit mask\n`pos_core::campaign::WeekdaySet` uses (bits above Sunday are ignored).",
+            "minimum": 0
+          },
+          "end_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first excluded minute of the day, 0–1439.",
+            "minimum": 0
+          },
+          "start_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first included minute of the day, 0–1439.",
+            "minimum": 0
+          }
+        }
       },
       "Quantity": {
         "type": "object",
@@ -7833,6 +10202,48 @@
           }
         }
       },
+      "ReceiptPaper": {
+        "type": "object",
+        "description": "One paper of a settle's receipt, as the store's print bindings planned it (ADR-0297).",
+        "required": [
+          "copy",
+          "print"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "description": "The binding it came from; absent for the receipt the store always printed."
+          },
+          "copy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which copy of that binding, counted from 1.",
+            "minimum": 0
+          },
+          "print": {
+            "type": "string",
+            "description": "What came of it, as `receipt_print` says it."
+          }
+        }
+      },
+      "RecipientBody": {
+        "type": "object",
+        "description": "A delivery order's recipient as the till sends and reads it: each part optional.\n\n`Debug` is not derived, so a request cannot reach a log through a formatted value.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Up to 500 characters, on one line."
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 120 characters."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Up to 32 characters."
+          }
+        }
+      },
       "RecordSlipResponse": {
         "type": "object",
         "description": "What printing a record's slip answers.",
@@ -7903,6 +10314,63 @@
           }
         }
       },
+      "RepriceRequest": {
+        "type": "object",
+        "description": "A price override as a till asks for it: the new price of one, why, and the badge and PIN of\nsomebody who holds `billing.price.override` where the person acting needs one.",
+        "required": [
+          "unit_price",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The new price of one, in minor units, above zero."
+          }
+        }
+      },
+      "RepriceResponse": {
+        "type": "object",
+        "description": "The line as the override left it: its new price of one and the total the edge computed from it.",
+        "required": [
+          "order_id",
+          "order_line_id",
+          "unit_price",
+          "previous_unit_price",
+          "line_total"
+        ],
+        "properties": {
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
+          },
+          "order_line_id": {
+            "$ref": "#/components/schemas/OrderLineId"
+          },
+          "previous_unit_price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
       "ReprintResponse": {
         "type": "object",
         "description": "What a copy's press reports back to the till (ADR-0164).",
@@ -7930,6 +10398,33 @@
           "receipt_print": {
             "type": "string",
             "description": "What came of the printing, as the settle reports it: `PRINTED`, `NO_PRINTER`, and so on."
+          }
+        }
+      },
+      "ResolveRequest": {
+        "type": "object",
+        "description": "How a person resolves a parked card.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`LOOK_UP`, `CONFIRM` or `CANCEL`."
+          },
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A manager's badge code, for a `CONFIRM` the store asks a manager to approve (ADR-0243)."
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That manager's PIN, sent once and never stored."
           }
         }
       },
@@ -7987,6 +10482,13 @@
             },
             "description": "The version's flows, every variant of each in the version's order, for the till to run\n(ADR-0192 decision 3); the edge re-checks their guards. Left out when the version has none,\nso a till that predates the field reads the same answer as before."
           },
+          "home_screens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Variant_HomeScreen"
+            },
+            "description": "The screen each role starts on after sign-in, every variant in the version's order\n(ADR-0210 decision 1), for the till to open the one its device and person resolve to. The\nedge checked them on apply. Left out when the version states none: the till starts where\nits release starts it."
+          },
           "labels": {
             "type": "object",
             "description": "The tenant's labels for the translation keys this version names, `key → { locale → text }`,\nfrom the grid the store pulled (ADR-0043): every key with `en`. A key the grid lacks is not\nhere. Left out when there are none.",
@@ -8027,6 +10529,38 @@
           "version_label": {
             "type": "string",
             "description": "The version's name in the console."
+          }
+        }
+      },
+      "ScaleResponse": {
+        "type": "object",
+        "description": "What the scale says now.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "net_grams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The settled net weight in grams, before the item's tare; absent unless settled.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/OpenScaleState_ScaleState",
+            "description": "Settled, moving, over its capacity or below zero."
+          }
+        }
+      },
+      "ScanRequest": {
+        "type": "object",
+        "description": "What the scanner read.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code's digits, as the scanner typed them."
           }
         }
       },
@@ -8084,10 +10618,16 @@
           "permissions_enforced",
           "permissions",
           "permissions_with_approval",
+          "role_ids",
           "idle_lock_seconds",
+          "kiosk_abandon_seconds",
           "opening_float_minor"
         ],
         "properties": {
+          "device_class": {
+            "$ref": "#/components/schemas/OpenDeviceClass_DeviceClass",
+            "description": "The class of device this one is, where the store's `devices` node names one on the\n`TERMINAL` entry the device is bound to through its print-agent binding\n([ADR-0201](../../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3,\n[ADR-0112](../../../../docs/adr/0112-print-agents.md)). Absent means \"read it from the\nscreen\": no terminal names a class, this device is bound to none, or the binding could not\nbe read. A fact about the device, sent whoever is signed in; the till chooses a package\nscreen's variant by it."
+          },
           "display_language": {
             "type": "string",
             "description": "The store's display language (a BCP 47 tag from the `locale` node), absent when it sets\nnone — the one `locale` fact sent before sign-in. `GET /api/locale` answers only a signed-in\nperson, so without it a device that has never signed in draws its sign-in screen in English\non a Vietnamese store (pilot run 2, N8). A fact about the store, not the person."
@@ -8099,6 +10639,12 @@
             "type": "integer",
             "format": "int32",
             "description": "How many seconds an attended till may sit untouched before it signs its person out and\nlocks, from the store's `session` node\n([ADR-0160](../../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md));\n`0` never locks. A fact about the store rather than the person, so it is sent whoever is\nsigned in. The till keeps the time, because what counts as a touch is what happens on its\nscreen.",
+            "minimum": 0
+          },
+          "kiosk_abandon_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many seconds an untouched kiosk order waits before the kiosk voids it, from the store's\n`kiosk` node ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)\ndecision 5). A store fact like the idle lock; only a kiosk's till reads it.",
             "minimum": 0
           },
           "lease_standing": {
@@ -8127,6 +10673,13 @@
               "type": "string"
             },
             "description": "The permission ids the signed-in person holds only with approval, sorted: the till asks for\nan approver before sending the act."
+          },
+          "role_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the roles the signed-in person holds, sorted, from the roster the sign-in was\nauthorised against; empty when nobody is signed in or the person holds none. The till\nchooses a package's role variants and a role's home with them\n([ADR-0213](../../../../docs/adr/0213-a-store-knows-each-persons-roles.md) decision 2).\nThey grant nothing, and are never logged."
           },
           "sign_in_ready": {
             "type": "boolean",
@@ -8506,6 +11059,53 @@
         "description": "A `StoreId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
       },
+      "StorePairCa": {
+        "type": "object",
+        "description": "What `?format=json` answers.",
+        "required": [
+          "mode",
+          "https_port",
+          "root_pem",
+          "fingerprint",
+          "fingerprint_sha256"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root's fingerprint as a person compares it with POS Console's Devices screen: the\nfirst 16 bytes of its SHA-256, eight groups of four upper-case hex digits. `null` with\n`root_pem`."
+          },
+          "fingerprint_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root's whole SHA-256, upper-case hex pairs joined by colons, for pinning. `null` with\n`root_pem`."
+          },
+          "https_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The HTTPS port on this same host while HTTPS is served, else `null`. A device moves to\nHTTPS only when it is set.",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "description": "The store's `store_lan_tls` mode: `STORE_LAN_TLS_MODE_OFF`, `_OFFERED` or `_REQUIRED`."
+          },
+          "root_pem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root, PEM, or `null` until the store server holds one."
+          }
+        }
+      },
       "StoreXResponse": {
         "type": "object",
         "description": "The store's X across its drawers.",
@@ -8604,6 +11204,7 @@
         "description": "The cloud link and the outbox, as a device draws them.",
         "required": [
           "outbox_depth",
+          "outbox_bills",
           "outbox_planned_depth",
           "outbox_level",
           "cloud_link",
@@ -8638,6 +11239,12 @@
             "$ref": "#/components/schemas/Timestamp",
             "description": "When the outbox drain last reached the cloud; absent if it has not since the edge started."
           },
+          "outbox_bills": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the settled bills (`billing.bill.settled`): what the till says as \"N hóa đơn chờ\ngửi\" ([ADR-0264](../../../../docs/adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)).",
+            "minimum": 0
+          },
           "outbox_depth": {
             "type": "integer",
             "format": "int64",
@@ -8653,6 +11260,54 @@
             "format": "int64",
             "description": "The depth the warnings are graded against. Not a limit: the store sells past it.",
             "minimum": 0
+          }
+        }
+      },
+      "TabLabelRequest": {
+        "type": "object",
+        "description": "The label staff typed on a tab.",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 32 characters; empty or absent clears the label."
+          }
+        }
+      },
+      "TabResponse": {
+        "type": "object",
+        "description": "One open tab.",
+        "required": [
+          "order_id",
+          "tab_number",
+          "total_due"
+        ],
+        "properties": {
+          "bill_id": {
+            "$ref": "#/components/schemas/BillId",
+            "description": "A bill already open on it, which the till settles rather than opening a second."
+          },
+          "label": {
+            "type": "string",
+            "description": "The guest's label staff typed, where the store keeps labels (`tabs.guest_label`). Kept on\nthe store only. Absent without one."
+          },
+          "last_round_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its last round went to the kitchen. Absent before its first."
+          },
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
+          },
+          "tab_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The business day's number it opened with.",
+            "minimum": 0
+          },
+          "total_due": {
+            "$ref": "#/components/schemas/Money"
           }
         }
       },
@@ -8676,6 +11331,67 @@
           "table_id": {
             "type": "string",
             "description": "The table id, as a ULID string."
+          }
+        }
+      },
+      "TakePaymentRequest": {
+        "type": "object",
+        "description": "One payment towards a bill, as a till takes it.",
+        "required": [
+          "payment"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentRequest"
+          },
+          "split_ways": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many equal shares an even split divided the bill into, 2 to 20, when this payment is\none of them.",
+            "minimum": 0
+          }
+        }
+      },
+      "TakePaymentResponse": {
+        "type": "object",
+        "description": "What a payment came to: what is paid and what remains, and the settle when it was the last.",
+        "required": [
+          "bill_id",
+          "paid_total",
+          "remaining"
+        ],
+        "properties": {
+          "bill_id": {
+            "$ref": "#/components/schemas/BillId"
+          },
+          "drawer_open": {
+            "type": "string",
+            "description": "What came of opening the drawer, where cash was taken."
+          },
+          "paid_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "remaining": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "settled": {
+            "$ref": "#/components/schemas/BillResponse",
+            "description": "The settled bill, as `POST /api/bills/{id}/settle` answers, when this payment was the last."
           }
         }
       },
@@ -8720,7 +11436,9 @@
           "cash",
           "card",
           "qr",
-          "other"
+          "other",
+          "in_app",
+          "other_than_apps"
         ],
         "properties": {
           "card": {
@@ -8729,8 +11447,20 @@
           "cash": {
             "$ref": "#/components/schemas/Money"
           },
+          "in_app": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InAppResponse"
+            },
+            "description": "Each delivery app's in-app payments, by app (ADR-0259 decision 5)."
+          },
           "other": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "Every other tender, in-app payments included."
+          },
+          "other_than_apps": {
+            "$ref": "#/components/schemas/Money",
+            "description": "`other` without the in-app payments: what the till labels \"other\"."
           },
           "qr": {
             "$ref": "#/components/schemas/Money"
@@ -9012,6 +11742,17 @@
                 "type": "string",
                 "description": "The flow's id within its package. Its variants share it."
               },
+              "guard_channels": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel"
+                },
+                "description": "The channels [`FlowGuardScope::Channels`] applies to, at most [`GUARD_CHANNELS_MAX`].\nIgnored under any other scope."
+              },
+              "guard_scope": {
+                "$ref": "#/components/schemas/OpenFlowGuardScope_FlowGuardScope",
+                "description": "Which orders the flow's edge guards apply to (ADR-0244). Absent reads as\n[`FlowGuardScope::Entered`]; read it through [`Flow::guard_scope`]."
+              },
               "start_action_id": {
                 "type": "string",
                 "description": "The catalogue action whose tap starts the flow."
@@ -9022,6 +11763,32 @@
                   "$ref": "#/components/schemas/FlowStep"
                 },
                 "description": "The steps, at most [`STEPS_MAX`], in the order the till offers them when several are\navailable at once."
+              }
+            }
+          },
+          "selector": {
+            "$ref": "#/components/schemas/VariantSelector",
+            "description": "When the variant applies. Empty for the part's base variant."
+          }
+        }
+      },
+      "Variant_HomeScreen": {
+        "type": "object",
+        "description": "One variant of a package part: what a till shows or runs when its selector is the one chosen.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "A role's home: the screen its tills open after sign-in\n([ADR-0210](../../../docs/adr/0210-a-role-names-its-home-screen-in-the-package.md)).",
+            "required": [
+              "screen_id"
+            ],
+            "properties": {
+              "screen_id": {
+                "type": "string",
+                "description": "The screen, by the `screen_id` of a screen the version declares."
               }
             }
           },
@@ -9140,13 +11907,57 @@
       },
       "VoidBillResponse": {
         "type": "object",
-        "description": "The state a voided bill came to rest in, so the till can show it rather than re-reading.",
+        "description": "The state a voided bill came to rest in, so the till can show it rather than re-reading, and\nwhat it gave back where payments had been taken towards it (ADR-0220 decision 4).",
         "required": [
           "state"
         ],
         "properties": {
+          "cash_returned": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The cash given back from this till's drawer. Absent where nothing had been paid."
+          },
+          "drawer_open": {
+            "type": "string",
+            "description": "What came of opening the drawer, where cash was given back."
+          },
+          "other_reversed": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Every other tender, recorded as reversed. Absent where nothing had been paid."
+          },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "VoidComponentRequest": {
+        "type": "object",
+        "required": [
+          "component_index",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's badge code, when one is needed."
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's PIN. Never logged and never stored."
+          },
+          "component_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which component, counted from 0 in the order the line's `component_shares` list them.",
+            "minimum": 0
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
           }
         }
       },
@@ -9271,9 +12082,14 @@
           "order_id",
           "table_id",
           "items",
-          "total"
+          "total",
+          "confirm_fires"
         ],
         "properties": {
+          "confirm_fires": {
+            "type": "boolean",
+            "description": "Whether confirming also sends the order to the kitchen, under the store's or the vendor's\n`KITCHEN_RELEASE_CONFIRM_FIRES`\n([ADR-0247](../../../../docs/adr/0247-a-guest-or-vendor-order-reaches-the-kitchen-as-the-store-chooses.md)),\nso the till names its button by what it does."
+          },
           "items": {
             "type": "array",
             "items": {
@@ -9283,12 +12099,20 @@
           "order_id": {
             "type": "string"
           },
+          "price_differs": {
+            "type": "boolean",
+            "description": "Whether the app's quoted price differed from the store's menu past the vendor's tolerance\n([ADR-0248](../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)\ndecision 1), so staff check the order before accepting it. Left off while false."
+          },
           "table_id": {
             "type": "string",
-            "description": "The table the guest scanned. Always present: a held order is a tabled QR order by\ndefinition (ADR-0116), and a screen that could not say which table would be useless."
+            "description": "The table the guest scanned, for a QR order; empty for a delivery order, which sits at no\ntable (ADR-0215 decision 5)."
           },
           "total": {
             "$ref": "#/components/schemas/Money"
+          },
+          "vendor_name": {
+            "type": "string",
+            "description": "What the delivery vendor an order came through is called, where it came through one: the\nheading a member of staff sees in place of a table."
           }
         }
       },
@@ -9338,6 +12162,66 @@
           }
         }
       },
+      "WeighRequest": {
+        "type": "object",
+        "description": "What to weigh, and from where.",
+        "required": [
+          "menu_item_id",
+          "source"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "type": "string",
+            "description": "The weighed item, a ULID."
+          },
+          "net_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For a typed weight, its net grams.",
+            "minimum": 0
+          },
+          "source": {
+            "$ref": "#/components/schemas/OpenWeightSource_WeightSource",
+            "description": "`WEIGHT_SOURCE_SCALE` or `WEIGHT_SOURCE_MANUAL`; a label is scanned instead."
+          }
+        }
+      },
+      "WordingResponse": {
+        "type": "object",
+        "description": "The till's wording overrides, as the till reads them.",
+        "required": [
+          "till",
+          "reviewed_languages"
+        ],
+        "properties": {
+          "reviewed_languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The AI-drafted languages HQ marked reviewed: the language button stops labelling them as an\nAI translation."
+          },
+          "till": {
+            "type": "object",
+            "description": "HQ's texts for the till, by language (`ja`) and then by message key (`pay.total`). A text\nreplaces the till's shipped message for that key; a key the till does not ship, or whose\narguments differ from its English message, the till ignores.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "XFiguresResponse": {
         "type": "object",
         "description": "One shift's figures, or several shifts' together.",
@@ -9350,7 +12234,8 @@
           "voided_cash_amount",
           "paid_in_amount",
           "paid_out_amount",
-          "dropped_amount"
+          "dropped_amount",
+          "channels"
         ],
         "properties": {
           "bill_count": {
@@ -9358,6 +12243,13 @@
             "format": "int32",
             "description": "How many bills settled.",
             "minimum": 0
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelLineResponse"
+            },
+            "description": "The settled bills by channel and order type, summing to `bill_count` and `sales_amount`\n(ADR-0259 decision 4)."
           },
           "discount_amount": {
             "$ref": "#/components/schemas/Money",
@@ -9458,6 +12350,10 @@
     {
       "name": "custom data",
       "description": "Custom fields on an order, line, bill, table or shift, records of a package's object types, and one subject's personal values, kept on the store (ADR-0194, ADR-0206)."
+    },
+    {
+      "name": "integrations",
+      "description": "A till's lookup through the cloud gateway, answered and drawn but never kept (ADR-0198, ADR-0214)."
     }
   ]
 }

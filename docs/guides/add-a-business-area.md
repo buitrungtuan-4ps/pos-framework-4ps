@@ -166,7 +166,7 @@ are **illustrative**: they are not an area, and they are removed again afterward
 cargo xtask new crate pos-example --layer tool \
   --purpose "An example crate the generator's golden test renders." --adr 170 --adr 176
 cargo xtask new screen --app dashboard stockCount --path /stock --title "Stock count" \
-  --title-vi "Kiểm kho" --scope store --icon package --nav-group overview
+  --title-vi "Kiểm kho" --title-ja "棚卸し" --scope store --icon package --nav-group overview
 ```
 
 <!-- guide:verify -->

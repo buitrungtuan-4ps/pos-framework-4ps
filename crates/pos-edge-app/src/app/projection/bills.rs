@@ -7,7 +7,7 @@
 use pos_core::billing;
 use pos_core::billing::{MergedFees, MergingBill, TaxComponentLine};
 use pos_core::error::DomainError;
-use pos_proto::events::BillingBillSettled;
+use pos_proto::events::{BillingBillSettled, BillingCompApplied};
 use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ShiftId};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::time::{BusinessDate, Timestamp};
@@ -148,6 +148,15 @@ impl Projection {
     /// tills settling the last two parts at once cannot each see the other still open.
     fn settle_bill_record(&mut self, bill_id: BillId) {
         self.set_bill_state(bill_id, BillState::Settled);
+        // A paid part's check is done with, and once nothing is owed so are the order's
+        // (ADR-0218 decision 2).
+        if let Some(order_id) = self.bills.get(&bill_id).map(|bill| bill.order_id) {
+            if self.latest_bill_in(order_id, BillState::Open).is_none() {
+                self.forget_checks(order_id);
+            } else {
+                self.checks.remove(&(order_id, Some(bill_id)));
+            }
+        }
         let Some((order_id, Some(table_id))) = self
             .bills
             .get(&bill_id)
@@ -170,6 +179,9 @@ impl Projection {
     /// cannot settle.
     pub(in crate::app) fn void_bill_record(&mut self, bill_id: BillId) {
         self.set_bill_state(bill_id, BillState::Voided);
+        self.part_paid.remove(&bill_id);
+        self.taken.remove(&bill_id);
+        self.parked_cards.remove(&bill_id);
         let Some((order_id, Some(table_id))) = self
             .bills
             .get(&bill_id)
@@ -243,6 +255,23 @@ impl Projection {
                 Some(running) => running.checked_add(amount)?,
                 None => amount,
             });
+        }
+        Ok(())
+    }
+
+    /// Folds a comp (ADR-0219 decision 1): the bill's comp grows by the amount and the line is
+    /// marked given away, live and on replay alike, so a restart refuses a second comp of it too.
+    ///
+    /// # Errors
+    ///
+    /// [`DomainError::Money`] if the bill's comps overflow.
+    pub(in crate::app) fn apply_comp(
+        &mut self,
+        event: &BillingCompApplied,
+    ) -> Result<(), DomainError> {
+        self.add_reduction(event.bill_id, ReductionKind::Comp, event.amount)?;
+        if let Some(line) = self.lines.get_mut(&event.order_line_id) {
+            line.comped = true;
         }
         Ok(())
     }
@@ -429,6 +458,9 @@ impl Projection {
         settle_time: Timestamp,
     ) -> Result<(), DomainError> {
         self.settle_bill_record(settled.bill_id);
+        self.part_paid.remove(&settled.bill_id);
+        self.taken.remove(&settled.bill_id);
+        self.parked_cards.remove(&settled.bill_id);
         self.record_settle_shift(settled.bill_id, shift);
         self.record_shift_sale(shift, settled)?;
         self.record_settled(

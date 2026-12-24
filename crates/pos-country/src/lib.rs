@@ -83,6 +83,23 @@ pub trait CountryModule: Send + Sync + 'static {
     /// English — not a user-facing string, which would go through the translation catalogue instead.
     fn display_name(&self) -> &'static str;
 
+    /// What this country's paper calls the seller's tax registration ("MST", "登録番号", "GSTIN")
+    /// ([ADR-0269](../../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)
+    /// decision 1): a caption the console offers on Store settings and the new-store wizard,
+    /// overwritable there. `None` by default: a pack that names none leaves the field blank rather
+    /// than guessing at a legal caption.
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The IANA timezone a store in this country keeps its business date in, for a country with one
+    /// civil time (ADR-0269 decision 1). A suggestion the console fills in, never a value the edge
+    /// reads from here. `None` by default, and for a country with several, where the operator
+    /// chooses.
+    fn civil_timezone(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `tax_code` is well-formed for this country.
     ///
     /// Format only, never existence: checking that a tax code is *registered* is a call to the tax
@@ -105,6 +122,50 @@ pub trait CountryModule: Send + Sync + 'static {
     /// Empty by default, so a pack that says nothing changes nothing.
     fn setting_defaults(&self) -> Vec<SettingDefault> {
         Vec::new()
+    }
+
+    /// The setting values this country's law forbids a store to run
+    /// ([ADR-0223](../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md) decision 3):
+    /// each a register key and the one value refused, such as `weighing.manual_entry` on where only
+    /// a certified scale may set a weight sold by it.
+    ///
+    /// Values only, like [`Self::setting_defaults`] (ADR-0105). The cloud refuses such a write, and
+    /// the edge refuses the act it would allow whatever the store's setting says. Phase 7's legal
+    /// suites may lift an entry once a country's law is confirmed. Empty by default, so a pack that
+    /// says nothing forbids nothing.
+    fn forbidden_settings(&self) -> Vec<SettingDefault> {
+        Vec::new()
+    }
+
+    /// Whether this country's law rounds a bill's tax once per class (the default, ADR-0028) or
+    /// once per rate, as Japan's qualified invoice does
+    /// ([ADR-0226](../../../docs/adr/0226-a-japanese-receipt-is-a-qualified-invoice.md) decision 1).
+    fn tax_rounding_scope(&self) -> pos_proto::locale::TaxRoundingScope {
+        pos_proto::locale::TaxRoundingScope::PerClass
+    }
+
+    /// The latest an e-invoice may be issued after its sale
+    /// ([ADR-0229](../../../docs/adr/0229-the-e-invoice-issue-moment-is-a-schedule.md) decision 2):
+    /// fixed law, which the cloud refuses a delay past and the edge clamps every schedule to. `None`
+    /// by default: a pack that states no limit has none.
+    fn einvoice_issue_limit(&self) -> Option<pos_proto::einvoice::IssueLimit> {
+        None
+    }
+
+    /// Whether `symbol` is one this country writes for an e-invoice (ADR-0225 decision 2), checked
+    /// before the cloud publishes it to a store. By default the shape every country shares.
+    fn is_valid_invoice_symbol(&self, symbol: &str) -> bool {
+        pos_proto::einvoice::InvoiceSymbol::parse(symbol).is_some()
+    }
+
+    /// The symbol issuing point `index` of a seller is given in `year`, by this country's rule
+    /// ([ADR-0240](../../../docs/adr/0240-the-cloud-allocates-each-issuing-points-invoice-symbol.md)
+    /// decision 3), or `None` past the rule's last index or for a country with no rule. The cloud
+    /// tries indexes in order and skips one its ledger already holds. `None` by default: a country
+    /// with no rule has its symbols typed by hand.
+    fn allocate_invoice_symbol(&self, year: i16, index: u32) -> Option<String> {
+        let _ = (year, index);
+        None
     }
 
     /// The sections of a receipt a template may leave out that this country's law requires all the
@@ -180,6 +241,40 @@ impl CountryRegistry {
     /// Every country in this build, in the order the features were listed.
     pub fn modules(&self) -> impl Iterator<Item = &dyn CountryModule> {
         self.modules.iter().map(Box::as_ref)
+    }
+
+    /// The tax rounding scope of the country this build serves: per rate where any module says so
+    /// (a cell serves one country), per class otherwise (ADR-0226).
+    #[must_use]
+    pub fn tax_rounding_scope(&self) -> pos_proto::locale::TaxRoundingScope {
+        if self.modules().any(|module| {
+            module.tax_rounding_scope() == pos_proto::locale::TaxRoundingScope::PerRate
+        }) {
+            pos_proto::locale::TaxRoundingScope::PerRate
+        } else {
+            pos_proto::locale::TaxRoundingScope::PerClass
+        }
+    }
+
+    /// The strictest e-invoice issue limit of the countries in this build (ADR-0229 decision 2), or
+    /// `None` where none states one. A cell serves one country, so this is that country's.
+    #[must_use]
+    pub fn einvoice_issue_limit(&self) -> Option<pos_proto::einvoice::IssueLimit> {
+        self.modules()
+            .filter_map(CountryModule::einvoice_issue_limit)
+            .min_by_key(|limit| limit.max_delay_minutes())
+    }
+
+    /// Whether any country in this build forbids `setting_key` to be `value`
+    /// ([`CountryModule::forbidden_settings`], ADR-0223).
+    #[must_use]
+    pub fn forbids(&self, setting_key: &str, value: SettingDefaultValue) -> bool {
+        self.modules().any(|module| {
+            module
+                .forbidden_settings()
+                .iter()
+                .any(|forbidden| forbidden.setting_key == setting_key && forbidden.value == value)
+        })
     }
 
     /// Every country code in this build.
@@ -444,6 +539,12 @@ mod tests {
         // The trait's default, which every pack written before ADR-0183 takes: it changes nothing a
         // new store is given.
         assert!(Stub::of(CountryCode::VN).setting_defaults().is_empty());
+        // Nor forbids one (ADR-0223), so a registry of such packs forbids nothing.
+        assert!(Stub::of(CountryCode::VN).forbidden_settings().is_empty());
+        assert!(!registry(&[CountryCode::VN]).forbids(
+            "weighing.manual_entry",
+            crate::SettingDefaultValue::Bool(true)
+        ));
     }
 
     #[test]

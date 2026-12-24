@@ -93,6 +93,7 @@ fn a_guest_line() -> PricedLine {
         modifier_menu_item_ids: Vec::new(),
         modifier_display_names: Vec::new(),
         repriced: false,
+        modifier_choices: Vec::new(),
     }
 }
 
@@ -683,6 +684,7 @@ mod retries {
             store_id: store_id(),
             table_id: Some(table()),
             subject_id: None,
+            vendor_id: None,
             lines: vec![InboundOrderLine {
                 menu_item_id: pizza(),
                 quantity: Quantity::ONE,

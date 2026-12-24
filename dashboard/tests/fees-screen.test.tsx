@@ -21,11 +21,11 @@ import { setLocale } from "../src/i18n";
 import { Fees } from "../src/screens/Fees";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const BRAND = {
   brand_id: "01BRANDAAAAAAAAAAAAAAAAAAA",
   tenant_id: TENANT.id,
-  name: "Pizza 4P's",
+  name: "Demo Pizza",
   status: "active",
   etag: "b1",
 };
@@ -186,16 +186,19 @@ vi.mock("../src/api/client", () => ({
     readonly status: number;
     readonly canonical: string | null;
     readonly details: readonly { field: string; reason: string }[];
+    readonly worded: boolean;
     constructor(
       status: number,
       message: string,
       canonical: string | null = null,
       details: readonly { field: string; reason: string }[] = [],
+      worded = false,
     ) {
       super(message);
       this.status = status;
       this.canonical = canonical;
       this.details = details;
+      this.worded = worded;
     }
   },
 }));
@@ -416,6 +419,6 @@ describe("the Fees screen", () => {
     await openNewFee("Phí mới");
     expect(screen.getByRole("heading", { name: "Phí mới cho mọi cửa hàng" })).toBeTruthy();
     expect(screen.getByText("Thử trên một hóa đơn mẫu")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Lưu và phát hành" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Lưu và áp dụng" })).toBeTruthy();
   });
 });

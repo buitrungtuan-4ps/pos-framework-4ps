@@ -25,7 +25,7 @@ import {
 } from "../src/lib/country-pack";
 import { selectStore, selectTenant } from "../src/state/session";
 
-const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Xuân Thủy" };
 
 /** The Vietnam pack as `countries/vn` compiles it: 1,000 ₫ rounding and the notes a guest hands over. */
@@ -43,6 +43,40 @@ const VIETNAM = {
   cash_denominations: [10000, 20000, 50000, 100000, 200000, 500000],
   cash_count_denominations: [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000],
   setting_defaults: [{ setting_key: "shift.variance_reason_minor", value: 20000 }],
+  receipt_required_sections: ["RECEIPT_SECTION_MODIFIERS"],
+  tax_registration_label: "MST",
+  timezone: "Asia/Ho_Chi_Minh",
+  einvoice_symbols: true,
+};
+
+/** The Japan pack: yen, prices quoted with tax, no cash rounding. */
+const JAPAN = {
+  ...VIETNAM,
+  code: "JP",
+  display_name: "Japan",
+  currency_code: "JPY",
+  default_language: "ja",
+  prices_include_tax: true,
+  cash_rounding_increment: null,
+  cash_denominations: [1000, 5000, 10000],
+  cash_count_denominations: [1, 5, 10, 50, 100, 500, 1000, 5000, 10000],
+  setting_defaults: [],
+  receipt_required_sections: ["RECEIPT_SECTION_MODIFIERS"],
+  tax_registration_label: "登録番号",
+  timezone: "Asia/Tokyo",
+  einvoice_symbols: false,
+};
+
+/** The reference pack people copy to write a country; never a place a store trades in. */
+const REFERENCE = {
+  ...VIETNAM,
+  code: "ZZ",
+  display_name: "Reference country",
+  setting_defaults: [],
+  receipt_required_sections: [],
+  tax_registration_label: undefined,
+  timezone: undefined,
+  einvoice_symbols: false,
 };
 
 const VARIANCE = "shift.variance_reason_minor";
@@ -54,7 +88,7 @@ const toastOk = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
-    listCountries: () => Promise.resolve([VIETNAM]),
+    listCountries: () => Promise.resolve([VIETNAM, JAPAN, REFERENCE]),
     effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
     publishLocale: () => Promise.resolve({}),
@@ -120,6 +154,82 @@ describe("choosing the store's country", () => {
     expect(toastOk).toHaveBeenCalledWith(
       expect.stringMatching(/^Kept what this store already has for Currency/),
     );
+  });
+});
+
+describe("moving a published Vietnamese store to Japan", () => {
+  // ux-global #3: "Start from a country" with Japan left the timezone on Asia/Ho_Chi_Minh and the
+  // tax ID label on "MST" — a Japanese business date and receipt built from Vietnam's.
+  const publishedInVietnam = {
+    locale: {
+      country_code: "VN",
+      currency_code: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+      cutoff_hour: 4,
+      cash_rounding_increment: 1000,
+      cash_denominations: [10000, 20000, 50000, 100000, 200000, 500000],
+    },
+    store_profile: { legal_name: "Fake Co", tax_registration_label: "MST" },
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    selectTenant(TENANT.id, TENANT.name);
+    selectStore(STORE.id, STORE.name);
+  });
+  afterEach(cleanup);
+
+  async function openOnVietnam() {
+    effectiveConfig.mockResolvedValue(publishedInVietnam);
+    render(() => <StoreSettings />);
+    await waitFor(() => expect(field(/^Country/)).toBe("VN"));
+  }
+
+  it("takes Japan's timezone and tax ID label when filling every field from it", async () => {
+    await openOnVietnam();
+    fireEvent.change(screen.getByLabelText(/^Country/), { target: { value: "JP" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fill every field from this country" }));
+    expect(field(/^Timezone/)).toBe("Asia/Tokyo");
+    expect(field(/^Registration label/)).toBe("登録番号");
+    expect(field(/^Currency/)).toBe("JPY");
+  });
+
+  it("replaces what came from Vietnam's pack when only the country is chosen", async () => {
+    await openOnVietnam();
+    fireEvent.change(screen.getByLabelText(/^Country/), { target: { value: "JP" } });
+    expect(field(/^Timezone/)).toBe("Asia/Tokyo");
+    expect(field(/^Registration label/)).toBe("登録番号");
+  });
+
+  it("keeps a tax ID label somebody typed", async () => {
+    effectiveConfig.mockResolvedValue({
+      ...publishedInVietnam,
+      store_profile: { legal_name: "Fake Co", tax_registration_label: "T-No." },
+    });
+    render(() => <StoreSettings />);
+    await waitFor(() => expect(field(/^Country/)).toBe("VN"));
+    fireEvent.change(screen.getByLabelText(/^Country/), { target: { value: "JP" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fill every field from this country" }));
+    expect(field(/^Registration label/)).toBe("T-No.");
+  });
+
+  it("offers one country picker, without the reference country outside development", async () => {
+    vi.stubEnv("DEV", false);
+    try {
+      await openOnVietnam();
+      const countryPickers = Array.from(document.querySelectorAll("select")).filter((select) =>
+        Array.from(select.options).some((option) => option.value === "JP"),
+      );
+      expect(countryPickers).toHaveLength(1);
+      const codes = Array.from((screen.getByLabelText(/^Country/) as HTMLSelectElement).options).map(
+        (option) => option.value,
+      );
+      expect(codes).toContain("JP");
+      expect(codes).not.toContain("ZZ");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -198,6 +308,7 @@ describe("fillFromPack", () => {
     rounding: "1000",
     notes: "10000, 20000",
     countNotes: "1000, 2000",
+    timezone: "Asia/Ho_Chi_Minh",
     registrationLabel: "MST",
   };
 

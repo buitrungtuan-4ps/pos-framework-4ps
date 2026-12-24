@@ -26,6 +26,9 @@ use core::num::NonZeroU32;
 use pos_ports::event_store::{EventQuery, EventStore, OutboxPosition};
 use pos_ports::{PortName, Transactional, TxContext};
 use pos_proto::ErrorStatus;
+use pos_proto::Ulid;
+use pos_proto::events::{EventType, SalesOrderClosed};
+use pos_proto::ids::{OrderId, StoreId};
 
 use crate::harness::EventStoreHarness;
 use crate::{CaseFailure, Obligation, fixtures};
@@ -55,6 +58,7 @@ macro_rules! event_store_suite {
                 drains_the_outbox_in_commit_order,
                 acknowledges_as_a_high_water_mark,
                 reports_outbox_depth,
+                reports_outbox_depth_of_one_type,
                 refuses_a_batch_spanning_two_stores,
                 starts_at_one_and_links_to_genesis,
                 advances_without_gaps,
@@ -491,6 +495,75 @@ pub async fn reports_outbox_depth<H: EventStoreHarness>(harness: &H) -> Result<(
     Ok(())
 }
 
+/// The count of one type is what the status bar's "N hóa đơn chờ gửi" reads (ADR-0264): it rises
+/// with an append of that type, ignores other types and other stores, and falls with an
+/// acknowledgement.
+///
+/// # Errors
+///
+/// [`CaseFailure`] if the obligation does not hold.
+pub async fn reports_outbox_depth_of_one_type<H: EventStoreHarness>(
+    harness: &H,
+) -> Result<(), CaseFailure> {
+    let store = harness.fresh().await?;
+    let store_id = harness.store_id();
+    let obligation = outbox();
+    let closed = EventType::SalesOrderClosed;
+    let order_closed = |seed: u32| {
+        fixtures::envelope(
+            store_id,
+            seed,
+            &SalesOrderClosed {
+                order_id: OrderId::new(Ulid::from_u128(u128::from(seed))),
+                reason_code_id: None,
+            },
+        )
+    };
+
+    obligation.require_eq(
+        &store.outbox_depth_of(store_id, closed).await?,
+        &0,
+        "a fresh outbox holds none of any type",
+    )?;
+    let mut batch = fixtures::activations(store_id, 1, 2);
+    batch.push(order_closed(3));
+    batch.extend(fixtures::activations(store_id, 4, 2));
+    batch.push(order_closed(6));
+    append_committed(&store, &batch).await?;
+    obligation.require_eq(
+        &store.outbox_depth_of(store_id, closed).await?,
+        &2,
+        "only the events of the type asked for are counted",
+    )?;
+    obligation.require_eq(
+        &store
+            .outbox_depth_of(store_id, EventType::DeviceActivationCompleted)
+            .await?,
+        &4,
+        "each type is counted on its own",
+    )?;
+    let other = StoreId::new(Ulid::from_u128(0xFEED));
+    obligation.require_eq(
+        &store.outbox_depth_of(other, closed).await?,
+        &0,
+        "another store's outbox is not this one's",
+    )?;
+
+    let first_three = store
+        .outbox_batch(store_id, OutboxPosition::START, page(3))
+        .await?;
+    let through = obligation
+        .require_nth(&first_three, 2, "the third outbox record")?
+        .position;
+    store.acknowledge_outbox(store_id, through).await?;
+    obligation.require_eq(
+        &store.outbox_depth_of(store_id, closed).await?,
+        &1,
+        "an acknowledged event is no longer waiting",
+    )?;
+    Ok(())
+}
+
 /// An append that mixes stores is refused rather than silently split.
 ///
 /// # Errors
@@ -503,7 +576,7 @@ pub async fn refuses_a_batch_spanning_two_stores<H: EventStoreHarness>(
     let store_id = harness.store_id();
     let obligation = Obligation::new(PortName::EventStore, "one batch, one store");
 
-    let other_store = pos_proto::StoreId::new(pos_proto::Ulid::from_u128(u128::MAX));
+    let other_store = StoreId::new(Ulid::from_u128(u128::MAX));
     let mixed = vec![
         fixtures::activation(store_id, 1),
         fixtures::activation(other_store, 2),
@@ -530,7 +603,7 @@ fn chain() -> Obligation {
 /// Reads a store's events back in chain order, for the cases below.
 async fn chained_records<S: EventStore>(
     store: &S,
-    store_id: pos_proto::StoreId,
+    store_id: StoreId,
 ) -> Result<Vec<pos_proto::EventEnvelope<pos_proto::RawPayload>>, CaseFailure> {
     Ok(store.read(&EventQuery::first(store_id, page(100))).await?)
 }

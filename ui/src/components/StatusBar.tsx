@@ -3,10 +3,11 @@ import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
-import { type MessageKey, locale, setLocale, t } from "../i18n";
+import { type MessageKey, isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
+import { tabsEnabled } from "../state/tabs";
 import { drawerPerTill, kdsEnabled, loadSync, state, tablesEnabled } from "../state/store";
 
 // The screens a device sees before anyone is signed in on it.
@@ -45,6 +46,13 @@ function cloudNotice(): { key: MessageKey; tone: "muted" | "warn" | "danger" } |
   }
 }
 
+// What waits to be sent, in bills, not events (ADR-0264): a sale is a dozen events and one bill.
+// An edge older than the count sends none, and the bar says only that something is being sent.
+function waitingText(): string {
+  const bills = state.sync?.outbox_bills ?? 0;
+  return bills > 0 ? t("status.bills_waiting", { count: bills }) : t("status.sending");
+}
+
 // Every destination, and what the store has to do for it to be one.
 //
 // `needs` is a predicate over the published capabilities, absent where a destination is unconditional.
@@ -52,14 +60,18 @@ function cloudNotice(): { key: MessageKey; tone: "muted" | "warn" | "danger" } |
 // published to stop — an action the store cannot honour, presented as though it could.
 //
 // It also asks what the signed-in person may do (ADR-0158 decision 6): a screen whose every act they
-// lack is not a destination for them. The floor, Today and pairing stay for everybody — home, a read,
-// and a device's own errand.
+// lack is not a destination for them. Each entry names the catalogue permissions its screen's acts
+// need, never a role or a preset, because HQ renames and edits every preset (ADR-0266). The floor
+// is for whoever takes orders or payments at a table, and Today for whoever takes payments or reads
+// the day's bills, so a cook's bar is the kitchen and the pass (ux-store #1). Pairing stays a
+// device's own errand. An act held only with approval still offers its screen, which asks for the
+// approver there (`can`).
 //
 // The floor link is dropped rather than relabelled on a counter store, because `/` is still home
 // there: it draws the counter list instead (see `App.tsx`), and a link to the page you are on is not
 // navigation. `nav.counter` below is the one that names it.
 const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
-  { href: "/", key: "nav.floor", needs: tablesEnabled },
+  { href: "/", key: "nav.floor", needs: () => tablesEnabled() && mayUseFloor() },
   {
     href: "/counter",
     key: "nav.counter",
@@ -68,9 +80,16 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
   // A guest order that nobody confirms never reaches the kitchen (ADR-0116), so the queue needs to
   // be one tap from every screen rather than somewhere a server has to remember to look.
   { href: "/guests", key: "nav.confirm", needs: () => can("sales.order.confirm_qr") },
+  // A bar's open tabs (ADR-0221), for whoever takes orders where the store keeps tabs.
+  { href: "/tabs", key: "nav.tabs", needs: () => tabsEnabled() && can("sales.line.add") },
   { href: "/kds", key: "nav.kitchen", needs: () => kdsEnabled() && can("sales.ticket.bump") },
   { href: "/expo", key: "nav.pass", needs: () => kdsEnabled() && can("sales.ticket.bump") },
-  { href: "/today", key: "nav.today" },
+  {
+    href: "/today",
+    key: "nav.today",
+    needs: () =>
+      canAny(["billing.payment.take", "billing.receipt.reprint", "billing.bill.void_settled", "reports.takings.view"]),
+  },
   // A package's custom records (ADR-0194), where the running package declares an object type.
   { href: "/records", key: "nav.records", needs: () => (customData().object_types ?? []).length > 0 },
   {
@@ -87,7 +106,9 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
       ]) ||
       (drawerPerTill() && can("cash.shift.manage_other_till")),
   },
-  { href: "/pair", key: "nav.pair" },
+  // Pairing is done once per device (ux-store #20): a paired device that showed it on every screen
+  // invited a cashier to start it again. A device that is not paired still reaches it from sign-in.
+  { href: "/pair", key: "nav.pair", needs: () => deviceToken() === null },
   // Retiring a lost till (ADR-0091, production-readiness O1). Beside pairing, because it is the same
   // job from the other end: this is where a device stops being admitted.
   { href: "/devices", key: "nav.devices", needs: () => can("admin.device.manage") },
@@ -110,19 +131,76 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
 // pushing the work down on every screen. What does not fit of the destinations scrolls sideways,
 // as the kitchen board's station tabs do, and the screen being shown is scrolled into view. Answers
 // the ref for the destinations' `nav`.
+//
+// The bar's other items (the link and cloud notices, the shift) change width as their reads come
+// in, which narrows or widens the destinations; the shown one is scrolled into view again then too,
+// or a notice arriving after the screen was shown left it part hidden.
 function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   let held: HTMLElement | undefined;
-  createEffect(() => {
-    void path();
-    // After the new screen is painted: scrolling reads the layout, and inside the tap it made the
-    // screen switch's frame lay the page out twice (ADR-0208).
+  // After the new screen is painted: scrolling reads the layout, and inside the tap it made the
+  // screen switch's frame lay the page out twice (ADR-0208).
+  const scrollShown = () =>
     void afterPaint().then(() =>
       held?.querySelector("a.text-ink")?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
+  createEffect(() => {
+    void path();
+    scrollShown();
   });
+  const resized = typeof ResizeObserver === "function" ? new ResizeObserver(scrollShown) : undefined;
+  onCleanup(() => resized?.disconnect());
   return (nav) => {
     held = nav;
+    resized?.observe(nav);
   };
+}
+
+/** Whether the signed-in person takes orders or payments at a table: the floor's acts. */
+export function mayUseFloor(): boolean {
+  return canAny(["sales.table.manage", "sales.line.add", "billing.payment.take"]);
+}
+
+/**
+ * Where a sign-in that would land on `/` lands instead. `/` is the floor on a store with tables, so a
+ * person who may do nothing there lands on their first destination: the kitchen, for a cook. On a
+ * store without tables `/` is the counter list, and stays home.
+ */
+export function landingFor(route: string): string {
+  if (route !== "/" || !tablesEnabled() || mayUseFloor()) {
+    return route;
+  }
+  return navDestinations()[0]?.href ?? "/";
+}
+
+/** The destinations this device and its signed-in person are offered, in the bar's order. */
+export function navDestinations(): readonly { href: string; key: MessageKey }[] {
+  return NAV.filter((item) => item.needs === undefined || item.needs());
+}
+
+// The language button: it names the language it switches to, in that language, and beside an
+// AI-drafted language while it is shown says so (ADR-0273 decision 1).
+function LanguageButton() {
+  return (
+    <>
+      <button
+        type="button"
+        class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        aria-label={t("status.language")}
+        onClick={() => setLocale(nextLocale(locale()))}
+      >
+        {localeName(nextLocale(locale()))}
+      </button>
+      <Show when={isAiDrafted(locale()) && !isReviewed(locale())}>
+        <span
+          class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
+          title={t("language.ai_draft")}
+          data-testid="ai-draft-label"
+        >
+          {t("language.ai_draft_short")}
+        </span>
+      </Show>
+    </>
+  );
 }
 
 export function StatusBar() {
@@ -185,7 +263,7 @@ export function StatusBar() {
       >
         {t("app.brand")}
       </A>
-      <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted">
+      <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
         <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
         {t(linkKey())}
       </span>
@@ -211,9 +289,9 @@ export function StatusBar() {
             />
             {t(notice().key)}
             <Show when={(state.sync?.outbox_depth ?? 0) > 0}>
-              <span class="tabular-nums">
+              <span class="tabular-nums" data-outcome="cloud-waiting">
                 {"· "}
-                {t("status.cloud_waiting", { count: state.sync?.outbox_depth ?? 0 })}
+                {waitingText()}
               </span>
             </Show>
           </span>
@@ -239,7 +317,7 @@ export function StatusBar() {
       */}
       <button
         type="button"
-        class="ml-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         aria-expanded={menuOpen()}
         aria-controls="status-menu"
         onClick={() => setMenuOpen(!menuOpen())}
@@ -256,7 +334,7 @@ export function StatusBar() {
           aria-label={t("nav.menu")}
           class="flex flex-col gap-1 overflow-x-auto text-ink-muted tablet:flex-row tablet:flex-wrap tablet:items-center terminal:min-w-0 terminal:flex-1 terminal:flex-nowrap"
         >
-          <For each={NAV.filter((item) => item.needs === undefined || item.needs())}>
+          <For each={navDestinations()}>
             {(item) => (
               <A
                 href={item.href}
@@ -271,14 +349,7 @@ export function StatusBar() {
           </For>
         </nav>
         </Show>
-        <button
-          type="button"
-          class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          aria-label={t("status.language")}
-          onClick={() => setLocale(locale() === "vi" ? "en" : "vi")}
-        >
-          {t(locale() === "vi" ? "status.english" : "status.vietnamese")}
-        </button>
+        <LanguageButton />
         <button
           type="button"
           class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"

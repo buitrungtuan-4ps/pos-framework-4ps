@@ -17,15 +17,22 @@
 pub mod assets;
 pub mod auth;
 pub mod bills;
+mod card;
 mod cash_movements;
 pub mod check;
+mod comp;
+mod correction_request;
 mod counter;
 mod custom_data;
 pub mod floor;
+pub mod gateway;
 mod guarded;
 pub mod health;
 mod integrations;
 pub mod kds;
+mod kiosk;
+mod kiosk_lock;
+mod kiosk_scope;
 pub mod layout;
 pub mod lines;
 mod live;
@@ -37,19 +44,27 @@ mod openapi;
 mod openapi_required;
 pub mod package;
 pub mod pair;
+pub mod pair_ca;
+mod payments;
 mod print_agent;
 mod print_jobs;
 mod printers;
 pub mod qr;
 pub mod reason_codes;
+mod recipient;
 mod reports;
+mod reprice;
 mod revalidate;
 pub mod route_permissions;
+mod scan;
 mod shift_x;
 pub mod shifts;
 mod sync;
 pub mod tables;
+mod tabs;
 mod void_settled;
+mod weigh;
+mod wording;
 pub mod ws;
 
 use std::str::FromStr;
@@ -68,6 +83,7 @@ use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use pos_core::error::DomainError;
+use pos_core::weighing::WeighError;
 use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ulid::Ulid;
@@ -105,6 +121,18 @@ pub(crate) const LEASE_STANDING_HEADER: HeaderName = HeaderName::from_static("po
 /// machine-readable half of an error — carried in a header because the edge's error bodies predate
 /// the JSON shape and changing them would break every caller that shows them.
 pub(crate) const ERROR_REASON_HEADER: HeaderName = HeaderName::from_static("pos-error-reason");
+
+/// The header a `PERMISSION_DENIED` refusal carries beside its reason: the id of the permission the
+/// person lacks, such as `sales.line.void`
+/// ([ADR-0294](../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 4).
+pub(crate) const MISSING_PERMISSION_HEADER: HeaderName =
+    HeaderName::from_static("pos-missing-permission");
+
+/// Beside [`MISSING_PERMISSION_HEADER`]: its label's translation key, `permission.<id>`, which the
+/// till shows ("You need: <label>") rather than the raw id.
+pub(crate) const MISSING_PERMISSION_LABEL_KEY_HEADER: HeaderName =
+    HeaderName::from_static("pos-missing-permission-label-key");
 
 /// Stamps [`EDGE_VERSION_HEADER`] on every `/api/*` response.
 ///
@@ -404,8 +432,12 @@ where
     // Guarded: a paired, signed-in device. The signed-in gate is layered here (inner); the paired
     // gate is layered on the merged router below (outer), so it runs first and leaves the `DeviceId`
     // the signed-in gate reads.
-    let guarded = signed_in(guarded::guarded_routes::<S>(), Arc::clone(&sessions))
-        .with_state(Arc::clone(&edge));
+    let guarded = signed_in(
+        guarded::guarded_routes::<S>(),
+        Arc::clone(&sessions),
+        scope_of(&edge),
+    )
+    .with_state(Arc::clone(&edge));
     let counter = counter_routes(Arc::clone(&edge), queue, Arc::clone(&sessions));
     let binding = binding_routes(Arc::clone(&edge), agents.clone(), Arc::clone(&sessions));
     let codes = code_routes(
@@ -419,6 +451,10 @@ where
     // inventing a sixth kind of gate. The binding is what says which terminal the caller answers
     // for; nothing in the request gets to claim it.
     let jobs = print_jobs::router(Arc::clone(&edge), agents, jobs, wake);
+    // HQ's wording, behind the paired gate only: the sign-in screens are worded too (ADR-0273).
+    let wording = Router::new()
+        .route("/api/wording", revalidated(get(wording::till_wording::<S>)))
+        .with_state(Arc::clone(&edge));
     let session = session_routes(edge, sessions);
 
     // Every domain route requires a paired device (ADR-0084). The check runs once here, over the
@@ -426,6 +462,7 @@ where
     // middleware carries its own `Arc<Pairing>` state, independent of the routes' own state.
     guarded
         .merge(session)
+        .merge(wording)
         .merge(counter)
         .merge(binding)
         .merge(codes)
@@ -434,6 +471,9 @@ where
             pairing,
             auth::require_paired_device,
         ))
+        // Each kiosk device's network address, as first seen, which the kiosk sign-in, the kiosk
+        // gate and a new binding read (ADR-0283 decision 2, finding K2).
+        .layer(axum::Extension(Arc::new(kiosk_lock::KioskLock::default())))
         // Applied last, so it is *outermost* over all twenty-two domain routes and over the paired
         // gate. A preflight carries no `Authorization` by specification, so a CORS layer applied
         // inside the gate would answer every preflight `401` and every cross-origin call would fail
@@ -441,15 +481,33 @@ where
         .layer(crate::origins::cors_layer(origins))
 }
 
-/// The signed-in gate over `router`: a person signed in on the paired device.
-fn signed_in<T>(router: Router<T>, sessions: Arc<Sessions>) -> Router<T>
+/// The signed-in gate over `router`: a person signed in on the paired device, and inside it the
+/// kiosk's (ADR-0224), which keeps a kiosk's own record to self-order's routes and its own orders.
+fn signed_in<T>(
+    router: Router<T>,
+    sessions: Arc<Sessions>,
+    scope: Arc<dyn kiosk_scope::KioskScope>,
+) -> Router<T>
 where
     T: Clone + Send + Sync + 'static,
 {
-    router.layer(axum::middleware::from_fn_with_state(
-        sessions,
-        auth::require_signed_in,
-    ))
+    router
+        .layer(axum::middleware::from_fn_with_state(
+            scope,
+            kiosk_scope::kiosk_gate,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            sessions,
+            auth::require_signed_in,
+        ))
+}
+
+/// The store, as the kiosk gate asks it.
+fn scope_of<S>(edge: &Arc<Edge<S>>) -> Arc<dyn kiosk_scope::KioskScope>
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    Arc::clone(edge) as Arc<dyn kiosk_scope::KioskScope>
 }
 
 /// Session: a paired device signs a person in and out here, so these sit behind the paired gate but
@@ -462,6 +520,7 @@ where
     Router::new()
         .route("/api/session", get(auth::current_session::<S>))
         .route("/api/session/sign-in", post(auth::sign_in::<S>))
+        .route("/api/session/kiosk", post(kiosk::kiosk_sign_in::<S>))
         .route("/api/session/sign-out", post(auth::sign_out::<S>))
         .with_state(auth::SignInDeps {
             edge,
@@ -475,10 +534,11 @@ where
 /// signed-in gate as the rest of the domain surface, and the paired gate over it.
 fn counter_routes<S, Q>(edge: Arc<Edge<S>>, queue: Q, sessions: Arc<Sessions>) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EventStore + SubjectStore + Send + Sync + 'static,
     Q: crate::queue::QueueNumberAuthority + 'static,
 {
-    signed_in(counter::router(edge, queue), sessions)
+    let scope = scope_of(&edge);
+    signed_in(counter::router(edge, queue), sessions, scope)
 }
 
 /// Binding a terminal's print agent, in its own sub-router for the same reason and behind the
@@ -490,7 +550,8 @@ where
     S: EventStore + Send + Sync + 'static,
     A: crate::print_agent::PrintAgents + 'static,
 {
-    signed_in(print_agent::router(edge, agents), sessions)
+    let scope = scope_of(&edge);
+    signed_in(print_agent::router(edge, agents), sessions, scope)
 }
 
 /// Minting the pairing code for the next device (ADR-0118) and retiring one (ADR-0158 decision
@@ -502,7 +563,8 @@ fn code_routes<S>(edge: Arc<Edge<S>>, pairing: Arc<Pairing>, sessions: Arc<Sessi
 where
     S: EventStore + Send + Sync + 'static,
 {
-    signed_in(pair::manager_routes(edge, pairing), sessions)
+    let scope = scope_of(&edge);
+    signed_in(pair::manager_routes(edge, pairing), sessions, scope)
 }
 
 /// Parses a ULID from a path segment. `None` if it is not a ULID, which every handler turns into a
@@ -521,6 +583,35 @@ fn refusal(status: StatusCode, reason: &'static str, message: String) -> Respons
     (
         status,
         [(ERROR_REASON_HEADER, HeaderValue::from_static(reason))],
+        message,
+    )
+        .into_response()
+}
+
+/// A `PERMISSION_DENIED` refusal naming the permission the person lacks and its label's translation
+/// key in two headers (ADR-0294 decision 4); the body stays the English sentence it was.
+pub(crate) fn permission_refusal(
+    status: StatusCode,
+    message: String,
+    permission_id: &'static str,
+) -> Response {
+    (
+        status,
+        [
+            (
+                ERROR_REASON_HEADER,
+                HeaderValue::from_static("PERMISSION_DENIED"),
+            ),
+            (
+                MISSING_PERMISSION_HEADER,
+                HeaderValue::from_static(permission_id),
+            ),
+        ],
+        // A permission id is ASCII by its catalogue's own test, so the key is a valid value; a
+        // value that were not is left off rather than failing the refusal.
+        HeaderValue::from_str(&pos_proto::error::permission_label_key(permission_id))
+            .map(|key| [(MISSING_PERMISSION_LABEL_KEY_HEADER, key)])
+            .ok(),
         message,
     )
         .into_response()
@@ -548,9 +639,12 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
             // A waive the bill cannot take (ADR-0159 decision 5).
             DomainError::FeeNotOnBill => "FEE_NOT_ON_BILL",
             DomainError::FeeNotWaivable => "FEE_NOT_WAIVABLE",
+            // An override outside its bounds (ADR-0219 decision 2).
+            DomainError::PriceOutOfRange { .. } => "PRICE_OUT_OF_RANGE",
             // A void after payment the till may not make (ADR-0184 decisions 7 and 8).
             DomainError::SettledVoidWindowClosed { .. } => "SETTLED_VOID_WINDOW_CLOSED",
             DomainError::EInvoiceIssued => "E_INVOICE_ISSUED",
+            DomainError::CorrectionNotNeeded => "CORRECTION_NOT_NEEDED",
             DomainError::Empty { .. } => "EMPTY",
             DomainError::PermissionDenied { .. } => "PERMISSION_DENIED",
             DomainError::CapabilityDisabled { .. } => "CAPABILITY_DISABLED",
@@ -560,6 +654,11 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         },
         AppError::NoOpenOrder => "NO_OPEN_ORDER",
         AppError::UnknownLine => "UNKNOWN_LINE",
+        AppError::ComponentVoidRefused => "COMBO_COMPONENT_VOID_REFUSED",
+        AppError::PaymentExceedsRemaining => "PAYMENT_EXCEEDS_REMAINING",
+        AppError::PartPaymentsOff => "PART_PAYMENTS_OFF",
+        AppError::BillPartPaid => "BILL_PART_PAID",
+        AppError::AlreadyComped => "ALREADY_COMPED",
         AppError::UnroutableLine => "UNROUTABLE_LINE",
         AppError::UnknownOrder => "UNKNOWN_ORDER",
         AppError::BillAlreadyOpen => "BILL_ALREADY_OPEN",
@@ -569,6 +668,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::ReceiptFromAnotherDay => "RECEIPT_FROM_ANOTHER_DAY",
         AppError::UnknownBill => "UNKNOWN_BILL",
         AppError::NothingToPrint => "NOTHING_TO_PRINT",
+        AppError::CheckRequired => "CHECK_REQUIRED",
         AppError::BillsOnDifferentTables => "BILLS_ON_DIFFERENT_TABLES",
         AppError::BillsOnDifferentOrders => "BILLS_ON_DIFFERENT_ORDERS",
         AppError::UnknownShift => "UNKNOWN_SHIFT",
@@ -581,6 +681,9 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::ReasonCodeNotValid => "REASON_CODE_NOT_VALID",
         AppError::VoidReasonNotValid => "VOID_REASON_NOT_VALID",
         AppError::CashReasonNotValid => "CASH_REASON_NOT_VALID",
+        AppError::GuestLabelOff => "GUEST_LABEL_OFF",
+        AppError::RecipientOff => "RECIPIENT_OFF",
+        AppError::CloseReasonNotValid => "CLOSE_REASON_NOT_VALID",
         AppError::ShiftNotOpen => "SHIFT_NOT_OPEN",
         AppError::DrawerDayEnded => "DRAWER_DAY_ENDED",
         AppError::DrawerCounted => "DRAWER_COUNTED",
@@ -591,7 +694,20 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::NotTheShiftHandedOver => "NOT_THE_SHIFT_HANDED_OVER",
         AppError::ModifierSelectionInvalid => "MODIFIER_SELECTION_INVALID",
         AppError::ChannelNotAccepted => "CHANNEL_NOT_ACCEPTED",
+        AppError::EInvoiceSymbolMissing => "E_INVOICE_SYMBOL_MISSING",
         AppError::ItemNotSellable => "ITEM_NOT_SELLABLE",
+        AppError::UnknownCode => "UNKNOWN_CODE",
+        AppError::PriceLabelNotOpenPrice => "PRICE_LABEL_NOT_OPEN_PRICE",
+        AppError::WeightLabelNotSold => "WEIGHT_LABEL_NOT_SOLD",
+        AppError::Weighing(WeighError::Required) => "WEIGHT_REQUIRED",
+        AppError::Weighing(WeighError::NotSoldByWeight) => "NOT_SOLD_BY_WEIGHT",
+        AppError::Weighing(WeighError::BelowMinimum { .. }) => "WEIGHT_BELOW_MINIMUM",
+        // `WeighError` is non-exhaustive: a reason this build has not named is out of bounds too.
+        AppError::Weighing(_) => "WEIGHT_ABOVE_MAXIMUM",
+        AppError::ManualWeightNotAllowed => "MANUAL_WEIGHT_NOT_ALLOWED",
+        AppError::ScaleNotSettled => "SCALE_NOT_SETTLED",
+        AppError::ScaleAbsent => "SCALE_ABSENT",
+        AppError::Card(refusal) => refusal.reason(),
         AppError::CustomEntryRefused(_) => "CUSTOM_ENTRY_REFUSED",
         AppError::UnknownObject => "UNKNOWN_OBJECT",
         AppError::UnknownCustomRecord => "UNKNOWN_CUSTOM_RECORD",
@@ -615,13 +731,24 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
 /// is `409 Conflict` rather than `500`. An unreachable store is `503`; a clock or encoding failure is
 /// the edge's own `500`, and so is a bill whose lines do not come to its class bases, which the
 /// edge reads from one snapshot and so can only be a broken invariant (ADR-0159).
+/// A rule the core enforces, refused: a conflict, naming the missing permission where that is the
+/// rule (ADR-0294 decision 4), except the edge's own broken invariant, a server error (ADR-0159).
+fn domain_refusal(inner: &DomainError, reason: &'static str) -> Response {
+    match inner {
+        DomainError::LinesDoNotMatchBases => {
+            refusal(StatusCode::INTERNAL_SERVER_ERROR, reason, inner.to_string())
+        }
+        DomainError::PermissionDenied { permission } => {
+            permission_refusal(StatusCode::CONFLICT, inner.to_string(), permission)
+        }
+        _ => refusal(StatusCode::CONFLICT, reason, inner.to_string()),
+    }
+}
+
 pub(crate) fn error_response(error: &AppError) -> Response {
     let reason = error_reason(error);
     match error {
-        AppError::Domain(inner @ DomainError::LinesDoNotMatchBases) => {
-            refusal(StatusCode::INTERNAL_SERVER_ERROR, reason, inner.to_string())
-        }
-        AppError::Domain(inner) => refusal(StatusCode::CONFLICT, reason, inner.to_string()),
+        AppError::Domain(inner) => domain_refusal(inner, reason),
         // The one refusal with a body to read: the drawers still owed a reason, with the figures the
         // till shows beside its reasons (ADR-0167 decision 12).
         AppError::VarianceReasonRequired(shifts) => {
@@ -629,6 +756,10 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         }
         AppError::NoOpenOrder
         | AppError::UnknownLine
+        | AppError::PaymentExceedsRemaining
+        | AppError::PartPaymentsOff
+        | AppError::BillPartPaid
+        | AppError::AlreadyComped
         | AppError::UnroutableLine
         | AppError::UnknownOrder
         | AppError::BillAlreadyOpen
@@ -638,6 +769,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::ReceiptFromAnotherDay
         | AppError::UnknownBill
         | AppError::NothingToPrint
+        | AppError::CheckRequired
         | AppError::BillsOnDifferentTables
         | AppError::BillsOnDifferentOrders
         | AppError::UnknownShift
@@ -650,6 +782,9 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::ReasonCodeNotValid
         | AppError::VoidReasonNotValid
         | AppError::CashReasonNotValid
+        | AppError::GuestLabelOff
+        | AppError::RecipientOff
+        | AppError::CloseReasonNotValid
         | AppError::ShiftNotOpen
         | AppError::DrawerDayEnded
         | AppError::DrawerCounted
@@ -657,8 +792,17 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::AssigneeRequired
         | AppError::NotTheShiftHandedOver
         | AppError::ModifierSelectionInvalid
+        | AppError::ComponentVoidRefused
         | AppError::ChannelNotAccepted
+        | AppError::EInvoiceSymbolMissing
         | AppError::ItemNotSellable
+        | AppError::UnknownCode
+        | AppError::PriceLabelNotOpenPrice
+        | AppError::WeightLabelNotSold
+        | AppError::Weighing(_)
+        | AppError::ManualWeightNotAllowed
+        | AppError::ScaleNotSettled
+        | AppError::ScaleAbsent
         | AppError::UnknownObject
         | AppError::UnknownCustomRecord
         | AppError::UnknownSubject
@@ -685,6 +829,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         AppError::CountDoesNotAddUp | AppError::CustomEntryRefused(_) => {
             refusal(StatusCode::UNPROCESSABLE_ENTITY, reason, error.to_string())
         }
+        AppError::Card(card) => card::refusal_response(*card, reason),
         AppError::Port(_) => refusal(
             StatusCode::SERVICE_UNAVAILABLE,
             reason,
@@ -703,7 +848,10 @@ mod tests {
     use axum::http::StatusCode;
     use pos_core::error::DomainError;
 
-    use super::{ERROR_REASON_HEADER, error_reason, error_response};
+    use super::{
+        ERROR_REASON_HEADER, MISSING_PERMISSION_HEADER, MISSING_PERMISSION_LABEL_KEY_HEADER,
+        error_reason, error_response,
+    };
     use crate::app::AppError;
 
     /// A bill whose lines do not come to its class bases is the edge's own broken invariant
@@ -738,5 +886,37 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("BILLS_ON_DIFFERENT_ORDERS")
         );
+    }
+
+    /// A refusal for a missing permission names it and its label's key beside the reason, and keeps
+    /// the status and body it had (ADR-0294 decision 4).
+    #[test]
+    fn a_permission_refusal_names_the_permission_and_its_label_key() {
+        let refused = AppError::Domain(DomainError::PermissionDenied {
+            permission: "sales.line.void",
+        });
+        let response = error_response(&refused);
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let header = |name| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        assert_eq!(
+            header(ERROR_REASON_HEADER).as_deref(),
+            Some("PERMISSION_DENIED")
+        );
+        assert_eq!(
+            header(MISSING_PERMISSION_HEADER).as_deref(),
+            Some("sales.line.void")
+        );
+        assert_eq!(
+            header(MISSING_PERMISSION_LABEL_KEY_HEADER).as_deref(),
+            Some("permission.sales.line.void")
+        );
+        let other = error_response(&AppError::NoOpenOrder);
+        assert!(other.headers().get(MISSING_PERMISSION_HEADER).is_none());
     }
 }

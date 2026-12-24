@@ -151,7 +151,7 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await
@@ -187,6 +187,8 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
             print_agents_reported_at: None,
             package: None,
             config_wake: None,
+            devices: None,
+            disk: None,
         },
     );
     let channel = SpyAlertChannel::default();
@@ -199,6 +201,7 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
             fleet,
             webhooks: FakeWebhooks::default(),
             chain_findings: None,
+            einvoice_submissions: None,
         },
         FakeTaskHealth::default(),
         FakeAlerts::default(),
@@ -237,7 +240,7 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
     registry
         .create_tenant(&TenantRecord {
             tenant_id: tenant(),
-            name: "Pizza 4P's".to_owned(),
+            name: "Demo Pizza".to_owned(),
             status: EntityStatus::Active,
         })
         .await
@@ -271,6 +274,8 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
             print_agents_reported_at: None,
             package: None,
             config_wake: None,
+            devices: None,
+            disk: None,
         },
     );
     let alerts = FakeAlerts::default();
@@ -281,6 +286,7 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
             fleet,
             webhooks: FakeWebhooks::default(),
             chain_findings: None,
+            einvoice_submissions: None,
         },
         FakeTaskHealth::default(),
         alerts.clone(),

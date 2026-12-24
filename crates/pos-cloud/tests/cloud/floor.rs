@@ -381,7 +381,7 @@ async fn a_routing_rule_may_not_name_an_archived_course() {
 
 /// The main app (sharing one config-tree store) merged with the floor CRUD and floor-publish routers,
 /// so a test can author master data and then publish it, reading the effective config back (ADR-0072).
-fn floor_publish_app(
+pub(super) fn floor_publish_app(
     admin: FakeAdmin,
     floor: FakeFloor,
     config: FakeConfigTrees,
@@ -925,7 +925,13 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
         FakeConfigTrees::default(),
         FakeWebhooks::default(),
     ))
-    .merge(http::table_qr_router(floor, admin, clock(), secret.clone()));
+    .merge(http::table_qr_router(
+        floor,
+        admin,
+        clock(),
+        secret.clone(),
+        None,
+    ));
     let cookie = admin_cookie(&router).await;
 
     let response = router

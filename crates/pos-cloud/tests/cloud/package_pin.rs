@@ -45,8 +45,10 @@ async fn packages() -> InMemoryPackages {
                 screens: Vec::new(),
                 data: pos_proto::package::PackageData::default(),
                 reactions: Vec::new(),
+                home_screens: Vec::new(),
             },
             create_time: Timestamp::EPOCH,
+            tap_warning_count: 0,
         };
         store
             .publish_version(tenant(), &version)

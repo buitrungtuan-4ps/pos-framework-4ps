@@ -75,12 +75,17 @@ use crate::paper_labels::PaperLabels;
 mod agents;
 mod blocks;
 mod cash_reads;
+mod delivery_slip;
 mod devices;
 mod dispatch;
 mod documents;
 mod drawer;
+mod guest;
 mod jobs;
 mod language;
+mod order_check;
+mod plan;
+mod planned;
 mod record_slip;
 mod template;
 mod tickets;
@@ -90,6 +95,7 @@ mod x_read;
 pub use agents::{AgentDispatch, AgentLane};
 pub use blocks::{MoneyStyle, short_reference};
 pub use cash_reads::handover_slip_document;
+pub use delivery_slip::delivery_slip_document;
 pub use devices::{
     TillPrinting, connection_of, drawer_printer, published_printers, published_terminals,
     receipt_printer, station_printer,
@@ -99,6 +105,9 @@ pub use documents::{
     receipt_document, shift_report_document, test_page_document, void_slip_document,
 };
 pub use language::{SecondLanguage, receipt_language, ticket_language};
+pub use order_check::{FiredOrder, OrderCheckStation, order_check_document, order_check_stations};
+pub use plan::{PlannedPrint, PlannedTarget, plan};
+pub use planned::{FiredTicket, PlannedOutcome, SettledReceipt};
 pub use record_slip::record_slip_document;
 pub use template::TemplatePrint;
 pub use tickets::{TicketLine, TicketNote, ticket_at, ticket_document, ticket_line};

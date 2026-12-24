@@ -9,7 +9,7 @@ import { errorMessage } from "../lib/errors";
 import { can } from "../state/permissions";
 import { createScreenRead } from "../state/screen-read";
 import { confirmGuestOrder, rejectGuestOrder } from "../state/kitchen-writes";
-import { RegionsContext, type Regions } from "../package/regions";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // The staff-confirmation queue: the guest orders waiting, and the two ways one leaves this screen
@@ -39,6 +39,30 @@ const REFRESH_MS = 15_000;
 // `../state/kitchen-writes`). A refusal puts it back where it stood, with its sentence, and brings
 // the reason picker back; no answer puts it back and reads the queue again, which drops it if the
 // store made the act. Until the edge answers, no other order on the queue takes a tap.
+
+/** A waiting order's heading: its delivery vendor, or the table the guest scanned (ADR-0215). */
+function heading(order: { table_id: string; vendor_name?: string }): string {
+  return order.vendor_name !== undefined
+    ? t("confirm.vendor", { vendor: order.vendor_name })
+    : t("confirm.table", { table: tableLabel(order.table_id) });
+}
+
+/**
+ * A waiting order's heading, and a warning when the app's price differed from the store's menu
+ * past the vendor's tolerance, so staff check it before accepting (ADR-0248 decision 1).
+ */
+function OrderHeading(props: { order: WaitingOrder }) {
+  return (
+    <>
+      <h3 class="text-lg font-semibold">{heading(props.order)}</h3>
+      <Show when={props.order.price_differs === true}>
+        <p class="mt-1 text-sm font-semibold text-danger" data-outcome="price-differs">
+          {t("confirm.price_differs")}
+        </p>
+      </Show>
+    </>
+  );
+}
 
 export function Confirm() {
   const [orders, setOrders] = createSignal<WaitingOrder[] | null>(null);
@@ -116,9 +140,7 @@ export function Confirm() {
         <For each={orders() ?? []}>
           {(order) => (
             <li class="rounded-token border border-line bg-surface p-4" data-outcome="guest-order">
-              <h3 class="text-lg font-semibold">
-                {t("confirm.table", { table: tableLabel(order.table_id) })}
-              </h3>
+              <OrderHeading order={order} />
               <ul class="mt-2 flex list-none flex-col gap-1 p-0 text-sm">
                 <For each={order.items}>
                   {(line) => (
@@ -143,7 +165,7 @@ export function Confirm() {
                   disabled={busy()}
                   onClick={() => confirm(order)}
                 >
-                  {t("confirm.accept")}
+                  {t(order.confirm_fires ? "confirm.accept_and_send" : "confirm.accept")}
                 </button>
                 <button
                   type="button"

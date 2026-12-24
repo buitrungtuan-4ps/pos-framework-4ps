@@ -12,6 +12,7 @@
 import { ApiError } from "../api/client";
 import type { ShiftResponse } from "../api/schemas";
 import { type MessageKey, t } from "../i18n";
+import { stepInWords } from "../state/flows";
 
 // Token → catalogue key. Several tokens share a sentence where the operator's next step is the same.
 const REASONS: Readonly<Record<string, MessageKey>> = {
@@ -28,6 +29,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   BILL_ALREADY_OPEN: "error.bill_already_open",
   ORDER_NOT_EMPTY: "error.order_not_empty",
   NOTHING_TO_BILL: "error.nothing_to_bill",
+  CHECK_REQUIRED: "error.check_required",
   NOT_SETTLED: "error.not_settled",
   RECEIPT_FROM_ANOTHER_DAY: "error.receipt_from_another_day",
   NOTHING_TO_PRINT: "error.nothing_to_print",
@@ -42,6 +44,8 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   REASON_CODE_NOT_VALID: "error.reason_not_valid",
   VOID_REASON_NOT_VALID: "error.reason_not_valid",
   CASH_REASON_NOT_VALID: "error.reason_not_valid",
+  GUEST_LABEL_OFF: "error.guest_label_off",
+  CLOSE_REASON_NOT_VALID: "error.reason_not_valid",
   SHIFT_NOT_OPEN: "error.shift_not_open",
   // Cash into a drawer already counted for its close (ADR-0186 decision 4); card still settles.
   DRAWER_COUNTED: "error.drawer_counted",
@@ -62,13 +66,44 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // A handover naming a shift other than the one just closed on this drawer (ADR-0187).
   NOT_THE_SHIFT_HANDED_OVER: "error.not_the_shift_handed_over",
   MODIFIER_SELECTION_INVALID: "error.modifier_selection_invalid",
+  // One dish of a combo voided where the rule is to void the whole combo (ADR-0295 decision 9).
+  COMBO_COMPONENT_VOID_REFUSED: "error.combo_component_void_refused",
   CHANNEL_NOT_ACCEPTED: "error.channel_not_accepted",
+  // A type or source the store has since retired (ADR-0260).
+  ORDER_TYPE_NOT_OFFERED: "error.order_type_not_offered",
+  SALE_SOURCE_NOT_OFFERED: "error.sale_source_not_offered",
   ITEM_NOT_SELLABLE: "error.item_not_sellable",
+  UNKNOWN_CODE: "error.unknown_code",
+  PRICE_LABEL_NOT_OPEN_PRICE: "error.price_label_not_open_price",
+  WEIGHT_LABEL_NOT_SOLD: "error.weight_label_not_sold",
+  // A weighed item without its weight, a weight on a piece item, or one out of bounds (ADR-0223).
+  WEIGHT_REQUIRED: "error.weight_required",
+  NOT_SOLD_BY_WEIGHT: "error.not_sold_by_weight",
+  WEIGHT_BELOW_MINIMUM: "error.weight_below_minimum",
+  WEIGHT_ABOVE_MAXIMUM: "error.weight_above_maximum",
+  MANUAL_WEIGHT_NOT_ALLOWED: "error.manual_weight_not_allowed",
+  SCALE_NOT_SETTLED: "error.scale_not_settled",
+  SCALE_ABSENT: "error.scale_absent",
+  CARD_TERMINAL_UNAVAILABLE: "error.card_terminal_unavailable",
+  CARD_RESULT_UNKNOWN: "error.card_result_unknown",
+  CARD_NOT_PARKED: "error.card_not_parked",
+  CARD_ALREADY_CAPTURED: "error.card_already_captured",
   APPROVAL_REQUIRED: "error.approval_required",
   APPROVAL_REFUSED: "error.approval_refused",
   APPROVER_LOCKED_OUT: "error.approver_locked_out",
   SUPERSEDED: "error.superseded",
   PERMISSION_DENIED: "error.permission_denied",
+  // Refusals the edge sends that used to reach the screen as its English sentence (Phase 11
+  // no-hard-coding pass): the catch-all for a rule with no token yet, a kiosk acting beyond its own
+  // orders, an amount the money type refuses, a recipient on a store that keeps none, and a record,
+  // object or person this store does not hold.
+  COMMAND_REFUSED: "error.command_refused",
+  KIOSK_NOT_ALLOWED: "error.kiosk_not_allowed",
+  MONEY_INVALID: "error.money_invalid",
+  RECIPIENT_OFF: "error.recipient_off",
+  UNKNOWN_CUSTOM_RECORD: "error.unknown_custom_record",
+  UNKNOWN_OBJECT: "error.unknown_object",
+  UNKNOWN_SUBJECT: "error.unknown_subject",
   CAPABILITY_DISABLED: "error.capability_disabled",
   PAYMENTS_DO_NOT_SUM_TO_TOTAL: "error.payments_do_not_sum_to_total",
   NEGATIVE_CHANGE: "error.negative_change",
@@ -81,10 +116,23 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // one no longer on this one, waived already on another till.
   FEE_NOT_WAIVABLE: "error.fee_not_waivable",
   FEE_NOT_ON_BILL: "error.fee_not_on_bill",
+  // A bill taken one payment at a time (ADR-0220): more than it owes, a part at a store that takes
+  // a bill in one, or an act a part-paid bill cannot take.
+  PAYMENT_EXCEEDS_REMAINING: "error.payment_exceeds_remaining",
+  PART_PAYMENTS_OFF: "error.part_payments_off",
+  BILL_PART_PAID: "error.bill_part_paid",
+  // A comp of a line already given away (ADR-0219): a line is comped at most once.
+  ALREADY_COMPED: "error.already_comped",
+  // A price override outside its bounds (ADR-0219): above zero, at most the store's multiple.
+  PRICE_OUT_OF_RANGE: "error.price_out_of_range",
   // A paid bill the till may not void (ADR-0184 decisions 7 and 8): past the store's window, or
   // invoiced. Neither changes on a second try, so each says where the correction is made.
   SETTLED_VOID_WINDOW_CLOSED: "error.settled_void_window_closed",
   E_INVOICE_ISSUED: "error.e_invoice_issued",
+  // A correction request for a bill that needs none (ADR-0250): no invoice, already approved, or one
+  // the till may void itself.
+  CORRECTION_NOT_NEEDED: "error.correction_not_needed",
+  E_INVOICE_SYMBOL_MISSING: "error.e_invoice_symbol_missing",
   TRANSITION_REFUSED: "error.transition_refused",
   EMPTY: "error.empty",
   // `/setup`: the first screen a technician meets, and the one a store with no internet fails on.
@@ -95,6 +143,12 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   ACTIVATION_UNAVAILABLE: "error.activation_unavailable",
   ACTIVATION_CLOUD_UNTRUSTED: "error.activation_cloud_untrusted",
   ACTIVATION_CLOUD_UNREACHABLE: "error.activation_cloud_unreachable",
+  // A lookup through the cloud gateway (ADR-0214 decision 3).
+  GATEWAY_OFFLINE: "error.gateway_offline",
+  GATEWAY_TIMEOUT: "error.gateway_timeout",
+  GATEWAY_REFUSED: "error.gateway_refused",
+  GATEWAY_BUSY: "error.gateway_busy",
+  UNKNOWN_GATEWAY_ENDPOINT: "error.unknown_gateway_endpoint",
 };
 
 // The sentence for anything a command threw: a translated refusal, the edge's own words for a
@@ -128,7 +182,7 @@ export function errorMessage(
   // manager can fix the guard. The edge's sentence carries the step's id.
   if (caught.reason === "FLOW_PREREQUISITE_UNMET") {
     const step = /step (\S+) of flow/.exec(caught.message)?.[1] ?? "";
-    return t("error.flow_prerequisite_unmet", { step });
+    return t("error.flow_prerequisite_unmet", { step: stepInWords(step) });
   }
   const key = caught.reason === null ? undefined : (own[caught.reason] ?? REASONS[caught.reason]);
   return key === undefined ? caught.message : t(key);

@@ -18,8 +18,11 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillSettled, BillingPaymentCaptured};
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, PaymentId, ShiftId, SubjectId, TableId};
 use pos_proto::money::Money;
+use pos_proto::text::TerminalReference;
 use pos_proto::{BillState, Open, PaymentMethod, PaymentOutcome, TableState};
 
+use super::card::CardMark;
+use super::invoice::{InvoicePlan, SettleInvoice};
 use crate::app::records::tax_records;
 use crate::app::{
     AppError, Approval, BillView, BuyerDetails, Edge, OrderSnapshot, TillScope, fee_records,
@@ -105,12 +108,72 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        self.refuse_parked(bill_id)?;
+        self.settle_shares(
+            actor,
+            scope,
+            bill_id,
+            (payments, None, None),
+            buyer,
+            approval,
+        )
+        .await
+    }
+
+    /// [`Self::settle_bill_at`], each payment recorded as one of `split_ways` equal shares where an
+    /// even split asked for it (ADR-0220 decision 3): the last share of a bill taken one payment at
+    /// a time settles it so.
+    pub(in crate::app) async fn settle_shares(
+        &self,
+        actor: Actor,
+        scope: TillScope,
+        bill_id: BillId,
+        (payments, split_ways, card): (Vec<Payment>, Option<u8>, Option<&CardMark>),
+        buyer: Option<&BuyerDetails>,
+        approval: Option<&Approval>,
+    ) -> Result<BillView, AppError>
+    where
+        S: SubjectStore,
+    {
         let mut ctx = self.decision_ctx(actor)?;
+        CardMark::admit(card, &mut ctx);
+        self.settle_in(
+            ctx,
+            scope,
+            bill_id,
+            (payments, split_ways, card),
+            buyer,
+            approval,
+        )
+        .await
+    }
+
+    /// [`Self::settle_shares`] in `ctx`, which the box's own settle of an order paid in a vendor's
+    /// app builds for itself (ADR-0248 decision 2).
+    pub(in crate::app) async fn settle_in(
+        &self,
+        mut ctx: DecisionCtx,
+        scope: TillScope,
+        bill_id: BillId,
+        (payments, split_ways, card): (Vec<Payment>, Option<u8>, Option<&CardMark>),
+        buyer: Option<&BuyerDetails>,
+        approval: Option<&Approval>,
+    ) -> Result<BillView, AppError>
+    where
+        S: SubjectStore,
+    {
         // Before the bill is read: a store that refuses selling without a shift takes no money
         // outside one, so every payment's cash is in a shift's expected drawer (ADR-0160).
         let (drawer, shift, overrider) =
             self.settle_drawer(&mut ctx, scope, &payments, approval)?;
         let proved = self.prove_settle(&ctx, bill_id, &payments)?;
+        // The e-invoice's symbol, before any number is taken (ADR-0225), and the lock that keeps
+        // its sequence gapless until the settle has folded.
+        let plan = self.invoice_plan(buyer.is_some())?;
+        let _invoicing = match plan {
+            InvoicePlan::Now(_) => Some(self.invoicing.lock().await),
+            InvoicePlan::None | InvoicePlan::Later => None,
+        };
 
         // Allocate the gapless receipt number for this bill, then append the events that record it.
         let receipt_number = self
@@ -124,10 +187,15 @@ impl<S: EventStore> Edge<S> {
             .checked_add(proved.totals.comp_total)
             .map_err(DomainError::from)?;
 
+        // A pay-first counter's unsent lines go to the kitchen with the payment (ADR-0222), first.
+        let (mut envelopes, mut messages, fires) =
+            self.fires_at_settle(&ctx, bill_id, proved.table_id.is_none())?;
         // One `billing.payment.captured` per tender, then `billing.bill.settled`, all in one
         // transaction so a crash never leaves a receipt without its payments (or the reverse).
-        let (mut envelopes, mut messages) =
-            self.capture_payments(&ctx, bill_id, &payments, shift)?;
+        let (captured, captured_messages) =
+            self.capture_payments(&ctx, bill_id, (&payments, split_ways, card), shift)?;
+        envelopes.extend(captured);
+        messages.extend(captured_messages);
         let settled = self.settled_event(
             bill_id,
             receipt_number,
@@ -143,14 +211,34 @@ impl<S: EventStore> Edge<S> {
             &mut envelopes,
             &mut messages,
         )?;
+        let invoice = self.settle_invoice(&ctx, plan, &settled)?;
+        let mut issued_id = None;
+        if let Some(record) = &invoice {
+            let (envelope, message) = match record {
+                SettleInvoice::Issued(issued) => self.prepare_on(&ctx, issued, shift)?,
+                SettleInvoice::Scheduled(scheduled) => self.prepare_on(&ctx, scheduled, shift)?,
+            };
+            issued_id = Some(envelope.event_id);
+            envelopes.push(envelope);
+            messages.push(message);
+        }
         let buyer = settled.buyer_subject_id.zip(buyer);
         self.commit_settle(&ctx, &envelopes, &messages, buyer)
             .await?;
+        let issued_ref = invoice
+            .as_ref()
+            .zip(issued_id)
+            .and_then(|(record, invoice_id)| {
+                self.fold_settle_invoice(record, invoice_id, ctx.actor, ctx.now)
+            });
 
+        let _fired = self.apply_fires(&ctx, fires);
         let table_state = self.fold_settled(&settled, (shift, &payments), &ctx, &proved)?;
         // The last part of a split settles the order off the boards, and its notes go with it.
         self.forget_notes_off_screen();
-        Ok(Self::settled_view(&proved, &settled, table_state, drawer))
+        let mut view = Self::settled_view(&proved, &settled, table_state, drawer);
+        view.invoice = issued_ref;
+        Ok(view)
     }
 
     /// Everything a settle proves before it allocates a receipt number, so a refused settle
@@ -170,6 +258,10 @@ impl<S: EventStore> Edge<S> {
         // Assemble the amount owed from the order's captured line totals, grouped per tax class, at
         // the rate for the channel *this order* came in on (B1.2).
         let session = self.session();
+        // A store that shows the guest a check before it takes money (ADR-0218).
+        if session.billing.check_before_payment() {
+            self.require_fresh_check(bill.order_id, bill_id)?;
+        }
         let order = self.bill_snapshot(&bill, &session)?;
         let totals = billing::assemble(&Self::bill_input(
             &session,
@@ -183,6 +275,12 @@ impl<S: EventStore> Edge<S> {
             self.prove_table_settles(table_id, ctx)?;
         }
         let cash_taken = self.cash_tendered(payments)?;
+        // Payments already taken towards the bill count (ADR-0220 decision 2): these settle what
+        // remains of it.
+        let remaining = totals
+            .total_due
+            .checked_sub(self.paid_total(bill_id, session.currency)?)
+            .map_err(DomainError::from)?;
 
         // Prove the settlement invariant against the assembled total, and that the bill can settle.
         // Done before allocating a number, so a refused settle consumes none. The payments are cloned
@@ -190,7 +288,7 @@ impl<S: EventStore> Edge<S> {
         let bill_decision = decide_bill(
             bill.state,
             BillCommand::Settle {
-                total_due: totals.total_due,
+                total_due: remaining,
                 payments: payments.to_vec(),
             },
             ctx,
@@ -254,6 +352,7 @@ impl<S: EventStore> Edge<S> {
             open_drawer: proved.cash_taken.amount_minor > 0,
             drawer_till: drawer,
             lines: Self::receipt_lines(&proved.order.lines),
+            invoice: None,
         }
     }
 
@@ -351,7 +450,11 @@ impl<S: EventStore> Edge<S> {
         // after payment gives back the same cash either way (ADR-0184 decision 6).
         for payment in payments {
             projection.record_payment(settled.bill_id, payment.method, payment.applied_to_bill)?;
-            projection.collect_tender(shift, payment.method, payment.applied_to_bill)?;
+            projection.collect_tender(
+                (shift, settled.bill_id),
+                payment.method,
+                payment.applied_to_bill,
+            )?;
         }
         projection.fold_settle(settled, shift, ctx.business_date, ctx.now)?;
         projection.collect_cash(shift, proved.cash_taken)?;
@@ -371,7 +474,7 @@ impl<S: EventStore> Edge<S> {
         &self,
         ctx: &DecisionCtx,
         bill_id: BillId,
-        payments: &[Payment],
+        (payments, split_ways, card): (&[Payment], Option<u8>, Option<&CardMark>),
         shift: Option<ShiftId>,
     ) -> Result<(Vec<EventEnvelope<RawPayload>>, Vec<ServerMessage>), AppError> {
         let zero = Money::zero(self.session().currency);
@@ -385,15 +488,27 @@ impl<S: EventStore> Edge<S> {
             let change = payment.change().map_err(AppError::Domain)?;
             let captured = BillingPaymentCaptured {
                 bill_id,
-                payment_id: PaymentId::new(self.next_ulid()),
+                // A card the terminal took is its one payment, under the id minted before the
+                // terminal was asked (ADR-0230 decision 2).
+                payment_id: card
+                    .map_or_else(|| PaymentId::new(self.next_ulid()), |card| card.payment_id),
                 method: Open::from_known(payment.method),
                 outcome: Open::from_known(PaymentOutcome::Captured),
                 tendered: payment.tendered,
                 applied_to_bill: payment.applied_to_bill,
                 change_given: if change.is_negative() { zero } else { change },
                 tip_amount: payment.tip,
+                split_ways,
+                terminal_reference: card
+                    .map(|card| TerminalReference::new(card.reference.as_str())),
             };
             let (envelope, message) = self.prepare_on(ctx, &captured, shift)?;
+            envelopes.push(envelope);
+            messages.push(message);
+        }
+        // A card confirmed by hand names its manager in the same transaction (ADR-0243).
+        if let Some(record) = CardMark::approval_record(card) {
+            let (envelope, message) = self.prepare_on(ctx, &record, shift)?;
             envelopes.push(envelope);
             messages.push(message);
         }

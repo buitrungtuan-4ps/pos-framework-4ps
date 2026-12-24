@@ -12,17 +12,21 @@
 //! `code`, `name`, the permissions they hold directly (every active role they hold at the store,
 //! flattened to its `pos-core` permission ids, unioned, deduped and sorted), those they hold only
 //! with approval (the same, less anything held directly), the highest of those roles' discount
-//! ceilings, and the **Argon2id PIN hash** the edge verifies against offline (ADR-0030) — never the
-//! PIN itself. Staff are emitted sorted by `code` so the document is stable (two publishes of the
+//! ceilings, the ids of those roles (ADR-0213), and the **Argon2id PIN hash** the edge verifies
+//! against offline (ADR-0030) — never the PIN itself. Staff are emitted sorted by `code` so the document is stable (two publishes of the
 //! same state produce byte-identical JSON).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_proto::ids::StoreId;
+use pos_core::grant_scope::{ScopedGrant, StoreReach, effective_roles};
+use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::people::{PublishedPermissions, PublishedStaffMember};
 
-use crate::people::{Assignment, Employee, RoleTemplate};
+use crate::grants::{GrantResolution, StoreGrantScope};
+use crate::people::{Assignment, Employee, EmployeeId, RoleTemplate, RoleTemplateId};
 use crate::registry::EntityStatus;
+use crate::store_groups::StoreGroupId;
 
 /// What one person holds at the store, gathered over every assignment they have there before
 /// anything is emitted.
@@ -31,6 +35,7 @@ struct Held<'a> {
     permissions: BTreeSet<String>,
     permissions_with_approval: BTreeSet<String>,
     discount_ceiling_minor: Option<i64>,
+    role_ids: BTreeSet<String>,
 }
 
 /// Compiles a store's assignments into its `permissions` document.
@@ -71,6 +76,115 @@ pub fn compile_permissions(
     assignments: &[Assignment],
     pins: &BTreeMap<String, Option<String>>,
 ) -> PublishedPermissions {
+    let held = assignments
+        .iter()
+        .map(|assignment| (assignment.employee_id, assignment.role_template_id));
+    compile_held(store_id, employees, roles, held, pins)
+}
+
+/// What a store is, for resolving whose grants count there.
+#[derive(Debug, Clone, Copy)]
+pub struct StoreFacts {
+    /// Its tenant.
+    pub tenant_id: TenantId,
+    /// The store.
+    pub store_id: StoreId,
+    /// The country its published locale names, if any (ADR-0296 decision 6).
+    pub country: Option<CountryCode>,
+}
+
+/// A role a person holds at the store, and the scope it reaches the store from: an assignment read
+/// as a grant, or a grant (ADR-0296 decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldRole {
+    /// Who holds it.
+    pub employee_id: EmployeeId,
+    /// The role.
+    pub role_template_id: RoleTemplateId,
+    /// The scope it is held at.
+    pub scope: StoreGrantScope,
+}
+
+/// Compiles a store's roster from every role its people hold there, combined by the tenant's
+/// [`GrantResolution`] ([ADR-0296](../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md)).
+///
+/// `held` is every assignment and grant that **reaches** the store, as the stores list them. Under
+/// [`GrantResolution::Union`] each counts, which is exactly [`compile_permissions`] over the
+/// assignments (ADR-0158 decision 3). Under [`GrantResolution::MostSpecific`] each person keeps
+/// only the roles at the most specific scope among theirs, by
+/// [`effective_roles`](pos_core::grant_scope::effective_roles) (ADR-0294 decision 2). A grant whose
+/// role is archived still counts for how specific a person's grants are, and grants nothing, so
+/// archiving a narrow role never widens anyone. Everyone holding something here is on the roster
+/// under either rule.
+#[must_use]
+pub fn compile_roster(
+    store: StoreFacts,
+    resolution: GrantResolution,
+    employees: &[Employee],
+    roles: &[RoleTemplate],
+    held: &[HeldRole],
+    pins: &BTreeMap<String, Option<String>>,
+) -> PublishedPermissions {
+    let pairs = resolve_held(store, resolution, held);
+    compile_held(store.store_id, employees, roles, pairs, pins)
+}
+
+/// The (person, role) pairs that count at the store under `resolution`, in `held`'s order.
+fn resolve_held(
+    store: StoreFacts,
+    resolution: GrantResolution,
+    held: &[HeldRole],
+) -> Vec<(EmployeeId, RoleTemplateId)> {
+    let pairs = held
+        .iter()
+        .map(|role| (role.employee_id, role.role_template_id));
+    if resolution != GrantResolution::MostSpecific {
+        return pairs.collect();
+    }
+    // Every group named here reaches the store: the stores list only grants that do.
+    let store_groups: Vec<StoreGroupId> = held
+        .iter()
+        .filter_map(|role| match role.scope {
+            StoreGrantScope::StoreGroup(group) => Some(group),
+            _ => None,
+        })
+        .collect();
+    let reach = StoreReach {
+        tenant_id: store.tenant_id,
+        country: store.country,
+        store_groups: &store_groups,
+        store_id: store.store_id,
+    };
+    let mut by_person: BTreeMap<EmployeeId, Vec<ScopedGrant<RoleTemplateId, StoreGroupId>>> =
+        BTreeMap::new();
+    for role in held {
+        by_person
+            .entry(role.employee_id)
+            .or_default()
+            .push(ScopedGrant {
+                role: role.role_template_id,
+                scope: role.scope.in_core(store.tenant_id),
+            });
+    }
+    by_person
+        .into_iter()
+        .flat_map(|(employee_id, grants)| {
+            effective_roles(&grants, &reach)
+                .into_iter()
+                .map(move |role| (employee_id, role))
+        })
+        .collect()
+}
+
+/// The shared body of [`compile_permissions`] and [`compile_roster`]: one entry per person over the
+/// (person, role) pairs that count.
+fn compile_held(
+    store_id: StoreId,
+    employees: &[Employee],
+    roles: &[RoleTemplate],
+    pairs: impl IntoIterator<Item = (EmployeeId, RoleTemplateId)>,
+    pins: &BTreeMap<String, Option<String>>,
+) -> PublishedPermissions {
     let employee_by_id: BTreeMap<String, &Employee> = employees
         .iter()
         .map(|employee| (employee.employee_id.to_string(), employee))
@@ -84,8 +198,8 @@ pub fn compile_permissions(
         .collect();
 
     let mut held: BTreeMap<String, Held<'_>> = BTreeMap::new();
-    for assignment in assignments {
-        let employee_id = assignment.employee_id.to_string();
+    for (held_employee, held_role) in pairs {
+        let employee_id = held_employee.to_string();
         let Some(&employee) = employee_by_id.get(&employee_id) else {
             continue;
         };
@@ -97,8 +211,9 @@ pub fn compile_permissions(
             permissions: BTreeSet::new(),
             permissions_with_approval: BTreeSet::new(),
             discount_ceiling_minor: None,
+            role_ids: BTreeSet::new(),
         });
-        if let Some(role) = active_role_by_id.get(&assignment.role_template_id.to_string()) {
+        if let Some(role) = active_role_by_id.get(&held_role.to_string()) {
             person.permissions.extend(role.permissions.iter().cloned());
             person
                 .permissions_with_approval
@@ -109,6 +224,10 @@ pub fn compile_permissions(
             person.discount_ceiling_minor = person
                 .discount_ceiling_minor
                 .max(role.discount_ceiling_minor);
+            // The roles a package's role variants and homes are chosen by (ADR-0213 decision 1):
+            // the active ones only, so an archived role draws its screens for nobody, as it grants
+            // nothing.
+            person.role_ids.insert(role.role_template_id.to_string());
         }
     }
 
@@ -133,6 +252,7 @@ pub fn compile_permissions(
                     .get(&person.employee.employee_id.to_string())
                     .cloned()
                     .flatten(),
+                role_ids: person.role_ids.into_iter().collect(),
             }
         })
         .collect();
@@ -150,6 +270,9 @@ pub fn compile_permissions(
         staff,
     }
 }
+
+#[cfg(test)]
+mod roster_tests;
 
 #[cfg(test)]
 mod tests {
@@ -392,6 +515,53 @@ mod tests {
             "only the active role counts"
         );
         assert_eq!(bao.discount_ceiling_minor, Some(20_000));
+        assert!(
+            alice.role_ids.is_empty(),
+            "an archived role is no role a screen is chosen by"
+        );
+        assert_eq!(
+            bao.role_ids,
+            [RoleTemplateId::new(Ulid::from_u128(11)).to_string()]
+        );
+    }
+
+    /// ADR-0213 decision 1: each person carries the ids of the active roles they hold at the store,
+    /// sorted and once each however many assignments name a role; a person with none is written as
+    /// before the field.
+    #[test]
+    fn a_person_carries_the_ids_of_their_roles_sorted_and_once_each() {
+        let store = StoreId::new(Ulid::from_u128(0x5703C));
+        let employees = vec![
+            employee(1, "C01", "Alice", EntityStatus::Active),
+            employee(2, "C02", "Bao", EntityStatus::Active),
+        ];
+        let roles = vec![
+            role(12, "Shift lead", &["cash.shift.open"]),
+            role(10, "Cashier", &["billing.payment.take"]),
+        ];
+        let assignments = vec![
+            // Alice holds the shift lead role at the store and through its group, and the cashier
+            // role tenant-wide; Bao's only role is missing.
+            assignment(20, 1, 0x5703C, 12),
+            assignment(21, 1, 0x5703C, 10),
+            assignment(22, 1, 0x5703C, 12),
+            assignment(23, 2, 0x5703C, 999),
+        ];
+
+        let document =
+            compile_permissions(store, &employees, &roles, &assignments, &BTreeMap::new());
+
+        let id = |n: u128| RoleTemplateId::new(Ulid::from_u128(n)).to_string();
+        assert_eq!(document.staff[0].role_ids, [id(10), id(12)]);
+        assert!(
+            document.staff[1].role_ids.is_empty(),
+            "a missing role is no role"
+        );
+        let json = serde_json::to_value(&document).expect("serialise");
+        assert!(
+            json["staff"][1].get("role_ids").is_none(),
+            "no role ids, no key: {json}"
+        );
     }
 
     /// ADR-0158 decision 3: a person with several roles at one store holds all of them at once,

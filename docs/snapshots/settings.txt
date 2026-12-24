@@ -7,6 +7,8 @@
 # change. ADR-0160 decision 9.
 # A REMOVED confirm line fails CI too: it is a value written only with a recorded
 # confirmation, and dropping that takes an ADR. ADR-0169.
+# A permission line names the console permission a write needs beyond
+# console.config.publish. ADR-0294 decision 3, ADR-0297.
 backup.interval_hours
 backup.interval_hours	default=24
 backup.interval_hours	kind=SETTING_KIND_INT
@@ -18,6 +20,47 @@ backup.interval_hours	scope=SETTING_SCOPE_STORE_GROUP
 backup.interval_hours	scope=SETTING_SCOPE_TENANT
 backup.interval_hours	since=0.14.1
 backup.interval_hours	unit=SETTING_UNIT_HOURS
+billing.card_confirm_approval
+billing.card_confirm_approval	default=CARD_CONFIRM_APPROVAL_MANAGER
+billing.card_confirm_approval	kind=SETTING_KIND_CHOICE
+billing.card_confirm_approval	scope=SETTING_SCOPE_BRAND
+billing.card_confirm_approval	scope=SETTING_SCOPE_STORE
+billing.card_confirm_approval	scope=SETTING_SCOPE_STORE_GROUP
+billing.card_confirm_approval	scope=SETTING_SCOPE_TENANT
+billing.card_confirm_approval	since=0.14.1
+billing.card_confirm_approval	value=CARD_CONFIRM_APPROVAL_MANAGER
+billing.card_confirm_approval	value=CARD_CONFIRM_APPROVAL_NONE
+billing.check_before_payment
+billing.check_before_payment	default=false
+billing.check_before_payment	kind=SETTING_KIND_BOOL
+billing.check_before_payment	scope=SETTING_SCOPE_BRAND
+billing.check_before_payment	scope=SETTING_SCOPE_STORE
+billing.check_before_payment	scope=SETTING_SCOPE_STORE_GROUP
+billing.check_before_payment	scope=SETTING_SCOPE_TENANT
+billing.check_before_payment	since=0.14.1
+billing.check_before_payment	value=false
+billing.check_before_payment	value=true
+billing.part_payments
+billing.part_payments	default=true
+billing.part_payments	kind=SETTING_KIND_BOOL
+billing.part_payments	scope=SETTING_SCOPE_BRAND
+billing.part_payments	scope=SETTING_SCOPE_STORE
+billing.part_payments	scope=SETTING_SCOPE_STORE_GROUP
+billing.part_payments	scope=SETTING_SCOPE_TENANT
+billing.part_payments	since=0.14.1
+billing.part_payments	value=false
+billing.part_payments	value=true
+billing.price_override_max_multiple
+billing.price_override_max_multiple	default=100
+billing.price_override_max_multiple	kind=SETTING_KIND_INT
+billing.price_override_max_multiple	max=100
+billing.price_override_max_multiple	min=1
+billing.price_override_max_multiple	scope=SETTING_SCOPE_BRAND
+billing.price_override_max_multiple	scope=SETTING_SCOPE_STORE
+billing.price_override_max_multiple	scope=SETTING_SCOPE_STORE_GROUP
+billing.price_override_max_multiple	scope=SETTING_SCOPE_TENANT
+billing.price_override_max_multiple	since=0.14.1
+billing.price_override_max_multiple	unit=SETTING_UNIT_COUNT
 billing.settled_void_window
 billing.settled_void_window	default=SETTLED_VOID_WINDOW_BUSINESS_DATE
 billing.settled_void_window	kind=SETTING_KIND_CHOICE
@@ -28,6 +71,28 @@ billing.settled_void_window	scope=SETTING_SCOPE_TENANT
 billing.settled_void_window	since=0.14.1
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_BUSINESS_DATE
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_SHIFT
+counter.delivery_recipient
+counter.delivery_recipient	confirm=DELIVERY_RECIPIENT_ON
+counter.delivery_recipient	default=DELIVERY_RECIPIENT_OFF
+counter.delivery_recipient	kind=SETTING_KIND_CHOICE
+counter.delivery_recipient	scope=SETTING_SCOPE_BRAND
+counter.delivery_recipient	scope=SETTING_SCOPE_STORE
+counter.delivery_recipient	scope=SETTING_SCOPE_STORE_GROUP
+counter.delivery_recipient	scope=SETTING_SCOPE_TENANT
+counter.delivery_recipient	since=0.14.1
+counter.delivery_recipient	value=DELIVERY_RECIPIENT_OFF
+counter.delivery_recipient	value=DELIVERY_RECIPIENT_ON
+counter.delivery_recipient_retention_days
+counter.delivery_recipient_retention_days	default=30
+counter.delivery_recipient_retention_days	kind=SETTING_KIND_INT
+counter.delivery_recipient_retention_days	max=365
+counter.delivery_recipient_retention_days	min=1
+counter.delivery_recipient_retention_days	scope=SETTING_SCOPE_BRAND
+counter.delivery_recipient_retention_days	scope=SETTING_SCOPE_STORE
+counter.delivery_recipient_retention_days	scope=SETTING_SCOPE_STORE_GROUP
+counter.delivery_recipient_retention_days	scope=SETTING_SCOPE_TENANT
+counter.delivery_recipient_retention_days	since=0.14.1
+counter.delivery_recipient_retention_days	unit=SETTING_UNIT_DAYS
 counter.walk_in_channel
 counter.walk_in_channel	default=WALK_IN_CHANNEL_TAKEAWAY
 counter.walk_in_channel	kind=SETTING_KIND_CHOICE
@@ -40,6 +105,158 @@ counter.walk_in_channel	since=0.14.1
 counter.walk_in_channel	value=WALK_IN_CHANNEL_ASK
 counter.walk_in_channel	value=WALK_IN_CHANNEL_DINE_IN
 counter.walk_in_channel	value=WALK_IN_CHANNEL_TAKEAWAY
+einvoice.batch_minute
+einvoice.batch_minute	default=1320
+einvoice.batch_minute	kind=SETTING_KIND_INT
+einvoice.batch_minute	max=1439
+einvoice.batch_minute	min=0
+einvoice.batch_minute	scope=SETTING_SCOPE_BRAND
+einvoice.batch_minute	scope=SETTING_SCOPE_STORE
+einvoice.batch_minute	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.batch_minute	scope=SETTING_SCOPE_TENANT
+einvoice.batch_minute	since=0.14.1
+einvoice.batch_minute	unit=SETTING_UNIT_MINUTES
+einvoice.cancel_window_minutes
+einvoice.cancel_window_minutes	default=0
+einvoice.cancel_window_minutes	kind=SETTING_KIND_INT
+einvoice.cancel_window_minutes	max=1440
+einvoice.cancel_window_minutes	min=0
+einvoice.cancel_window_minutes	scope=SETTING_SCOPE_BRAND
+einvoice.cancel_window_minutes	scope=SETTING_SCOPE_STORE
+einvoice.cancel_window_minutes	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.cancel_window_minutes	scope=SETTING_SCOPE_TENANT
+einvoice.cancel_window_minutes	since=0.14.1
+einvoice.cancel_window_minutes	unit=SETTING_UNIT_MINUTES
+einvoice.combo_rows
+einvoice.combo_rows	default=EINVOICE_COMBO_ROWS_ONE_ROW_WHEN_RATES_MATCH
+einvoice.combo_rows	kind=SETTING_KIND_CHOICE
+einvoice.combo_rows	scope=SETTING_SCOPE_BRAND
+einvoice.combo_rows	scope=SETTING_SCOPE_STORE
+einvoice.combo_rows	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.combo_rows	scope=SETTING_SCOPE_TENANT
+einvoice.combo_rows	since=0.14.1
+einvoice.combo_rows	value=EINVOICE_COMBO_ROWS_ONE_ROW_WHEN_RATES_MATCH
+einvoice.combo_rows	value=EINVOICE_COMBO_ROWS_ROW_PER_COMPONENT
+einvoice.correction_kind
+einvoice.correction_kind	default=EINVOICE_KIND_ADJUSTMENT
+einvoice.correction_kind	kind=SETTING_KIND_CHOICE
+einvoice.correction_kind	scope=SETTING_SCOPE_BRAND
+einvoice.correction_kind	scope=SETTING_SCOPE_STORE
+einvoice.correction_kind	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.correction_kind	scope=SETTING_SCOPE_TENANT
+einvoice.correction_kind	since=0.14.1
+einvoice.correction_kind	value=EINVOICE_KIND_ADJUSTMENT
+einvoice.correction_kind	value=EINVOICE_KIND_REPLACEMENT
+einvoice.correction_reason_required
+einvoice.correction_reason_required	default=true
+einvoice.correction_reason_required	kind=SETTING_KIND_BOOL
+einvoice.correction_reason_required	scope=SETTING_SCOPE_BRAND
+einvoice.correction_reason_required	scope=SETTING_SCOPE_STORE
+einvoice.correction_reason_required	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.correction_reason_required	scope=SETTING_SCOPE_TENANT
+einvoice.correction_reason_required	since=0.14.1
+einvoice.correction_reason_required	value=false
+einvoice.correction_reason_required	value=true
+einvoice.delay_minutes
+einvoice.delay_minutes	default=0
+einvoice.delay_minutes	kind=SETTING_KIND_INT
+einvoice.delay_minutes	max=1440
+einvoice.delay_minutes	min=0
+einvoice.delay_minutes	scope=SETTING_SCOPE_BRAND
+einvoice.delay_minutes	scope=SETTING_SCOPE_STORE
+einvoice.delay_minutes	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.delay_minutes	scope=SETTING_SCOPE_TENANT
+einvoice.delay_minutes	since=0.14.1
+einvoice.delay_minutes	unit=SETTING_UNIT_MINUTES
+einvoice.invoiced_correction
+einvoice.invoiced_correction	default=INVOICED_CORRECTION_HQ_ONLY
+einvoice.invoiced_correction	kind=SETTING_KIND_CHOICE
+einvoice.invoiced_correction	scope=SETTING_SCOPE_BRAND
+einvoice.invoiced_correction	scope=SETTING_SCOPE_STORE
+einvoice.invoiced_correction	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.invoiced_correction	scope=SETTING_SCOPE_TENANT
+einvoice.invoiced_correction	since=0.14.1
+einvoice.invoiced_correction	value=INVOICED_CORRECTION_CANCEL_WINDOW
+einvoice.invoiced_correction	value=INVOICED_CORRECTION_HQ_ONLY
+einvoice.invoiced_correction	value=INVOICED_CORRECTION_MANAGER_UP_TO_LIMIT
+einvoice.invoiced_correction	value=INVOICED_CORRECTION_REQUEST
+einvoice.issue_moment
+einvoice.issue_moment	default=EINVOICE_ISSUE_MOMENT_OFF
+einvoice.issue_moment	kind=SETTING_KIND_CHOICE
+einvoice.issue_moment	scope=SETTING_SCOPE_BRAND
+einvoice.issue_moment	scope=SETTING_SCOPE_STORE
+einvoice.issue_moment	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.issue_moment	scope=SETTING_SCOPE_TENANT
+einvoice.issue_moment	since=0.14.1
+einvoice.issue_moment	value=EINVOICE_ISSUE_MOMENT_BATCH_WINDOW
+einvoice.issue_moment	value=EINVOICE_ISSUE_MOMENT_IMMEDIATE
+einvoice.issue_moment	value=EINVOICE_ISSUE_MOMENT_OFF
+einvoice.issue_moment	value=EINVOICE_ISSUE_MOMENT_ON_REQUEST
+einvoice.issue_moment	value=EINVOICE_ISSUE_MOMENT_SCHEDULED_PER_ORDER
+einvoice.manager_correction_limit
+einvoice.manager_correction_limit	default=0
+einvoice.manager_correction_limit	kind=SETTING_KIND_INT
+einvoice.manager_correction_limit	max=1000000000000
+einvoice.manager_correction_limit	min=0
+einvoice.manager_correction_limit	scope=SETTING_SCOPE_BRAND
+einvoice.manager_correction_limit	scope=SETTING_SCOPE_STORE
+einvoice.manager_correction_limit	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.manager_correction_limit	scope=SETTING_SCOPE_TENANT
+einvoice.manager_correction_limit	since=0.14.1
+einvoice.manager_correction_limit	unit=SETTING_UNIT_MINOR_UNITS
+einvoice.number_source
+einvoice.number_source	confirm=EINVOICE_NUMBER_SOURCE_HYBRID
+einvoice.number_source	default=EINVOICE_NUMBER_SOURCE_POS
+einvoice.number_source	kind=SETTING_KIND_CHOICE
+einvoice.number_source	scope=SETTING_SCOPE_BRAND
+einvoice.number_source	scope=SETTING_SCOPE_STORE
+einvoice.number_source	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.number_source	scope=SETTING_SCOPE_TENANT
+einvoice.number_source	since=0.14.1
+einvoice.number_source	value=EINVOICE_NUMBER_SOURCE_HYBRID
+einvoice.number_source	value=EINVOICE_NUMBER_SOURCE_POS
+einvoice.number_source	value=EINVOICE_NUMBER_SOURCE_VENDOR
+einvoice.symbol_allocation
+einvoice.symbol_allocation	default=EINVOICE_SYMBOL_ALLOCATION_MANUAL
+einvoice.symbol_allocation	kind=SETTING_KIND_CHOICE
+einvoice.symbol_allocation	scope=SETTING_SCOPE_BRAND
+einvoice.symbol_allocation	scope=SETTING_SCOPE_STORE
+einvoice.symbol_allocation	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.symbol_allocation	scope=SETTING_SCOPE_TENANT
+einvoice.symbol_allocation	since=0.14.1
+einvoice.symbol_allocation	value=EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC
+einvoice.symbol_allocation	value=EINVOICE_SYMBOL_ALLOCATION_MANUAL
+kiosk.abandon_seconds
+kiosk.abandon_seconds	default=120
+kiosk.abandon_seconds	kind=SETTING_KIND_INT
+kiosk.abandon_seconds	max=900
+kiosk.abandon_seconds	min=30
+kiosk.abandon_seconds	scope=SETTING_SCOPE_BRAND
+kiosk.abandon_seconds	scope=SETTING_SCOPE_STORE
+kiosk.abandon_seconds	scope=SETTING_SCOPE_STORE_GROUP
+kiosk.abandon_seconds	scope=SETTING_SCOPE_TENANT
+kiosk.abandon_seconds	since=0.14.1
+kiosk.abandon_seconds	unit=SETTING_UNIT_SECONDS
+locale.combo_component_void
+locale.combo_component_void	default=COMBO_COMPONENT_VOID_REFUSE
+locale.combo_component_void	kind=SETTING_KIND_CHOICE
+locale.combo_component_void	scope=SETTING_SCOPE_BRAND
+locale.combo_component_void	scope=SETTING_SCOPE_STORE
+locale.combo_component_void	scope=SETTING_SCOPE_STORE_GROUP
+locale.combo_component_void	scope=SETTING_SCOPE_TENANT
+locale.combo_component_void	since=0.14.1
+locale.combo_component_void	value=COMBO_COMPONENT_VOID_REFUSE
+locale.combo_component_void	value=COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT
+locale.combo_tax_mode
+locale.combo_tax_mode	default=COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE
+locale.combo_tax_mode	kind=SETTING_KIND_CHOICE
+locale.combo_tax_mode	scope=SETTING_SCOPE_BRAND
+locale.combo_tax_mode	scope=SETTING_SCOPE_STORE
+locale.combo_tax_mode	scope=SETTING_SCOPE_STORE_GROUP
+locale.combo_tax_mode	scope=SETTING_SCOPE_TENANT
+locale.combo_tax_mode	since=0.14.1
+locale.combo_tax_mode	value=COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE
+locale.combo_tax_mode	value=COMBO_TAX_MODE_COMBO_ITEM_RATE
 locale.tax_rounding
 locale.tax_rounding	default=TAX_ROUNDING_HALF_UP
 locale.tax_rounding	kind=SETTING_KIND_CHOICE
@@ -50,6 +267,24 @@ locale.tax_rounding	scope=SETTING_SCOPE_TENANT
 locale.tax_rounding	since=0.14.1
 locale.tax_rounding	value=TAX_ROUNDING_DOWN
 locale.tax_rounding	value=TAX_ROUNDING_HALF_UP
+order_channels.order_types
+order_channels.order_types	default=[{"base_order_type":"ORDER_TYPE_DINE_IN","order_type":"ORDER_TYPE_DINE_IN"},{"base_order_type":"ORDER_TYPE_TAKEAWAY","order_type":"ORDER_TYPE_TAKEAWAY"},{"base_order_type":"ORDER_TYPE_DELIVERY","order_type":"ORDER_TYPE_DELIVERY"}]
+order_channels.order_types	kind=SETTING_KIND_ORDER_TYPES
+order_channels.order_types	max=32
+order_channels.order_types	scope=SETTING_SCOPE_BRAND
+order_channels.order_types	scope=SETTING_SCOPE_STORE
+order_channels.order_types	scope=SETTING_SCOPE_STORE_GROUP
+order_channels.order_types	scope=SETTING_SCOPE_TENANT
+order_channels.order_types	since=0.14.1
+order_channels.sources
+order_channels.sources	default=[]
+order_channels.sources	kind=SETTING_KIND_SALE_SOURCES
+order_channels.sources	max=64
+order_channels.sources	scope=SETTING_SCOPE_BRAND
+order_channels.sources	scope=SETTING_SCOPE_STORE
+order_channels.sources	scope=SETTING_SCOPE_STORE_GROUP
+order_channels.sources	scope=SETTING_SCOPE_TENANT
+order_channels.sources	since=0.14.1
 package.allowed_version_ids
 package.allowed_version_ids	default=[]
 package.allowed_version_ids	kind=SETTING_KIND_ULID_LIST
@@ -157,6 +392,49 @@ printing.receipt_tax_components	scope=SETTING_SCOPE_TENANT
 printing.receipt_tax_components	since=0.14.1
 printing.receipt_tax_components	value=false
 printing.receipt_tax_components	value=true
+qr.auto_fire_from_minute
+qr.auto_fire_from_minute	default=0
+qr.auto_fire_from_minute	kind=SETTING_KIND_INT
+qr.auto_fire_from_minute	max=1439
+qr.auto_fire_from_minute	min=0
+qr.auto_fire_from_minute	scope=SETTING_SCOPE_BRAND
+qr.auto_fire_from_minute	scope=SETTING_SCOPE_STORE
+qr.auto_fire_from_minute	scope=SETTING_SCOPE_STORE_GROUP
+qr.auto_fire_from_minute	scope=SETTING_SCOPE_TENANT
+qr.auto_fire_from_minute	since=0.14.1
+qr.auto_fire_from_minute	unit=SETTING_UNIT_MINUTES
+qr.auto_fire_until_minute
+qr.auto_fire_until_minute	default=0
+qr.auto_fire_until_minute	kind=SETTING_KIND_INT
+qr.auto_fire_until_minute	max=1439
+qr.auto_fire_until_minute	min=0
+qr.auto_fire_until_minute	scope=SETTING_SCOPE_BRAND
+qr.auto_fire_until_minute	scope=SETTING_SCOPE_STORE
+qr.auto_fire_until_minute	scope=SETTING_SCOPE_STORE_GROUP
+qr.auto_fire_until_minute	scope=SETTING_SCOPE_TENANT
+qr.auto_fire_until_minute	since=0.14.1
+qr.auto_fire_until_minute	unit=SETTING_UNIT_MINUTES
+qr.kitchen_release
+qr.kitchen_release	default=KITCHEN_RELEASE_CONFIRM_THEN_SEND
+qr.kitchen_release	kind=SETTING_KIND_CHOICE
+qr.kitchen_release	scope=SETTING_SCOPE_BRAND
+qr.kitchen_release	scope=SETTING_SCOPE_STORE
+qr.kitchen_release	scope=SETTING_SCOPE_STORE_GROUP
+qr.kitchen_release	scope=SETTING_SCOPE_TENANT
+qr.kitchen_release	since=0.14.1
+qr.kitchen_release	value=KITCHEN_RELEASE_AUTO_ACCEPT_AND_FIRE
+qr.kitchen_release	value=KITCHEN_RELEASE_CONFIRM_FIRES
+qr.kitchen_release	value=KITCHEN_RELEASE_CONFIRM_THEN_SEND
+qr.kitchen_release_outside_hours
+qr.kitchen_release_outside_hours	default=KITCHEN_RELEASE_CONFIRM_THEN_SEND
+qr.kitchen_release_outside_hours	kind=SETTING_KIND_CHOICE
+qr.kitchen_release_outside_hours	scope=SETTING_SCOPE_BRAND
+qr.kitchen_release_outside_hours	scope=SETTING_SCOPE_STORE
+qr.kitchen_release_outside_hours	scope=SETTING_SCOPE_STORE_GROUP
+qr.kitchen_release_outside_hours	scope=SETTING_SCOPE_TENANT
+qr.kitchen_release_outside_hours	since=0.14.1
+qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_FIRES
+qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_THEN_SEND
 qr.table_order
 qr.table_order	default=TABLE_ORDER_SEPARATE
 qr.table_order	kind=SETTING_KIND_CHOICE
@@ -168,6 +446,26 @@ qr.table_order	scope=SETTING_SCOPE_TENANT
 qr.table_order	since=0.14.1
 qr.table_order	value=TABLE_ORDER_JOIN
 qr.table_order	value=TABLE_ORDER_SEPARATE
+receipt.modifier_rows
+receipt.modifier_rows	default=RECEIPT_MODIFIER_ROWS_REQUIRED
+receipt.modifier_rows	kind=SETTING_KIND_CHOICE
+receipt.modifier_rows	scope=SETTING_SCOPE_BRAND
+receipt.modifier_rows	scope=SETTING_SCOPE_STORE
+receipt.modifier_rows	scope=SETTING_SCOPE_STORE_GROUP
+receipt.modifier_rows	scope=SETTING_SCOPE_TENANT
+receipt.modifier_rows	since=0.14.1
+receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_OPTIONAL
+receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_REQUIRED
+receipt.print_bindings
+receipt.print_bindings	default=[]
+receipt.print_bindings	kind=SETTING_KIND_PRINT_BINDINGS
+receipt.print_bindings	max=64
+receipt.print_bindings	permission=console.print_bindings.manage
+receipt.print_bindings	scope=SETTING_SCOPE_BRAND
+receipt.print_bindings	scope=SETTING_SCOPE_STORE
+receipt.print_bindings	scope=SETTING_SCOPE_STORE_GROUP
+receipt.print_bindings	scope=SETTING_SCOPE_TENANT
+receipt.print_bindings	since=0.14.1
 receipt.templates
 receipt.templates	default={}
 receipt.templates	kind=SETTING_KIND_RECEIPT_TEMPLATES
@@ -176,6 +474,28 @@ receipt.templates	scope=SETTING_SCOPE_STORE
 receipt.templates	scope=SETTING_SCOPE_STORE_GROUP
 receipt.templates	scope=SETTING_SCOPE_TENANT
 receipt.templates	since=0.14.1
+scan.keystroke_window_ms
+scan.keystroke_window_ms	default=50
+scan.keystroke_window_ms	kind=SETTING_KIND_INT
+scan.keystroke_window_ms	max=200
+scan.keystroke_window_ms	min=20
+scan.keystroke_window_ms	scope=SETTING_SCOPE_BRAND
+scan.keystroke_window_ms	scope=SETTING_SCOPE_STORE
+scan.keystroke_window_ms	scope=SETTING_SCOPE_STORE_GROUP
+scan.keystroke_window_ms	scope=SETTING_SCOPE_TENANT
+scan.keystroke_window_ms	since=0.14.1
+scan.keystroke_window_ms	unit=SETTING_UNIT_MILLISECONDS
+scan.variable_measure_layout
+scan.variable_measure_layout	default=VARIABLE_MEASURE_LAYOUT_NONE
+scan.variable_measure_layout	kind=SETTING_KIND_CHOICE
+scan.variable_measure_layout	scope=SETTING_SCOPE_BRAND
+scan.variable_measure_layout	scope=SETTING_SCOPE_STORE
+scan.variable_measure_layout	scope=SETTING_SCOPE_STORE_GROUP
+scan.variable_measure_layout	scope=SETTING_SCOPE_TENANT
+scan.variable_measure_layout	since=0.14.1
+scan.variable_measure_layout	value=VARIABLE_MEASURE_LAYOUT_NONE
+scan.variable_measure_layout	value=VARIABLE_MEASURE_LAYOUT_PRICE_5
+scan.variable_measure_layout	value=VARIABLE_MEASURE_LAYOUT_WEIGHT_5
 session.idle_lock_seconds
 session.idle_lock_seconds	default=0
 session.idle_lock_seconds	kind=SETTING_KIND_INT
@@ -315,6 +635,28 @@ shift.variance_reason_minor	scope=SETTING_SCOPE_STORE_GROUP
 shift.variance_reason_minor	scope=SETTING_SCOPE_TENANT
 shift.variance_reason_minor	since=0.14.1
 shift.variance_reason_minor	unit=SETTING_UNIT_MINOR_UNITS
+store_lan_tls.mode
+store_lan_tls.mode	default=STORE_LAN_TLS_MODE_OFF
+store_lan_tls.mode	kind=SETTING_KIND_CHOICE
+store_lan_tls.mode	scope=SETTING_SCOPE_BRAND
+store_lan_tls.mode	scope=SETTING_SCOPE_STORE
+store_lan_tls.mode	scope=SETTING_SCOPE_STORE_GROUP
+store_lan_tls.mode	scope=SETTING_SCOPE_TENANT
+store_lan_tls.mode	since=0.14.1
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_OFF
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_OFFERED
+store_lan_tls.mode	value=STORE_LAN_TLS_MODE_REQUIRED
+tabs.guest_label
+tabs.guest_label	confirm=GUEST_LABEL_ON
+tabs.guest_label	default=GUEST_LABEL_OFF
+tabs.guest_label	kind=SETTING_KIND_CHOICE
+tabs.guest_label	scope=SETTING_SCOPE_BRAND
+tabs.guest_label	scope=SETTING_SCOPE_STORE
+tabs.guest_label	scope=SETTING_SCOPE_STORE_GROUP
+tabs.guest_label	scope=SETTING_SCOPE_TENANT
+tabs.guest_label	since=0.14.1
+tabs.guest_label	value=GUEST_LABEL_OFF
+tabs.guest_label	value=GUEST_LABEL_ON
 tender_keys.first_tip_percent
 tender_keys.first_tip_percent	default=5
 tender_keys.first_tip_percent	kind=SETTING_KIND_INT
@@ -359,3 +701,45 @@ tender_keys.third_tip_percent	scope=SETTING_SCOPE_STORE_GROUP
 tender_keys.third_tip_percent	scope=SETTING_SCOPE_TENANT
 tender_keys.third_tip_percent	since=0.14.1
 tender_keys.third_tip_percent	unit=SETTING_UNIT_PERCENT
+weighing.manual_entry
+weighing.manual_entry	default=false
+weighing.manual_entry	kind=SETTING_KIND_BOOL
+weighing.manual_entry	scope=SETTING_SCOPE_BRAND
+weighing.manual_entry	scope=SETTING_SCOPE_STORE
+weighing.manual_entry	scope=SETTING_SCOPE_STORE_GROUP
+weighing.manual_entry	scope=SETTING_SCOPE_TENANT
+weighing.manual_entry	since=0.14.1
+weighing.manual_entry	value=false
+weighing.manual_entry	value=true
+weighing.min_grams
+weighing.min_grams	default=1
+weighing.min_grams	kind=SETTING_KIND_INT
+weighing.min_grams	max=1000
+weighing.min_grams	min=1
+weighing.min_grams	scope=SETTING_SCOPE_BRAND
+weighing.min_grams	scope=SETTING_SCOPE_STORE
+weighing.min_grams	scope=SETTING_SCOPE_STORE_GROUP
+weighing.min_grams	scope=SETTING_SCOPE_TENANT
+weighing.min_grams	since=0.14.1
+weighing.min_grams	unit=SETTING_UNIT_GRAMS
+wording.console
+wording.console	default={}
+wording.console	kind=SETTING_KIND_WORDING
+wording.console	max=400
+wording.console	scope=SETTING_SCOPE_TENANT
+wording.console	since=0.14.1
+wording.reviewed_languages
+wording.reviewed_languages	default=[]
+wording.reviewed_languages	kind=SETTING_KIND_LANGUAGE_LIST
+wording.reviewed_languages	max=8
+wording.reviewed_languages	scope=SETTING_SCOPE_TENANT
+wording.reviewed_languages	since=0.14.1
+wording.till
+wording.till	default={}
+wording.till	kind=SETTING_KIND_WORDING
+wording.till	max=400
+wording.till	scope=SETTING_SCOPE_BRAND
+wording.till	scope=SETTING_SCOPE_STORE
+wording.till	scope=SETTING_SCOPE_STORE_GROUP
+wording.till	scope=SETTING_SCOPE_TENANT
+wording.till	since=0.14.1

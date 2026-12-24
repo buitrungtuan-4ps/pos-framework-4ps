@@ -4,7 +4,7 @@
 //! The permission catalogue's unit tests.
 
 use super::{
-    Grant, Permission, PermissionSet, Role, default_grants, render_matrix_markdown,
+    Grant, KIOSK_GRANTS, Permission, PermissionSet, Role, default_grants, render_matrix_markdown,
     render_snapshot, require,
 };
 use crate::error::DomainError;
@@ -44,19 +44,44 @@ fn granting_one_permission_does_not_grant_another() {
     ));
 }
 
+/// The permissions an accepted ADR grants to no role by default, so a tenant grants each to the
+/// roles it chooses: the till's external lookup
+/// ([ADR-0214](../../../../docs/adr/0214-a-tills-external-lookup-is-one-catalogue-act.md)
+/// decision 2).
+const GRANTED_BY_NO_ROLE: &[Permission] = &[Permission::RunLookup];
+
 #[test]
 fn the_owner_default_role_gets_everything() {
     // Not a rule the spec mandates, but a sane default and a guard that default_grants works:
-    // every permission lists Owner, so the Owner seed is the full catalogue.
+    // every permission lists Owner, so the Owner seed is the full catalogue, except the ones an
+    // accepted ADR grants to nobody.
     let owner = default_grants(Role::Owner);
     for permission in Permission::ALL {
-        assert!(
+        assert_eq!(
             owner.contains(*permission),
-            "Owner should get {}",
+            !GRANTED_BY_NO_ROLE.contains(permission),
+            "Owner should get {} exactly when an ADR does not grant it to nobody",
             permission.meta().id
         );
     }
-    assert_eq!(owner.len() as usize, Permission::ALL.len());
+    assert_eq!(
+        owner.len() as usize,
+        Permission::ALL.len() - GRANTED_BY_NO_ROLE.len()
+    );
+}
+
+#[test]
+fn a_permission_granted_to_no_role_is_in_no_default_set() {
+    for permission in GRANTED_BY_NO_ROLE {
+        assert!(permission.meta().default_roles.is_empty());
+        for role in Role::ALL {
+            assert!(
+                !default_grants(*role).contains(*permission),
+                "{role:?} must not get {} by default",
+                permission.meta().id
+            );
+        }
+    }
 }
 
 #[test]
@@ -265,4 +290,24 @@ fn reading_a_shifts_x_is_the_manager_and_the_owners_without_a_pin() {
             "{role:?}"
         );
     }
+}
+
+#[test]
+fn a_kiosk_opens_an_order_rings_it_and_sends_it_to_be_paid_and_nothing_else() {
+    // ADR-0224 decision 4: the fixed set a tenant cannot widen.
+    let granted: Vec<&str> = Permission::ALL
+        .iter()
+        .filter(|permission| KIOSK_GRANTS.contains(**permission))
+        .map(|permission| permission.meta().id)
+        .collect();
+    assert_eq!(granted, ["sales.line.add", "billing.bill.open"]);
+}
+
+#[test]
+fn leaving_a_kiosk_takes_a_pin_and_is_the_manager_and_the_owners_by_default() {
+    let exit = Permission::ExitKiosk.meta();
+    assert_eq!(exit.id, "admin.kiosk.exit");
+    assert!(exit.pin_required);
+    assert_eq!(exit.default_roles, [Role::Manager, Role::Owner]);
+    assert!(!KIOSK_GRANTS.contains(Permission::ExitKiosk));
 }

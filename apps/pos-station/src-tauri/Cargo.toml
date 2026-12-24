@@ -4,7 +4,7 @@
 [package]
 name         = "pos-station"
 version      = "0.1.0"
-description  = "POS Station: a Tauri v2 shell around the edge's own till, with a tray on the store PC and the print agent on a terminal (ADR-0147)."
+description  = "POS Desktop: a Tauri v2 shell around the POS Store Server's own till, with a tray on the server machine and the POS Print Agent on a till (ADR-0147, ADR-0274)."
 edition      = "2024"
 rust-version = "1.94"
 license      = "LicenseRef-Proprietary"
@@ -30,6 +30,9 @@ serde_json                = "1"
 # `spawn_blocking` for the one command that pairs), so no async task ever blocks. `rustls` here means
 # ring and the bundled Mozilla roots, the same posture as the workspace's own client (ADR-0054).
 ureq = { version = "3.4", default-features = false, features = ["rustls", "json"] }
+# The store-LAN root's SHA-256, computed here and not taken from the store server (ADR-0286). Already
+# in the lock through Tauri, so no new crate enters the tree.
+sha2 = "0.10"
 # The facade Tauri already logs through; `logging.rs` is a small stderr sink for it.
 log  = { version = "0.4", features = ["std"] }
 

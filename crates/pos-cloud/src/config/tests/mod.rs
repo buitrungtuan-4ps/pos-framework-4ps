@@ -369,8 +369,8 @@ fn a_release_source_is_owner_slash_name_over_https() {
         });
         config.validate()
     };
-    assert!(with_source("pizza4ps/pos", "https://api.github.com").is_ok());
-    for repository in ["pizza4ps", "pizza4ps/", "/pos", "a/b/c", ""] {
+    assert!(with_source("example/pos", "https://api.github.com").is_ok());
+    for repository in ["example", "example/", "/pos", "a/b/c", ""] {
         let error = with_source(repository, "https://api.github.com").expect_err(repository);
         assert!(
             error.starts_with(&format!(
@@ -379,7 +379,7 @@ fn a_release_source_is_owner_slash_name_over_https() {
             "{error}"
         );
     }
-    let error = with_source("pizza4ps/pos", "http://forge.internal").expect_err("plain http");
+    let error = with_source("example/pos", "http://forge.internal").expect_err("plain http");
     assert!(
         error.starts_with(
             "release_source.api_base must be an https:// URL (got `http://forge.internal`)"
@@ -494,4 +494,36 @@ fn a_federation_section_is_checked_at_boot() {
         .validate()
         .expect_err("a store that is not a ULID");
     assert!(error.contains("[federation]"), "{error}");
+}
+
+/// `guest_host` is a bare host name or the boot is refused (ADR-0283 decision 1), and unset it
+/// leaves the guest page where it was.
+#[test]
+fn a_guest_host_is_checked_at_boot() {
+    let mut config = valid();
+    assert_eq!(config.guest_host(), Ok(None));
+    config.guest_host = Some("order.example.com".to_owned());
+    assert!(config.validate().is_ok());
+    assert_eq!(
+        config.guest_host().expect("valid").expect("set").origin(),
+        "https://order.example.com"
+    );
+    config.guest_host = Some("https://order.example.com/qr".to_owned());
+    let error = config.validate().expect_err("a URL is not a host");
+    assert!(error.contains("guest_host"), "{error}");
+}
+
+/// A malformed webhook allow-list stops the boot rather than becoming an open list (ADR-0287).
+#[test]
+fn a_malformed_webhook_allow_list_refuses_the_boot() {
+    let mut config = valid();
+    assert!(config.validate().is_ok(), "absent is an open list");
+    config.webhook_allowed_hosts = vec![
+        "hooks.example.com".to_owned(),
+        "*.partner.example".to_owned(),
+    ];
+    assert!(config.validate().is_ok());
+    config.webhook_allowed_hosts = vec!["https://hooks.example.com/".to_owned()];
+    let error = config.validate().expect_err("a URL is not a host");
+    assert!(error.contains("webhook_allowed_hosts"), "{error}");
 }

@@ -31,7 +31,8 @@ pub mod tree;
 pub mod validate;
 
 pub use store::{
-    ConfigStoreError, ConfigTreeStore, ConfigWakeBeat, PackageBeat, PrintAgentStanding, RefusedBeat,
+    ConfigStoreError, ConfigTreeStore, ConfigWakeBeat, DeviceReadBeat, DiskBeat, PackageBeat,
+    PrintAgentStanding, RefusedBeat, StoreLanBeat,
 };
 pub use tree::{
     ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, DEFAULT_K, PublishedVersion, SyncOutcome,

@@ -20,6 +20,7 @@ use pos_cloud::qr::TableTokenSecret;
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::starting_roles::RoleSeeder;
+use pos_cloud::store_lan_ca::authority::StoreLanCa;
 use pos_cloud::wake::SharedWake;
 use pos_cloud::{CloudConfig, assets, countries, http, orders, qr_http, relay};
 use pos_providers::Registry;
@@ -58,6 +59,8 @@ pub(crate) struct RouteDeps<'a> {
     /// decision 5); its worker is spawned beside the server by
     /// [`package_catch_up`](super::packages::package_catch_up).
     pub(crate) package_catch_up: &'a http::PackageCatchUp,
+    /// The deployment's store-LAN CA (ADR-0281), `None` for a cloud with no environment key.
+    pub(crate) store_lan: Option<&'a Arc<dyn StoreLanCa>>,
 }
 
 /// Every sub-router the cloud serves beside its own, merged onto it in the order the flat chain
@@ -70,12 +73,13 @@ pub(crate) fn api_routes(app: App, deps: &RouteDeps<'_>) -> Router {
         .merge(ota_artifact_routes(deps))
         .merge(store_archive_routes(deps))
         .merge(device_routes(deps))
+        .merge(super::store_lan::store_lan_routes(deps))
         .merge(store_group_routes(deps))
         .merge(config_release_routes(deps))
         .merge(people_routes(deps))
         .merge(floor_routes(deps))
         .merge(fleet_routes(deps))
-        .merge(integration_routes(deps))
+        .merge(super::integrations::integration_routes(deps))
         .merge(settings_routes(deps))
         .merge(device_revoke_and_health_routes(deps))
         .merge(catalog_routes(deps))
@@ -215,9 +219,7 @@ fn store_archive_routes(deps: &RouteDeps<'_>) -> Router {
 
 /// Devices, translations, activation, claims, and the store registry.
 fn device_routes(deps: &RouteDeps<'_>) -> Router {
-    let RouteDeps {
-        store, audit, cell, ..
-    } = *deps;
+    let RouteDeps { store, audit, .. } = *deps;
     Router::new()
         .merge(http::device_router(
             store.device_proposals(),
@@ -238,22 +240,8 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             store.translations(),
         ))
-        // A named cell issues codes with its id as their prefix, and answers a prefix naming
-        // another cell from its directory (ADR-0181).
-        .merge(pos_cloud_devices::routes::activation_router_in_cell(
-            store.activation_codes(),
-            store.admin(),
-            SystemClock,
-            Arc::clone(cell) as Arc<dyn pos_cloud_devices::routes::ActivationCell>,
-        ))
-        // A box installed with no store claims itself (ADR-0148): it shows a code, a console user
-        // binds it to a device slot, and the box collects its credential once.
-        .merge(http::claim_router(
-            store.claims(),
-            store.admin(),
-            SystemClock,
-            Arc::clone(audit),
-        ))
+        // Activation and claims, which hand a store server its store-LAN intermediate (ADR-0281).
+        .merge(super::store_lan::activation_and_claim_routes(deps))
         // The org registry (ADR-0065): named Tenant/Brand/Store/Device under the super-admin session,
         // the source of the dashboard's named pickers. Its tables are backfilled from `config_trees`
         // by migration 0011, so an existing cell's fleet appears here on the first boot after upgrade.
@@ -265,6 +253,8 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             // A tenant created here starts with six roles (ADR-0158), written into the same people
             // store the people routes edit.
             Arc::new(RoleSeeder::new(store.people())),
+            // A store created here starts with the new-store values (ADR-0266 decision 1).
+            super::packages::starting_settings(store, audit),
         ))
 }
 
@@ -296,12 +286,15 @@ fn store_group_routes(deps: &RouteDeps<'_>) -> Router {
             store.registry(),
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -331,12 +324,15 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             store.registry(),
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -353,12 +349,15 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
         .merge(http::config_preview_router(
             store.config_trees(),
             http::batch_nodes(
-                store.catalog(),
+                (
+                    store.catalog(),
+                    pos_cloud::fleet::FleetReleases(store.fleet()),
+                ),
                 store.tax_rates(),
                 store.campaigns(),
                 store.inventory(),
                 store.reason_codes(),
-                store.people(),
+                (store.people(), store.config_trees()),
                 store.floor(),
                 store.fee_rules(),
                 store.registry(),
@@ -412,6 +411,21 @@ fn people_routes(deps: &RouteDeps<'_>) -> Router {
             store.store_groups(),
             store.admin(),
             SystemClock,
+        ))
+        // Moving a store to enforcing, and pausing it (ADR-0272): the only writes of
+        // `permissions.enforced`, the first refused until the readiness above finds the store ready.
+        // Each writes the store's own scope and republishes its settings, as a settings write does.
+        .merge(http::permissions_switch_router(
+            store.people(),
+            http::SwitchStores {
+                settings: super::packages::settings_store(store),
+                registry: store.registry(),
+                groups: store.store_groups(),
+                config_trees: store.config_trees(),
+            },
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
         ))
 }
 
@@ -499,52 +513,6 @@ fn fleet_routes(deps: &RouteDeps<'_>) -> Router {
         // screen's form editor renders toggles and conflict previews from — static framework data
         // behind the session guard.
         .merge(http::capabilities_router(store.admin(), SystemClock))
-}
-
-/// The vendor catalogue, connections, and integrations.
-fn integration_routes(deps: &RouteDeps<'_>) -> Router {
-    let RouteDeps {
-        store,
-        config,
-        audit,
-        providers,
-        cell,
-        ..
-    } = *deps;
-    Router::new()
-        // The vendor catalogue (ADR-0153): every provider compiled into this binary, with the
-        // settings schema the console draws a connection form from.
-        .merge(http::provider_catalogue_router(
-            Arc::clone(providers),
-            store.admin(),
-            SystemClock,
-        ))
-        // A tenant's vendor connections (ADR-0153): per-record CRUD, every write checked against
-        // the provider's schema and every secret sealed under integration_secret before it is
-        // stored. Reads answer which secrets are set, never their values.
-        .merge(http::connection_router(
-            store.connections(),
-            Arc::clone(providers),
-            config.integration_secret.clone(),
-            store.admin(),
-            SystemClock,
-            Arc::clone(audit),
-            // Each connection's processing country is compared with this (ADR-0179 C7).
-            cell.cell().home_country,
-        ))
-        // Sending a store the connections that serve it (ADR-0153 decision 5): its own, its
-        // brand's, its tenant's, resolved into the `integrations` node on its Store layer. A
-        // publish like every other node, so it is console.config.publish, not the authoring
-        // permission.
-        .merge(http::config_integrations_router(
-            store.connections(),
-            Arc::clone(providers),
-            store.registry(),
-            store.config_trees(),
-            store.admin(),
-            SystemClock,
-            Arc::clone(audit),
-        ))
 }
 
 /// Shared settings, fees, and configured capabilities.
@@ -738,7 +706,10 @@ fn catalog_publish_routes(deps: &RouteDeps<'_>) -> Router {
         // store's `fees` node goes in the same version (ADR-0159): a rule naming a category is
         // compiled into the items it holds, so the fee rules and the registry come along.
         .merge(http::catalog_publish_router(
-            store.catalog(),
+            (
+                store.catalog(),
+                pos_cloud::fleet::FleetReleases(store.fleet()),
+            ),
             store.fee_rules(),
             store.registry(),
             store.config_trees(),
@@ -802,6 +773,8 @@ fn config_node_routes(deps: &RouteDeps<'_>) -> Router {
             // The promote guard's source of truth: a rollout naming a version nobody hosts is
             // refused here rather than discovered as a fleet-wide `404` (ADR-0088 Amendment 2).
             store.ota_artifacts(),
+            // A lease bump allocates the replacement box its e-invoice symbol (ADR-0240).
+            Arc::new(store.einvoice_symbols()),
         ))
 }
 
@@ -878,6 +851,25 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             Arc::clone(audit),
         ))
+        // The invoices a tenant's stores issued and their corrections (ADR-0241).
+        .merge(http::einvoices_router(
+            store.config_trees(),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+            Arc::new(store.einvoice_submissions()),
+            Arc::new(store.einvoice_symbols()),
+            Arc::new(store.einvoice_correction_requests()),
+        ))
+        // A store's e-invoice symbol, by hand or allocated, recorded in the tenant's ledger
+        // (ADR-0240).
+        .merge(http::einvoice_symbol_router(
+            store.config_trees(),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+            Arc::new(store.einvoice_symbols()),
+        ))
 }
 
 /// The order intake and the relay's store-facing order routes.
@@ -930,8 +922,9 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     if let Some(secret) = config.table_token_secret.clone() {
         tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
         service
-            .merge(qr_http::qr_router(
+            .merge(qr_http::qr_router_rotating(
                 TableTokenSecret::new(secret.clone()),
+                qr_http::PreviousTableSecret::from_config(config),
                 OrderRelay::new(
                     store.store_directory(),
                     store.config_trees(),
@@ -942,13 +935,13 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                 store.config_trees(),
                 SystemClock,
             ))
-            // Table QR minting (ADR-0072): the console reads each table's signed token here to print a
-            // QR sheet. Wired only with a secret, the same gate as the guest endpoint above.
+            // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
             .merge(http::table_qr_router(
                 store.floor(),
                 store.admin(),
                 SystemClock,
                 TableTokenSecret::new(secret),
+                config.guest_origin(),
             ))
     } else {
         tracing::warn!("no table_token_secret configured; the QR ordering endpoint is off");
@@ -962,6 +955,7 @@ pub(crate) fn served(
     service: Router,
     sync_throttle: SyncThrottle<SystemClock>,
     cell: &Arc<CellDirectory>,
+    guest_host: Option<pos_cloud::guest_host::GuestHost>,
 ) -> Router {
     // The embedded back-office dashboard (ADR-0060) is the fallback: the API routes above match
     // first, and everything else — `/`, client-routed paths, the built static assets — is served
@@ -984,6 +978,7 @@ pub(crate) fn served(
         Arc::clone(cell),
         pos_cloud::cell::front_door::front_door,
     ));
+    let service = pos_cloud::guest_host::layer(service, guest_host); // ADR-0283 decision 1
     // The console security headers over the **fully-composed** service (ADR-0067 slice 5,
     // production-readiness **S3**). `http::router` layers the same middleware over its own routes, and
     // a comment there claimed this line already existed — it did not, so the console's own document,

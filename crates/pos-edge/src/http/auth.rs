@@ -28,6 +28,7 @@
 //! A PIN never enters a log, a span, or a response. A sign-in logs only the employee id (an identifier,
 //! not PII) and the outcome — see [`crate::telemetry`].
 
+use crate::store_lan::devices::{DeviceTransports, Transport};
 use std::sync::Arc;
 
 use axum::Json;
@@ -41,12 +42,15 @@ use pos_core::decision::Actor;
 use pos_core::permission::{Permission, PermissionSet};
 use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
+use pos_proto::devices::{DeviceClass, PublishedDevice, PublishedDevices};
 use pos_proto::ids::DeviceId;
+use pos_proto::wire_enum::Open;
 
 use crate::app::Edge;
 use crate::auth::{Lockout, LockoutPolicy, Sessions, SignIn};
 use crate::clock::SystemClock;
 use crate::pairing::{DeviceToken, Pairing};
+use crate::printing::{Printers, published_terminals};
 
 /// The `tracing` target every event in this module carries.
 ///
@@ -105,6 +109,17 @@ async fn gate(
     let Some(device_id) = presented.and_then(|token| pairing.device_for(&token)) else {
         return not_paired();
     };
+    // Which transport the device came over, for the heartbeat's counts (ADR-0281).
+    if let (Some(transport), Some(devices)) = (
+        request.extensions().get::<Transport>().copied(),
+        request.extensions().get::<Arc<DeviceTransports>>(),
+    ) {
+        devices.note(
+            device_id,
+            transport,
+            SystemClock.now().as_milliseconds_since_epoch(),
+        );
+    }
     request.extensions_mut().insert(device_id);
     next.run(request).await
 }
@@ -218,7 +233,7 @@ pub(crate) struct SignInRequest {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct SignedIn {
-    employee_id: String,
+    pub(crate) employee_id: String,
 }
 
 /// A refused sign-in. `outcome` is `"wrong"` (bad code or PIN) or `"locked_out"`; `remaining` counts
@@ -266,6 +281,12 @@ pub(crate) struct SessionState {
     /// The permission ids the signed-in person holds only with approval, sorted: the till asks for
     /// an approver before sending the act.
     permissions_with_approval: Vec<&'static str>,
+    /// The ids of the roles the signed-in person holds, sorted, from the roster the sign-in was
+    /// authorised against; empty when nobody is signed in or the person holds none. The till
+    /// chooses a package's role variants and a role's home with them
+    /// ([ADR-0213](../../../../docs/adr/0213-a-store-knows-each-persons-roles.md) decision 2).
+    /// They grant nothing, and are never logged.
+    role_ids: Vec<String>,
     /// How many seconds an attended till may sit untouched before it signs its person out and
     /// locks, from the store's `session` node
     /// ([ADR-0160](../../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md));
@@ -273,6 +294,10 @@ pub(crate) struct SessionState {
     /// signed in. The till keeps the time, because what counts as a touch is what happens on its
     /// screen.
     idle_lock_seconds: u32,
+    /// How many seconds an untouched kiosk order waits before the kiosk voids it, from the store's
+    /// `kiosk` node ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)
+    /// decision 5). A store fact like the idle lock; only a kiosk's till reads it.
+    kiosk_abandon_seconds: u32,
     /// The float the Shift screen fills in when a shift opens, in the store currency's minor unit,
     /// from the store's `shift` node (ADR-0160 decision 2); `0` fills in nothing. A store fact like
     /// the idle lock, sent whoever is signed in. The cashier may change it, and the shift opens with
@@ -285,6 +310,40 @@ pub(crate) struct SessionState {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     display_language: Option<String>,
+    /// The class of device this one is, where the store's `devices` node names one on the
+    /// `TERMINAL` entry the device is bound to through its print-agent binding
+    /// ([ADR-0201](../../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3,
+    /// [ADR-0112](../../../../docs/adr/0112-print-agents.md)). Absent means "read it from the
+    /// screen": no terminal names a class, this device is bound to none, or the binding could not
+    /// be read. A fact about the device, sent whoever is signed in; the till chooses a package
+    /// screen's variant by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    device_class: Option<Open<DeviceClass>>,
+}
+
+/// The class the `TERMINAL` entry `device` is bound to names, if any. The binding is read only
+/// when some terminal in the node names a class, so a store that names none reads nothing more
+/// than before; one that cannot be read is logged and answered as none, so the till reads its
+/// screen rather than guess.
+async fn device_class_of(
+    devices: &PublishedDevices,
+    printers: Option<&Arc<Printers>>,
+    device: DeviceId,
+) -> Option<DeviceClass> {
+    if !published_terminals(devices).any(|entry| entry.device_class().is_some()) {
+        return None;
+    }
+    let terminal = match printers?.terminal_of(device).await {
+        Ok(terminal) => terminal?,
+        Err(error) => {
+            tracing::warn!(target: "pos_edge::http::auth", %device, %error, "the terminal a device is bound to could not be read");
+            return None;
+        }
+    };
+    published_terminals(devices)
+        .find(|entry| entry.device_id == terminal)
+        .and_then(PublishedDevice::device_class)
 }
 
 /// The ids of the permissions in `set`, sorted, as the session read reports them.
@@ -303,6 +362,7 @@ fn permission_ids(set: PermissionSet) -> Vec<&'static str> {
     post,
     path = "/api/session/sign-in",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("signing in, gated by the badge code and PIN"))),
     request_body(
         content = SignInRequest, description = "`code`, the badge code a person types, and `pin`. Both are secrets and are never logged",
         content_type = "application/json",
@@ -312,7 +372,8 @@ fn permission_ids(set: PermissionSet) -> Vec<&'static str> {
         (status = 401, description = "Refused: `outcome` is `wrong` or `locked_out`, with `remaining` attempts or \
                                       `locked_until_ms`. A wrong code and a wrong PIN answer the same; an unpaired \
                                       device also gets 401"),
-        (status = 503, description = "The sign-in could not be recorded"),
+        (status = 503, description = "The sign-in could not be recorded, or, on a store with a kiosk terminal, \
+                                      whether this device is a kiosk cannot be read"),
     ),
     tag = "session",
 ))]
@@ -321,6 +382,7 @@ fn permission_ids(set: PermissionSet) -> Vec<&'static str> {
 pub(crate) async fn sign_in<S>(
     State(deps): State<SignInDeps<S>>,
     Extension(device_id): Extension<DeviceId>,
+    printers: Option<Extension<Arc<Printers>>>,
     Json(request): Json<SignInRequest>,
 ) -> Response
 where
@@ -349,6 +411,14 @@ where
         .authenticate(employee_id, phc, &request.pin, now, policy)
     {
         SignIn::Ok => {
+            // On a kiosk, a person signing in is leaving it, which needs `admin.kiosk.exit`
+            // (ADR-0224 decision 4); the kiosk stays signed in as itself otherwise.
+            let printers = printers.as_ref().map(|Extension(printers)| printers);
+            if let Some(refused) =
+                super::kiosk::refuse_kiosk_exit(&deps, printers, device_id, employee_id).await
+            {
+                return refused;
+            }
             // Recorded durably before it is reported (ADR-0091): telling someone they are signed in
             // and then silently forgetting would surface mid-sale.
             if let Err(error) = deps.sessions.sign_in(device_id, employee_id, now).await {
@@ -399,6 +469,7 @@ where
     post,
     path = "/api/session/sign-out",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("signing out of one's own session"))),
     responses(
         (status = 204, description = "Signed out, or nobody was signed in"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
@@ -428,10 +499,11 @@ where
     get,
     path = "/api/session",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("who is signed in on this device"))),
     responses(
         (status = 200, body = SessionState, description = "Whether anyone is signed in on this device and who; the box's lease \
                                       standing; whether anyone can sign in; the person's permissions, held \
-                                      directly and with approval; the till's idle lock; the opening float; and the store's display language"),
+                                      directly and with approval; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
     ),
     tag = "session",
@@ -441,6 +513,7 @@ where
 pub(crate) async fn current_session<S>(
     State(deps): State<SignInDeps<S>>,
     Extension(device_id): Extension<DeviceId>,
+    printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
     S: EventStore + Send + Sync + 'static,
@@ -453,8 +526,12 @@ where
     let sign_in_ready = session.staff.sign_in_ready();
     let permissions_enforced = session.permissions_enforced;
     let idle_lock_seconds = session.session_settings.idle_lock_seconds();
+    let kiosk_abandon_seconds = session.kiosk.abandon_seconds();
     let opening_float_minor = session.shift.opening_float_minor();
     let display_language = session.display_language.clone();
+    let device_class = device_class_of(&session.devices, printers.as_deref(), device_id)
+        .await
+        .map(Open::from_known);
     let state = match deps.sessions.employee_now(device_id, || SystemClock.now()) {
         Some(employee_id) => SessionState {
             signed_in: true,
@@ -471,9 +548,17 @@ where
             permissions_with_approval: permission_ids(
                 session.staff.permissions_with_approval_for(employee_id),
             ),
+            role_ids: session
+                .staff
+                .role_ids_for(employee_id)
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             idle_lock_seconds,
+            kiosk_abandon_seconds,
             opening_float_minor,
             display_language,
+            device_class,
         },
         None => SessionState {
             signed_in: false,
@@ -483,9 +568,12 @@ where
             permissions_enforced,
             permissions: Vec::new(),
             permissions_with_approval: Vec::new(),
+            role_ids: Vec::new(),
             idle_lock_seconds,
+            kiosk_abandon_seconds,
             opening_float_minor,
             display_language,
+            device_class,
         },
     };
     Json(state).into_response()

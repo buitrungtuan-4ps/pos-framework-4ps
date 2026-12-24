@@ -9,6 +9,7 @@ use std::fmt;
 use pos_core::billing::BillTotals;
 use pos_ports::subject_store::SubjectRecord;
 use pos_proto::ids::{BillId, DeviceId, MenuItemId, OrderId, OrderLineId, SubjectId, TableId};
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -45,6 +46,10 @@ pub struct ReceiptLine {
     pub modifier_display_names: Vec<DisplayName>,
     /// The modifiers chosen, in the order of [`Self::modifier_display_names`].
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, as the line recorded them (ADR-0291 decision 10), so a receipt can
+    /// indent an option chosen under an option. Empty for a line without them, which prints from the
+    /// flat names as before.
+    pub modifier_choices: Vec<ModifierChoice>,
 }
 
 /// What a pre-bill prints: the rows a bill or an open order covers, and what they come to.
@@ -54,6 +59,9 @@ pub struct ReceiptLine {
 /// what the bill settles against.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreBill {
+    /// The part of a split bill this check is for, or `None` for the whole order, before or after
+    /// its one bill opens (ADR-0218).
+    pub bill_id: Option<BillId>,
     /// The rows, as the receipt will print them.
     pub lines: Vec<ReceiptLine>,
     /// What they come to.
@@ -236,6 +244,11 @@ pub struct ReceiptCopy {
     /// Whether the bill was voided after it was paid, so the copy is marked VOID (ADR-0184
     /// decision 5).
     pub voided: bool,
+    /// The bill's e-invoice, which the copy prints again under the totals as the receipt did
+    /// ([ADR-0242](../../../../../docs/adr/0242-a-receipt-prints-its-invoice-number-and-lookup-code.md)
+    /// decision 3). A deferred invoice issued since the settle is printed too; one still waiting is
+    /// `None`.
+    pub invoice: Option<IssuedInvoiceRef>,
 }
 
 /// How many of today's settled bills the till's list shows, newest first (ADR-0164). A bound, as
@@ -290,6 +303,46 @@ pub struct BillView {
     /// have to be the same records the totals above were assembled from or the document does not add
     /// up. Edge-local, like [`Self::totals`].
     pub lines: Vec<ReceiptLine>,
+    /// The e-invoice the settle issued with it, if it issued one there and then
+    /// ([ADR-0242](../../../../../docs/adr/0242-a-receipt-prints-its-invoice-number-and-lookup-code.md)).
+    /// A deferred invoice has no number yet, so it is `None`.
+    pub invoice: Option<IssuedInvoiceRef>,
+}
+
+/// The number of an e-invoice a settle issued and the code a guest looks it up by (ADR-0242).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuedInvoiceRef {
+    /// The symbol and sequence, `1C26MAA/00000042`, or `None` while the vendor has not yet given
+    /// the number of an invoice issued "number pending"
+    /// ([ADR-0251](../../../../../docs/adr/0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md)).
+    pub number: Option<String>,
+    /// The last ten characters of the invoice's id: the store has it offline, and it says nothing
+    /// about the bill (ADR-0242 decision 2).
+    pub lookup_code: String,
+}
+
+impl IssuedInvoiceRef {
+    /// The reference of the invoice recorded by the event `invoice_id`, numbered `sequence` under
+    /// `symbol`.
+    #[must_use]
+    pub fn new(symbol: &str, sequence: u32, invoice_id: &str) -> Self {
+        Self::numbered(Some(format!("{symbol}/{sequence:08}")), invoice_id)
+    }
+
+    /// The reference of the invoice recorded by the event `invoice_id` and issued "number pending":
+    /// it has its lookup code, which the store derives offline, but no number yet (ADR-0251).
+    #[must_use]
+    pub fn pending(invoice_id: &str) -> Self {
+        Self::numbered(None, invoice_id)
+    }
+
+    fn numbered(number: Option<String>, invoice_id: &str) -> Self {
+        let start = invoice_id.len().saturating_sub(10);
+        Self {
+            number,
+            lookup_code: invoice_id.get(start..).unwrap_or(invoice_id).to_owned(),
+        }
+    }
 }
 
 /// One bill as the till reads it back: where it has got to, the lines it covers, and what they come

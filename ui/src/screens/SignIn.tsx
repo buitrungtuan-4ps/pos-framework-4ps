@@ -3,12 +3,13 @@ import { type Navigator, useNavigate } from "@solidjs/router";
 
 import { ApiError, api } from "../api/client";
 import { CodePad } from "../components/CodePad";
+import { homeRoute } from "../components/ScreenReactions";
 import { PageHeader } from "../components/ui";
 import { adoptStoreLanguage, t } from "../i18n";
 import { signedInAs } from "../state/session";
 import { loadStore } from "../state/registry";
 import { errorMessage } from "../lib/errors";
-import { RegionsContext, type Regions } from "../package/regions";
+import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // A device already signed in has no business on the sign-in screen; a device not paired must pair
@@ -79,7 +80,8 @@ export function SignIn() {
         // load and this navigation is client-side — without this a freshly signed-in till drew the
         // fallback floor and an empty menu until somebody reloaded it.
         await loadStore();
-        navigate("/", { replace: true });
+        // Where the running version says this device starts, if it says (ADR-0210).
+        navigate(homeRoute(), { replace: true });
         return;
       }
       if (result.outcome === "locked_out") {

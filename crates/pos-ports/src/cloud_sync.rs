@@ -27,6 +27,7 @@
 use core::future::Future;
 
 use pos_proto::ids::{DeviceId, StoreId};
+use pos_proto::store_lan::StoreLanGrant;
 use pos_proto::text::ReleaseTag;
 use pos_proto::time::Timestamp;
 
@@ -124,6 +125,53 @@ pub trait CloudSync: Send + Sync {
         &self,
         activation_code: &str,
     ) -> impl Future<Output = Result<ActivationGrant, PortError>> + Send;
+
+    /// [`Self::activate`], also sending the store server's store-LAN public key (the uncompressed
+    /// P-256 point, base64) so the cloud can return its intermediate with the credential
+    /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+    /// decision 2). The grant is `None` when the cloud issued none, which never fails the
+    /// activation: the store serves HTTP and asks again with
+    /// [`Self::renew_store_lan_intermediate`].
+    ///
+    /// The default sends no key, for a channel that knows nothing of the store LAN.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::activate`].
+    fn activate_with_store_lan(
+        &self,
+        activation_code: &str,
+        store_lan_public_key: &str,
+    ) -> impl Future<Output = Result<(ActivationGrant, Option<StoreLanGrant>), PortError>> + Send
+    {
+        let _ = store_lan_public_key;
+        async move { Ok((self.activate(activation_code).await?, None)) }
+    }
+
+    /// Asks the cloud for a new store-LAN intermediate for `store_lan_public_key`, which the store
+    /// server does when it has none or 60 days remain (ADR-0281 decision 2).
+    ///
+    /// The default answers [`PortError::unavailable`], for a channel that knows nothing of the
+    /// store LAN.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the cloud could not be reached or has no store-LAN CA,
+    /// [`PortError::permission_denied`] if this store's credential does not authorise it, and
+    /// [`PortError::invalid_argument`] if the cloud refused the key.
+    fn renew_store_lan_intermediate(
+        &self,
+        store: StoreId,
+        store_lan_public_key: &str,
+    ) -> impl Future<Output = Result<StoreLanGrant, PortError>> + Send {
+        let _ = (store, store_lan_public_key);
+        async {
+            Err(PortError::unavailable(
+                crate::PortName::CloudSync,
+                "this channel cannot renew a store-LAN intermediate",
+            ))
+        }
+    }
 
     /// Fetches the update artifact for `release` **with** its detached signature, to verify and
     /// stage.

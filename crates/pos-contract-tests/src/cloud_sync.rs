@@ -12,8 +12,10 @@
 use pos_ports::PortName;
 use pos_ports::cloud_sync::CloudSync;
 use pos_proto::ErrorStatus;
+use pos_proto::ids::StoreId;
 use pos_proto::text::ReleaseTag;
 use pos_proto::time::Timestamp;
+use pos_proto::ulid::Ulid;
 
 use crate::harness::CloudSyncHarness;
 use crate::{CaseFailure, Obligation};
@@ -38,6 +40,8 @@ macro_rules! cloud_sync_suite {
                 a_cloud_without_archives_refuses_the_key_as_a_failed_precondition,
                 a_sealed_archive_is_accepted,
                 bytes_that_are_not_an_archive_are_refused_as_invalid,
+                activating_with_a_store_lan_key_still_grants_the_credential,
+                a_store_lan_renewal_is_a_grant_or_a_retryable_refusal,
             ]
         }
     };
@@ -316,3 +320,54 @@ pub async fn bytes_that_are_not_an_archive_are_refused_as_invalid<H: CloudSyncHa
          forever",
     )
 }
+
+/// A store server that also sends its store-LAN public key is activated exactly as one that does
+/// not ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
+/// decision 2): the key never costs a box its credential, whether or not the cloud issues anything.
+///
+/// # Errors
+///
+/// [`CaseFailure`] if the obligation does not hold.
+pub async fn activating_with_a_store_lan_key_still_grants_the_credential<H: CloudSyncHarness>(
+    harness: &H,
+) -> Result<(), CaseFailure> {
+    let channel = harness.fresh().await?;
+    let (grant, _store_lan) = channel
+        .activate_with_store_lan(&harness.valid_code(), STORE_LAN_PUBLIC_KEY)
+        .await?;
+    obligation().require_eq(
+        &grant.device_id,
+        &harness.granted_device(),
+        "the grant names the activated device, with or without a store-LAN key",
+    )
+}
+
+/// A renewal answers an intermediate, or a refusal the store server can wait out: a cloud with no
+/// store-LAN CA is `Unavailable`, never a status that would make the store give up for good.
+///
+/// # Errors
+///
+/// [`CaseFailure`] if the obligation does not hold.
+pub async fn a_store_lan_renewal_is_a_grant_or_a_retryable_refusal<H: CloudSyncHarness>(
+    harness: &H,
+) -> Result<(), CaseFailure> {
+    let channel = harness.fresh().await?;
+    let outcome = channel
+        .renew_store_lan_intermediate(StoreId::new(Ulid::from_u128(0x570E)), STORE_LAN_PUBLIC_KEY)
+        .await;
+    match outcome {
+        Ok(grant) => obligation().require(
+            !grant.intermediate_pem.is_empty() && !grant.root_pem.is_empty(),
+            "a renewal carries an intermediate and the root",
+        ),
+        Err(error) => obligation().require_eq(
+            &error.status(),
+            &ErrorStatus::Unavailable,
+            "a cloud that issues nothing says so as unavailable, which the store retries",
+        ),
+    }
+}
+
+/// A store-LAN public key in the form a store server sends it: 65 bytes, base64. Throwaway.
+const STORE_LAN_PUBLIC_KEY: &str =
+    "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";

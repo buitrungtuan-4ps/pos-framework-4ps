@@ -10,7 +10,11 @@
 
 import { api } from "../api/client";
 import type { ApproverRequest, LineResponse } from "../api/schemas";
+import { checkChanged } from "./table-check";
 import { editWrite } from "./edge-write";
+import { announce } from "../components/ActNotice";
+import { t } from "../i18n";
+import { forgetLine } from "./closing";
 import { loadLiveOrders, state, updateStore } from "./store";
 
 /** The lines an act painted, and the state each stood in before it. */
@@ -119,12 +123,80 @@ export async function fireCourse(tableId: string, courseId: string): Promise<voi
 //
 // The PIN is never held: it arrives as an argument, goes out on the one request, and the screen
 // clears the field it was typed into.
+/**
+ * Takes a line the kitchen never saw off the order, with no reason (ADR-0263). It leaves the screen
+ * at once rather than showing struck through as "Đã hủy": nothing was made, so there is nothing to
+ * account for, and the edge's live read leaves it out too. A refusal puts it back as it was.
+ */
+export async function removeLine(lineId: string): Promise<void> {
+  const name = state.lines[lineId]?.name;
+  await editWrite("sales.line.remove", {
+    paint: () => {
+      const held = state.lines[lineId];
+      const kept = held === undefined ? undefined : { ...held };
+      updateStore((draft) => forgetLine(draft, lineId));
+      return () =>
+        updateStore((draft) => {
+          if (kept !== undefined) {
+            draft.lines[lineId] = kept;
+          }
+        });
+    },
+    send: () => api.removeLine(lineId),
+    confirmed: () => {
+      if (name !== undefined) announce(t("order.removed", { item: name }), "line-removed");
+      checkChanged();
+    },
+    reread: rereadOrders,
+  });
+}
+
 export async function voidLine(lineId: string, reasonCodeId: string, approval?: ApproverRequest): Promise<void> {
   const was: Painted = new Map();
   await editWrite("sales.line.void", {
     paint: () => paintLines(was, [lineId], "ORDER_LINE_STATE_VOIDED"),
     send: () => api.voidLine(lineId, { reason_code_id: reasonCodeId, ...approval }),
-    confirmed: (voided) => answerLines([voided]),
+    confirmed: (voided) => {
+      answerLines([voided]);
+      checkChanged();
+    },
+    reread: rereadOrders,
+  });
+}
+
+/**
+ * Voids one dish of a combo line (ADR-0295 decision 9), citing a void reason, with the manager's
+ * badge and PIN once the line has fired, as a line void takes them. `componentIndex` is the dish's
+ * place in the line's `component_shares`. The dish shows as voiding at once; the edge's event takes
+ * it off the line with its share, and a refusal puts it back. The edge answers
+ * `COMBO_COMPONENT_VOID_REFUSED` where the store voids a combo whole.
+ */
+export async function voidComponent(
+  lineId: string,
+  componentIndex: number,
+  reasonCodeId: string,
+  approval?: ApproverRequest,
+): Promise<void> {
+  await editWrite("sales.line.void_component", {
+    paint: () => {
+      updateStore((draft) => {
+        const held = draft.lines[lineId];
+        if (held !== undefined) held.voidingDish = componentIndex;
+      });
+      return () =>
+        updateStore((draft) => {
+          const held = draft.lines[lineId];
+          if (held !== undefined) delete held.voidingDish;
+        });
+    },
+    send: () => api.voidComponent(lineId, { component_index: componentIndex, reason_code_id: reasonCodeId, ...approval }),
+    confirmed: (line) => {
+      // The last dish voids the line; any other leaves it as it was, less the dish, which the
+      // event or the read below brings with the edge's own figures.
+      answerLines([line]);
+      checkChanged();
+      rereadOrders();
+    },
     reread: rereadOrders,
   });
 }

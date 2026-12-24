@@ -34,6 +34,12 @@ pub struct PaperLabels {
     pub reprint: &'static str,
     /// The corporate buyer's line on a B2B invoice, before their name.
     pub bill_to: &'static str,
+    /// The e-invoice number's line on a receipt whose settle issued one (ADR-0242).
+    pub einvoice_number: &'static str,
+    /// The line before the code a guest looks the e-invoice up by (ADR-0242).
+    pub einvoice_lookup: &'static str,
+    /// What the e-invoice number's line says while the vendor has not yet given it (ADR-0251).
+    pub einvoice_number_pending: &'static str,
     /// The sum of the lines.
     pub subtotal: &'static str,
     /// Money taken off.
@@ -128,6 +134,20 @@ pub struct PaperLabels {
     pub tender_qr: &'static str,
     /// Every other tender, in the tender mix.
     pub tender_other: &'static str,
+    /// Before a delivery app's name, for what was paid in that app (ADR-0259 decision 5).
+    pub tender_paid_via: &'static str,
+    /// The heading over an X's lines by channel and order type (ADR-0259 decision 4, ADR-0260).
+    pub x_by_channel: &'static str,
+    /// The heading over the same lines summed by order type.
+    pub x_by_order_type: &'static str,
+    /// The heading over the same lines summed by base kind
+    /// ([ADR-0261](../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 2), in everyday words: "TỔNG THEO ĂN TẠI CHỖ / MANG VỀ / GIAO HÀNG". Each row under
+    /// it is the base kind's own name, with no "(all)" after it (UX Phase 1, owner decision).
+    pub x_by_base_kind: &'static str,
+    /// The built-in sources and order types by token, for a line the store's lists leave unnamed;
+    /// the last entry of each, under the empty token, names any other.
+    pub sale_tokens: &'static [(&'static str, &'static str)],
     /// The heading of a handover slip (ADR-0187 decision 3).
     pub handover: &'static str,
     /// What the outgoing shift counted out of the drawer.
@@ -136,6 +156,17 @@ pub struct PaperLabels {
     pub counted_in: &'static str,
     /// The incoming count less the outgoing one.
     pub handover_difference: &'static str,
+    /// The heading of a delivery slip
+    /// ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3).
+    pub delivery: &'static str,
+    /// The line before the recipient's name and address on it.
+    pub deliver_to: &'static str,
+    /// The word before the recipient's phone number.
+    pub phone: &'static str,
+    /// The heading of an order check: every line of one fire on one slip, for the pass or a runner
+    /// ([ADR-0297](../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+    /// decision 1).
+    pub order_check: &'static str,
 }
 
 /// English, and the fallback for every case the module documentation names.
@@ -146,6 +177,9 @@ pub static ENGLISH: PaperLabels = PaperLabels {
     copy: "COPY",
     reprint: "Reprint",
     bill_to: "Bill to",
+    einvoice_number: "E-invoice no.",
+    einvoice_lookup: "Lookup code",
+    einvoice_number_pending: "Number pending",
     subtotal: "Subtotal",
     discount: "Discount",
     comps: "Comps",
@@ -191,10 +225,29 @@ pub static ENGLISH: PaperLabels = PaperLabels {
     tender_card: "Card",
     tender_qr: "QR",
     tender_other: "Other",
+    tender_paid_via: "Paid via",
+    x_by_channel: "BY CHANNEL AND TYPE",
+    x_by_order_type: "BY ORDER TYPE",
+    x_by_base_kind: "TOTALS BY DINE-IN / TAKE-AWAY / DELIVERY",
+    sale_tokens: &[
+        ("SALE_SOURCE_POS", "Store POS"),
+        ("SALE_SOURCE_QR", "QR order"),
+        ("SALE_SOURCE_KIOSK", "Kiosk"),
+        ("SALE_SOURCE_API", "API"),
+        ("ORDER_TYPE_DINE_IN", "Dine-in"),
+        ("ORDER_TYPE_TAKEAWAY", "Take-away"),
+        ("ORDER_TYPE_DELIVERY", "Delivery"),
+        ("ORDER_TYPE_UNSPECIFIED", "Type not recorded"),
+        ("", "Other"),
+    ],
     handover: "SHIFT HANDOVER",
     counted_out: "Counted out",
     counted_in: "Counted in",
     handover_difference: "Difference",
+    delivery: "DELIVERY",
+    deliver_to: "Deliver to",
+    phone: "Phone",
+    order_check: "ORDER CHECK",
 };
 
 /// Vietnamese, in the words a Vietnamese receipt and cash-up sheet use.
@@ -205,6 +258,9 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     copy: "BẢN SAO",
     reprint: "In lại lần",
     bill_to: "Người mua",
+    einvoice_number: "Số HĐĐT",
+    einvoice_lookup: "Mã tra cứu",
+    einvoice_number_pending: "Chờ cấp số",
     subtotal: "Tạm tính",
     discount: "Giảm giá",
     comps: "Miễn phí",
@@ -250,10 +306,29 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     tender_card: "Thẻ",
     tender_qr: "QR",
     tender_other: "Khác",
+    tender_paid_via: "Trả qua",
+    x_by_channel: "THEO KÊNH VÀ LOẠI ĐƠN",
+    x_by_order_type: "THEO LOẠI ĐƠN",
+    x_by_base_kind: "TỔNG THEO ĂN TẠI CHỖ / MANG VỀ / GIAO HÀNG",
+    sale_tokens: &[
+        ("SALE_SOURCE_POS", "POS tại quầy"),
+        ("SALE_SOURCE_QR", "Gọi món QR"),
+        ("SALE_SOURCE_KIOSK", "Kiosk"),
+        ("SALE_SOURCE_API", "API"),
+        ("ORDER_TYPE_DINE_IN", "Ăn tại chỗ"),
+        ("ORDER_TYPE_TAKEAWAY", "Mang về"),
+        ("ORDER_TYPE_DELIVERY", "Giao hàng"),
+        ("ORDER_TYPE_UNSPECIFIED", "Chưa ghi loại đơn"),
+        ("", "Khác"),
+    ],
     handover: "GIAO CA",
     counted_out: "Ca trước đếm giao",
     counted_in: "Ca sau đếm nhận",
     handover_difference: "Chênh lệch giao ca",
+    delivery: "GIAO HÀNG",
+    deliver_to: "Giao đến",
+    phone: "Điện thoại",
+    order_check: "PHIẾU GỌI MÓN",
 };
 
 impl PaperLabels {
@@ -353,11 +428,19 @@ mod tests {
             ENGLISH.tender_card,
             ENGLISH.tender_qr,
             ENGLISH.tender_other,
+            ENGLISH.tender_paid_via,
+            ENGLISH.x_by_channel,
+            ENGLISH.x_by_order_type,
+            ENGLISH.x_by_base_kind,
             ENGLISH.handover,
             ENGLISH.counted_out,
             ENGLISH.counted_in,
             ENGLISH.handover_difference,
+            ENGLISH.order_check,
         ] {
+            assert!(label.is_ascii(), "{label}");
+        }
+        for (_, label) in ENGLISH.sale_tokens {
             assert!(label.is_ascii(), "{label}");
         }
     }

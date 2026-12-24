@@ -113,13 +113,15 @@ pub(crate) mod config_nodes;
 pub(crate) mod config_publish;
 pub(crate) mod countries;
 mod custom_values;
+mod delivery_reconciliation;
+pub(crate) mod einvoices;
 pub(crate) mod fleet;
 mod grid_keys;
 mod grid_sync;
 pub(crate) mod health;
 pub(crate) mod integrations;
 mod lease_bump;
-mod locale_node;
+pub(crate) mod locale_node;
 pub(crate) mod ota;
 pub(crate) mod ota_rollout;
 mod packages;
@@ -130,6 +132,7 @@ mod release_schedule;
 mod settings;
 mod settings_confirm;
 mod store_groups;
+pub(crate) mod store_lan;
 pub(crate) mod subjects;
 mod sync;
 pub mod well_known;
@@ -139,6 +142,7 @@ pub mod well_known;
 // beside it, re-exported `pub(crate)` from the area that now holds the handler.
 
 pub use admin::audit_router;
+pub use admin::key_status_router;
 pub(crate) use admin::{
     __path_admin_generate_recovery_codes, __path_admin_login, __path_admin_logout,
     __path_admin_recovery_codes_status, __path_admin_reenrol_totp, __path_admin_session,
@@ -149,8 +153,8 @@ pub(crate) use admin::{
 use admin::{
     admin_accept_invite, admin_create_api_key, admin_invite_admin, admin_list_admins,
     admin_list_api_keys, admin_list_invites, admin_list_sessions, admin_revoke_api_key,
-    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_set_admin_role,
-    admin_set_admin_status,
+    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_rotate_api_key,
+    admin_set_admin_role, admin_set_admin_status,
 };
 pub(crate) use admitted_devices::__path_admin_admitted_devices;
 use admitted_devices::admin_admitted_devices;
@@ -169,6 +173,7 @@ pub(crate) use chain::__path_admin_chain_findings;
 pub use chain::chain_router;
 pub use config_nodes::{
     config_channels_router, config_locale_router, config_store_profile_router, config_tax_router,
+    einvoice_symbol_router,
 };
 pub(crate) use config_publish::{
     __path_admin_cancel_release, __path_admin_config_nodes, __path_admin_create_release,
@@ -189,13 +194,19 @@ pub use custom_values::custom_value_report_router;
 pub(crate) use custom_values::{
     __path_admin_custom_value_summary, __path_admin_custom_value_summary_csv,
 };
+pub(crate) use delivery_reconciliation::__path_admin_delivery_reconciliation;
+use delivery_reconciliation::admin_delivery_reconciliation;
+pub(crate) use delivery_reconciliation::published_vendors;
 pub(crate) use devices::{
-    __path_admin_revoke_device, __path_admin_set_printer_paper, __path_admin_set_terminal_float,
+    __path_admin_revoke_device, __path_admin_set_printer_paper,
+    __path_admin_set_terminal_device_class, __path_admin_set_terminal_float,
     __path_admin_set_terminal_receipt,
 };
 pub use devices::{
-    activation_router, claim_router, device_publish_router, device_revoke_router, device_router,
+    activation_router, claim_router, claim_router_issuing, device_publish_router,
+    device_revoke_router, device_router,
 };
+pub use einvoices::einvoices_router;
 pub use fees::fees_router;
 pub(crate) use fees::{
     __path_admin_create_fee, __path_admin_delete_fee, __path_admin_effective_fees,
@@ -213,10 +224,19 @@ pub(crate) use integrations::{
     __path_admin_list_connections, __path_admin_list_providers, __path_admin_publish_integrations,
     __path_admin_update_connection,
 };
+pub(crate) use integrations::{
+    __path_admin_create_gateway_endpoint, __path_admin_delete_gateway_endpoint,
+    __path_admin_get_gateway_endpoint, __path_admin_list_gateway_endpoints,
+    __path_admin_update_gateway_endpoint,
+};
+pub(crate) use integrations::{__path_admin_integration_health, __path_admin_test_connection};
+pub use integrations::{
+    HttpsReach, Reach, config_integrations_router, connection_router, gateway_endpoint_router,
+    integration_health_router, provider_catalogue_router,
+};
 use integrations::{
     admin_delete_webhook, admin_enable_webhook, admin_list_webhooks, admin_register_webhook,
 };
-pub use integrations::{config_integrations_router, connection_router, provider_catalogue_router};
 pub use inventory::{config_inventory_router, inventory_router};
 pub use media::media_router;
 pub use ota::{
@@ -242,6 +262,7 @@ pub use reason_codes::{config_reason_codes_router, reason_code_router};
 pub use reconcile::reconcile_router;
 pub use registry::registry_router;
 use setting_refusal::save_if_confirmed;
+pub use store_lan::{StoreLanDevices, store_lan_router};
 pub(crate) use sync::{
     __path_edge_config_sync, __path_edge_events_hello, __path_edge_heartbeat,
     __path_edge_publish_events,
@@ -252,11 +273,14 @@ use sync::{edge_config_sync, edge_events_hello, edge_heartbeat, edge_publish_eve
 use pos_cloud_config::route::registry_error_response;
 pub(crate) use settings::{
     __path_admin_apply_setting_presets, __path_admin_choose_package, __path_admin_clear_setting,
-    __path_admin_effective_settings, __path_admin_list_settings, __path_admin_publish_settings,
-    __path_admin_put_setting, __path_admin_settings_catalogue, __path_admin_store_package,
+    __path_admin_effective_settings, __path_admin_enforce_permissions, __path_admin_list_settings,
+    __path_admin_pause_permissions, __path_admin_publish_settings, __path_admin_put_setting,
+    __path_admin_settings_catalogue, __path_admin_store_package, __path_admin_till_catalogue,
 };
 pub use settings::{
-    CATCH_UP_QUEUE, PackageCatchUp, SettingsRules, package_catch_up, settings_router,
+    CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,
+    SwitchStores, package_catch_up, permissions_switch_router, rollback_settings, settings_router,
+    starting_settings,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{
@@ -444,6 +468,11 @@ pub struct CloudApp<S, R, K, C, A, T, W> {
     /// When QR ordering got one switch ([`crate::qr_ordering::OneSwitch::since`]): a rollback to a
     /// version published before then is settled. `None` restores every version as it is.
     qr_switch_since: Option<pos_proto::Timestamp>,
+    /// Where a rollback writes back the setting values it restored, so a later settings publish
+    /// keeps them (ADR-0246 decision 1). `None` restores the tree alone.
+    rollback_settings: Option<Arc<dyn RollbackSettings>>,
+    /// The hosts a webhook may be registered for (ADR-0287 decision 5); empty admits any.
+    webhook_hosts: crate::webhook::AllowedHosts,
 }
 
 impl<S, R, K, C, A, T, W> fmt::Debug for CloudApp<S, R, K, C, A, T, W> {
@@ -484,6 +513,8 @@ where
             trusted_proxy_hops: self.trusted_proxy_hops,
             audit: Arc::clone(&self.audit),
             qr_switch_since: self.qr_switch_since,
+            rollback_settings: self.rollback_settings.clone(),
+            webhook_hosts: self.webhook_hosts.clone(),
         }
     }
 }
@@ -529,6 +560,8 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
             trusted_proxy_hops: DEFAULT_TRUSTED_PROXY_HOPS,
             audit: Arc::new(NoopAuditRecorder),
             qr_switch_since: None,
+            rollback_settings: None,
+            webhook_hosts: crate::webhook::AllowedHosts::default(),
         }
     }
 
@@ -618,6 +651,10 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
                 CLAIM_COLLECT_MAX_POLLS,
                 CLAIM_COLLECT_WINDOW_SECS,
             ),
+            connector_limiter: SlidingRateLimiter::new(
+                CONNECTOR_MAX_PER_CLIENT,
+                CONNECTOR_WINDOW_SECS,
+            ),
             trusted_proxy_hops: self.trusted_proxy_hops,
             clock: self.clock.clone(),
         }
@@ -652,6 +689,13 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
         self
     }
 
+    /// Sets the webhook host allow-list registration is held to (ADR-0287 decision 5).
+    #[must_use]
+    pub fn with_webhook_allowed_hosts(mut self, hosts: crate::webhook::AllowedHosts) -> Self {
+        self.webhook_hosts = hosts;
+        self
+    }
+
     /// Sets the one-time super-admin setup token that gates first-boot enrolment
     /// ([ADR-0045](../../../docs/adr/0045-first-boot-admin-enrolment.md)) — the binary threads in the
     /// configured value ([`crate::config::CloudConfig::admin_setup_token`]). `None` leaves
@@ -677,6 +721,14 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
     #[must_use]
     pub const fn with_qr_switch_since(mut self, since: pos_proto::Timestamp) -> Self {
         self.qr_switch_since = Some(since);
+        self
+    }
+
+    /// Sets where a rollback writes back the setting values it restored ([`rollback_settings`]),
+    /// so a later settings publish cannot undo it (ADR-0246 decision 1).
+    #[must_use]
+    pub fn with_rollback_settings(mut self, settings: Arc<dyn RollbackSettings>) -> Self {
+        self.rollback_settings = Some(settings);
         self
     }
 }
@@ -834,7 +886,7 @@ const DEFAULT_TRUSTED_PROXY_HOPS: usize = 1;
 ///
 /// `X-Real-IP` is deliberately **not** consulted as a fallback: it is a single client-settable value
 /// with no chain to count back along, so honouring it would reopen exactly the hole this closes.
-fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
+pub(crate) fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
     let chain = header_str(headers, "x-forwarded-for")?;
     let hops: Vec<&str> = chain.split(',').map(str::trim).collect();
     // Take the leftmost hop this deployment is responsible for: with one trusted proxy that is the
@@ -945,6 +997,21 @@ const CLAIM_COLLECT_MAX_POLLS: usize = 120;
 /// The sliding window [`CLAIM_COLLECT_MAX_POLLS`] counts over, in seconds.
 const CLAIM_COLLECT_WINDOW_SECS: u64 = 300;
 
+/// Delivery vendors' own webhooks sit under this prefix
+/// ([`crate::connectors::route`]), and get [`CONNECTOR_MAX_PER_CLIENT`] of their own before any
+/// signature is checked ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+/// decision 3, security finding V1).
+const CONNECTOR_PREFIX: &str = "/connectors/";
+
+/// Vendor webhooks one client address may send within [`CONNECTOR_WINDOW_SECS`], before the
+/// signature is checked. A vendor sends every tenant's webhooks from a few addresses, so this is
+/// five times one connection's verified budget; a prober spends only its own address's share and
+/// never the connection's, which is charged only once the signature verifies.
+const CONNECTOR_MAX_PER_CLIENT: usize = 100;
+
+/// The sliding window [`CONNECTOR_MAX_PER_CLIENT`] counts over, in seconds.
+const CONNECTOR_WINDOW_SECS: u64 = 1;
+
 /// The prefix [`throttle_sync`] guards. Every store-facing route sits under it (ADR-0097 moved the
 /// two that did not), so one prefix check covers config-pull, the heartbeat, the update report, the
 /// artifact fetch, the device proposals and the order relay.
@@ -990,6 +1057,11 @@ where
             &throttle.collect_limiter,
             "too many claim polls; try again later",
         )
+    } else if path.starts_with(CONNECTOR_PREFIX) {
+        (
+            &throttle.connector_limiter,
+            "too many webhooks from this address; try again later",
+        )
     } else {
         return next.run(request).await;
     };
@@ -1015,6 +1087,8 @@ pub struct SyncThrottle<C> {
     /// The claim-collection polls' budget, apart from the rest so a box waiting to be claimed cannot
     /// spend a technician's activation attempts.
     collect_limiter: SlidingRateLimiter,
+    /// Vendor webhooks' pre-signature budget, per client address (security finding V1).
+    connector_limiter: SlidingRateLimiter,
     trusted_proxy_hops: usize,
     clock: C,
 }

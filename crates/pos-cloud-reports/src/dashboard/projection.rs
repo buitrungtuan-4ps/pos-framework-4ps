@@ -26,11 +26,14 @@ use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use crate::types::{AdmittedDevice, DailyCash, DailyRevenue, DailyRollup, XzReport};
 
+use super::channels::{KeptChannels, fold_channels};
 use super::drops::fold_drops;
 use super::floats::{KeptFloats, fold_closed_floats};
 use super::handovers::{KeptHandovers, fold_handovers};
 use super::mix::{KeptLines, fold_line_updates};
+use super::sold::{KeptSold, fold_sold};
 use super::tenders::fold_tenders;
+use super::vendors::{KeptVendors, VendorDay, fold_vendors};
 use super::voids::{KeptBills, fold_voids};
 
 use super::rollup::{
@@ -107,6 +110,22 @@ pub struct StoredRollups {
     /// before then reads as two shifts until the rollup is reset.
     #[serde(default)]
     pub handovers: KeptHandovers,
+    /// Each delivery vendor's settled orders by day, and what waits for a settle (ADR-0248
+    /// decision 3). `#[serde(default)]` for the same forward-compatible reason as `revenue`.
+    #[serde(default)]
+    pub vendors: KeptVendors,
+    /// Each open order's channel and order type, each open bill's order, and each settled bill's
+    /// line, kept so a settle and a void reach the right line (ADR-0259 decision 4); see
+    /// [`fold_channels`]. `#[serde(default)]` for the same forward-compatible reason as `revenue`.
+    #[serde(default)]
+    pub channels: KeptChannels,
+    /// Each open bill's lines and what each settled bill sold, kept so a settle and a void after
+    /// payment reach the product mix's sold figures
+    /// ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
+    /// decision 3); see [`fold_sold`]. `#[serde(default)]` for the same forward-compatible reason as
+    /// `revenue`.
+    #[serde(default)]
+    pub sold: KeptSold,
 }
 
 /// The store that persists materialised rollups (a table in `store-postgres`; a fake in tests).
@@ -201,12 +220,15 @@ where
             fold_revenue(&mut state.revenue, event);
             fold_tenders(&mut state.revenue, event);
             fold_line_updates(&mut state.lines, &mut state.revenue, event);
+            fold_sold(&mut state.sold, &state.lines, &mut state.revenue, event);
             fold_cash(&mut state.cash, event);
             fold_closed_floats(&mut state.floats, &mut state.cash, event);
             fold_drops(&mut state.cash, event);
             fold_handovers(&mut state.handovers, &mut state.cash, event);
             fold_voids(&mut state.voids, &mut state.revenue, &mut state.cash, event);
             fold_devices(&mut state.devices, event);
+            fold_vendors(&mut state.vendors, event);
+            fold_channels(&mut state.channels, &mut state.revenue, event);
             folded = folded.saturating_add(1);
         }
         let short = batch.len() < page_len;
@@ -294,6 +316,26 @@ where
     Ok(render_revenue_window(state.revenue, window))
 }
 
+/// Each delivery vendor's settled orders for each trading day in `window`, oldest day first:
+/// the day, the vendor's id and its [`VendorDay`] (ADR-0248 decision 3). Gross; the caller applies
+/// the commission the store's configuration gives.
+///
+/// # Errors
+///
+/// [`RollupError::Store`] if the rollup store cannot be read.
+pub async fn vendor_days<R>(
+    rollups: &R,
+    tenant: TenantId,
+    store_id: StoreId,
+    window: &RollupWindow,
+) -> Result<Vec<(String, BTreeMap<String, VendorDay>)>, RollupError>
+where
+    R: RollupStore,
+{
+    let state = rollups.load(tenant, store_id).await?;
+    Ok(super::vendors::render_window(state.vendors.days, window))
+}
+
 /// Builds an **X or Z report** for one store's trading day (ADR-0081, resolving spec gap D10).
 ///
 /// `business_date` picks the day; absent, it is the latest day present (the current, open day). The
@@ -345,6 +387,10 @@ where
         // Names are the published devices node's, which this rollup does not hold: the route reads
         // them when it serves the report.
         till_names: BTreeMap::new(),
+        // So are the apps' names, from its vendors node (ADR-0259 decision 5).
+        vendor_names: BTreeMap::new(),
+        order_type_names: BTreeMap::new(),
+        source_names: BTreeMap::new(),
         business_date: day,
     })
 }
@@ -356,8 +402,8 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        RollupError, RollupStore, RollupWindow, StoredRollups, dashboard, fold_revenue, project,
-        render_revenue_window, revenue,
+        KeptChannels, RollupError, RollupStore, RollupWindow, StoredRollups, dashboard,
+        fold_channels, fold_revenue, project, render_revenue_window, revenue,
     };
 
     use pos_contract_tests::fixtures;
@@ -545,8 +591,10 @@ mod tests {
             .read(&EventQuery::first(store_id(), NonZeroU32::MAX))
             .await
             .expect("read the whole log");
+        let mut channels = KeptChannels::default();
         for event in &log {
             fold_revenue(&mut rescanned, event);
+            fold_channels(&mut channels, &mut rescanned, event);
         }
         let authoritative_revenue = render_revenue_window(rescanned, &RollupWindow::default());
         let authoritative = daily_rollups_from_log(&events, store_id())
@@ -635,8 +683,10 @@ mod tests {
             .read(&EventQuery::first(store_id(), NonZeroU32::MAX))
             .await
             .expect("read the whole log");
+        let mut channels = KeptChannels::default();
         for event in &log {
             fold_revenue(&mut rescanned, event);
+            fold_channels(&mut channels, &mut rescanned, event);
         }
         assert_eq!(
             rebuilt,

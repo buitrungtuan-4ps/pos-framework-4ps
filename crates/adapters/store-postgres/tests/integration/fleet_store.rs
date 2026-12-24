@@ -735,3 +735,144 @@ fn a_config_delivery_report_reaches_the_fleet_row_and_the_next_replaces_it() {
         );
     });
 }
+
+/// A heartbeat's tills report lands on the liveness row as JSON and comes back out of the fleet read
+/// at its columns, 35 and 36 (migration 0094, B7.3); the next report replaces it.
+#[test]
+fn a_tills_report_reaches_the_fleet_row_and_the_next_replaces_it() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EE9));
+        let shop = StoreId::new(Ulid::from_u128(0x570D));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "Tills")
+            .await
+            .expect("insert the store");
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        let read = || async {
+            let rows = store.fleet().list(&tenant.to_string()).await.expect("list");
+            let row = rows.into_iter().next().expect("the store");
+            let reads = row.device_reads_json.map(|json| {
+                serde_json::from_str::<serde_json::Value>(&json).expect("the column holds JSON")
+            });
+            (reads, row.device_reads_reported_at_ms)
+        };
+        assert_eq!(read().await, (None, None), "never reported");
+
+        let two = r#"[{"device_id":"D1","package_version_id":"V2","read_at_ms":1500},{"device_id":"D2","package_version_id":null,"read_at_ms":1600}]"#;
+        trees
+            .record_device_reads_beat(tenant, shop, 2000, two)
+            .await
+            .expect("record");
+        assert_eq!(
+            read().await,
+            (Some(serde_json::from_str(two).expect("json")), Some(2000))
+        );
+
+        trees
+            .record_device_reads_beat(tenant, shop, 3000, "[]")
+            .await
+            .expect("record");
+        assert_eq!(
+            read().await,
+            (Some(serde_json::json!([])), Some(3000)),
+            "the next report replaces the last"
+        );
+    });
+}
+
+/// A heartbeat's disk reading lands on the liveness row and comes back out of the fleet read at its
+/// columns, 37 to 39 (migration 0111, ADR-0284); the next report replaces it.
+#[test]
+fn a_disk_report_reaches_the_fleet_row_and_the_next_replaces_it() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EEA));
+        let shop = StoreId::new(Ulid::from_u128(0x570E));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "Disk")
+            .await
+            .expect("insert the store");
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        let read = || async {
+            let rows = store.fleet().list(&tenant.to_string()).await.expect("list");
+            let row = rows.into_iter().next().expect("the store");
+            (
+                row.disk_free_bytes,
+                row.disk_total_bytes,
+                row.disk_reported_at_ms,
+            )
+        };
+        assert_eq!(read().await, (None, None, None), "never reported");
+        trees
+            .record_disk_beat((tenant, shop), 2000, (5_000_000_000, 64_000_000_000))
+            .await
+            .expect("record");
+        assert_eq!(
+            read().await,
+            (Some(5_000_000_000), Some(64_000_000_000), Some(2000))
+        );
+        trees
+            .record_disk_beat((tenant, shop), 3000, (1_000, 64_000_000_000))
+            .await
+            .expect("record");
+        assert_eq!(
+            read().await.0,
+            Some(1_000),
+            "the next report replaces the last"
+        );
+    });
+}
+
+/// A heartbeat's store-LAN device counts land on the liveness row and come back per tenant
+/// (migration 0113, ADR-0281); the next report replaces them, and a store that never reported is
+/// not listed.
+#[test]
+fn store_lan_device_counts_reach_the_liveness_row_and_the_next_replaces_them() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EEB));
+        let shop = StoreId::new(Ulid::from_u128(0x570F));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "LAN")
+            .await
+            .expect("insert the store");
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        assert!(
+            trees
+                .store_lan_devices(tenant)
+                .await
+                .expect("read")
+                .is_empty(),
+            "never reported"
+        );
+        trees
+            .record_store_lan_beat((tenant, shop), 2000, (3, 1))
+            .await
+            .expect("record");
+        trees
+            .record_store_lan_beat((tenant, shop), 3000, (0, 4))
+            .await
+            .expect("replace");
+        let rows = trees.store_lan_devices(tenant).await.expect("read");
+        assert_eq!(rows.len(), 1);
+        let row = rows.first().expect("the store");
+        assert_eq!((row.http, row.https, row.reported_at_ms), (0, 4, 3000));
+        assert_eq!(row.store_id, shop.to_string());
+    });
+}

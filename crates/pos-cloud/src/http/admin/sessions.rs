@@ -43,6 +43,7 @@ struct AdminSessionView {
     get,
     path = "/admin/sessions",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 200, body = [AdminSessionView], description = "The acting administrator's own live sessions, newest first, as \
                                       an array: each with `id`, an opaque revocation handle (never \
@@ -105,6 +106,7 @@ where
     delete,
     path = "/admin/sessions/{id}",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     params(
         ("id" = String, Path, description = "The session's handle, as `GET /admin/sessions` lists it"),
     ),
@@ -162,6 +164,7 @@ where
     post,
     path = "/admin/sessions/revoke-others",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 204, description = "Every session of the acting administrator except the one making \
                                       this request is revoked: signed out everywhere else"),

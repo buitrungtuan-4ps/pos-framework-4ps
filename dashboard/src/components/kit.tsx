@@ -5,6 +5,9 @@
 // passed in already translated by the caller, so the no-hardcoded-strings lint (ADR-0020) has
 // nothing to flag here. Write outcomes are surfaced through the F1 `toast` primitive by the caller.
 
+import { stage, type StagedNode } from "../lib/staged";
+import { storeId } from "../state/session";
+import { DateInput } from "./DateInput";
 import {
   createEffect,
   createMemo,
@@ -22,6 +25,7 @@ import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
 import { Banner, Button, TextField } from "./ui";
+import { useTechnicalColumns } from "./technical-column";
 import type { NodePreview } from "../api/schemas";
 
 // --- Pager --------------------------------------------------------------------------------------
@@ -111,6 +115,8 @@ export type Column<T> = {
   sortField?: string;
   /** Extra classes for the header and cells (e.g. `font-mono`). */
   class?: string;
+  /** An identifier column, hidden until asked for (`components/technical-column.tsx`). */
+  technical?: boolean;
 };
 
 /**
@@ -328,10 +334,7 @@ export function DataTable<T>(props: {
       return base;
     }
     const value = props.columns.find((column) => column.key === key)?.sortValue;
-    if (!value) {
-      return base;
-    }
-    return sortRows(base, value, ascending());
+    return value ? sortRows(base, value, ascending()) : base;
   });
 
   // Server mode needs both halves: a total to count with and a way to ask for the next page. One
@@ -366,6 +369,7 @@ export function DataTable<T>(props: {
   };
 
   const isWide = createIsWide();
+  const technical = useTechnicalColumns(() => props.columns);
   /** Vertical padding for a header cell and a body cell, from `density`. */
   const rowPadding = () => (props.density === "compact" ? "py-1" : "py-2");
 
@@ -428,13 +432,13 @@ export function DataTable<T>(props: {
                 <For each={visible()}>
                   {(row) => (
                     <li class="flex flex-col gap-1 rounded-token border border-line bg-surface p-3 text-sm text-ink">
-                      <For each={props.columns}>
+                      <For each={technical.columns()}>
                         {(column) => (
                           <div class="flex items-baseline justify-between gap-3">
                             <span class="shrink-0 text-xs font-medium text-ink-muted">
                               {column.header}
                             </span>
-                            <span class={`min-w-0 text-right ${column.class ?? ""}`}>
+                            <span class={`min-w-0 text-end ${column.class ?? ""}`}>
                               {column.cell(row)}
                             </span>
                           </div>
@@ -450,13 +454,13 @@ export function DataTable<T>(props: {
             }
           >
             <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm">
+              <table class="w-full text-start text-sm">
                 <thead>
                   <tr class="border-b border-line text-ink-muted">
-                    <For each={props.columns}>
+                    <For each={technical.columns()}>
                       {(column) => (
                         <th
-                          class={`${rowPadding()} pr-4 font-medium ${column.class ?? ""}`}
+                          class={`${rowPadding()} pe-4 font-medium ${column.class ?? ""}`}
                           aria-sort={ariaSort(sortKey() === column.key, ascending())}
                         >
                           <Show when={sortable(column)} fallback={<span>{column.header}</span>}>
@@ -483,9 +487,9 @@ export function DataTable<T>(props: {
                   <For each={visible()}>
                     {(row) => (
                       <tr class="border-b border-line text-ink">
-                        <For each={props.columns}>
+                        <For each={technical.columns()}>
                           {(column) => (
-                            <td class={`${rowPadding()} pr-4 ${column.class ?? ""}`}>
+                            <td class={`${rowPadding()} pe-4 ${column.class ?? ""}`}>
                               {column.cell(row)}
                             </td>
                           )}
@@ -500,6 +504,7 @@ export function DataTable<T>(props: {
               </table>
             </div>
           </Show>
+          <technical.Toggle />
           <Pager
             offset={current() * perPage()}
             limit={perPage()}
@@ -590,7 +595,7 @@ export function Drawer(
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          class="flex h-full w-full max-w-md flex-col border-l border-line bg-surface shadow-overlay"
+          class="flex h-full w-full max-w-md flex-col border-s border-line bg-surface shadow-overlay"
           onClick={(event) => event.stopPropagation()}
         >
           <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
@@ -1140,7 +1145,7 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         <div
           role="menu"
           onClick={() => setOpen(false)}
-          class="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
+          class="absolute end-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
         >
           {props.children}
         </div>
@@ -1167,20 +1172,19 @@ export function DateField(props: {
   max?: string;
 }) {
   return (
-    <label class="block">
-      <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
-      <input
-        type="date"
+    <div class="block">
+      {/* Typed and shown in the console's language, dd/mm/yyyy in Vietnamese (UX Phase 2). */}
+      <DateInput
+        label={props.label}
         value={props.value}
         min={props.min}
         max={props.max}
-        onInput={(event) => props.onChange(event.currentTarget.value)}
-        class="h-10 w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink"
+        onChange={props.onChange}
       />
       <Show when={props.zone}>
         {(zone) => <span class="mt-1 block text-xs text-ink-muted">{zone()}</span>}
       </Show>
-    </label>
+    </div>
   );
 }
 
@@ -1414,22 +1418,12 @@ export function PublishBar(props: {
    * grows a **Preview changes** button beside Publish; leave it unset and the bar is what it was.
    */
   preview?: () => Promise<NodePreview | null>;
-  /**
-   * A way to put this node into a release instead of publishing it now
-   * ([ADR-0125](../../../docs/adr/0125-a-release-is-one-decision-many-writes.md), L1).
-   *
-   * A link rather than a second write, and the reason is the record's: a release carries a *moment*
-   * and a *target*, and neither exists on this bar — it knows one store and one node. A button here
-   * that scheduled would have to invent both, which is a worse version of the publish centre the
-   * link goes to. So the bar hands the operator over with the node already chosen.
-   *
-   * Set only by screens whose node a release can carry. A node taken from a named source store
-   * cannot be in a release at all (the source's value could move between the choosing and the
-   * firing), and `locale` and `store_profile` are per-store by definition, so those bars leave it
-   * unset and show one action, which is the honest count of what they can do.
-   */
-  addToRelease?: { href: string; label: string };
   onPublish: () => void;
+  /**
+   * A form-driven node's current publish body, offered to the pending-changes bar while this bar is
+   * on screen (ADR-0262 decision 1, `lib/staged.ts`), for the store in context.
+   */
+  staged?: { node: StagedNode; args: () => unknown };
   /**
    * The step gate's handle on the Publish button, for a flow that declares this click
    * (`scripts/step-tasks.mjs`).
@@ -1444,6 +1438,8 @@ export function PublishBar(props: {
   "data-outcome"?: string;
 }) {
   const state = () => publishState(props.publishedAtMs, props.editedAtMs);
+  // A form-driven node offers its current body to the pending-changes bar (ADR-0262).
+  createEffect(() => props.staged && storeId() && stage({ ...props.staged, storeId: storeId(), args: props.staged.args() }));
   return (
     <div class="flex flex-col gap-2 rounded-token border border-line bg-surface-raised p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1461,16 +1457,6 @@ export function PublishBar(props: {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Show when={props.addToRelease}>
-            {(release) => (
-              <a
-                class="min-h-touch inline-flex items-center rounded-token border border-line px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-accent"
-                href={release().href}
-              >
-                {release().label}
-              </a>
-            )}
-          </Show>
           <Show when={props.preview}>
             {(load) => (
               <PublishPreview

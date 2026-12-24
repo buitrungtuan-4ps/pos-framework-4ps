@@ -18,7 +18,7 @@ import { TextArea, TextField } from "../src/components/ui";
 import { useEntityCrud, type EntityCrud } from "../src/lib/entity-crud";
 
 type Store = { readonly store_id: string; readonly name: string };
-const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "4P's Le Thanh Ton" };
+const LTT: Store = { store_id: "01M221BB8BB5SESQDB895SJHJS", name: "Demo Pizza Le Thanh Ton" };
 
 /** A promise the test settles, so `saving` can be observed while it is true. */
 function deferred() {

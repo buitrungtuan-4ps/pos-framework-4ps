@@ -64,12 +64,15 @@ pub mod fiscalization;
 pub mod fixtures;
 pub mod harness;
 pub mod intake_ledger;
+pub mod key_keeper;
 pub mod key_vault;
 pub mod message_link;
 pub mod metrics_sink;
 pub mod order_in;
 pub mod payment;
+pub mod pricing;
 pub mod printer;
+pub mod scale;
 pub mod shipping;
 pub mod signer;
 pub mod store_wake;
@@ -103,6 +106,8 @@ pub const __PORT_ID_GENERATOR: PortName = PortName::IdGenerator;
 #[doc(hidden)]
 pub const __PORT_INTAKE_LEDGER: PortName = PortName::IntakeLedger;
 #[doc(hidden)]
+pub const __PORT_KEY_KEEPER: PortName = PortName::KeyKeeper;
+#[doc(hidden)]
 pub const __PORT_KEY_VAULT: PortName = PortName::KeyVault;
 #[doc(hidden)]
 pub const __PORT_SUBJECT_STORE: PortName = PortName::SubjectStore;
@@ -114,6 +119,8 @@ pub const __PORT_ORDER_IN: PortName = PortName::OrderIn;
 pub const __PORT_PAYMENT_TERMINAL: PortName = PortName::PaymentTerminal;
 #[doc(hidden)]
 pub const __PORT_PRINTER_DRIVER: PortName = PortName::PrinterDriver;
+#[doc(hidden)]
+pub const __PORT_SCALE: PortName = PortName::Scale;
 #[doc(hidden)]
 pub const __PORT_SHIPPING_DISPATCH: PortName = PortName::ShippingDispatch;
 #[doc(hidden)]
@@ -382,7 +389,7 @@ pub fn report(port: PortName, case: &'static str, outcome: Result<(), CaseFailur
 /// `docs/roadmap.md` P2's exit criterion is *"every port has a contract suite"*, and a criterion
 /// nothing checks is a criterion that stops being true the first time somebody is in a hurry.
 ///
-/// Twenty-one entries, matching `PortName::ALL`.
+/// Twenty-three entries, matching `PortName::ALL`.
 pub const SUITES: &[(PortName, &str)] = &[
     (PortName::EventStore, "event_store_suite"),
     (PortName::ConfigStore, "config_store_suite"),
@@ -405,6 +412,8 @@ pub const SUITES: &[(PortName, &str)] = &[
     (PortName::IntakeLedger, "intake_ledger_suite"),
     (PortName::SubjectStore, "subject_store_suite"),
     (PortName::StoreWake, "store_wake_suite"),
+    (PortName::KeyKeeper, "key_keeper_suite"),
+    (PortName::Scale, "scale_suite"),
 ];
 
 /// Turns a list of *synchronous* case functions into `#[test]` functions.

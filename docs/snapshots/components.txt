@@ -19,6 +19,7 @@ action_button	reads=subject
 action_button	since=0.14.1
 action_button	supplies=order_id
 action_button	supplies=table_id
+action_button	supplies=values
 confirm_queue
 confirm_queue	children=false
 confirm_queue	device_class=DEVICE_CLASS_KIOSK
@@ -126,6 +127,58 @@ kds_tickets	device_class=DEVICE_CLASS_TABLET
 kds_tickets	device_class=DEVICE_CLASS_TERMINAL
 kds_tickets	reads=kitchen
 kds_tickets	since=0.14.1
+kiosk_cart
+kiosk_cart	children=false
+kiosk_cart	device_class=DEVICE_CLASS_KIOSK
+kiosk_cart	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+kiosk_cart	device_class=DEVICE_CLASS_PHONE
+kiosk_cart	device_class=DEVICE_CLASS_TABLET
+kiosk_cart	device_class=DEVICE_CLASS_TERMINAL
+kiosk_cart	reads=order
+kiosk_cart	since=0.14.1
+kiosk_done
+kiosk_done	children=false
+kiosk_done	device_class=DEVICE_CLASS_KIOSK
+kiosk_done	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+kiosk_done	device_class=DEVICE_CLASS_PHONE
+kiosk_done	device_class=DEVICE_CLASS_TABLET
+kiosk_done	device_class=DEVICE_CLASS_TERMINAL
+kiosk_done	reads=order
+kiosk_done	since=0.14.1
+kiosk_menu
+kiosk_menu	children=false
+kiosk_menu	device_class=DEVICE_CLASS_KIOSK
+kiosk_menu	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+kiosk_menu	device_class=DEVICE_CLASS_PHONE
+kiosk_menu	device_class=DEVICE_CLASS_TABLET
+kiosk_menu	device_class=DEVICE_CLASS_TERMINAL
+kiosk_menu	reads=order
+kiosk_menu	since=0.14.1
+lookup_field
+lookup_field	children=false
+lookup_field	device_class=DEVICE_CLASS_KIOSK
+lookup_field	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+lookup_field	device_class=DEVICE_CLASS_PHONE
+lookup_field	device_class=DEVICE_CLASS_TABLET
+lookup_field	device_class=DEVICE_CLASS_TERMINAL
+lookup_field	property=field:PROPERTY_KIND_FIELD:required
+lookup_field	property=kind:PROPERTY_KIND_TOKEN:optional
+lookup_field	property=kind:token=number
+lookup_field	property=kind:token=text
+lookup_field	property=label_key:PROPERTY_KIND_TRANSLATION_KEY:required
+lookup_field	reads=lookup
+lookup_field	since=0.14.1
+lookup_result
+lookup_result	children=false
+lookup_result	device_class=DEVICE_CLASS_KIOSK
+lookup_result	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+lookup_result	device_class=DEVICE_CLASS_PHONE
+lookup_result	device_class=DEVICE_CLASS_TABLET
+lookup_result	device_class=DEVICE_CLASS_TERMINAL
+lookup_result	property=field:PROPERTY_KIND_FIELD:required
+lookup_result	property=label_key:PROPERTY_KIND_TRANSLATION_KEY:required
+lookup_result	reads=lookup
+lookup_result	since=0.14.1
 menu_buttons
 menu_buttons	children=false
 menu_buttons	device_class=DEVICE_CLASS_KIOSK
@@ -252,6 +305,15 @@ pay_flow	device_class=DEVICE_CLASS_TABLET
 pay_flow	device_class=DEVICE_CLASS_TERMINAL
 pay_flow	reads=bill
 pay_flow	since=0.14.1
+plu_keypad
+plu_keypad	children=false
+plu_keypad	device_class=DEVICE_CLASS_KIOSK
+plu_keypad	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+plu_keypad	device_class=DEVICE_CLASS_PHONE
+plu_keypad	device_class=DEVICE_CLASS_TABLET
+plu_keypad	device_class=DEVICE_CLASS_TERMINAL
+plu_keypad	reads=order
+plu_keypad	since=0.14.1
 records_body
 records_body	children=false
 records_body	device_class=DEVICE_CLASS_KIOSK
@@ -261,6 +323,15 @@ records_body	device_class=DEVICE_CLASS_TABLET
 records_body	device_class=DEVICE_CLASS_TERMINAL
 records_body	reads=custom_records
 records_body	since=0.14.1
+scan_field
+scan_field	children=false
+scan_field	device_class=DEVICE_CLASS_KIOSK
+scan_field	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+scan_field	device_class=DEVICE_CLASS_PHONE
+scan_field	device_class=DEVICE_CLASS_TABLET
+scan_field	device_class=DEVICE_CLASS_TERMINAL
+scan_field	reads=order
+scan_field	since=0.14.1
 screen_frame
 screen_frame	children=true
 screen_frame	device_class=DEVICE_CLASS_KIOSK
@@ -312,6 +383,15 @@ stack	property=direction:PROPERTY_KIND_TOKEN:optional
 stack	property=direction:token=horizontal
 stack	property=direction:token=vertical
 stack	since=0.14.1
+tabs_list
+tabs_list	children=false
+tabs_list	device_class=DEVICE_CLASS_KIOSK
+tabs_list	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+tabs_list	device_class=DEVICE_CLASS_PHONE
+tabs_list	device_class=DEVICE_CLASS_TABLET
+tabs_list	device_class=DEVICE_CLASS_TERMINAL
+tabs_list	reads=tabs
+tabs_list	since=0.14.1
 text
 text	children=false
 text	device_class=DEVICE_CLASS_KIOSK
@@ -334,3 +414,12 @@ today_body	device_class=DEVICE_CLASS_TABLET
 today_body	device_class=DEVICE_CLASS_TERMINAL
 today_body	reads=takings
 today_body	since=0.14.1
+weight_display
+weight_display	children=false
+weight_display	device_class=DEVICE_CLASS_KIOSK
+weight_display	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+weight_display	device_class=DEVICE_CLASS_PHONE
+weight_display	device_class=DEVICE_CLASS_TABLET
+weight_display	device_class=DEVICE_CLASS_TERMINAL
+weight_display	reads=order
+weight_display	since=0.14.1

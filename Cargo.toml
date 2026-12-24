@@ -42,6 +42,7 @@ members = [
     "crates/pos-cloud-reports",
     "crates/pos-cloud",
     "crates/pos-simulator",
+    "crates/pos-business-types",
     "examples/minimal-edge",
     "xtask",
 ]
@@ -200,6 +201,16 @@ strip           = "symbols"
 # Money is i64 in a currency's minor unit. A silent wrap is a wrong total on a
 # receipt; a panic is a crash we find in testing. Keep it loud in release too.
 overflow-checks = true
+
+# Argon2id hashes every super-admin password and every PIN with production parameters (19 MiB,
+# two passes), and every test that signs someone in runs it. Unoptimised it took most of each such
+# test: the cloud's in-process suite spent about 1.7 s a test. Optimising the two crates in dev and
+# test builds changes no result and no parameter, only how long a debug build takes to compute it.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # The till's rules module (`crates/pos-till-rules`, built for `wasm32-unknown-unknown`). Smallest
 # for its download (ADR-0202 decision 1, measured: 292 kB gzipped against 360 kB at the release

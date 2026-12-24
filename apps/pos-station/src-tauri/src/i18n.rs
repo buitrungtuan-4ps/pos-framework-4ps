@@ -85,12 +85,12 @@ pub(crate) enum Key {
 /// The text for `key` in `lang`.
 pub(crate) fn text(lang: Lang, key: Key) -> &'static str {
     match key {
-        Key::AppName => lang.pick("POS Station", "POS Station"),
-        Key::MenuOpenTill => lang.pick("Open till", "Mở máy bán hàng"),
+        Key::AppName => lang.pick("POS Desktop", "POS Desktop"),
+        Key::MenuOpenTill => lang.pick("Open till", "Mở quầy thu ngân"),
         Key::MenuStatus => lang.pick("Status", "Trạng thái"),
         Key::MenuPairingQr => lang.pick("Pairing QR", "Mã QR ghép nối"),
         Key::MenuQuit => lang.pick("Quit", "Thoát"),
-        Key::WindowTill => lang.pick("Till", "Máy bán hàng"),
+        Key::WindowTill => lang.pick("Till", "Quầy thu ngân"),
         Key::WindowStatus => lang.pick("Store status", "Trạng thái cửa hàng"),
         Key::WindowConnect => lang.pick("Connect to the store", "Kết nối với cửa hàng"),
         Key::WindowPairingQr => lang.pick("Pair a device", "Ghép nối thiết bị"),
@@ -125,19 +125,19 @@ fn edge_part(lang: Lang, edge: &EdgeReading) -> String {
     match edge {
         EdgeReading::Unknown => lang
             .pick(
-                "Store server: checking…",
+                "POS Store Server: checking…",
                 "Máy chủ cửa hàng: đang kiểm tra…",
             )
             .to_owned(),
         EdgeReading::Up { version } => lang
             .pick(
-                "Store server: running {v}",
+                "POS Store Server: running {v}",
                 "Máy chủ cửa hàng: đang chạy {v}",
             )
             .replace("{v}", version),
         EdgeReading::Down => lang
             .pick(
-                "Store server: not responding",
+                "POS Store Server: not responding",
                 "Máy chủ cửa hàng: không phản hồi",
             )
             .to_owned(),
@@ -146,12 +146,12 @@ fn edge_part(lang: Lang, edge: &EdgeReading) -> String {
 
 fn cloud_part(lang: Lang, link: CloudLink) -> String {
     match link {
-        CloudLink::Online => lang.pick("Cloud: connected", "Cloud: đã kết nối"),
+        CloudLink::Online => lang.pick("POS Cloud: connected", "POS Cloud: đã kết nối"),
         CloudLink::Offline => lang.pick(
-            "Cloud: offline — selling normally",
-            "Cloud: mất kết nối — vẫn bán bình thường",
+            "POS Cloud: offline — selling normally",
+            "POS Cloud: mất kết nối — vẫn bán bình thường",
         ),
-        CloudLink::NotTried => lang.pick("Cloud: not tried yet", "Cloud: chưa thử kết nối"),
+        CloudLink::NotTried => lang.pick("POS Cloud: not tried yet", "POS Cloud: chưa thử kết nối"),
     }
     .to_owned()
 }
@@ -159,20 +159,20 @@ fn cloud_part(lang: Lang, link: CloudLink) -> String {
 fn not_read_part(lang: Lang, reason: NotRead) -> &'static str {
     match reason {
         NotRead::TillClosed => lang.pick(
-            "Open the till to see the cloud link",
-            "Mở máy bán hàng để xem kết nối cloud",
+            "Open the till to see the POS Cloud link",
+            "Mở quầy thu ngân để xem kết nối POS Cloud",
         ),
         NotRead::SignInNeeded => lang.pick(
-            "Sign in on the till to see the cloud link",
-            "Đăng nhập trên máy bán hàng để xem kết nối cloud",
+            "Sign in on the till to see the POS Cloud link",
+            "Đăng nhập trên quầy thu ngân để xem kết nối POS Cloud",
         ),
-        NotRead::EdgeDown => lang.pick("Cloud link unknown", "Chưa rõ kết nối cloud"),
+        NotRead::EdgeDown => lang.pick("POS Cloud link unknown", "Chưa rõ kết nối POS Cloud"),
         NotRead::NotPaired => lang.pick(
             "This computer is not paired",
             "Máy tính này chưa được ghép nối",
         ),
         NotRead::Failed => lang.pick(
-            "The store server's answer could not be read",
+            "The POS Store Server's answer could not be read",
             "Không đọc được phản hồi của máy chủ cửa hàng",
         ),
     }
@@ -181,27 +181,27 @@ fn not_read_part(lang: Lang, reason: NotRead) -> &'static str {
 fn agent_part(lang: Lang, agent: &AgentStatus) -> String {
     match agent {
         AgentStatus::Starting => lang
-            .pick("Print agent: starting", "Chương trình in: đang khởi động")
+            .pick("POS Print Agent: starting", "Dịch vụ in: đang khởi động")
             .to_owned(),
         AgentStatus::Running { .. } => lang
-            .pick("Print agent: running", "Chương trình in: đang chạy")
+            .pick("POS Print Agent: running", "Dịch vụ in: đang chạy")
             .to_owned(),
         AgentStatus::Waiting {
             retry_in_seconds, ..
         } => lang
             .pick(
-                "Print agent: restarting in {s} s",
-                "Chương trình in: khởi động lại sau {s} giây",
+                "POS Print Agent: restarting in {s} s",
+                "Dịch vụ in: khởi động lại sau {s} giây",
             )
             .replace("{s}", &retry_in_seconds.to_string()),
         AgentStatus::Missing => lang
             .pick(
-                "Print agent: not installed",
-                "Chương trình in: chưa được cài đặt",
+                "POS Print Agent: not installed",
+                "Dịch vụ in: chưa được cài đặt",
             )
             .to_owned(),
         AgentStatus::Stopped => lang
-            .pick("Print agent: stopped", "Chương trình in: đã dừng")
+            .pick("POS Print Agent: stopped", "Dịch vụ in: đã dừng")
             .to_owned(),
     }
 }
@@ -210,26 +210,26 @@ fn agent_part(lang: Lang, agent: &AgentStatus) -> String {
 pub(crate) fn notice(lang: Lang, notice: &Notice) -> (String, String) {
     let (title, body) = match notice {
         Notice::EdgeDown => (
-            lang.pick("Store server not responding", "Máy chủ cửa hàng không phản hồi"),
+            lang.pick("POS Store Server not responding", "Máy chủ cửa hàng không phản hồi"),
             lang.pick(
-                "Tills on this store cannot reach it. Check that this computer's store server is running.",
-                "Các máy bán hàng không kết nối được. Hãy kiểm tra máy chủ cửa hàng trên máy tính này.",
+                "Tills on this store cannot reach it. Check that this computer's POS Store Server is running.",
+                "Các quầy thu ngân không kết nối được. Hãy kiểm tra máy chủ cửa hàng trên máy tính này.",
             ),
         ),
         Notice::EdgeBack => (
-            lang.pick("Store server is back", "Máy chủ cửa hàng đã hoạt động lại"),
-            lang.pick("Tills can reach it again.", "Các máy bán hàng đã kết nối lại được."),
+            lang.pick("POS Store Server is back", "Máy chủ cửa hàng đã hoạt động lại"),
+            lang.pick("Tills can reach it again.", "Các quầy thu ngân đã kết nối lại được."),
         ),
         Notice::PairingLost => (
             lang.pick("This computer is no longer paired", "Máy tính này không còn được ghép nối"),
             lang.pick(
                 "Enter a new pairing code from the store to use the till again.",
-                "Hãy nhập mã ghép nối mới từ cửa hàng để dùng lại máy bán hàng.",
+                "Hãy nhập mã ghép nối mới từ cửa hàng để dùng lại quầy thu ngân.",
             ),
         ),
         Notice::CloudLost { waiting } => {
             return (
-                lang.pick("Cloud link lost", "Mất kết nối cloud").to_owned(),
+                lang.pick("POS Cloud link lost", "Mất kết nối POS Cloud").to_owned(),
                 lang.pick(
                     "The store keeps selling. {n} events are waiting to sync.",
                     "Cửa hàng vẫn bán bình thường. {n} sự kiện đang chờ đồng bộ.",
@@ -238,7 +238,7 @@ pub(crate) fn notice(lang: Lang, notice: &Notice) -> (String, String) {
             );
         }
         Notice::CloudRestored => (
-            lang.pick("Cloud link restored", "Đã kết nối lại cloud"),
+            lang.pick("POS Cloud link restored", "Đã kết nối lại POS Cloud"),
             lang.pick("Waiting events will now sync.", "Các sự kiện đang chờ sẽ được đồng bộ."),
         ),
         Notice::OutboxRose { level, depth, planned } => {
@@ -342,7 +342,7 @@ mod tests {
     fn the_summary_names_each_fact_it_has() {
         assert_eq!(
             summary(Lang::En, &read_snapshot(), None),
-            "Store server: running 1.2.3 · Cloud: offline — selling normally · Waiting to sync: 42 · Printers: 1"
+            "POS Store Server: running 1.2.3 · POS Cloud: offline — selling normally · Waiting to sync: 42 · Printers: 1"
         );
         let vi = summary(
             Lang::Vi,
@@ -353,10 +353,7 @@ mod tests {
             }),
         );
         assert!(vi.contains("Chờ đồng bộ: 42"), "{vi}");
-        assert!(
-            vi.ends_with("Chương trình in: khởi động lại sau 4 giây"),
-            "{vi}"
-        );
+        assert!(vi.ends_with("Dịch vụ in: khởi động lại sau 4 giây"), "{vi}");
     }
 
     #[test]
@@ -367,14 +364,14 @@ mod tests {
         };
         assert_eq!(
             summary(Lang::En, &snapshot, None),
-            "Store server: running 1.2.3 · Open the till to see the cloud link"
+            "POS Store Server: running 1.2.3 · Open the till to see the POS Cloud link"
         );
     }
 
     #[test]
     fn notices_carry_their_numbers_and_names() {
         let (title, body) = notice(Lang::En, &Notice::CloudLost { waiting: 7 });
-        assert_eq!(title, "Cloud link lost");
+        assert_eq!(title, "POS Cloud link lost");
         assert!(body.contains("7 events"), "{body}");
         let (title, body) = notice(
             Lang::Vi,

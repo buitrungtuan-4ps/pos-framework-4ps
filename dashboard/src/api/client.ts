@@ -47,8 +47,11 @@ import type {
   Voucher,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
+import { errorDetails, missingPermissionOf } from "./error-body";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
+import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
+import type { SaleWindow } from "../lib/sale-windows";
 import type {
   ActivationCode,
   AdminIdentity,
@@ -62,7 +65,7 @@ import type {
   AuditEntry,
   Brand,
   CapabilityCatalogue,
-  CatalogItem,
+  CatalogItem, ItemCodesBody,
   ChainFinding,
   ChannelPrice,
   ConfigBatchReport,
@@ -74,6 +77,7 @@ import type {
   CreateTerminalResponse,
   CreatedAssignment,
   CreatedId,
+  CreatedStore,
   DailyRevenue,
   DailyRollup,
   Device,
@@ -164,17 +168,30 @@ export class ApiError extends Error {
   /** Field-level detail, when the server named the offending fields. Empty otherwise. */
   readonly details: readonly ApiErrorDetail[];
 
+  /**
+   * Whether `message` is already the console's own sentence, in the operator's language — a refusal
+   * a screen reworded (a stale save, a fee the store cannot apply) — rather than the cloud's English.
+   * `apiMessage` shows such a message as it is instead of wording it again.
+   */
+  readonly worded: boolean;
+
+  /** The permission a `PERMISSION_DENIED` names as missing (ADR-0294 decision 4); else `null`. */
+  readonly missingPermission: string | null;
   constructor(
     status: number,
     message: string,
     canonical: string | null = null,
     details: readonly ApiErrorDetail[] = [],
+    worded = false,
+    missingPermission: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.canonical = canonical;
     this.details = details;
+    this.worded = worded;
+    this.missingPermission = missingPermission;
   }
 
   /** No session, or it expired — the shell sends the operator back to the login screen. */
@@ -223,7 +240,7 @@ async function failure(response: Response): Promise<ApiError> {
   if (trimmed.startsWith("{")) {
     try {
       const body = JSON.parse(trimmed) as {
-        error?: { status?: unknown; message?: unknown; details?: unknown };
+        error?: { status?: unknown; message?: unknown; details?: unknown; missing_permission?: unknown };
       };
       const envelope = body.error;
       if (envelope && typeof envelope.message === "string" && envelope.message !== "") {
@@ -232,6 +249,8 @@ async function failure(response: Response): Promise<ApiError> {
           envelope.message,
           typeof envelope.status === "string" ? envelope.status : null,
           errorDetails(envelope.details),
+          false,
+          missingPermissionOf(envelope.missing_permission),
         );
       }
     } catch {
@@ -239,22 +258,6 @@ async function failure(response: Response): Promise<ApiError> {
     }
   }
   return new ApiError(response.status, trimmed || response.statusText);
-}
-
-// Reads the envelope's `details` array, keeping only entries that carry both halves. Tolerant by
-// design: this is an *error* path, and losing a server's message to a strict parse of a field we do
-// not even need would replace useful information with none, at the worst possible moment.
-function errorDetails(raw: unknown): ApiErrorDetail[] {
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  return raw.flatMap((entry) => {
-    if (entry === null || typeof entry !== "object") {
-      return [];
-    }
-    const { field, reason } = entry as Partial<ApiErrorDetail>;
-    return typeof field === "string" && typeof reason === "string" ? [{ field, reason }] : [];
-  });
 }
 
 export async function requestJson<T, M extends AdminMethod = AdminMethod>(
@@ -277,7 +280,7 @@ export async function requestJson<T, M extends AdminMethod = AdminMethod>(
 // entity-tag. The server requires it, so this is the only way to reach a mutating `/admin` route.
 // `etag` is the opaque token as it arrived, and the quotes are added here so no caller has to know
 // the header's grammar.
-async function requestJsonIfMatch<T, M extends AdminMethod = AdminMethod>(
+export async function requestJsonIfMatch<T, M extends AdminMethod = AdminMethod>(
   method: M,
   path: AdminUrlFor<M>,
   etag: ETag,
@@ -429,7 +432,7 @@ async function requestPublishReport<M extends AdminMethod>(
   return response.status === 200 ? ((await response.json()) as PermissionsPublishReport) : null;
 }
 
-async function requestVoid<M extends AdminMethod>(
+export async function requestVoid<M extends AdminMethod>(
   method: M,
   path: AdminUrlFor<M>,
   body?: unknown,
@@ -884,6 +887,13 @@ export const api = {
       version,
       { tenant_id: tenantId, opening_float_minor: openingFloatMinor },
     ),
+  // Saying which class of device a till is, a `DEVICE_CLASS_…` token, or `null` for the class its
+  // screen says, conditional on the version the terminal was read at, as its float is (ADR-0094,
+  // ADR-0201 decision 3). The store hears it on the next publish.
+  setTerminalDeviceClass: (tenantId: string, id: string, deviceClass: string | null, version: string) =>
+    requestVoidIfMatch("POST", `/admin/devices/proposals/${encodeURIComponent(id)}/device-class`, version, {
+      tenant_id: tenantId, device_class: deviceClass,
+    }),
   // Compiling a store's approved devices into its `devices` node (ADR-0100). An approval, an agent
   // pick, a drawer mark, a printer's paper and a till's receipts and float all wait on this before
   // the store hears about them.
@@ -896,11 +906,11 @@ export const api = {
   // --- webhooks (ADR-0032) ---
   listWebhooks: (tenantId: string) =>
     requestJson<WebhookSummary[]>("GET", `/admin/webhooks?${tenantQuery(tenantId)}`),
-  registerWebhook: (tenantId: string, storeId: string, url: string) =>
+  registerWebhook: (tenantId: string, storeId: string, url: string, eventTypes: readonly string[] = []) =>
     requestJson<RegisterWebhookResponse>("POST", "/admin/webhooks", {
       tenant_id: tenantId,
       store_id: storeId,
-      url,
+      url, event_types: [...eventTypes],
     }),
   deleteWebhook: (tenantId: string, id: string) =>
     requestVoid("DELETE", `/admin/webhooks/${encodeURIComponent(id)}?${tenantQuery(tenantId)}`),
@@ -1097,22 +1107,24 @@ export const api = {
       "GET",
       `/admin/floor/areas?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
-  createArea: (tenantId: string, storeId: string, name: string) =>
+  /** An area at the top, or inside `parentAreaId` (ADR-0211). */
+  createArea: (tenantId: string, storeId: string, name: string, parentAreaId: string | null = null) =>
     requestJson<CreatedId>("POST", "/admin/floor/areas", {
-      tenant_id: tenantId,
-      store_id: storeId,
+      tenant_id: tenantId, store_id: storeId,
       name,
+      parent_area_id: parentAreaId,
     }),
+  /** `parentAreaId` moves the area (`null` to the top); left out, the area stays where it is. */
   updateArea: (
     areaId: string,
     tenantId: string,
-    fields: { name: string; status: EntityStatus },
+    fields: { name: string; status: EntityStatus; parentAreaId?: string | null },
     etag: ETag,
   ) =>
     requestVoidIfMatch("PATCH", `/admin/floor/areas/${encodeURIComponent(areaId)}`, etag, {
       tenant_id: tenantId,
-      name: fields.name,
-      status: fields.status,
+      name: fields.name, status: fields.status,
+      ...(fields.parentAreaId === undefined ? {} : { parent_area_id: fields.parentAreaId }),
     }),
   listTables: (tenantId: string, storeId: string) =>
     requestJson<FloorTable[]>(
@@ -1285,8 +1297,10 @@ export const api = {
     }),
   listStores: (tenantId: string) =>
     requestJson<Store[]>("GET", `/admin/stores?${tenantQuery(tenantId)}`),
+  // The answer carries `new_store_values` when the cloud gave the store the owner's new-store values
+  // itself (ADR-0266 decision 1); without it, the caller applies them with `applySettingPresets`.
   createStore: (tenantId: string, name: string, brandId?: string) =>
-    requestJson<Store>("POST", "/admin/stores", {
+    requestJson<CreatedStore>("POST", "/admin/stores", {
       tenant_id: tenantId,
       name,
       ...(brandId === undefined ? {} : { brand_id: brandId }),
@@ -1792,11 +1806,11 @@ export const api = {
   // Reads are behind console.data.read. A write, a clear, the presets and a republish all publish
   // to every store they reach, so they are behind console.config.publish, and each answers how
   // every one of those stores' publish went — a `200` is not "every store has it".
-  // The `package` node's settings are left out: a store's package pin is set on the package page,
-  // which checks the versions it names and the lock above it (ADR-0189), not as a plain setting.
+  // The `package` node's settings are set on the package page (ADR-0189) and the `wording` node's
+  // on the wording screen (ADR-0273), each with its own checks, never as a plain setting.
   settingsCatalogue: () =>
     requestJson<{ settings: SettingDefinition[] }>("GET", "/admin/settings/catalogue").then(
-      (body) => body.settings.filter((setting) => setting.node !== "package"),
+      (body) => body.settings.filter((setting) => !["package", "wording"].includes(setting.node)),
     ),
   listSettingValues: (tenantId: string) =>
     requestJson<{ values: WrittenSetting[] }>("GET", `/admin/settings?${tenantQuery(tenantId)}`).then(
@@ -2155,8 +2169,7 @@ export const api = {
       name,
       name_translations: taxonomy.nameTranslations ?? {},
       tax_class_id: taxClassId,
-      item_category_id: taxonomy.itemCategoryId,
-      item_subcategory_id: taxonomy.itemSubcategoryId,
+      item_category_id: taxonomy.itemCategoryId, item_subcategory_id: taxonomy.itemSubcategoryId,
       image_ref: taxonomy.imageRef ?? null,
     }),
   updateItem: (
@@ -2170,6 +2183,7 @@ export const api = {
       itemSubcategoryId: string | null;
       imageRef?: string | null;
       status: EntityStatus;
+      codes?: ItemCodesBody; // ADR-0222: absent keeps the item's own
     },
     etag: ETag,
   ) =>
@@ -2181,7 +2195,7 @@ export const api = {
       item_category_id: fields.itemCategoryId,
       item_subcategory_id: fields.itemSubcategoryId,
       image_ref: fields.imageRef ?? null,
-      status: fields.status,
+      status: fields.status, codes: fields.codes,
     }),
   listMenus: (tenantId: string) =>
     requestJson<Menu[]>("GET", `/admin/catalog/menus?${tenantQuery(tenantId)}`),
@@ -2219,16 +2233,14 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
+    availability?: SaleWindow[],
   ) =>
     requestVoid("POST", `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements`, {
-      tenant_id: tenantId,
-      menu_id: menuId,
-      menu_item_id: menuItemId,
-      menu_section_id: menuSectionId,
-      prices,
-      available,
+      tenant_id: tenantId, menu_id: menuId, menu_item_id: menuItemId, menu_section_id: menuSectionId,
+      prices, available, ...(availability ? { availability } : {}),
     }),
-  // Reprice, re-section or 86 an item already on the menu, at the version it was read at.
+  // Reprice, re-section, 86 or re-time an item already on the menu, at the version it was read at.
+  // `availability` left out keeps the stored sale windows; `[]` clears them (ADR-0292 decision 3).
   updatePlacement: (
     tenantId: string,
     menuId: string,
@@ -2237,12 +2249,13 @@ export const api = {
     prices: ChannelPrice[],
     available: boolean,
     menuSectionId: string | null,
+    availability?: SaleWindow[],
   ) =>
     requestVoidIfMatch(
       "PUT",
       `/admin/catalog/menus/${encodeURIComponent(menuId)}/placements/${encodeURIComponent(menuItemId)}`,
       etag,
-      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available },
+      { tenant_id: tenantId, menu_section_id: menuSectionId, prices, available, ...(availability ? { availability } : {}) },
     ),
   deletePlacement: (tenantId: string, menuId: string, menuItemId: string) =>
     requestVoid(
@@ -2287,48 +2300,20 @@ export const api = {
     requestJson<ModifierGroup[]>("GET", `/admin/catalog/modifier-groups?${tenantQuery(tenantId)}`),
   createModifierGroup: (
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-    },
+    fields: GroupWriteFields,
   ) =>
-    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", {
-      tenant_id: tenantId,
-      name: fields.name,
-      min_select: fields.minSelect,
-      max_select: fields.maxSelect,
-      member_item_ids: fields.memberItemIds,
-      attached_item_ids: fields.attachedItemIds,
-    }),
+    requestJson<ModifierGroup>("POST", "/admin/catalog/modifier-groups", modifierGroupBody(tenantId, fields)),
   updateModifierGroup: (
     modifierGroupId: string,
     tenantId: string,
-    fields: {
-      name: string;
-      minSelect: number;
-      maxSelect: number;
-      memberItemIds: string[];
-      attachedItemIds: string[];
-      status: EntityStatus;
-    },
+    fields: GroupWriteFields & { status: EntityStatus },
     etag: ETag,
   ) =>
     requestJsonIfMatch<ModifierGroup>(
       "PATCH",
       `/admin/catalog/modifier-groups/${encodeURIComponent(modifierGroupId)}`,
       etag,
-      {
-        tenant_id: tenantId,
-        name: fields.name,
-        min_select: fields.minSelect,
-        max_select: fields.maxSelect,
-        member_item_ids: fields.memberItemIds,
-        attached_item_ids: fields.attachedItemIds,
-        status: fields.status,
-      },
+      { ...modifierGroupBody(tenantId, fields), status: fields.status },
     ),
 
   // --- presentation tier (ADR-0066): display taxonomy + per-channel layout buttons ---
@@ -2337,22 +2322,22 @@ export const api = {
       "GET",
       `/admin/catalog/display-categories?${tenantQuery(tenantId)}`,
     ),
-  createDisplayCategory: (tenantId: string, name: string) =>
+  createDisplayCategory: (tenantId: string, name: string, parentId: string | null = null) =>
     requestJson<DisplayCategory>("POST", "/admin/catalog/display-categories", {
-      tenant_id: tenantId,
-      name,
+      tenant_id: tenantId, name, parent_display_category_id: parentId,
     }),
+  // The update states the whole row (ADR-0288): a rename keeps the parent only because it is sent back.
   updateDisplayCategory: (
     displayCategoryId: string,
     tenantId: string,
-    fields: { name: string; status: EntityStatus },
+    fields: { name: string; status: EntityStatus; parentId: string | null },
     etag: ETag,
   ) =>
     requestJsonIfMatch<DisplayCategory>(
       "PATCH",
       `/admin/catalog/display-categories/${encodeURIComponent(displayCategoryId)}`,
       etag,
-      { tenant_id: tenantId, name: fields.name, status: fields.status },
+      { tenant_id: tenantId, name: fields.name, status: fields.status, parent_display_category_id: fields.parentId },
     ),
   listDisplaySubcategories: (tenantId: string) =>
     requestJson<DisplaySubcategory[]>(

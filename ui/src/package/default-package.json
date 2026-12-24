@@ -49,6 +49,15 @@
               "component_id": "order_menu",
               "children": [
                 {
+                  "component_id": "scan_field"
+                },
+                {
+                  "component_id": "plu_keypad"
+                },
+                {
+                  "component_id": "weight_display"
+                },
+                {
                   "component_id": "menu_toolbar"
                 },
                 {
@@ -154,6 +163,28 @@
           "children": [
             {
               "component_id": "counter_flow"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "body": {
+        "screen_id": "tabs",
+        "root": {
+          "component_id": "screen_frame",
+          "properties": {
+            "width": "narrow"
+          },
+          "children": [
+            {
+              "component_id": "page_header",
+              "properties": {
+                "title_key": "tabs.title"
+              }
+            },
+            {
+              "component_id": "tabs_list"
             }
           ]
         }

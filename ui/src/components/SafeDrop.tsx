@@ -72,7 +72,7 @@ export function SafeDrop(props: {
               {(reason) => (
                 <button
                   type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
+                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
                   disabled={dropped() === null || props.busy}
                   data-step="dropReason"
                   onClick={() => drop(reason.reason_code_id)}

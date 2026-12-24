@@ -1,4 +1,4 @@
-// Whose a drawer is, where the store assigns drawers
+// Who a drawer belongs to, where the store assigns drawers
 // ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 9), and the
 // override approver an act on somebody else's drawer takes.
 //

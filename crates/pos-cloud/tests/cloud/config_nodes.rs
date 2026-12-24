@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use pos_cloud::audit::{AuditRecorder, AuditSink, NoopAuditRecorder};
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::config_tree::ConfigTreeStore;
+use pos_cloud::einvoice::symbols::InMemorySymbolLedger;
 use pos_cloud::tax::TaxRateEntry;
 use pos_cloud::{Cloud, http};
 use pos_fakes::FakeStore;
@@ -21,8 +22,8 @@ use tower::ServiceExt;
 
 use crate::{
     FakeAdmin, FakeAudit, FakeConfigTrees, FakeKeys, FakeRollups, FakeTaxRates, FakeWebhooks,
-    admin_cookie, app_all, clock, get_with_cookie, json_body, provisioned_admin, put_with_cookie,
-    role_session_cookie, store_id, tenant,
+    admin_cookie, app_all, clock, get_with_cookie, json_body, post_with_cookie, provisioned_admin,
+    put_with_cookie, role_session_cookie, store_id, tenant,
 };
 
 fn tax_publish_app(
@@ -145,8 +146,8 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Japan K.K.",
-                "trading_name": "Pizza 4P's Ginza",
+                "legal_name": "Demo Pizza Japan K.K.",
+                "trading_name": "Demo Pizza Ginza",
                 "address_lines": ["中央区銀座 1-2-3", "   "],
                 "tax_registration_number": "T1234567890123",
                 "tax_registration_label": "登録番号",
@@ -164,7 +165,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
         .expect("load")
         .expect("a published tree");
     let profile = &state.record.layers[2]["store_profile"];
-    assert_eq!(profile["trading_name"], "Pizza 4P's Ginza");
+    assert_eq!(profile["trading_name"], "Demo Pizza Ginza");
     assert_eq!(
         profile["address_lines"],
         serde_json::json!(["中央区銀座 1-2-3"]),
@@ -181,7 +182,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Japan K.K.",
+                "legal_name": "Demo Pizza Japan K.K.",
                 "tax_registration_number": "T123456789012",
                 "country_code": "JP",
             }),
@@ -199,7 +200,7 @@ async fn a_store_profile_publish_writes_the_node_and_checks_the_registration_sha
             &serde_json::json!({
                 "tenant_id": tenant_ulid,
                 "store_id": store_ulid,
-                "legal_name": "Pizza 4P's Bangkok",
+                "legal_name": "Demo Pizza Bangkok",
                 "tax_registration_number": "anything at all",
                 "country_code": "TH",
             }),
@@ -633,7 +634,7 @@ async fn a_store_profile_is_trimmed_written_answered_and_recorded_as_published()
             &serde_json::json!({
                 "tenant_id": tenant().as_ulid().to_string(),
                 "store_id": store_id().as_ulid().to_string(),
-                "legal_name": "  Pizza 4P's K.K.  ",
+                "legal_name": "  Demo Pizza K.K.  ",
                 "trading_name": "   ",
                 "address_lines": [" 1-2-3 Ginza ", ""],
                 "tax_registration_number": " anything ",
@@ -657,7 +658,7 @@ async fn a_store_profile_is_trimmed_written_answered_and_recorded_as_published()
         .expect("load")
         .expect("a published tree");
     let profile = state.record.layers[2]["store_profile"].clone();
-    assert_eq!(profile["legal_name"], "Pizza 4P's K.K.");
+    assert_eq!(profile["legal_name"], "Demo Pizza K.K.");
     assert!(
         profile
             .get("trading_name")
@@ -713,7 +714,7 @@ async fn a_store_profile_is_refused_before_it_is_written_and_records_nothing() {
         serde_json::json!({
             "tenant_id": tenant().as_ulid().to_string(),
             "store_id": store,
-            "legal_name": "Pizza 4P's Japan K.K.",
+            "legal_name": "Demo Pizza Japan K.K.",
             "tax_registration_number": number,
             "country_code": " JP ",
         })
@@ -767,4 +768,316 @@ async fn a_store_profile_is_refused_before_it_is_written_and_records_nothing() {
             .is_none()
     );
     assert!(audit.entries.lock().expect("lock").is_empty());
+}
+
+/// The e-invoice symbol routes over a fresh tree and ledger (ADR-0240).
+fn symbol_router(trees: &FakeConfigTrees) -> axum::Router {
+    let admin = provisioned_admin();
+    http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        trees.clone(),
+        FakeWebhooks::default(),
+    ))
+    .merge(http::einvoice_symbol_router(
+        trees.clone(),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+        Arc::new(InMemorySymbolLedger::default()),
+    ))
+}
+
+fn symbol_body(store: pos_proto::ids::StoreId, symbol: Option<&str>) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "tenant_id": tenant().as_ulid().to_string(),
+        "store_id": store.as_ulid().to_string(),
+    });
+    if let Some(symbol) = symbol {
+        body["symbol"] = serde_json::json!(symbol);
+    }
+    body
+}
+
+/// ADR-0225 decision 2: HQ gives one store its e-invoice symbol, written on the store's own
+/// `einvoice` node beside its settings, and a value that is not a symbol is refused, naming it.
+#[tokio::test]
+async fn a_store_is_given_its_einvoice_symbol_beside_its_settings() {
+    let trees = FakeConfigTrees::default();
+    let router = symbol_router(&trees);
+    let cookie = admin_cookie(&router).await;
+    let publish = |symbol: &str| {
+        put_with_cookie(
+            "/admin/config/einvoice-symbol",
+            &symbol_body(store_id(), Some(symbol)),
+            &cookie,
+        )
+    };
+
+    for symbol in ["1C26MAA", "1C26MAB", "1C26MAA"] {
+        let published = router
+            .clone()
+            .oneshot(publish(symbol))
+            .await
+            .expect("route the publish");
+        assert_eq!(published.status(), StatusCode::OK, "{symbol}");
+    }
+    let state = trees
+        .load(tenant(), store_id())
+        .await
+        .expect("load")
+        .expect("a published tree");
+    assert_eq!(
+        state.record.layers[2]["einvoice"]["symbol"], "1C26MAA",
+        "the latest symbol replaces the last, on the Store layer, and a store may be given its own \
+         symbol again"
+    );
+
+    for refused in ["", "a name", "1C26MAA/00000001x"] {
+        let response = router
+            .clone()
+            .oneshot(publish(refused))
+            .await
+            .expect("route the publish");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused:?}");
+        let body = json_body(response).await;
+        assert_eq!(body["error"]["details"][0]["field"], "symbol");
+        assert_eq!(body["error"]["details"][0]["reason"], "INVALID_FORMAT");
+    }
+}
+
+/// ADR-0240 decisions 2 and 3: a symbol another store of the tenant was given is refused by hand,
+/// and allocation gives each Vietnamese store the next symbol no store of the tenant held.
+#[tokio::test]
+async fn each_vietnamese_store_is_allocated_a_symbol_of_its_own() {
+    let trees = FakeConfigTrees::default();
+    let other_store = pos_proto::ids::StoreId::new(Ulid::from_u128(0x5707_e002));
+    for store in [store_id(), other_store] {
+        trees.seed_store_layer(
+            tenant(),
+            store,
+            serde_json::json!({ "locale": { "country_code": "VN" } }),
+        );
+    }
+    let router = symbol_router(&trees);
+    let cookie = admin_cookie(&router).await;
+
+    let by_hand = router
+        .clone()
+        .oneshot(put_with_cookie(
+            "/admin/config/einvoice-symbol",
+            &symbol_body(other_store, Some("1C23MAA")),
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(by_hand.status(), StatusCode::OK);
+
+    let taken = router
+        .clone()
+        .oneshot(put_with_cookie(
+            "/admin/config/einvoice-symbol",
+            &symbol_body(store_id(), Some("1C23MAA")),
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(taken.status(), StatusCode::CONFLICT);
+    let body = json_body(taken).await;
+    assert_eq!(
+        body["error"]["details"][0]["reason"],
+        "E_INVOICE_SYMBOL_IN_USE"
+    );
+
+    let allocated = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/config/einvoice-symbol/allocate",
+            &symbol_body(store_id(), None),
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(allocated.status(), StatusCode::OK);
+    let body = json_body(allocated).await;
+    let symbol = body["symbol"].as_str().expect("a symbol").to_owned();
+    assert_eq!(
+        symbol, "1C23MAB",
+        "the test clock's year, and the first index after the hand-typed AA"
+    );
+    let state = trees
+        .load(tenant(), store_id())
+        .await
+        .expect("load")
+        .expect("a published tree");
+    assert_eq!(
+        state.record.layers[2]["einvoice"]["symbol"],
+        symbol.as_str()
+    );
+
+    // ADR-0251 decision 6: a HYBRID store's offline symbol comes from the same ledger, never the
+    // symbol it numbers under online, and the symbol stays as it was.
+    let mut offline_body = symbol_body(store_id(), None);
+    offline_body["offline"] = serde_json::json!(true);
+    let offline = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/config/einvoice-symbol/allocate",
+            &offline_body,
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(offline.status(), StatusCode::OK);
+    let offline = json_body(offline).await["symbol"]
+        .as_str()
+        .expect("a symbol")
+        .to_owned();
+    assert_eq!(
+        offline, "1C23MAC",
+        "the next symbol no store of the tenant holds"
+    );
+    let state = trees
+        .load(tenant(), store_id())
+        .await
+        .expect("load")
+        .expect("a published tree");
+    let node = &state.record.layers[2]["einvoice"];
+    assert_eq!(node["symbol"], symbol.as_str());
+    assert_eq!(node["offline_symbol"], offline.as_str());
+}
+
+/// ADR-0240 decision 3: a store with no country, or one with no rule, is told to type it by hand.
+#[tokio::test]
+async fn a_store_whose_country_has_no_rule_is_not_allocated_a_symbol() {
+    let trees = FakeConfigTrees::default();
+    trees.seed_store_layer(
+        tenant(),
+        store_id(),
+        serde_json::json!({ "locale": { "country_code": "JP" } }),
+    );
+    let router = symbol_router(&trees);
+    let cookie = admin_cookie(&router).await;
+    let refused = router
+        .oneshot(post_with_cookie(
+            "/admin/config/einvoice-symbol/allocate",
+            &symbol_body(store_id(), None),
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = json_body(refused).await;
+    assert_eq!(
+        body["error"]["details"][0]["reason"],
+        "E_INVOICE_SYMBOL_NO_RULE"
+    );
+}
+
+/// The `vendors` node has two writers: the vendor policies here (ADR-0080, `{"policies": [...]}`)
+/// and the delivery connections the integrations publish writes (ADR-0215, `{"vendors": [...]}`).
+/// The read used to answer the node whole, which the console read as policies and threw on, and a
+/// policy publish replaced the node, which the edge reads as a store taking no vendor at all.
+#[tokio::test]
+async fn a_vendor_policy_publish_keeps_the_store_s_delivery_connections() {
+    use pos_cloud::config_tree::{CapabilityValidator, ConfigLevel, ConfigTree};
+    use pos_cloud::version::Versioned;
+    use pos_proto::ids::ConfigVersionId;
+    use pos_proto::vendors::PublishedVendors;
+
+    let admin = provisioned_admin();
+    let trees = FakeConfigTrees::default();
+    // The store as an integrations publish leaves it.
+    let connections = serde_json::json!([{
+        "vendor_id": "00000000000000000000000001",
+        "display_name": "Sandbox delivery",
+        "staff_confirm": true,
+        "prep_minutes": 20
+    }]);
+    let mut tree = ConfigTree::new(store_id(), CapabilityValidator);
+    tree.publish(
+        ConfigLevel::Store,
+        serde_json::json!({ "vendors": { "vendors": connections } }),
+        ConfigVersionId::new(Ulid::from_u128(1)),
+        vec!["vendors".to_owned()],
+    )
+    .expect("the integrations publish");
+    let version = trees.mint();
+    trees.rows.lock().expect("lock").insert(
+        (tenant(), store_id()),
+        Versioned::new(tree.state(), version),
+    );
+
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        trees.clone(),
+        FakeWebhooks::default(),
+    ))
+    .merge(http::config_channels_router(
+        trees.clone(),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    ));
+    let cookie = admin_cookie(&router).await;
+    let read_path = format!(
+        "/admin/config/vendors?tenant_id={}&store_id={}",
+        tenant().as_ulid(),
+        store_id().as_ulid()
+    );
+
+    // The connections are not policies: the read answers none rather than a shape it does not document.
+    let before = router
+        .clone()
+        .oneshot(get_with_cookie(&read_path, &cookie))
+        .await
+        .expect("route the read");
+    assert_eq!(before.status(), StatusCode::OK);
+    assert!(json_body(before).await.is_null());
+
+    let policies = serde_json::json!([{
+        "vendor": "Sandbox delivery",
+        "enabled": true,
+        "availability": "VENDOR_AVAILABILITY_BUSY",
+        "prep_minutes": 25,
+        "suppressed_items": []
+    }]);
+    let body = serde_json::json!({
+        "tenant_id": tenant().as_ulid().to_string(),
+        "store_id": store_id().as_ulid().to_string(),
+        "policies": policies,
+    });
+    let published = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/config/vendors", &body, &cookie))
+        .await
+        .expect("route the publish");
+    assert_eq!(published.status(), StatusCode::OK);
+
+    let read = router
+        .oneshot(get_with_cookie(&read_path, &cookie))
+        .await
+        .expect("route the read");
+    assert_eq!(
+        json_body(read).await,
+        serde_json::json!({ "policies": policies })
+    );
+
+    // The store still takes the vendor it took: the edge's reading of the node is unchanged.
+    let state = trees
+        .load(tenant(), store_id())
+        .await
+        .expect("load")
+        .expect("a tree")
+        .record;
+    let node = state.effective()["vendors"].clone();
+    assert_eq!(node["vendors"], connections);
+    let run: PublishedVendors = serde_json::from_value(node).expect("the edge's shape");
+    assert_eq!(run.vendors().len(), 1);
+    assert!(run.is_valid());
 }

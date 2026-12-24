@@ -77,6 +77,7 @@ struct RecoveryCodesStatus {
     post,
     path = "/admin/totp",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     request_body(
         content = ReenrolTotpRequest, description = "The acting administrator's current password — re-asked so a session-only \
                        attacker cannot rotate the second factor and lock the owner out",
@@ -159,6 +160,7 @@ where
     post,
     path = "/admin/recovery-codes",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 200, body = RecoveryCodesResponse, description = "A fresh set of one-time recovery codes, returned exactly \
                                       once. Only their hashes are stored, and any previous set is \
@@ -232,6 +234,7 @@ where
     get,
     path = "/admin/recovery-codes",
     security(("session_cookie" = [])),
+    extensions(("x-permission" = json!("self"))),
     responses(
         (status = 200, body = RecoveryCodesStatus, description = "How many unused recovery codes remain — never the codes \
                                       themselves — so a console can prompt a regeneration before \

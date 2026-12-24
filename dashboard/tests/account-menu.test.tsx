@@ -177,6 +177,7 @@ describe("the folded-in controls", () => {
     expect([...(select as HTMLSelectElement).options].map((option) => option.textContent)).toEqual([
       "English",
       "Tiếng Việt",
+      "日本語 · AI translation",
     ]);
   });
 

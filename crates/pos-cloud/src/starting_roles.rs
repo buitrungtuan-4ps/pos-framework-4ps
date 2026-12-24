@@ -4,6 +4,11 @@
 //! The six roles a new tenant starts with
 //! ([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md), Rollout).
 //!
+//! They are also the **role presets**
+//! ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)):
+//! `POST /admin/role-presets` runs the same seeding for a tenant that existed before them, and a
+//! preset whose name a role of the tenant already has is skipped rather than written twice.
+//!
 //! A tenant the console creates gets one editable role for each of `pos-core`'s built-in roles:
 //! owner, manager, supervisor, cashier, server and cook ([`Role::ALL`]). Each grants what the
 //! permission catalogue's `default_roles` say, the way migration 0074 gave the roles that already
@@ -12,7 +17,9 @@
 //! - a permission a role is a default for is granted **directly**;
 //! - a **PIN-flagged** permission it is not a default for is granted **with approval**, so its
 //!   holders can do it with somebody else's code and PIN, as any PIN-flagged act at a store goes
-//!   today;
+//!   today, but only in a permission group the role already holds something in directly
+//!   ([ADR-0268](../../../docs/adr/0268-a-role-preset-holds-with-approval-only-the-acts-of-its-own-groups.md)):
+//!   a cook, who works in sales and inventory, is not handed the drawer or a paid bill's void;
 //! - any other permission is not granted.
 //!
 //! No role has a discount ceiling, which the edge reads as zero, as it does for every role nobody
@@ -31,7 +38,7 @@
 
 use core::future::Future;
 use core::pin::Pin;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use pos_core::permission::{Permission, Role};
@@ -46,15 +53,30 @@ const CONSOLE_EN: &str = include_str!("../../../dashboard/src/i18n/en.json");
 /// The console's Vietnamese language pack.
 const CONSOLE_VI: &str = include_str!("../../../dashboard/src/i18n/vi.json");
 
+/// The console's Japanese language pack, AI-drafted (ADR-0273).
+const CONSOLE_JA: &str = include_str!("../../../dashboard/src/i18n/ja.json");
+
 /// The packs by language, parsed once. A pack that does not parse reads as empty, which falls
 /// through to English and then to the role's token; the tests prove neither is reached.
 static CONSOLE_PACKS: LazyLock<BTreeMap<&'static str, BTreeMap<String, String>>> =
     LazyLock::new(|| {
-        [("en", CONSOLE_EN), ("vi", CONSOLE_VI)]
+        [("en", CONSOLE_EN), ("vi", CONSOLE_VI), ("ja", CONSOLE_JA)]
             .into_iter()
             .map(|(language, pack)| (language, serde_json::from_str(pack).unwrap_or_default()))
             .collect()
     });
+
+/// The two standard roles a tenant gets beside the six built-in ones
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 1): Country Manager and Branch (Area) Manager, each granting at a store what the store
+/// manager grants, named from `people.startingRole.<key>`, at the place after the six. Their
+/// console permissions and default scope are the standard catalogue's
+/// ([`crate::standard_roles`]); a role template carries store permissions only until grants with a
+/// scope land (ADR-0294 decision 2).
+pub const AREA_PRESETS: [(u8, Role, &str); 2] = [
+    (7, Role::Manager, "country_manager"),
+    (8, Role::Manager, "branch_manager"),
+];
 
 /// What seeding a tenant's starting roles did: the ids it wrote, and those it found already there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,6 +85,10 @@ pub struct SeededRoles {
     pub created: Vec<RoleTemplateId>,
     /// The starting roles the tenant already had, left as they are.
     pub kept: Vec<RoleTemplateId>,
+    /// The names of the starting roles not written because a role of the tenant already has that
+    /// name, archived or not ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)
+    /// decision 3): a name is unique within a tenant, and HQ does not get a second one.
+    pub skipped: Vec<String>,
 }
 
 /// The id the starting `role` of `tenant` takes: the tenant's own ULID with the last byte of its
@@ -82,16 +108,23 @@ pub fn starting_role_id(tenant: TenantId, place: u8) -> RoleTemplateId {
 /// approval, each sorted.
 ///
 /// A permission `role` is a default for is granted directly; a PIN-flagged one it is not a default
-/// for is granted with approval; anything else is not granted.
+/// for is granted with approval when `role` holds a direct grant in the same group (ADR-0268);
+/// anything else is not granted.
 #[must_use]
 pub fn starting_role_grants(role: Role) -> (Vec<String>, Vec<String>) {
+    let works_in: BTreeSet<_> = Permission::ALL
+        .iter()
+        .map(|permission| permission.meta())
+        .filter(|meta| meta.default_roles.contains(&role))
+        .map(|meta| meta.group)
+        .collect();
     let mut directly = Vec::new();
     let mut with_approval = Vec::new();
     for permission in Permission::ALL {
         let meta = permission.meta();
         if meta.default_roles.contains(&role) {
             directly.push(meta.id.to_owned());
-        } else if meta.pin_required {
+        } else if meta.pin_required && works_in.contains(&meta.group) {
             with_approval.push(meta.id.to_owned());
         }
     }
@@ -108,10 +141,14 @@ pub fn starting_role_grants(role: Role) -> (Vec<String>, Vec<String>) {
 /// keep from happening.
 #[must_use]
 pub fn starting_role_name(role: Role, language: Option<&str>) -> String {
-    let key = format!(
-        "people.startingRole.{}",
-        role.as_token().to_ascii_lowercase()
-    );
+    preset_name(&role.as_token().to_ascii_lowercase(), language)
+        .unwrap_or_else(|| role.as_token().to_owned())
+}
+
+/// The name of the preset `people.startingRole.<key>` in `language`, else English, else `None`.
+#[must_use]
+pub fn preset_name(key: &str, language: Option<&str>) -> Option<String> {
+    let key = format!("people.startingRole.{key}");
     let primary = language
         .and_then(|tag| tag.trim().split(['-', '_']).next())
         .map(str::to_ascii_lowercase);
@@ -126,10 +163,14 @@ pub fn starting_role_name(role: Role, language: Option<&str>) -> String {
         .as_deref()
         .and_then(named_in)
         .or_else(|| named_in("en"))
-        .unwrap_or_else(|| role.as_token().to_owned())
 }
 
-/// Writes whichever of `tenant`'s six starting roles it does not have yet, named in `language`.
+/// Writes whichever of `tenant`'s starting roles it does not have yet, named in `language`: the six
+/// built-in ones and the two area presets ([`AREA_PRESETS`]).
+///
+/// A role is not written when the tenant has it already, by its derived id, or when a role of the
+/// tenant already has its name, trimmed and ignoring case (ADR-0266 decision 3). The same call gives a
+/// new tenant its roles and gives an older tenant the presets it lacks.
 ///
 /// # Errors
 ///
@@ -144,17 +185,37 @@ where
     P: RoleTemplateStore + Sync,
 {
     let mut seeded = SeededRoles::default();
-    for (place, role) in (1_u8..).zip(Role::ALL.iter().copied()) {
+    let mut taken: BTreeSet<String> = people
+        .list(tenant)
+        .await?
+        .into_iter()
+        .map(|role| name_key(&role.record.name))
+        .collect();
+    let built_in = (1_u8..)
+        .zip(Role::ALL.iter().copied())
+        .map(|(place, role)| (place, role, starting_role_name(role, language)));
+    let area = AREA_PRESETS.iter().map(|(place, role, key)| {
+        (
+            *place,
+            *role,
+            preset_name(key, language).unwrap_or_else(|| (*key).to_owned()),
+        )
+    });
+    for (place, role, name) in built_in.chain(area) {
         let role_template_id = starting_role_id(tenant, place);
         if people.get(tenant, role_template_id).await?.is_some() {
             seeded.kept.push(role_template_id);
+            continue;
+        }
+        if !taken.insert(name_key(&name)) {
+            seeded.skipped.push(name);
             continue;
         }
         let (permissions, permissions_with_approval) = starting_role_grants(role);
         let template = NewRoleTemplate {
             role_template_id,
             tenant_id: tenant,
-            name: starting_role_name(role, language),
+            name,
             permissions,
             permissions_with_approval,
             discount_ceiling_minor: None,
@@ -163,6 +224,11 @@ where
         seeded.created.push(role_template_id);
     }
     Ok(seeded)
+}
+
+/// A role name as two names are compared: trimmed and lower-cased.
+fn name_key(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 /// Seeds a new tenant's starting roles, behind an object-safe seam so the registry routes can hold
@@ -250,16 +316,25 @@ mod tests {
         assert_eq!(starting_role_name(Role::Cashier, Some("vi-VN")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some(" VI ")), vietnamese);
         assert_eq!(starting_role_name(Role::Cashier, Some("en")), english);
-        assert_eq!(starting_role_name(Role::Cashier, Some("ja")), english);
+        let japanese = starting_role_name(Role::Cashier, Some("ja"));
+        assert_ne!(japanese, english, "the Japanese pack names it differently");
+        assert_eq!(starting_role_name(Role::Cashier, Some("ko")), english);
         assert_eq!(starting_role_name(Role::Cashier, Some("")), english);
     }
 
     /// Option B: a default role holds a permission directly; every other role holds a PIN-flagged
-    /// one with approval and nothing else.
+    /// one with approval where it works in that permission's group (ADR-0268), and nothing else.
     #[test]
-    fn a_starting_role_grants_its_defaults_directly_and_other_pin_flagged_acts_with_approval() {
+    fn a_starting_role_grants_its_defaults_directly_and_pin_flagged_acts_of_its_groups_with_approval()
+     {
         for role in Role::ALL {
             let (directly, with_approval) = starting_role_grants(*role);
+            let works_in: BTreeSet<_> = Permission::ALL
+                .iter()
+                .map(|permission| permission.meta())
+                .filter(|meta| meta.default_roles.contains(role))
+                .map(|meta| meta.group)
+                .collect();
             for permission in Permission::ALL {
                 let meta = permission.meta();
                 let id = meta.id.to_owned();
@@ -267,7 +342,7 @@ mod tests {
                 assert_eq!(directly.contains(&id), default, "{role:?} {}", meta.id);
                 assert_eq!(
                     with_approval.contains(&id),
-                    !default && meta.pin_required,
+                    !default && meta.pin_required && works_in.contains(&meta.group),
                     "{role:?} {}",
                     meta.id
                 );
@@ -280,7 +355,16 @@ mod tests {
         let (cook_directly, cook_with_approval) = starting_role_grants(Role::Cook);
         assert!(cook_directly.contains(&"sales.ticket.bump".to_owned()));
         assert!(!cook_directly.contains(&"billing.bill.void".to_owned()));
-        assert!(cook_with_approval.contains(&"billing.bill.void".to_owned()));
+        // The kitchen and the pass, and nothing of the money screens, even with approval.
+        assert_eq!(cook_with_approval, vec!["sales.line.void_fired".to_owned()]);
+        let (_, server_with_approval) = starting_role_grants(Role::Server);
+        assert!(server_with_approval.contains(&"billing.bill.void".to_owned()));
+        assert!(
+            !server_with_approval
+                .iter()
+                .any(|id| id.starts_with("cash.") || id == "admin.kiosk.exit"),
+            "a server holds nothing in the drawer's group, got {server_with_approval:?}"
+        );
         let (owner_directly, owner_with_approval) = starting_role_grants(Role::Owner);
         assert!(owner_directly.contains(&"billing.bill.void".to_owned()));
         assert!(

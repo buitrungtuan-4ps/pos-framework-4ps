@@ -15,8 +15,8 @@
 // stored value stays as it is. A store that has one on is told so in one muted line. One exception
 // keeps table service reachable: table service excludes pay-first (§10), so a publish that leaves
 // tables on for a store whose stored pay-first is on turns pay-first off too, and the line says so.
-// A preset that turns on none of the offered switches, as Retail names only barcode entry, is not
-// offered either: it would only turn every switch off.
+// A preset that turns on none of the offered switches is not offered either: it would only turn
+// every switch off.
 
 import { createEffect, createSignal, For, Show } from "solid-js";
 
@@ -32,6 +32,7 @@ const LEVEL_KEY: Record<ConfigLevel, MessageKey> = {
   store: "config.level.store",
   device: "config.level.device",
 };
+import { capabilityHelp, capabilityRule, capabilityTitle } from "../lib/capability-words";
 import { formatInstant } from "../lib/format";
 import { RequireContext } from "../lib/scoped";
 import { createAdminResource, failureOf } from "../lib/resource";
@@ -76,12 +77,30 @@ const TABLES = "tables_enabled";
 // the server serves but this map does not know is treated as satisfied here (never a false block) and
 // is still enforced on publish.
 const CONFLICT_CHECKS: Record<string, (on: (key: string) => boolean) => boolean> = {
-  // `pay_first_enabled` is not offered (ADR-0160 decision 5), so the form never holds it and this
-  // never fires here: a publish that turns tables on clears a stored pay-first instead (see
-  // `clearsPayFirst`). The cloud still applies the rule on publish.
+  // `pay_first_enabled` is offered again since a settle reads it (ADR-0222), so the form holds it and
+  // this previews the conflict; `clearsPayFirst` applies only to a catalogue that does not offer it.
+  // The cloud still applies the rule on publish.
   "pay_first.excludes.tables": (on) => !(on("pay_first_enabled") && on("tables_enabled")),
   "seats.requires.tables": (on) => !on("seats_enabled") || on("tables_enabled"),
 };
+
+/**
+ * The whole effective tree, raw (ux-hq #5): ~9,000 px of JSON, ULIDs and wire tokens an owner has
+ * no use for, which used to sit open on the screen. Folded under the same words every table's
+ * identifiers sit under.
+ */
+function FoldedTree(props: { document: Json | null }) {
+  return (
+    <details data-testid="effective-json">
+      <summary class="cursor-pointer select-none text-sm font-medium text-ink-muted">
+        {t("common.technicalDetails")}
+      </summary>
+      <pre class="mt-2 max-h-96 overflow-auto rounded-token border border-line bg-surface-raised p-3 text-xs text-ink">
+        {JSON.stringify(props.document, null, 2)}
+      </pre>
+    </details>
+  );
+}
 
 export function Config() {
 
@@ -164,7 +183,7 @@ export function Config() {
     );
   /**
    * Whether the form offers `preset`: it turns on at least one switch the form offers. A preset that
-   * names none, as Retail names only barcode entry, would only turn every switch off.
+   * names none would only turn every switch off.
    */
   const presetOffered = (preset: CapabilityPreset): boolean => {
     const offered = new Set(formFlags().map((flag) => flag.key));
@@ -466,14 +485,14 @@ export function Config() {
                     <For each={formFlags()}>
                       {(flag) => (
                         <CheckboxField
-                          label={flag.key}
+                          label={capabilityTitle(flag.key)}
                           checked={flags()[flag.key] ?? flag.default_on}
                           onChange={(on) => toggleFlag(flag.key, on)}
                           class="rounded-token border border-line px-3 py-2"
                           caption={
                             <span class="flex flex-col gap-1">
                               <span class="flex flex-wrap items-center gap-2">
-                                <code class="text-sm font-medium text-ink">{flag.key}</code>
+                                <span class="text-sm font-medium text-ink">{capabilityTitle(flag.key)}</span>
                                 <Show when={flag.default_on}>
                                   <StatusBadge
                                     tone="active"
@@ -481,7 +500,7 @@ export function Config() {
                                   />
                                 </Show>
                               </span>
-                              <span class="text-xs text-ink-muted">{flag.description}</span>
+                              <span class="text-xs text-ink-muted">{capabilityHelp(flag)}</span>
                             </span>
                           }
                         />
@@ -494,7 +513,7 @@ export function Config() {
                         ...(unusedFlagsOn().length > 0
                           ? [
                               t("config.capabilities.setButUnused", {
-                                keys: unusedFlagsOn().join(", "),
+                                keys: unusedFlagsOn().map(capabilityTitle).join(", "),
                               }),
                             ]
                           : []),
@@ -509,7 +528,7 @@ export function Config() {
                       message={t("config.capabilities.conflicts")}
                     />
                     <ul class="ml-4 list-disc text-sm text-danger">
-                      <For each={violatedRules()}>{(rule) => <li>{rule.description}</li>}</For>
+                      <For each={violatedRules()}>{(rule) => <li>{capabilityRule(rule)}</li>}</For>
                     </ul>
                   </Show>
 
@@ -527,7 +546,7 @@ export function Config() {
                         <For each={flagChanges()}>
                           {(change) => (
                             <li class="flex flex-wrap items-center gap-2 text-sm text-ink">
-                              <code class="text-ink">{change.key}</code>
+                              <span class="text-ink">{capabilityTitle(change.key)}</span>
                               <span class="text-ink-muted">
                                 {change.before
                                   ? t("config.capabilities.on")
@@ -559,6 +578,7 @@ export function Config() {
                     preview={previewNode("capabilities", tenantId(), storeId(), {
                       flags: publishedFlags(),
                     })}
+                    staged={{ node: "capabilities", args: () => ({ flags: publishedFlags() }) }}
                     onPublish={() => void publishCapabilities()}
                     data-step="publishCapabilities"
                     data-outcome="capabilities-published"
@@ -588,9 +608,7 @@ export function Config() {
                 <Show when={!readsStaff()}>
                   <p class="mb-2 text-sm text-ink-muted">{t("config.staffHidden")}</p>
                 </Show>
-                <pre class="max-h-96 overflow-auto rounded-token border border-line bg-surface-raised p-3 text-xs text-ink">
-                  {JSON.stringify(effective(), null, 2)}
-                </pre>
+                <FoldedTree document={effective()} />
               </Show>
             </Show>
           </Card>

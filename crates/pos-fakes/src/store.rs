@@ -36,6 +36,7 @@ use sha2::{Digest as _, Sha256};
 
 use pos_proto::chain::{ChainHash, ChainLink};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::events::EventType;
 use pos_proto::ids::{ConfigVersionId, DeviceId, EventId, StoreId, SubjectId};
 use pos_proto::time::Timestamp;
 
@@ -421,6 +422,21 @@ impl EventStore for FakeStore {
     async fn outbox_depth(&self, store_id: StoreId) -> Result<u64, PortError> {
         let state = lock(&self.state);
         let depth = state.outbox.get(&store_id).map_or(0, Vec::len);
+        Ok(u64::try_from(depth).unwrap_or(u64::MAX))
+    }
+
+    async fn outbox_depth_of(
+        &self,
+        store_id: StoreId,
+        event_type: EventType,
+    ) -> Result<u64, PortError> {
+        let state = lock(&self.state);
+        let depth = state.outbox.get(&store_id).map_or(0, |records| {
+            records
+                .iter()
+                .filter(|record| record.envelope.event_type.known() == Some(event_type))
+                .count()
+        });
         Ok(u64::try_from(depth).unwrap_or(u64::MAX))
     }
 }

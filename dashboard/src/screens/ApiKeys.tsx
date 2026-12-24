@@ -35,12 +35,14 @@ import {
   EmptyState,
   FormPanel,
   Modal,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import type { ApiKeySummary, Store } from "../api/schemas";
+import { technicalColumn } from "../components/technical-column";
+import { createPartnerKey } from "../api/partner-keys";
+import { ReferenceLink, partnerColumn, usePartnerFields, useRotation } from "./api-keys/partner";
 
 // The scopes that gate a live route. `relay_orders` belongs here because a store key without it
 // leaves the order relay answering 403 on every poll while config-pull works fine — a half-connected
@@ -57,6 +59,7 @@ const SCOPES: readonly { wire: string; key: MessageKey }[] = [
   { wire: "publish_events", key: "scope.publish_events" },
   { wire: "place_orders", key: "scope.place_orders" },
   { wire: "manage_devices", key: "scope.manage_devices" },
+  { wire: "call_gateway", key: "scope.call_gateway" },
 ];
 
 export function ApiKeys() {
@@ -66,6 +69,8 @@ export function ApiKeys() {
   // must name its store, because `/sync/stores/{id}/…` refuses a key that does not (S1).
   const [forStore, setForStore] = createSignal("");
   const [chosen, setChosen] = createSignal<Set<string>>(new Set());
+  // Who holds the key, and where it may be used from (ADR-0287).
+  const partner = usePartnerFields();
   // The issued token, held only until the operator dismisses it. Nothing persists it, here or
   // anywhere: the cloud stored the hash and cannot show this again.
   const [token, setToken] = createSignal("");
@@ -85,7 +90,6 @@ export function ApiKeys() {
       setRows(keys);
     } catch (caught) {
       setError(apiMessage(caught));
-    } finally {
     }
   };
 
@@ -94,9 +98,8 @@ export function ApiKeys() {
 
   const toggle = (wire: string) => {
     const next = new Set(chosen());
-    if (next.has(wire)) {
-      next.delete(wire);
-    } else {
+    // `delete` answers whether it was there; only an absent scope is added.
+    if (!next.delete(wire)) {
       next.add(wire);
     }
     setChosen(next);
@@ -105,17 +108,19 @@ export function ApiKeys() {
   const openIssue = () => {
     setForStore("");
     setChosen(new Set<string>());
+    partner.reset();
     issue.create();
   };
 
   const submitIssue = () => {
-    if (chosen().size === 0) {
-      issue.refuse(t("apiKeys.scopeRequired"));
+    if (partner.missing() || chosen().size === 0) {
+      issue.refuse(t(partner.missing() ? "apiKeys.partnerRequired" : "apiKeys.scopeRequired"));
       return;
     }
     void issue
       .run(async () => {
-        const created = await api.createApiKey(tenantId(), [...chosen()], forStore() || undefined);
+        const key = { scopes: [...chosen()], storeId: forStore(), ...partner.value() };
+        const created = await createPartnerKey(tenantId(), key);
         // Set inside the write, so the token exists before `run` closes the panel and the second
         // dialog can open in the same tick. It is the only copy that will ever be shown.
         setToken(created.token);
@@ -127,6 +132,8 @@ export function ApiKeys() {
         }
       });
   };
+
+  const rotation = useRotation(setToken, () => void load());
 
   const revoke = () => {
     const key = revocation.subject();
@@ -147,12 +154,10 @@ export function ApiKeys() {
 
   // A key's registered store name, the raw ULID if the registry has no row for it, or the
   // tenant-wide label when it is bound to no store at all.
-  const storeLabel = (row: ApiKeySummary) => {
-    if (row.store_id === null) {
-      return t("apiKeys.tenantWide");
-    }
-    return stores().find((store) => store.store_id === row.store_id)?.name ?? row.store_id;
-  };
+  const storeLabel = (row: ApiKeySummary) =>
+    row.store_id === null
+      ? t("apiKeys.tenantWide")
+      : (stores().find((store) => store.store_id === row.store_id)?.name ?? row.store_id);
 
   const formatMoment = (ms: number) => formatInstant(ms);
 
@@ -174,6 +179,7 @@ export function ApiKeys() {
   };
 
   const columns = (): Column<ApiKeySummary>[] => [
+    partnerColumn(),
     {
       key: "store",
       header: t("apiKeys.store"),
@@ -202,13 +208,7 @@ export function ApiKeys() {
       // Never-expiring keys sort last: a key with an end date is the one an operator is looking for.
       sortValue: (row) => row.expires_at_ms ?? Number.MAX_SAFE_INTEGER,
     },
-    {
-      key: "id",
-      header: t("apiKeys.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id, t("apiKeys.id")),
   ];
 
   return (
@@ -219,7 +219,8 @@ export function ApiKeys() {
           <Card
             title={t("apiKeys.list")}
             actions={
-              <div class="flex gap-2">
+              <div class="flex items-center gap-3">
+                <ReferenceLink />
                 <Button onClick={openIssue}>{t("apiKeys.create")}</Button>
               </div>
             }
@@ -230,19 +231,22 @@ export function ApiKeys() {
                 <DataTable
                   columns={columns()}
                   rows={loaded()}
-                  searchText={(row) => `${row.id} ${storeLabel(row)} ${row.scopes.join(" ")}`}
+                  searchText={(row) => `${row.id} ${row.label ?? ""} ${storeLabel(row)} ${row.scopes.join(" ")}`}
                   pageSize={12}
                   empty={<EmptyState title={t("apiKeys.empty")} />}
                   actionsHeader={t("common.actions")}
                   actions={(row) => (
                     <Show when={!row.revoked}>
-                      <Button
-                        variant="danger-ghost"
-                        disabled={revocation.saving()}
-                        onClick={() => revocation.confirm(row)}
-                      >
-                        {t("action.revoke")}
-                      </Button>
+                      <div class="flex gap-2">
+                        <Show when={!isExpired(row)}>{rotation.button(row)}</Show>
+                        <Button
+                          variant="danger-ghost"
+                          disabled={revocation.saving()}
+                          onClick={() => revocation.confirm(row)}
+                        >
+                          {t("action.revoke")}
+                        </Button>
+                      </div>
                     </Show>
                   )}
                 />
@@ -258,8 +262,9 @@ export function ApiKeys() {
           editTitle={t("apiKeys.create")}
           submitLabel={t("action.create")}
           onSubmit={submitIssue}
-          dirty={() => chosen().size > 0 || forStore() !== ""}
+          dirty={() => chosen().size > 0 || forStore() !== "" || partner.dirty()}
         >
+          {partner.fields()}
           <SelectField
             label={t("apiKeys.storeLabel")}
             value={forStore()}
@@ -293,10 +298,12 @@ export function ApiKeys() {
           footer={<Button onClick={() => setToken("")}>{t("action.close")}</Button>}
         >
           <Banner tone="ok" message={t("apiKeys.tokenOnce")} />
-          <code class="mt-3 block break-all rounded-token border border-line bg-surface-raised p-2 text-xs text-ink">
+          <code data-outcome="api-key-shown" class="mt-3 block break-all rounded-token border border-line bg-surface-raised p-2 text-xs text-ink">
             {token()}
           </code>
         </Modal>
+
+        {rotation.dialog()}
 
         <ConfirmDialog
           open={revocation.mode() === "confirming"}

@@ -205,6 +205,12 @@ fn an_envelope_round_trips_through_json() {
         table_id: Some(TableId::new(Ulid::from_parts(1, 12))),
         guest_count: Some(4),
         package_version_id: None,
+        vendor_id: None,
+        subject_id: None,
+        tab_number: None,
+        opened_by_action_id: None,
+        order_type: None,
+        sale_source: None,
     };
     let envelope = sample_envelope(EventType::SalesOrderOpened, payload.clone());
     let json = serde_json::to_string(&envelope).expect("serialise");
@@ -370,6 +376,11 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         modifier_menu_item_ids: vec![MenuItemId::new(Ulid::from_parts(1, 13))],
         modifier_display_names: vec![DisplayName::new("30 cm")],
         note_present: false,
+        weight_source: None,
+        modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     };
     let mut json = serde_json::to_value(&line).expect("serialise");
     let removed = json
@@ -383,6 +394,72 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         serde_json::from_str(&text).expect("a line from before the field still reads");
     assert!(older.modifier_display_names.is_empty());
     assert_eq!(older.modifier_menu_item_ids, line.modifier_menu_item_ids);
+}
+
+#[test]
+fn a_lines_choices_stay_off_the_wire_while_empty_and_round_trip_when_present() {
+    // ADR-0291 decision 10: additive. A line with no choices keeps the bytes every line had before
+    // the field, and one with them reads back whole, each child after its parent.
+    use super::SalesOrderLineAdded;
+    use crate::ids::{MenuItemId, ModifierGroupId, OrderLineId, TaxClassId};
+    use crate::menu::ModifierChoice;
+    use crate::money::{CurrencyCode, Money, Ratio};
+    use crate::quantity::Quantity;
+    use crate::text::DisplayName;
+
+    let item = |n| MenuItemId::new(Ulid::from_parts(2, n));
+    let mut line = SalesOrderLineAdded {
+        order_id: OrderId::new(Ulid::from_parts(2, 1)),
+        order_line_id: OrderLineId::new(Ulid::from_parts(2, 2)),
+        menu_item_id: item(3),
+        display_name: DisplayName::new("Set lunch"),
+        quantity: Quantity::ONE,
+        unit_price: Money::new(CurrencyCode::VND, 250_000),
+        line_total: Money::new(CurrencyCode::VND, 250_000),
+        tax_class_id: TaxClassId::new(Ulid::from_parts(2, 4)),
+        tax_rate: Ratio::basis_points(800).expect("a rate"),
+        seat: None,
+        course_id: None,
+        modifier_menu_item_ids: vec![item(5), item(6)],
+        modifier_display_names: vec![DisplayName::new("Cola"), DisplayName::new("No ice")],
+        note_present: false,
+        weight_source: None,
+        modifier_choices: Vec::new(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
+    };
+    let bare = serde_json::to_value(&line).expect("serialise");
+    assert!(
+        bare.get("modifier_choices").is_none(),
+        "an empty list is left off the wire"
+    );
+
+    line.modifier_choices = vec![
+        ModifierChoice {
+            menu_item_id: item(5),
+            modifier_group_id: Some(ModifierGroupId::new(Ulid::from_parts(2, 7))),
+            quantity: 1,
+            parent_index: None,
+            unit_price: Money::new(CurrencyCode::VND, 0),
+            display_name: DisplayName::new("Cola"),
+        },
+        ModifierChoice {
+            menu_item_id: item(6),
+            modifier_group_id: None,
+            quantity: 1,
+            parent_index: Some(0),
+            unit_price: Money::new(CurrencyCode::VND, 0),
+            display_name: DisplayName::new("No ice"),
+        },
+    ];
+    let text = serde_json::to_string(&line).expect("serialise");
+    assert!(
+        !text.contains("\"modifier_group_id\":null"),
+        "an absent group is left off, not null"
+    );
+    let read: SalesOrderLineAdded = serde_json::from_str(&text).expect("read back");
+    assert_eq!(read, line);
 }
 
 #[test]
@@ -989,4 +1066,58 @@ fn an_order_records_the_package_version_it_opened_under() {
     assert!(json.contains(r#""package_version_id":"#), "{json}");
     let back: SalesOrderOpened = serde_json::from_str(&json).expect("deserialise");
     assert_eq!(back, pinned);
+}
+
+/// A delivery order names its vendor (ADR-0215 decision 1): opaque, absent for any other order and
+/// left off the wire then, so every order opened before replays byte for byte.
+#[test]
+fn a_delivery_order_names_its_vendor_and_others_stay_as_they_were() {
+    let before = r#"{"order_id":"01J00000000000000000000001","channel":"SALES_CHANNEL_DINE_IN","table_id":null,"guest_count":2}"#;
+    let opened: SalesOrderOpened = serde_json::from_str(before).expect("an old order replays");
+    assert_eq!(opened.vendor_id, None);
+    assert_eq!(serde_json::to_string(&opened).expect("serialise"), before);
+    let delivered = SalesOrderOpened {
+        vendor_id: Some(crate::ids::VendorId::new(Ulid::from_parts(1, 9))),
+        ..opened
+    };
+    let json = serde_json::to_string(&delivered).expect("serialise");
+    assert!(json.contains(r#""vendor_id":"#), "{json}");
+    let back: SalesOrderOpened = serde_json::from_str(&json).expect("deserialise");
+    assert_eq!(back, delivered);
+}
+
+/// A delivery order names its recipient's subject only (ADR-0215 decision 3): the id, never a
+/// value, absent for any other order and left off the wire then.
+#[test]
+fn a_delivery_order_names_its_recipient_by_subject_id_only() {
+    let before = r#"{"order_id":"01J00000000000000000000001","channel":"SALES_CHANNEL_DELIVERY","table_id":null,"guest_count":null}"#;
+    let opened: SalesOrderOpened = serde_json::from_str(before).expect("an old order replays");
+    assert_eq!(opened.subject_id, None);
+    assert_eq!(serde_json::to_string(&opened).expect("serialise"), before);
+    let delivered = SalesOrderOpened {
+        subject_id: Some(crate::ids::SubjectId::new(Ulid::from_parts(1, 11))),
+        ..opened
+    };
+    let json = serde_json::to_string(&delivered).expect("serialise");
+    assert!(json.contains(r#""subject_id":"#), "{json}");
+    let back: SalesOrderOpened = serde_json::from_str(&json).expect("deserialise");
+    assert_eq!(back, delivered);
+}
+
+/// A bar tab carries its number and nothing about its guest (ADR-0221 decision 1): absent for any
+/// other order and left off the wire then, so every order opened before replays byte for byte.
+#[test]
+fn a_tab_carries_its_number_and_other_orders_stay_as_they_were() {
+    let before = r#"{"order_id":"01J00000000000000000000001","channel":"SALES_CHANNEL_DINE_IN","table_id":null,"guest_count":null}"#;
+    let opened: SalesOrderOpened = serde_json::from_str(before).expect("an old order replays");
+    assert_eq!(opened.tab_number, None);
+    assert_eq!(serde_json::to_string(&opened).expect("serialise"), before);
+    let tab = SalesOrderOpened {
+        tab_number: Some(7),
+        ..opened
+    };
+    let json = serde_json::to_string(&tab).expect("serialise");
+    assert!(json.ends_with(r#""tab_number":7}"#), "{json}");
+    let back: SalesOrderOpened = serde_json::from_str(&json).expect("deserialise");
+    assert_eq!(back, tab);
 }

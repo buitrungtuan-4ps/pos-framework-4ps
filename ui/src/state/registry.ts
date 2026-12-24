@@ -28,15 +28,19 @@ import type {
 } from "../api/schemas";
 import { configApplied, load, loadAll, register, type Entry } from "./engine";
 import { readLiveOrders, type LiveOrdersRead } from "./live-orders-read";
+import { noteLiveVendors } from "./order-vendors";
 import { takeSession } from "./session";
 import { applyPackage } from "./flows";
 import { applyScreens } from "./package-screens";
 import { applyReactions } from "./reactions";
 import { applyLabels } from "./labels";
+import { applyWording } from "../i18n";
 import { applyCustomData } from "./custom-data";
 import { bootTillRules } from "../rules/boot";
 import { applyCountDenominations } from "./cash-count";
+import { listsBeyondBuiltIns, offeredTypes } from "./order-channels";
 import {
+  DELIVERY,
   DINE_IN,
   TAKEAWAY,
   applyDrawers,
@@ -71,6 +75,9 @@ const ENTRIES: readonly Entry[] = [
       applyMenu(body as MenuResponse);
       // Whether walk-ins are eaten in is in this book, so the dining room's is read once it lands.
       void load("menu_dine_in");
+      // A store that offers a delivery order type gets that book too, so a delivery order the
+      // counter opens shows its menu (ux-store #9).
+      void load("menu_delivery");
     },
     required: true,
     nodes: ["menu", "locale"],
@@ -95,6 +102,19 @@ const ENTRIES: readonly Entry[] = [
     unclaimedNodes: true,
     // Only where the store's walk-ins are eaten in, or may be (ADR-0146).
     when: () => walkInChannel() !== "WALK_IN_CHANNEL_TAKEAWAY",
+  },
+  {
+    key: "menu_delivery",
+    kind: "configuration",
+    path: () => menuPath(DELIVERY),
+    apply: (body) => setWalkInBook(DELIVERY, body as MenuResponse),
+    required: false,
+    nodes: ["menu", "locale"],
+    unclaimedNodes: true,
+    // Only where New order offers an order type on the delivery channel (ADR-0260): a store that
+    // lists none is never asked, so it opens no delivery order at the counter.
+    when: () =>
+      listsBeyondBuiltIns() && offeredTypes().some((offered) => offered.base_order_type === "ORDER_TYPE_DELIVERY"),
   },
   {
     key: "layout",
@@ -138,6 +158,17 @@ const ENTRIES: readonly Entry[] = [
     nodes: ["locale"],
   },
   {
+    // HQ's corrections to the till's words (ADR-0273): text and no money, so drawn from the
+    // snapshot at once, and kept, so the sign-in screens after a reload are worded too.
+    key: "wording",
+    kind: "configuration",
+    path: () => "/api/wording",
+    apply: (body) => applyWording(body),
+    required: false,
+    nodes: ["wording"],
+    drawStale: true,
+  },
+  {
     key: "reason_codes",
     kind: "configuration",
     path: () => "/api/reason-codes",
@@ -154,9 +185,10 @@ const ENTRIES: readonly Entry[] = [
     path: () => "/api/session",
     apply: (body) => takeSession(body as SessionState),
     // Who is signed in and what they may do; the permissions are the published `permissions`
-    // node, and the idle lock and opening float are settings (ADR-0158, ADR-0160).
+    // node, and the idle lock and opening float are settings (ADR-0158, ADR-0160). The device's
+    // class is its till's, on the `devices` node (ADR-0201 decision 3).
     required: true,
-    nodes: ["permissions"],
+    nodes: ["permissions", "devices"],
     unclaimedNodes: true,
   },
   {
@@ -184,7 +216,10 @@ const ENTRIES: readonly Entry[] = [
     kind: "live",
     path: () => "/api/orders/live",
     read: readLiveOrders,
-    apply: (body) => applyLiveOrders(body as LiveOrdersRead),
+    apply: (body) => {
+      applyLiveOrders(body as LiveOrdersRead);
+      noteLiveVendors(body as LiveOrdersRead);
+    },
     required: true,
     nodes: [],
   },

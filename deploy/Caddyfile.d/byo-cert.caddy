@@ -14,7 +14,12 @@
 # TLS_MODE and DOMAIN come from ./secrets/caddy.env, written on the box by bootstrap.sh and never
 # committed. The private key never leaves the box either.
 
-{$DOMAIN} {
+# GUEST_DOMAIN (optional, from the same file) is the guest page's own host (ADR-0283 decision 1). When
+# it is empty the site has one address, as before; when set, this block also answers for it, and
+# pos_cloud serves only the guest page there (`guest_host` in cloud.toml, which bootstrap.sh writes).
+# With byo-cert the certificate must cover both names.
+
+{$DOMAIN} {$GUEST_DOMAIN} {
 	tls /etc/caddy/tls/fullchain.pem /etc/caddy/tls/privkey.pem
 
 	import /etc/caddy/Caddyfile.d/site.caddy

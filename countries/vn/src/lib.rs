@@ -19,6 +19,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(deny(warnings))))]
 
+pub mod einvoice;
+
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_country::{CountryModule, SettingDefault, SettingDefaultValue};
@@ -102,6 +104,16 @@ impl CountryModule for Vietnam {
         "Vietnam"
     }
 
+    /// What the seller's tax registration is called on this country's paper (ADR-0269).
+    fn tax_registration_label(&self) -> Option<&'static str> {
+        Some("MST")
+    }
+
+    /// The country's one civil time (ADR-0269).
+    fn civil_timezone(&self) -> Option<&'static str> {
+        Some("Asia/Ho_Chi_Minh")
+    }
+
     fn is_valid_tax_code(&self, tax_code: &str) -> bool {
         is_valid_mst(tax_code)
     }
@@ -113,10 +125,55 @@ impl CountryModule for Vietnam {
         vec![ReceiptSection::Modifiers]
     }
 
+    /// The drawer's reason threshold, and an e-invoice issued with each settle: the owner chose the
+    /// schedule and this seed on 2026-11-24 (ADR-0229 decision 1); the law behind it is to be
+    /// confirmed (`CONFORMANCE.md` R18).
     fn setting_defaults(&self) -> Vec<SettingDefault> {
+        vec![
+            SettingDefault {
+                setting_key: "shift.variance_reason_minor",
+                value: SettingDefaultValue::Int(VARIANCE_REASON),
+            },
+            SettingDefault {
+                setting_key: "einvoice.issue_moment",
+                value: SettingDefaultValue::Choice("EINVOICE_ISSUE_MOMENT_IMMEDIATE"),
+            },
+            // ADR-0240 decision 4: the cloud gives each new box its own symbol.
+            SettingDefault {
+                setting_key: "einvoice.symbol_allocation",
+                value: SettingDefaultValue::Choice("EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC"),
+            },
+        ]
+    }
+
+    /// An e-invoice is issued by the end of the sale's calendar day, whatever the schedule
+    /// (ADR-0229 decision 2): the conservative reading of when a sale's invoice is due, to be
+    /// confirmed by legal (`CONFORMANCE.md` R24).
+    /// A form digit and six characters, such as `1C26MAA` (`einvoice::InvoiceSymbol`); the letters a
+    /// restaurant's cash-register invoices use are to be confirmed (`CONFORMANCE.md` R15).
+    fn is_valid_invoice_symbol(&self, symbol: &str) -> bool {
+        einvoice::InvoiceSymbol::parse(symbol).is_ok()
+    }
+
+    /// Form `1`, code `C`, the year, kind `M` (an invoice generated from a cash register) and the
+    /// seller pair of `index`, `AA` to `ZZ` (ADR-0240 decision 3). All three letters are the
+    /// recommended reading, to be confirmed by legal or the accountant (`CONFORMANCE.md` R15).
+    fn allocate_invoice_symbol(&self, year: i16, index: u32) -> Option<String> {
+        einvoice::InvoiceSymbol::for_issuing_point(1, 'C', year, 'M', index)
+            .ok()
+            .map(|symbol| symbol.as_str().to_owned())
+    }
+
+    fn einvoice_issue_limit(&self) -> Option<pos_proto::einvoice::IssueLimit> {
+        Some(einvoice::ISSUE_LIMIT)
+    }
+
+    /// A weight typed by hand is refused (ADR-0223 decision 3): only a scale or a scale's label
+    /// sets a weight sold by it until phase 7's legal suite decides the country's trade law.
+    fn forbidden_settings(&self) -> Vec<SettingDefault> {
         vec![SettingDefault {
-            setting_key: "shift.variance_reason_minor",
-            value: SettingDefaultValue::Int(VARIANCE_REASON),
+            setting_key: "weighing.manual_entry",
+            value: SettingDefaultValue::Bool(true),
         }]
     }
 }
@@ -203,10 +260,55 @@ mod tests {
         // checked for every compiled-in pack in `pos-cloud`, which holds them all.
         assert_eq!(
             Vietnam.setting_defaults(),
-            vec![pos_country::SettingDefault {
-                setting_key: "shift.variance_reason_minor",
-                value: pos_country::SettingDefaultValue::Int(20_000),
-            }]
+            vec![
+                pos_country::SettingDefault {
+                    setting_key: "shift.variance_reason_minor",
+                    value: pos_country::SettingDefaultValue::Int(20_000),
+                },
+                pos_country::SettingDefault {
+                    setting_key: "einvoice.issue_moment",
+                    value: pos_country::SettingDefaultValue::Choice(
+                        "EINVOICE_ISSUE_MOMENT_IMMEDIATE"
+                    ),
+                },
+                pos_country::SettingDefault {
+                    setting_key: "einvoice.symbol_allocation",
+                    value: pos_country::SettingDefaultValue::Choice(
+                        "EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC"
+                    ),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn each_issuing_point_is_allocated_its_own_symbol_for_the_year() {
+        assert_eq!(
+            Vietnam.allocate_invoice_symbol(2026, 0).as_deref(),
+            Some("1C26MAA")
+        );
+        assert_eq!(
+            Vietnam.allocate_invoice_symbol(2026, 27).as_deref(),
+            Some("1C26MBB")
+        );
+        assert_eq!(
+            Vietnam.allocate_invoice_symbol(2027, 675).as_deref(),
+            Some("1C27MZZ")
+        );
+        assert_eq!(Vietnam.allocate_invoice_symbol(2026, 676), None);
+    }
+
+    #[test]
+    fn a_new_store_issues_an_e_invoice_for_every_sale() {
+        assert!(
+            Vietnam
+                .setting_defaults()
+                .contains(&pos_country::SettingDefault {
+                    setting_key: "einvoice.issue_moment",
+                    value: pos_country::SettingDefaultValue::Choice(
+                        "EINVOICE_ISSUE_MOMENT_IMMEDIATE"
+                    ),
+                })
         );
     }
 

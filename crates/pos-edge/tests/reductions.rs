@@ -75,6 +75,11 @@ fn item() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(500))
 }
 
+/// The menu's item priced at `price`: 100,000 or 200,000.
+fn item_at(price: i64) -> MenuItemId {
+    MenuItemId::new(Ulid::from_u128(if price == 100_000 { 501 } else { 502 }))
+}
+
 fn table() -> TableId {
     TableId::new(Ulid::from_u128(42))
 }
@@ -112,12 +117,27 @@ fn approval() -> Approval {
 /// A store selling one 150,000 item at 10%, with a discount reason, a server who may discount and a
 /// manager who may exceed the ceiling.
 fn session() -> EdgeSession {
-    let menu = MenuCatalog::new().with(MenuEntry::new(
-        item(),
-        DisplayName::new("Margherita"),
-        vnd(150_000),
-        class(),
-    ));
+    // The edge prices a table's line from this menu (ADR-0290), so each price a test sells at is
+    // an item here.
+    let menu = MenuCatalog::new()
+        .with(MenuEntry::new(
+            item(),
+            DisplayName::new("Margherita"),
+            vnd(150_000),
+            class(),
+        ))
+        .with(MenuEntry::new(
+            item_at(100_000),
+            DisplayName::new("Marinara"),
+            vnd(100_000),
+            class(),
+        ))
+        .with(MenuEntry::new(
+            item_at(200_000),
+            DisplayName::new("Quattro formaggi"),
+            vnd(200_000),
+            class(),
+        ));
     let rates = TaxRateTable::new().with(class(), SalesChannel::DineIn, TaxRate::from_percent(10));
     let reasons = PublishedReasonCodes::from_parts(vec![
         PublishedReasonCode::new(
@@ -553,6 +573,7 @@ async fn a_discounted_bill_of_two_lines(
     let mut lines = Vec::new();
     for price in [100_000, 200_000] {
         let line = pos_edge::LineDraft {
+            menu_item_id: item_at(price),
             unit_price: vnd(price),
             line_total: vnd(price),
             ..a_line()

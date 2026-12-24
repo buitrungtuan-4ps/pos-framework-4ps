@@ -266,6 +266,8 @@ fn the_device_token_comes_from_the_environment_and_the_file_is_the_fallback() {
         edge_url: "http://192.0.2.10:8787".to_owned(),
         device_token: String::new(),
         state_path: "state.json".into(),
+        store_root_path: None,
+        store_root_sha256: None,
     };
 
     let refused = bare()

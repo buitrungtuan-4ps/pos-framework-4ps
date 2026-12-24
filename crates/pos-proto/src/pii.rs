@@ -38,14 +38,18 @@
 //! the deliberate one visible.
 
 use crate::chain;
+use crate::einvoice;
 use crate::enums;
 use crate::events;
 use crate::fees;
 use crate::ids;
 use crate::locale;
+use crate::menu;
 use crate::money::{CurrencyCode, Money, Ratio};
 use crate::quantity::Quantity;
-use crate::text::{DisplayName, PermissionKey, ReleaseTag, TranslationKey};
+use crate::text::{
+    ActionKey, DisplayName, PermissionKey, ReleaseTag, TerminalReference, TranslationKey,
+};
 use crate::time::{BusinessDate, CalendarDate, Timestamp};
 use crate::ulid::Ulid;
 use crate::wire_enum::{Open, WireEnum};
@@ -88,7 +92,14 @@ no_pii!(
 // Product text. `GuestNote` is deliberately absent — see `crate::text`, which
 // explains why a free-text note stays on the local order record and never enters the
 // immutable log.
-no_pii!(DisplayName, TranslationKey, PermissionKey, ReleaseTag);
+no_pii!(
+    DisplayName,
+    TranslationKey,
+    PermissionKey,
+    ActionKey,
+    ReleaseTag,
+    TerminalReference
+);
 
 // A fee's code names a charge, as a display name names a product, and a bill records it on each
 // fee it was charged ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decisions 3
@@ -100,6 +111,11 @@ no_pii!(fees::FeeCode);
 // ([ADR-0168](../../../docs/adr/0168-a-settled-bill-records-its-tax-components.md) decision 1). A
 // token built only through its check, never free text: its own documentation gives the argument.
 no_pii!(locale::TaxComponentName);
+
+// An order type's or a sale source's token, which `sales.order.opened` records (ADR-0260 decision
+// 4). Built only through its check: upper-case letters, digits and underscores after a fixed
+// prefix, so it names a kind of order and cannot carry a name, an e-mail or a phone number.
+no_pii!(crate::sale_channel::SaleToken);
 
 // The chain hash (ADR-0131), and the argument is worth stating because "a hash" is not
 // by itself an answer: a hash of personal data is still personal data under PDPD and
@@ -141,12 +157,17 @@ no_pii!(
     ids::FeeId,
     ids::IngredientId,
     ids::MenuItemId,
+    // The option group a line's choice came from (ADR-0291 decision 10): menu configuration.
+    ids::ModifierGroupId,
     ids::OrderId,
     ids::OrderLineId,
     // A version of the tenant's package, which `sales.order.opened` records (ADR-0192 decision 5):
     // configuration, like `ConfigVersionId`, never a person.
     ids::PackageVersionId,
     ids::PaymentId,
+    // The vendor a delivery order came through (ADR-0215 decision 1): a tenant's connection, a
+    // business, never a person.
+    ids::VendorId,
     // Custom data (ADR-0194 decision 3): which field, which entry of a list, which object type,
     // which record. Each names a declaration or a record, never what a person typed: a personal
     // value is held in the subject store and reached through a `SubjectId`.
@@ -191,12 +212,22 @@ no_pii!(
 // (`crate::envelope::payload_part!`), so the marker here cannot outlive the truth of it, and each
 // is placed in the snapshot (`crate::snapshot`), so its field names reach a reviewer.
 no_pii!(
+    einvoice::InvoiceSymbol,
+    einvoice::FiscalInvoice,
+    einvoice::InvoiceSchedule,
+    einvoice::CorrectionRequest,
+    einvoice::DecidedCorrection,
+    einvoice::VendorNumber,
+    einvoice::VendorCode,
     fees::FrozenFee,
     events::BillFeeLine,
     events::BillTaxLine,
     events::BillTaxComponent,
     events::DenominationCount,
     events::CustomFieldValue,
+    menu::ModifierChoice,
+    menu::ComboComponentShare,
+    menu::LineTaxPart,
 );
 
 impl<T: NoPii> sealed::Sealed for Option<T> {}

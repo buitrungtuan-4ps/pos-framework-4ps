@@ -14,6 +14,9 @@ use serde::Deserialize;
 
 use crate::webhook::sign::SigningSecret;
 
+mod alert_email;
+pub use alert_email::{AlertEmail, SmtpTls};
+
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
     256
@@ -78,6 +81,13 @@ const fn default_admin_invite_ttl_secs() -> u64 {
 /// tighter window would give and the years an unbounded one would.
 const fn default_archive_retention_days() -> u32 {
     30
+}
+
+/// How long resolved alerts and expired console sessions are kept, in days, when the config does not
+/// say ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)
+/// decision 6).
+const fn default_operational_retention_days() -> u32 {
+    90
 }
 
 const fn default_retention_sweep_interval_secs() -> u64 {
@@ -192,6 +202,18 @@ const fn default_alert_print_agent_stalled_secs() -> u64 {
     5 * 60
 }
 
+/// The share of a store's database volume, in percent, below which its free space alerts, when the
+/// config does not say ([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+const fn default_alert_store_disk_free_percent() -> u32 {
+    10
+}
+
+/// The free space, in MiB, below which a store's volume alerts whatever its size, when the config
+/// does not say (ADR-0284).
+const fn default_alert_store_disk_free_mib() -> u64 {
+    2048
+}
+
 /// Percent-of-capacity at or above which the store→cloud stream alerts, when the config does not say —
 /// eighty (`docs/capacity-and-reliability.md`).
 const fn default_alert_jetstream_capacity_percent() -> u32 {
@@ -294,6 +316,11 @@ pub struct CloudConfig {
     /// `0` is refused: an archive deleted the moment it lands is a backup that never existed.
     #[serde(default = "default_archive_retention_days")]
     pub archive_retention_days: u32,
+    /// How long resolved alerts and expired console sessions are kept, in days, from 7 to 3650
+    /// (ADR-0282 decision 6). A daily sweep deletes what is older; open alerts and live sessions are
+    /// never touched.
+    #[serde(default = "default_operational_retention_days")]
+    pub operational_retention_days: u32,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -305,6 +332,11 @@ pub struct CloudConfig {
     /// ([ADR-0038](../../../docs/adr/0038-webhook-tls-sender.md)).
     #[serde(default = "default_webhook_delivery_timeout_secs")]
     pub webhook_delivery_timeout_secs: u64,
+    /// The only hosts a webhook may be registered for or delivered to, as host names, IP literals
+    /// or `*.example.com` patterns (ADR-0287 decision 5). It narrows the SSRF rules, never widens
+    /// them. Empty, the default: any public host.
+    #[serde(default)]
+    pub webhook_allowed_hosts: Vec<String>,
     /// The secret the cloud signs and verifies table QR tokens with
     /// ([ADR-0057](../../../docs/adr/0057-qr-ordering.md)). **No default**: a guest QR order carries no
     /// API key — the signed token is its only credential — so without a secret the `/v1/qr/orders`
@@ -312,6 +344,24 @@ pub struct CloudConfig {
     /// same way it mints the admin setup token; it never leaves the server.
     #[serde(default)]
     pub table_token_secret: Option<String>,
+    /// The table-token secret before the last rotation, still accepted for verification until
+    /// [`Self::table_token_secret_previous_until_time`] so printed QR codes keep working while new
+    /// ones are printed ([ADR-0280](../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
+    /// rule 3). Never used to mint. `pos-cloud keys rotate table-token` writes both keys.
+    #[serde(default)]
+    pub table_token_secret_previous: Option<String>,
+    /// Until when (Unix milliseconds) [`Self::table_token_secret_previous`] is accepted. Without it
+    /// the previous secret is not accepted at all: an overlap always ends.
+    #[serde(default)]
+    pub table_token_secret_previous_until_time: Option<i64>,
+    /// The guest page's own host, such as `order.example.com`
+    /// ([ADR-0283](../../../docs/adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+    /// decision 1, security finding G1). When set, that host serves only `/qr/*`, `/v1/qr/*` and
+    /// `/health`, the console's host redirects `/qr/` there, and the console prints table codes
+    /// with it. **No default**: it needs a DNS name the deployer owns; `bootstrap.sh` writes it from
+    /// `GUEST_DOMAIN`. Unset, the guest page stays on the console's host as before.
+    #[serde(default)]
+    pub guest_host: Option<String>,
     /// The shared secret the three `/internal/*` routes require in `X-Pos-Internal-Key`
     /// ([ADR-0097](../../../docs/adr/0097-internal-route-authentication.md)).
     ///
@@ -352,6 +402,18 @@ pub struct CloudConfig {
     /// losing it orphans every secret sealed under it, so it is never rotated in place.
     #[serde(default)]
     pub integration_secret: Option<crate::connections::ConnectionSecret>,
+    /// Where the environment key that wraps every tenant key is kept
+    /// ([ADR-0217](../../../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md)
+    /// decision 5): `file` (the default), `integration_secret` itself, for development and
+    /// demonstrations only; or `systemd-creds`, the versioned keys systemd decrypted from the
+    /// host's TPM2-sealed credentials into [`Self::key_credentials_dir`]. Production must not run
+    /// on `file`.
+    #[serde(default)]
+    pub key_keeper: crate::keys::KeeperChoice,
+    /// The directory the `systemd-creds` keeper reads `pos-cloud-environment-key-v<N>` from.
+    /// Unset, `$CREDENTIALS_DIRECTORY`, which systemd sets for a service that loads credentials.
+    #[serde(default)]
+    pub key_credentials_dir: Option<std::path::PathBuf>,
     /// The optional monitoring profile (metrics-vm → `VictoriaMetrics`,
     /// [ADR-0031](../../../docs/adr/0031-cloud-adapter-transports.md)). **No default / off**: per
     /// `docs/capacity-and-reliability.md` the monitoring profile is off below ~50 stores in favour of
@@ -386,6 +448,11 @@ pub struct CloudConfig {
     /// receiver.
     #[serde(default)]
     pub alert_webhook_secret: Option<SigningSecret>,
+    /// The deployer's SMTP server for the email alert channel, or `None` for no email
+    /// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+    /// Armed beside the webhook, not instead of it.
+    #[serde(default)]
+    pub alert_email: Option<AlertEmail>,
     /// How often the scheduled-publish activator applies due publishes, in seconds
     /// ([ADR-0077](../../../docs/adr/0077-campaigns-and-scheduling.md), Track M3).
     #[serde(default = "default_scheduled_publish_interval_secs")]
@@ -406,6 +473,12 @@ pub struct CloudConfig {
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
     #[serde(default = "default_alert_print_agent_stalled_secs")]
     pub alert_print_agent_stalled_secs: u64,
+    /// A store's free disk alerts below this percent of its database volume (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_percent")]
+    pub alert_store_disk_free_percent: u32,
+    /// A store's free disk alerts below this many MiB, whatever the volume's size (ADR-0284).
+    #[serde(default = "default_alert_store_disk_free_mib")]
+    pub alert_store_disk_free_mib: u64,
     /// Percent-of-capacity at or above which the store→cloud stream alerts (ADR-0073). The evaluator
     /// applies it the day a cloud-side JetStream capacity probe is wired (a flagged follow-up).
     #[serde(default = "default_alert_jetstream_capacity_percent")]
@@ -610,7 +683,18 @@ impl CloudConfig {
         self.validate_archive_key()?;
         self.validate_integration_secret()?;
         self.validate_archive_retention()?;
+        if !(7..=3650).contains(&self.operational_retention_days) {
+            return Err(format!(
+                "operational_retention_days must be from 7 to 3650, not {}",
+                self.operational_retention_days
+            ));
+        }
         self.validate_alert_webhook()?;
+        self.webhook_allowed_hosts()?;
+        if let Some(email) = &self.alert_email {
+            email.validate()?;
+        }
+        self.guest_host()?;
         self.validate_release_source()?;
         self.cell()?;
         crate::cell::directory_source(self.cell.as_ref())?;
@@ -618,6 +702,15 @@ impl CloudConfig {
             federation.validate()?;
         }
         Ok(())
+    }
+
+    /// The webhook host allow-list, checked (ADR-0287 decision 5).
+    ///
+    /// # Errors
+    ///
+    /// A message naming an entry that is not a host name, IP literal or `*.` pattern.
+    pub fn webhook_allowed_hosts(&self) -> Result<crate::webhook::AllowedHosts, String> {
+        crate::webhook::AllowedHosts::new(&self.webhook_allowed_hosts)
     }
 
     /// Which cell this cloud is: the `[cell]` section checked, or the level-0 cell when there is
@@ -628,6 +721,29 @@ impl CloudConfig {
     /// A message naming the `[cell]` key that cannot be honoured.
     pub fn cell(&self) -> Result<crate::cell::Cell, String> {
         crate::cell::resolve(self.cell.as_ref())
+    }
+
+    /// The guest page's own host, read and checked, or `None` when `guest_host` is not set
+    /// (ADR-0283 decision 1).
+    ///
+    /// # Errors
+    ///
+    /// A message naming what is wrong with `guest_host`.
+    pub fn guest_host(&self) -> Result<Option<crate::guest_host::GuestHost>, String> {
+        self.guest_host
+            .as_deref()
+            .map(crate::guest_host::GuestHost::parse)
+            .transpose()
+    }
+
+    /// The guest page's origin the console prints table codes with, when `guest_host` is set
+    /// (ADR-0283 decision 1). [`Self::validate`] has already refused a malformed one.
+    #[must_use]
+    pub fn guest_origin(&self) -> Option<String> {
+        self.guest_host()
+            .ok()
+            .flatten()
+            .map(|guest| guest.origin().to_owned())
     }
 
     /// `trusted_proxy_hops` is at least one.

@@ -23,7 +23,7 @@ import { type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { addToRelease, describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish, previewNode } from "../lib/publish-copy";
 import { lastEditedMs, usePublishedNodes } from "../lib/published";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
@@ -43,10 +43,10 @@ import {
   FormPanel,
   PublishBar,
   RowActions,
-  TechnicalDetails,
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { technicalColumn } from "../components/technical-column";
 
 /** The action tokens mapped to their labels, so the picker names the act rather than the token. */
 const ACTION_LABEL: Record<ReasonAction, MessageKey> = {
@@ -64,6 +64,8 @@ const ACTION_LABEL: Record<ReasonAction, MessageKey> = {
   REASON_ACTION_WAIVE_FEE: "reasonCodes.action.waiveFee",
   REASON_ACTION_CASH_VARIANCE: "reasonCodes.action.cashVariance",
   REASON_ACTION_CASH_DROPPED: "reasonCodes.action.cashDropped",
+  REASON_ACTION_PRICE_OVERRIDE: "reasonCodes.action.priceOverride",
+  REASON_ACTION_CLOSE_ORDER: "reasonCodes.action.closeOrder",
 };
 
 export function ReasonCodes() {
@@ -259,13 +261,7 @@ export function ReasonCodes() {
         />
       ),
     },
-    {
-      key: "id",
-      header: t("reasonCodes.id"),
-      cell: (row) => (
-        <TechnicalDetails label={t("common.technicalDetails")}>{row.id}</TechnicalDetails>
-      ),
-    },
+    technicalColumn((row) => row.id, t("reasonCodes.id")),
   ];
 
   return (
@@ -337,7 +333,6 @@ export function ReasonCodes() {
             <PublishBar
               label={t("reasonCodes.publishTo", { store: storeName() })}
               publishedAtMs={published.publishedAtMs("reason_codes")}
-              addToRelease={addToRelease("reason_codes", tenantId())}
               preview={previewNode("reason_codes", tenantId(), storeId())}
               editedAtMs={lastEdited()}
               describe={describePublish}

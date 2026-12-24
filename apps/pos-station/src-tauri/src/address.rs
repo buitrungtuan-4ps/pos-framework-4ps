@@ -56,6 +56,20 @@ impl EdgeOrigin {
         format!("{self}{path}")
     }
 
+    /// The same host over `https` on `port`: the store server's HTTPS listener (ADR-0281).
+    pub(crate) fn with_https_port(&self, port: u16) -> Self {
+        Self {
+            secure: true,
+            host: self.host.clone(),
+            port: (port != 443).then_some(port),
+        }
+    }
+
+    /// Whether this is an `https` origin.
+    pub(crate) fn is_secure(&self) -> bool {
+        self.secure
+    }
+
     /// Whether this names the machine the app runs on — `localhost`, `127.0.0.0/8` or `::1`.
     pub(crate) fn is_loopback(&self) -> bool {
         self.host == "localhost"

@@ -74,9 +74,95 @@ impl Projection {
         }
     }
 
+    /// Records a guest count given to an open order after it opened (ADR-0254), replacing any
+    /// count it had: what a guard reads as `order.guest_count` from now on.
+    pub(in crate::app) fn record_guest_count(&mut self, order_id: OrderId, guest_count: u16) {
+        self.guest_counts.insert(order_id, guest_count);
+    }
+
+    /// Records the subject an open delivery order names as its recipient.
+    pub(in crate::app) fn record_recipient(
+        &mut self,
+        order_id: OrderId,
+        subject_id: Option<pos_proto::ids::SubjectId>,
+    ) {
+        if let Some(subject_id) = subject_id {
+            self.recipients.insert(order_id, subject_id);
+        }
+    }
+
+    /// Records the vendor an open delivery order came through.
+    pub(in crate::app) fn record_vendor(
+        &mut self,
+        order_id: OrderId,
+        vendor_id: Option<pos_proto::ids::VendorId>,
+    ) {
+        if let Some(vendor_id) = vendor_id {
+            self.order_vendors.insert(order_id, vendor_id);
+        }
+    }
+
+    /// Records the order type and sale source an order recorded on its opening (ADR-0260).
+    pub(in crate::app) fn record_sale_tokens(
+        &mut self,
+        order_id: OrderId,
+        order_type: Option<pos_proto::sale_channel::SaleToken>,
+        sale_source: Option<pos_proto::sale_channel::SaleToken>,
+    ) {
+        if order_type.is_some() || sale_source.is_some() {
+            self.order_tokens
+                .insert(order_id, (order_type, sale_source));
+        }
+    }
+
+    /// The order type and sale source an open order recorded, either absent.
+    pub(in crate::app) fn sale_tokens(&self, order_id: OrderId) -> Option<&crate::app::SaleTokens> {
+        self.order_tokens.get(&order_id)
+    }
+
+    /// Flags an order from outside the store whose quote differed from the menu (ADR-0248).
+    pub(in crate::app) fn record_price_flag(&mut self, order_id: OrderId, differs: bool) {
+        if differs {
+            self.price_flagged.insert(order_id);
+        }
+    }
+
+    /// Whether an open order's quote differed from the menu past its vendor's tolerance.
+    pub(in crate::app) fn price_flagged(&self, order_id: OrderId) -> bool {
+        self.price_flagged.contains(&order_id)
+    }
+
+    /// The vendor an open order came through, if any.
+    pub(in crate::app) fn vendor(&self, order_id: OrderId) -> Option<pos_proto::ids::VendorId> {
+        self.order_vendors.get(&order_id).copied()
+    }
+
+    /// The subject an open order names as its recipient, if any.
+    pub(in crate::app) fn recipient(&self, order_id: OrderId) -> Option<pos_proto::ids::SubjectId> {
+        self.recipients.get(&order_id).copied()
+    }
+
     /// The package version an open order opened under, if any.
     pub(in crate::app) fn package_version(&self, order_id: OrderId) -> Option<PackageVersionId> {
         self.package_versions.get(&order_id).copied()
+    }
+
+    /// Records the catalogue act that opened an order (ADR-0244), live and replayed alike.
+    pub(in crate::app) fn record_opening_act(
+        &mut self,
+        order_id: OrderId,
+        action_id: Option<pos_proto::ActionKey>,
+    ) {
+        if let Some(action_id) = action_id {
+            self.opening_acts.insert(order_id, action_id);
+        }
+    }
+
+    /// The catalogue act that opened an open order, if one did (ADR-0244).
+    pub(in crate::app) fn opening_act(&self, order_id: OrderId) -> Option<&str> {
+        self.opening_acts
+            .get(&order_id)
+            .map(pos_proto::ActionKey::as_str)
     }
 
     /// The package versions open orders still run under.
@@ -187,7 +273,12 @@ impl Projection {
         self.staff_decision(order_id).is_none()
             && !self.closed_orders.contains(&order_id)
             && self.order_origin(order_id).is_some_and(|origin| {
-                session.holds_for_staff_confirmation(origin.channel, origin.table_id)
+                session.holds_for_staff_confirmation(
+                    origin.channel,
+                    origin.table_id,
+                    self.vendor(order_id),
+                    order_id,
+                )
             })
     }
 
@@ -266,6 +357,11 @@ impl Projection {
         self.closed_orders.insert(order_id);
         self.guest_counts.remove(&order_id);
         self.package_versions.remove(&order_id);
+        self.opening_acts.remove(&order_id);
+        self.recipients.remove(&order_id);
+        self.order_vendors.remove(&order_id);
+        self.order_tokens.remove(&order_id);
+        self.forget_checks(order_id);
         if let Some(table_id) = self.table_for_order(order_id) {
             self.table_orders.remove(&table_id);
         }

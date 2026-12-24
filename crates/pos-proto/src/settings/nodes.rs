@@ -5,19 +5,25 @@
 //! [`register`](super::register) lists in turn.
 
 use crate::backup::{self, PublishedBackup};
-use crate::billing::{PublishedBilling, SettledVoidWindow};
+use crate::billing::{self, PublishedBilling, SettledVoidWindow};
 use crate::counter::{PublishedCounter, WalkInChannel};
-use crate::locale::{LocaleSettings, TaxRounding};
+use crate::kiosk::{self, PublishedKiosk};
+use crate::locale::{ComboComponentVoid, ComboTaxMode, LocaleSettings, TaxRounding};
 use crate::package::{ALLOWED_VERSIONS_MAX, PackageMode, PublishedPackage};
 use crate::people::PublishedPermissions;
 use crate::printing::{self, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
 use crate::qr::{PublishedQr, TableOrder};
 use crate::receipt::PublishedReceipt;
+use crate::scan;
+use crate::scan::PublishedScan;
 use crate::session::{self, PublishedSession};
 use crate::shift::{
     self, CloseReport, DrawerAccess, DrawerDayEnd, DrawerModel, NoShiftSelling, PublishedShift,
 };
+use crate::tabs::{GuestLabel, PublishedTabs};
 use crate::tender_keys::{self, PublishedTenderKeys};
+use crate::weighing;
+use crate::weighing::PublishedWeighing;
 use crate::wire_enum::WireEnum;
 
 use super::{
@@ -319,11 +325,15 @@ pub(super) fn permission_settings() -> Vec<Setting> {
         scopes: STORE_WIDE,
         since: NEXT_RELEASE,
         confirm: None,
-        summary: "A security setting: whether the till decides every act with the signed-in \
-                      person's own permissions. What they hold directly they do alone, what they \
-                      hold with approval needs the PIN of someone who holds it directly, and \
-                      anything else is refused. Off, every act works as before. Set each role up \
-                      before turning it on.",
+        // Deprecated by ADR-0272: kept so a stored value and an older edge still read it, and
+        // written only through the enforce and pause routes, never as a plain setting.
+        summary: "A security setting, deprecated: whether the till decides every act with the \
+                      signed-in person's own permissions. What they hold directly they do alone, \
+                      what they hold with approval needs the PIN of someone who holds it \
+                      directly, and anything else is refused. Off, every act works as before. It \
+                      is not written as a setting: a store moves to it with `POST \
+                      /admin/stores/{store_id}/permissions/enforce` once its permissions readiness \
+                      is ready, and `…/pause` is the recorded way back (ADR-0272).",
     }]
 }
 
@@ -497,27 +507,67 @@ pub(super) fn qr_settings() -> Vec<Setting> {
 
 /// The settings on the `locale` node, in the register's order.
 pub(super) fn locale_settings() -> Vec<Setting> {
-    vec![Setting {
-        node: LocaleSettings::NODE,
-        field: "tax_rounding",
-        shape: SettingShape::Choice {
-            values: choices::<TaxRounding>(),
-            default: LocaleSettings::default().tax_rounding().as_wire(),
-            // No country is given a different value (ADR-0160 decision 2), so no store changes
-            // when it takes the release that brings the setting.
-            preset: None,
-        },
-        scopes: STORE_WIDE,
-        since: NEXT_RELEASE,
-        confirm: None,
-        summary: "How each tax amount and each fee rounds to the currency's minor unit: the \
+    vec![
+        Setting {
+            node: LocaleSettings::NODE,
+            field: "tax_rounding",
+            shape: SettingShape::Choice {
+                values: choices::<TaxRounding>(),
+                default: LocaleSettings::default().tax_rounding().as_wire(),
+                // No country is given a different value (ADR-0160 decision 2), so no store changes
+                // when it takes the release that brings the setting.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "How each tax amount and each fee rounds to the currency's minor unit: the \
                       tax of each tax class, whether prices include their tax or not, the tax on a \
                       fee, and the fee itself. `TAX_ROUNDING_HALF_UP` rounds half a unit or more \
                       up, as before. `TAX_ROUNDING_DOWN` drops the fraction. It does not round the \
                       total to the country's coins, which stays half-up, or a line's price. A bill \
                       is computed with the mode in force when it is computed, so change it outside \
                       trading hours.",
-    }]
+        },
+        Setting {
+            node: LocaleSettings::NODE,
+            field: "combo_tax_mode",
+            shape: SettingShape::Choice {
+                values: choices::<ComboTaxMode>(),
+                default: LocaleSettings::default().combo_tax_mode().as_wire(),
+                // No country seeds or forbids a value until legal answers R25 (ADR-0295
+                // decision 2).
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "What a combo's tax is computed on. `COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE` \
+                      splits the combo's price over its components by their standalone prices and \
+                      taxes each share at that component's tax class. `COMBO_TAX_MODE_COMBO_ITEM_RATE` \
+                      taxes the whole combo at the combo item's own tax class. A combo item may \
+                      set its own mode, which wins over this one. The split by standalone price is \
+                      recorded for cost and product mix under either mode.",
+        },
+        Setting {
+            node: LocaleSettings::NODE,
+            field: "combo_component_void",
+            shape: SettingShape::Choice {
+                values: choices::<ComboComponentVoid>(),
+                default: LocaleSettings::default().combo_component_void().as_wire(),
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "What voiding one component of a combo does. `COMBO_COMPONENT_VOID_REFUSE` \
+                      refuses it: the whole combo is voided and rung again. \
+                      `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT` takes that component's share \
+                      off the combo's price and voids it in the kitchen, leaving every other share \
+                      as it was. It takes the reason and the permission a line void takes. A combo \
+                      item may set its own rule, which wins over this one.",
+        },
+    ]
 }
 
 /// The settings on the `tender_keys` node, in the register's order.
@@ -596,7 +646,7 @@ pub(super) fn tender_key_settings() -> Vec<Setting> {
 
 /// The settings on the `counter` node, in the register's order.
 pub(super) fn counter_settings() -> Vec<Setting> {
-    vec![Setting {
+    let mut settings = vec![Setting {
         node: PublishedCounter::NODE,
         field: "walk_in_channel",
         shape: SettingShape::Choice {
@@ -617,7 +667,127 @@ pub(super) fn counter_settings() -> Vec<Setting> {
                       has the cashier choose Eat in or Take away for each walk-in. A store that \
                       publishes the channels it accepts must accept the one a walk-in takes, or \
                       the order is refused.",
+    }];
+    settings.extend(super::recipient_nodes::delivery_recipient_settings());
+    settings
+}
+
+/// The setting on the `tabs` node: whether a tab may carry a guest's label (ADR-0221), written only
+/// with a recorded confirmation (ADR-0169).
+pub(super) fn tabs_settings() -> Vec<Setting> {
+    vec![Setting {
+        node: PublishedTabs::NODE,
+        field: "guest_label",
+        shape: SettingShape::Choice {
+            values: choices::<GuestLabel>(),
+            default: PublishedTabs::default().guest_label().as_wire(),
+            // ADR-0221, accepted by the owner on 2026-11-18: no template turns a label on.
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        // A label is usually a guest's name: personal data, which a store records only once it has
+        // confirmed its lawful basis and DPIA entry (ADR-0221, ADR-0169).
+        confirm: Some(Confirm {
+            value: "GUEST_LABEL_ON",
+            notice: "settings.item.tabs.guest_label.confirm",
+        }),
+        summary: "Whether staff may type a label, up to 32 characters, beside a bar tab's number to \
+                      find it again. `GUEST_LABEL_OFF`, the default, gives a tab its number only. \
+                      `GUEST_LABEL_ON` keeps the label on the store alone, never in an event, a \
+                      log, a ticket or the cloud, and masks it the store's \
+                      `default_retention_days` after the day it was typed. It is written only with \
+                      a recorded confirmation (ADR-0169). Read only where tabs are on.",
     }]
+}
+
+/// The settings on the `scan` node, in the register's order.
+pub(super) fn scan_settings() -> Vec<Setting> {
+    vec![
+        Setting {
+            node: PublishedScan::NODE,
+            field: "keystroke_window_ms",
+            shape: SettingShape::Int {
+                min: *scan::KEYSTROKE_WINDOW_MS.start(),
+                max: *scan::KEYSTROKE_WINDOW_MS.end(),
+                unit: SettingUnit::Milliseconds,
+                default: scan::DEFAULT_KEYSTROKE_WINDOW_MS,
+                // ADR-0222, accepted by the owner on 2026-11-18: 50 ms suits the keyboard-wedge
+                // scanners phase 6 supports, and no template changes it.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "How many milliseconds may pass between two keystrokes of one barcode scan. A \
+                      scanner types a code's digits and Enter faster than a person, so digits \
+                      ending in Enter within this window are a scan on a screen that listens for \
+                      one. `50`, the default, suits most keyboard-wedge scanners; raise it for a \
+                      slower one. Read only where barcode entry is on.",
+        },
+        Setting {
+            node: PublishedScan::NODE,
+            field: "variable_measure_layout",
+            shape: SettingShape::Choice {
+                values: choices::<crate::item_codes::VariableMeasureLayout>(),
+                default: PublishedScan::default().variable_measure_layout().as_wire(),
+                // ADR-0222 decision 3: each national GS1 body assigns the prefixes, so a country
+                // pack seeds the layout (ADR-0183) and no template sets it.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "How a scanned EAN-13 whose GS1 prefix is 20 to 29 reads. \
+                          `VARIABLE_MEASURE_LAYOUT_NONE`, the default, looks every code up as it \
+                          is. `VARIABLE_MEASURE_LAYOUT_PRICE_5` reads a five-digit item reference, \
+                          the item's PLU, then the package's price in minor units; \
+                          `VARIABLE_MEASURE_LAYOUT_WEIGHT_5` the reference then its grams. Each \
+                          national GS1 body assigns these prefixes, so a store's country pack may \
+                          seed the layout.",
+        },
+    ]
+}
+
+/// The settings on the `weighing` node (ADR-0223), in the register's order.
+pub(super) fn weighing_settings() -> Vec<Setting> {
+    vec![
+        Setting {
+            node: PublishedWeighing::NODE,
+            field: "manual_entry",
+            shape: SettingShape::Bool {
+                default: PublishedWeighing::default().manual_entry(),
+                // ADR-0223 decision 3: the law, so a country pack seeds it (ADR-0183) and no
+                // template sets it.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "Whether a weighed item's weight may be typed by hand when no scale or label \
+                      gives it. Off, the default, takes a weight only from the scale beside the \
+                      till or a scale's printed label, as trade law requires where only a \
+                      certified scale may set a weight sold by it. A store's country pack seeds \
+                      it; each line records where its weight came from.",
+        },
+        Setting {
+            node: PublishedWeighing::NODE,
+            field: "min_grams",
+            shape: SettingShape::Int {
+                min: *weighing::MIN_GRAMS.start(),
+                max: *weighing::MIN_GRAMS.end(),
+                unit: SettingUnit::Grams,
+                default: weighing::DEFAULT_MIN_GRAMS,
+                // ADR-0223: any weight above nothing, and no template changes it.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "The least net weight, in grams, a weighed line may carry; a lighter one is \
+                      refused. `1`, the default, takes any weight above nothing.",
+        },
+    ]
 }
 
 /// The settings on the `backup` node, in the register's order.
@@ -648,26 +818,81 @@ pub(super) fn backup_settings() -> Vec<Setting> {
 
 /// The settings on the `billing` node, in the register's order.
 pub(super) fn billing_settings() -> Vec<Setting> {
-    vec![Setting {
-        node: PublishedBilling::NODE,
-        field: "settled_void_window",
-        shape: SettingShape::Choice {
-            values: choices::<SettledVoidWindow>(),
-            default: PublishedBilling::default().settled_void_window().as_wire(),
-            // ADR-0184 decision 7 names the business date as the default and gives a new store
-            // nothing else.
-            preset: None,
-        },
-        scopes: STORE_WIDE,
-        since: NEXT_RELEASE,
-        confirm: None,
-        summary: "How long after it was paid a bill may still be voided at the till, whole, by \
+    vec![
+        Setting {
+            node: PublishedBilling::NODE,
+            field: "settled_void_window",
+            shape: SettingShape::Choice {
+                values: choices::<SettledVoidWindow>(),
+                default: PublishedBilling::default().settled_void_window().as_wire(),
+                // ADR-0184 decision 7 names the business date as the default and gives a new store
+                // nothing else.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "How long after it was paid a bill may still be voided at the till, whole, by \
                   somebody holding `billing.bill.void_settled`. \
                   `SETTLED_VOID_WINDOW_BUSINESS_DATE` allows it while the store trades on the \
                   bill's own business date. `SETTLED_VOID_WINDOW_SHIFT` allows it only while the \
                   shift that took the money is open. Outside the window the till refuses and says \
                   why, and the correction belongs in the cloud.",
-    }]
+        },
+        Setting {
+            node: PublishedBilling::NODE,
+            field: "check_before_payment",
+            shape: SettingShape::Bool {
+                default: PublishedBilling::default().check_before_payment(),
+                // ADR-0218, accepted by the owner on 2026-11-18: off, and no template turns it on.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "Whether a bill is paid only once a check showing what it now comes to has been \
+                      printed. On, the till refuses to take payment for a bill whose check was never \
+                      printed, or was printed before the order last changed, and says so. Off, the \
+                      default, a check is printed only when somebody asks for one.",
+        },
+        Setting {
+            node: PublishedBilling::NODE,
+            field: "part_payments",
+            shape: SettingShape::Bool {
+                default: PublishedBilling::default().part_payments(),
+                // ADR-0220, accepted by the owner on 2026-11-18: on; the counter templates
+                // recommend off.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "Whether a bill may be paid in parts, one payment at a time, each recorded as it \
+                      is taken and seen on every till, the last one settling the bill. On, the \
+                      default, the pay screen offers it, for an even split or guests paying their \
+                      own share. Off, a bill is paid in one go, as a counter usually is.",
+        },
+        Setting {
+            node: PublishedBilling::NODE,
+            field: "price_override_max_multiple",
+            shape: SettingShape::Int {
+                min: *billing::PRICE_OVERRIDE_MAX_MULTIPLE.start(),
+                max: *billing::PRICE_OVERRIDE_MAX_MULTIPLE.end(),
+                unit: SettingUnit::Count,
+                default: PublishedBilling::default().price_override_max_multiple(),
+                // ADR-0219, accepted by the owner on 2026-11-18: a hundred times, and every template
+                // keeps it.
+                preset: None,
+            },
+            scopes: STORE_WIDE,
+            since: NEXT_RELEASE,
+            confirm: None,
+            summary: "The most a line's price may be overridden to, as a multiple of the price it was \
+                      added at: `3` lets a manager charge up to three times the price. `100`, the \
+                      default, bounds only a slip of the keypad. An override is always above zero, \
+                      and only before the bill opens; giving an item away is a comp.",
+        },
+    ]
 }
 
 /// The settings on the `package` node: how a store is pinned to a package version
@@ -739,4 +964,26 @@ pub(super) fn package_settings() -> Vec<Setting> {
                       `PUT /admin/settings`.",
         },
     ]
+}
+
+/// The settings on the `kiosk` node (ADR-0224), in the register's order.
+pub(super) fn kiosk_settings() -> Vec<Setting> {
+    vec![Setting {
+        node: PublishedKiosk::NODE,
+        field: "abandon_seconds",
+        shape: SettingShape::Int {
+            min: *kiosk::ABANDON_SECONDS.start(),
+            max: *kiosk::ABANDON_SECONDS.end(),
+            unit: SettingUnit::Seconds,
+            default: kiosk::DEFAULT_ABANDON_SECONDS,
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: None,
+        summary: "How long, in seconds, a kiosk order nobody touches waits before the kiosk voids \
+                  its unsent lines and closes it, citing the reason `ABANDONED`, and starts over \
+                  for the next guest. An order already sent to be paid is never voided. `120`, \
+                  the default, is two minutes.",
+    }]
 }

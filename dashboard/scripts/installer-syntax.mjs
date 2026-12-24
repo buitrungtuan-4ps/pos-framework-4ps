@@ -89,9 +89,9 @@ const SAMPLE_KEY = "not-a-secret-not-a-secret-not-a-secret'";
 
 /** @type {import("../src/installers.d.mts").InstallerValues} */
 const HOSTILE = {
-  storeName: `Quán "Bảy \\ $HOME \`id\` \` 4P's`,
+  storeName: `Quán "Bảy \\ $HOME \`id\` \` Joe's`,
   storeId: "01JBQ9ZK7X8N4M2P6R3T5V7W9Y",
-  tenantLabel: "Pizza 4P's — Việt Nam",
+  tenantLabel: "Demo Pizza — Việt Nam",
   tenantId: "01JBQ9ZK7X8N4M2P6R3T5V7W9Z",
   cloudUrl: "https://cloud.example.com",
   cloudHost: "cloud.example.com",
@@ -106,7 +106,7 @@ const NO_KEY = { ...HOSTILE, key: null };
 const PLAIN = {
   ...HOSTILE,
   storeName: "Le Van Sy",
-  tenantLabel: "Pizza 4P's",
+  tenantLabel: "Demo Pizza",
   bindPort: "",
   key: SAMPLE_KEY,
 };

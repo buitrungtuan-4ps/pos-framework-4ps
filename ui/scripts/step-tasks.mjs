@@ -19,7 +19,9 @@
 //   one. A task at its ceiling is fine; a task that needs one more is a design conversation, not a
 //   number to raise.
 // * `steps` — the taps, in order. `route` is a screen's path in `src/state/screens.ts`; `action` is
-//   the function the element's handler calls **and** the value of its `data-step`.
+//   the function the element's handler calls **and** the value of its `data-step`. `part`, when
+//   present, names the component file under `src/` (imported by the route's screen) that holds the
+//   element, such as `components/OptionSheet.tsx`.
 // * `outcome` — where the flow ends: a `route` and the `mark` of a `data-outcome` element that is
 //   visible there once the flow has succeeded. This is what makes an undeclared extra tap fail —
 //   insert a confirmation into a pay flow and the last declared tap no longer reaches `settled`.
@@ -63,7 +65,7 @@ export const TASKS = [
     note: "An item the store attaches a modifier group to: tap it, choose, confirm. Three, and the ceiling for a *common* action is two — declared at three anyway, for the reason the tipped settle is declared at four. The choices are the point: a pizza sold without its size is priced wrong, and the edge refuses it (ADR-0127 decision 5), so there is no two-tap shape of this that is also correct. What the declaration does buy is the guarantee the common case did not move: an item attaching no group never opens the picker and still sells in the one tap \"Add an item\" declares — put the picker in front of every item and that task goes red, not this one.",
     steps: [
       { route: "/table/:id", action: "onItem" },
-      { route: "/table/:id", action: "chooseModifier" },
+      { route: "/table/:id", part: "components/OptionSheet.tsx", action: "chooseModifier" },
       { route: "/table/:id", action: "confirmItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-modifiers" },
@@ -308,22 +310,19 @@ export const TASKS = [
       "the amount is typed on the pad between the second and third taps, and the harness types only before the first; the standalone test \"a bill larger than the largest note takes any amount handed over\" drives the whole flow, typing included",
   },
   {
-    task: "Void an unfired line",
-    budget: 3,
-    note: "Rare, and §6 allows three. It costs two: the void control is on the line itself, and the reason is the second tap — the reason is mandatory (ADR-0115), so it is part of the act rather than a question asked afterwards. Nothing was made and no stock moved, so no manager is involved.",
-    steps: [
-      { route: "/table/:id", action: "askVoid" },
-      { route: "/table/:id", action: "voidReason" },
-    ],
-    outcome: { route: "/table/:id", mark: "line-voided" },
+    task: "Remove a line the kitchen has not been sent",
+    budget: 2,
+    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
+    steps: [{ route: "/table/:id", action: "removeLine" }],
+    outcome: { route: "/table/:id", mark: "line-removed" },
   },
   {
     task: "Void a line the kitchen has already been given",
     budget: 3,
-    note: "The same two taps as above. Declared separately because the act is not the same one — §5 puts a fired line behind `VoidFiredLine` and a verified PIN — and this is where that shows: the manager's badge and PIN are *typed*, and typing is not a tap, exactly as the shift float is not one. The claim being pinned here is that requiring a second person costs the flow no extra tap.",
+    note: "Two taps: the void control on the line, and the reason, which is mandatory (ADR-0115). Not the removal above, because the act is not the same one — §5 puts a fired line behind `VoidFiredLine` and a verified PIN — and this is where that shows: the manager's badge and PIN are *typed*, and typing is not a tap, exactly as the shift float is not one. The claim being pinned here is that requiring a second person costs the flow no extra tap.",
     steps: [
       { route: "/table/:id", action: "askVoid" },
-      { route: "/table/:id", action: "voidReason" },
+      { route: "/table/:id", part: "components/VoidPanel.tsx", action: "voidReason" },
     ],
     outcome: { route: "/table/:id", mark: "line-voided" },
     unreplayable:
@@ -438,8 +437,11 @@ export const TASKS = [
   {
     task: "Enter the blind cash count",
     budget: 3,
-    note: "Blind by design (§11.1): the expected figure is not on screen, which is a control rather than a missing step.",
-    steps: [{ route: "/shift", action: "countShift" }],
+    note: "Blind by design (§11.1): the expected figure is not on screen, which is a control rather than a missing step. Two taps where the person may also move cash or hand over: the open shift shows one card at a time (ux-store #17), so **Đếm & đóng ca** picks the count's card, then the count is typed and entered. A person who may only count is shown the card without the tap.",
+    steps: [
+      { route: "/shift", action: "showCount" },
+      { route: "/shift", action: "countShift" },
+    ],
     outcome: { route: "/shift", mark: "shift-counted" },
   },
   {

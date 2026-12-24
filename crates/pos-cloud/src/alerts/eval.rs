@@ -41,6 +41,11 @@ pub struct AlertThresholds {
     /// so an alert at the TTL arrives to tell an operator about paper that is already gone. Half of
     /// it leaves the other half to walk to the terminal.
     pub print_agent_stalled_secs: u64,
+    /// Percent of a store's database volume below which its free space alerts
+    /// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
+    pub store_disk_free_percent: u32,
+    /// MiB of free space below which a store's volume alerts whatever its size (ADR-0284).
+    pub store_disk_free_mib: u64,
 }
 
 impl Default for AlertThresholds {
@@ -52,6 +57,8 @@ impl Default for AlertThresholds {
             jetstream_capacity_percent: 80,
             projector_stale_slack_secs: 60,
             print_agent_stalled_secs: 300,
+            store_disk_free_percent: 10,
+            store_disk_free_mib: 2048,
         }
     }
 }
@@ -95,6 +102,7 @@ pub fn evaluate(
             firing.extend(store_offline(tenant.tenant_id, row, now_ms, thresholds));
             firing.extend(relay_backlog(tenant.tenant_id, row, now_ms, thresholds));
             firing.extend(print_agent_stalled(tenant.tenant_id, row, thresholds));
+            firing.extend(store_disk_low(tenant.tenant_id, row, thresholds));
         }
         for hook in &tenant.disabled_webhooks {
             firing.push(webhook_disabled(tenant.tenant_id, hook));
@@ -245,6 +253,50 @@ fn print_agent_stalled(
         .collect()
 }
 
+/// A store whose database volume is running out of room (ADR-0284): below the percent *or* the MiB
+/// threshold, as a warning, and critical below half of either. Silent for a store that never
+/// reported its disk.
+fn store_disk_low(
+    tenant: TenantId,
+    row: &FleetRow,
+    thresholds: &AlertThresholds,
+) -> Option<FiringAlert> {
+    let disk = row.disk.as_ref()?.beat;
+    let free = u128::from(disk.free_bytes);
+    let total = u128::from(disk.total_bytes);
+    let percent = u128::from(thresholds.store_disk_free_percent);
+    let floor = u128::from(thresholds.store_disk_free_mib).saturating_mul(1024 * 1024);
+    // `free / total < percent / 100`, in integers: no float near a threshold someone is woken by.
+    let below_share = |share: u128| free.saturating_mul(100) < total.saturating_mul(share);
+    let below = |bytes: u128| free < bytes;
+    if !below_share(percent) && !below(floor) {
+        return None;
+    }
+    let critical = below_share(percent / 2) || below(floor / 2);
+    let free_mib = disk.free_bytes / (1024 * 1024);
+    let free_percent = free.saturating_mul(100).checked_div(total).unwrap_or(0);
+    let alert = FiringAlert::new(
+        AlertKind::StoreDiskLow,
+        Some(tenant),
+        row.store_id.to_string(),
+        format!(
+            "\u{201c}{}\u{201d} has {free_mib} MiB free on its database disk ({free_percent}%)",
+            row.name
+        ),
+        json!({
+            "store_id": row.store_id.to_string(),
+            "free_mib": free_mib,
+            "total_mib": disk.total_bytes / (1024 * 1024),
+            "free_percent": u64::try_from(free_percent).unwrap_or(0),
+        }),
+    );
+    Some(if critical {
+        alert.at_severity(AlertSeverity::Critical)
+    } else {
+        alert
+    })
+}
+
 fn webhook_disabled(tenant: TenantId, hook: &WebhookRef) -> FiringAlert {
     FiringAlert::new(
         AlertKind::WebhookDisabled,
@@ -380,6 +432,8 @@ mod tests {
             print_agents_reported_at: None,
             package: None,
             config_wake: None,
+            devices: None,
+            disk: None,
         }
     }
 
@@ -668,6 +722,64 @@ mod tests {
         assert!(
             firing.is_empty(),
             "neither a store that said nothing nor one that said it has none raises an alert: {firing:?}"
+        );
+    }
+
+    /// ADR-0284: a store's disk alerts below 10% or below 2 GiB, critical below half of either, and a
+    /// store that never reported its disk is silent.
+    #[test]
+    fn a_store_running_out_of_disk_raises_store_disk_low() {
+        use crate::config_tree::DiskBeat;
+        use crate::fleet::ReportedDisk;
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let now = ts(10_000_000);
+        let thresholds = AlertThresholds::default();
+        let with_disk = |id: u128, free_bytes: u64, total_bytes: u64| {
+            let mut row = store_row(id, "Store", Some(10_000_000));
+            row.disk = Some(ReportedDisk {
+                beat: DiskBeat {
+                    free_bytes,
+                    total_bytes,
+                },
+                reported_at: now,
+            });
+            row
+        };
+        let severity_of = |row| {
+            evaluate(now, &thresholds, &one_tenant(vec![row]), &[], None)
+                .into_iter()
+                .find(|alert| alert.kind == AlertKind::StoreDiskLow)
+                .map(|alert| alert.severity)
+        };
+        assert_eq!(
+            severity_of(with_disk(1, 30 * GIB, 100 * GIB)),
+            None,
+            "30% free"
+        );
+        assert_eq!(
+            severity_of(with_disk(2, 8 * GIB, 100 * GIB)),
+            Some(AlertSeverity::Warning),
+            "8% free is below 10%"
+        );
+        assert_eq!(
+            severity_of(with_disk(3, 4 * GIB, 100 * GIB)),
+            Some(AlertSeverity::Critical),
+            "4% free is below half of 10%"
+        );
+        assert_eq!(
+            severity_of(with_disk(4, GIB + GIB / 2, 10 * GIB)),
+            Some(AlertSeverity::Warning),
+            "15% free but under 2 GiB"
+        );
+        assert_eq!(
+            severity_of(with_disk(5, GIB / 2, 4 * GIB)),
+            Some(AlertSeverity::Critical),
+            "under half of 2 GiB"
+        );
+        assert_eq!(
+            severity_of(store_row(6, "Older edge", Some(10_000_000))),
+            None,
+            "a store that never said is silent"
         );
     }
 }

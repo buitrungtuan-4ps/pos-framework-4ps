@@ -3,7 +3,7 @@
 // difference; a drawer whose shifts name no handover, as every one before ADR-0187, lists each shift
 // on its own, because nothing says whether a later float was new cash or the last shift's carried on.
 
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import { STORE_DRAWER } from "../../api/types";
 import { t } from "../../i18n";
@@ -71,33 +71,61 @@ function handedOver(report: XzReport): boolean {
   return Object.values(report.cash.by_shift ?? {}).some((shift) => shift.handed_over === true);
 }
 
+/** The table's header: four columns by default, every column under "Chi tiết". */
+function DrawerHead(props: { detail: boolean; handover: boolean }) {
+  return (
+    <thead>
+      <tr class="border-b border-line text-ink-muted">
+        <th class="py-2 pr-4 font-medium">{t("reports.drawerTill")}</th>
+        <th class="py-2 pr-4 font-medium">
+          {props.detail ? t("reports.drawerFloat") : t("reports.drawerStart")}
+        </th>
+        <Show when={props.detail}>
+          <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidIn")}</th>
+          <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidOut")}</th>
+          <th class="py-2 pr-4 font-medium">{t("reports.drawerDropped")}</th>
+          <th class="py-2 pr-4 font-medium">{t("reports.drawerClosedFloat")}</th>
+        </Show>
+        <th class="py-2 pr-4 font-medium">{t("reports.drawerExpected")}</th>
+        <th class="py-2 pr-4 font-medium">{t("reports.drawerCounted")}</th>
+        <Show when={props.detail}>
+          <th class="py-2 pr-4 font-medium">{t("reports.drawerVoided")}</th>
+          <Show when={props.handover}>
+            <th class="py-2 pr-4 font-medium">{t("reports.drawerHandover")}</th>
+          </Show>
+        </Show>
+        <th class="py-2 font-medium">
+          {props.detail ? t("reports.drawerOverShort") : t("reports.drawerDifference")}
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
 export function DrawerTable(props: { report: XzReport }) {
   const cash = (minor: number) =>
     formatAmount({ amount_minor: minor, currency_code: props.report.cash.currency_code || "" });
   const rows = () => drawerRows(props.report);
   const split = () => rows().some((row) => row.shift !== undefined);
+  // Four columns by default (UX Phase 2): what the drawer started on, what it should hold, what was
+  // counted and the difference. Paid in and out, drops, voided cash and handovers are under "Chi tiết".
+  const [detail, setDetail] = createSignal(false);
   return (
     <Show when={rows().length > 0}>
-      <div class="mt-4 overflow-x-auto">
+      <div class="mt-4 flex justify-end">
+        <button
+          type="button"
+          aria-expanded={detail()}
+          class="text-sm text-accent underline"
+          onClick={() => setDetail(!detail())}
+        >
+          {detail() ? t("reports.drawersLess") : t("reports.drawersMore")}
+        </button>
+      </div>
+      <div class="mt-2 overflow-x-auto">
         <table class="w-full text-left text-sm">
           <caption class="mb-2 text-left font-medium text-ink">{t("reports.drawersTitle")}</caption>
-          <thead>
-            <tr class="border-b border-line text-ink-muted">
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerTill")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerFloat")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidIn")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidOut")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerDropped")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerClosedFloat")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerExpected")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerCounted")}</th>
-              <th class="py-2 pr-4 font-medium">{t("reports.drawerVoided")}</th>
-              <Show when={handedOver(props.report)}>
-                <th class="py-2 pr-4 font-medium">{t("reports.drawerHandover")}</th>
-              </Show>
-              <th class="py-2 font-medium">{t("reports.drawerOverShort")}</th>
-            </tr>
-          </thead>
+          <DrawerHead detail={detail()} handover={handedOver(props.report)} />
           <tbody>
             <For each={rows()}>
               {(drawer) => {
@@ -105,6 +133,8 @@ export function DrawerTable(props: { report: XzReport }) {
                 // nothing to show, and nothing here works one out.
                 const closed = (minor: number) =>
                   drawer.figures.shifts_closed > 0 ? cash(minor) : "—";
+                const differs = () =>
+                  drawer.figures.shifts_closed > 0 && drawer.figures.variance !== 0;
                 return (
                   <tr class="border-b border-line text-ink">
                     <td class="py-2 pr-4">
@@ -123,19 +153,29 @@ export function DrawerTable(props: { report: XzReport }) {
                       </Show>
                     </td>
                     <td class="py-2 pr-4">{cash(drawer.figures.opening_float)}</td>
-                    <td class="py-2 pr-4">{cash(drawer.figures.paid_in)}</td>
-                    <td class="py-2 pr-4">{cash(drawer.figures.paid_out)}</td>
-                    <td class="py-2 pr-4">{cash(drawer.figures.dropped ?? 0)}</td>
-                    <td class="py-2 pr-4">{closed(drawer.figures.closed_float ?? 0)}</td>
+                    <Show when={detail()}>
+                      <td class="py-2 pr-4">{cash(drawer.figures.paid_in)}</td>
+                      <td class="py-2 pr-4">{cash(drawer.figures.paid_out)}</td>
+                      <td class="py-2 pr-4">{cash(drawer.figures.dropped ?? 0)}</td>
+                      <td class="py-2 pr-4">{closed(drawer.figures.closed_float ?? 0)}</td>
+                    </Show>
                     <td class="py-2 pr-4">{closed(drawer.figures.expected)}</td>
                     <td class="py-2 pr-4">{closed(drawer.figures.counted)}</td>
-                    <td class="py-2 pr-4">
-                      {drawer.shift === undefined ? cash(drawer.figures.voided_cash ?? 0) : "—"}
-                    </td>
-                    <Show when={handedOver(props.report)}>
-                      <td class="py-2 pr-4">{cash(drawer.figures.handover_difference ?? 0)}</td>
+                    <Show when={detail()}>
+                      <td class="py-2 pr-4">
+                        {drawer.shift === undefined ? cash(drawer.figures.voided_cash ?? 0) : "—"}
+                      </td>
+                      <Show when={handedOver(props.report)}>
+                        <td class="py-2 pr-4">{cash(drawer.figures.handover_difference ?? 0)}</td>
+                      </Show>
                     </Show>
-                    <td class="py-2 font-medium">{closed(drawer.figures.variance)}</td>
+                    {/* Red when a closed drawer's count differs from what it should hold. */}
+                    <td
+                      data-differs={differs() ? "" : undefined}
+                      class={`py-2 font-medium ${differs() ? "text-danger" : ""}`}
+                    >
+                      {closed(drawer.figures.variance)}
+                    </td>
                   </tr>
                 );
               }}
@@ -143,9 +183,11 @@ export function DrawerTable(props: { report: XzReport }) {
           </tbody>
         </table>
       </div>
-      <p class="mt-2 text-sm text-ink-muted">{t("reports.drawersHint")}</p>
-      <Show when={handedOver(props.report)}>
-        <p class="mt-1 text-sm text-ink-muted">{t("reports.drawersHandoverHint")}</p>
+      <Show when={detail()}>
+        <p class="mt-2 text-sm text-ink-muted">{t("reports.drawersHint")}</p>
+        <Show when={handedOver(props.report)}>
+          <p class="mt-1 text-sm text-ink-muted">{t("reports.drawersHandoverHint")}</p>
+        </Show>
       </Show>
       <Show when={split()}>
         <p class="mt-1 text-sm text-ink-muted">{t("reports.drawersShiftsHint")}</p>

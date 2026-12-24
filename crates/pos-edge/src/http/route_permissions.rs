@@ -73,9 +73,22 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
             "an activation code brings a new box online, before anyone can sign in on it (ADR-0143)",
         ),
     ),
+    // A kiosk's own record is admitted on the card route on ADR-0230 decision 7's terms, inside it.
+    (
+        "POST /api/bills/{id}/card",
+        RouteGate::Person(&[Permission::TakePayment]),
+    ),
+    (
+        "POST /api/bills/{id}/card/{payment_id}/resolve",
+        RouteGate::Person(&[Permission::TakePayment]),
+    ),
     (
         "POST /api/bills/{id}/check/print",
         RouteGate::Person(&[Permission::OpenBill]),
+    ),
+    (
+        "POST /api/bills/{id}/comp",
+        RouteGate::Person(&[Permission::ApplyComp]),
     ),
     (
         "POST /api/bills/{id}/discount",
@@ -91,6 +104,13 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
     (
         "POST /api/bills/{id}/merge",
         RouteGate::Person(&[Permission::SplitBill]),
+    ),
+    (
+        "POST /api/bills/{id}/payments",
+        RouteGate::Person(&[
+            Permission::TakePayment,
+            Permission::OverrideDrawerAssignment,
+        ]),
     ),
     (
         "POST /api/bills/{id}/receipt/reprint",
@@ -110,6 +130,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
     (
         "POST /api/bills/{id}/void",
         RouteGate::Person(&[Permission::VoidBill]),
+    ),
+    (
+        "POST /api/bills/{id}/correction_request",
+        RouteGate::Person(&[Permission::VoidSettledBill]),
     ),
     (
         "POST /api/bills/{id}/void_settled",
@@ -148,6 +172,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         ]),
     ),
     (
+        "POST /api/gateway/calls",
+        RouteGate::Person(&[Permission::RunLookup]),
+    ),
+    (
         "POST /api/kds/bump",
         RouteGate::Person(&[Permission::BumpTicket]),
     ),
@@ -156,11 +184,23 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::FireLines]),
     ),
     (
+        "POST /api/lines/{id}/price",
+        RouteGate::Person(&[Permission::OverridePrice]),
+    ),
+    (
         "POST /api/lines/{id}/quantity",
         RouteGate::Person(&[Permission::AddLine]),
     ),
     (
+        "POST /api/lines/{id}/remove",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
         "POST /api/lines/{id}/void",
+        RouteGate::Person(&[Permission::AddLine, Permission::VoidFiredLine]),
+    ),
+    (
+        "POST /api/lines/{id}/components/void",
         RouteGate::Person(&[Permission::AddLine, Permission::VoidFiredLine]),
     ),
     (
@@ -184,6 +224,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::OpenBill]),
     ),
     (
+        "POST /api/orders/{id}/close",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
         "POST /api/orders/{id}/confirm",
         RouteGate::Person(&[Permission::ConfirmQrOrder]),
     ),
@@ -202,6 +246,14 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
     (
         "POST /api/orders/{id}/reject",
         RouteGate::Person(&[Permission::ConfirmQrOrder]),
+    ),
+    (
+        "POST /api/orders/{id}/scan",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
+        "POST /api/orders/{id}/weigh",
+        RouteGate::Person(&[Permission::AddLine]),
     ),
     (
         "POST /api/pair",
@@ -230,6 +282,12 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
     (
         "POST /api/printers/{id}/test",
         RouteGate::Person(&[Permission::ManageDevices]),
+    ),
+    (
+        "POST /api/session/kiosk",
+        RouteGate::NoPerson(
+            "a kiosk's own device signs in as its kiosk's staff record; the binding is the credential (ADR-0224)",
+        ),
     ),
     (
         "POST /api/session/sign-in",
@@ -306,7 +364,19 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::OpenBill]),
     ),
     (
+        "POST /api/orders/{id}/recipient",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
+        "POST /api/tabs/{id}/label",
+        RouteGate::Person(&[Permission::AddLine]),
+    ),
+    (
         "POST /api/tables/{id}/clean",
+        RouteGate::Person(&[Permission::ManageTables]),
+    ),
+    (
+        "POST /api/tables/{id}/guests",
         RouteGate::Person(&[Permission::ManageTables]),
     ),
     (
@@ -338,14 +408,6 @@ pub const NOT_ON_A_ROUTE: &[(Permission, &str)] = &[
         "the till cannot ring an open item yet",
     ),
     (
-        Permission::OverridePrice,
-        "the till cannot override a price yet",
-    ),
-    (
-        Permission::ApplyComp,
-        "the till cannot comp a bill yet; the discount route only discounts",
-    ),
-    (
         Permission::IssueRefund,
         "refunds are not built yet (ADR-0028)",
     ),
@@ -372,6 +434,10 @@ pub const NOT_ON_A_ROUTE: &[(Permission, &str)] = &[
     (
         Permission::ChoosePackage,
         "a store's package version is chosen in the console (ADR-0189)",
+    ),
+    (
+        Permission::ExitKiosk,
+        "checked as a person signs in on a kiosk, which is how they leave it (ADR-0224)",
     ),
     (Permission::ManageTenant, "cloud-only administration"),
     (Permission::ManageStaff, "cloud-only administration"),

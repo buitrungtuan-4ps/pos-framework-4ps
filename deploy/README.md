@@ -4,7 +4,7 @@
 
 One country cell runs on **one VPS** as a Docker Compose stack ([ADR-0044](../docs/adr/0044-fork-and-deploy.md)).
 This directory holds the deployment artifacts; the store-side service unit lives under
-[`edge/`](edge/). The end-to-end fork-to-UI runbook is P8e; this README documents the stack
+[`edge/`](edge/), and the edge container image for a hosted store under [`edge-image/`](edge-image/README.md). The end-to-end fork-to-UI runbook is P8e; this README documents the stack
 itself so it is reviewable and operable on its own.
 
 ## Cells
@@ -74,6 +74,73 @@ is deliberately *not* a repository secret, is in [`fork-checklist.md`](../docs/f
 `bootstrap.sh` also writes a generated `.env` beside `compose.yml` — not a secret, just the port
 publishes and image tags the posture implies, so a later `docker compose up -d` typed by hand
 reproduces the same posture instead of reverting to the defaults.
+
+## Keys — production does not run on the file keeper
+
+Every vendor credential and gateway secret header is sealed under its tenant's own key, which is
+stored only wrapped by the **environment key** ([ADR-0217](../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md)).
+`cloud.toml`'s `key_keeper` says where that key is kept:
+
+| `key_keeper` | The environment key | Where |
+|---|---|---|
+| `file` (default) | `integration_secret` in `secrets/cloud.toml` | development and demonstrations **only** |
+| `systemd-creds` | versioned keys sealed by `systemd-creds` to the host's TPM2 (or its root-only host key) | **production** |
+
+**Production must not use the file keeper.** On the file keeper the key sits in a file anyone who
+can read the box can copy, beside the database it protects, and it cannot be rotated. `pos_cloud`
+logs a warning at every boot that runs on it. To run on `systemd-creds`:
+
+1. As root, `deploy/cloud-keys.sh new` seals version 1 into `/etc/credstore.encrypted`. The key is
+   32 random bytes from the kernel; nobody sees or types it.
+2. Before every start, `deploy/cloud-keys.sh unseal` decrypts each version into
+   `/run/pos-cloud/credentials` (tmpfs, readable by uid `10001` only). Run it as the
+   `ExecStartPre` of the unit that brings the stack up.
+3. Mount it into the container read-only and point the keeper at it, in a
+   `compose.override.yml` beside `compose.yml`:
+   `services: { pos_cloud: { volumes: ["/run/pos-cloud/credentials:/run/credentials/pos-cloud:ro"] } }`,
+   and in `secrets/cloud.toml`: `key_keeper = "systemd-creds"` and
+   `key_credentials_dir = "/run/credentials/pos-cloud"`. Keep `integration_secret`: a value sealed
+   before tenant keys opens under it until the re-seal pass has moved it.
+4. `pos_cloud` refuses to boot when the keeper is `systemd-creds` and no key can be read.
+
+**Rotating.** `deploy/cloud-keys.sh new`, `unseal`, restart, then
+`docker compose exec pos_cloud pos-cloud keys rotate --environment` re-wraps every tenant key under
+the new version. A tenant's own key rotates with `pos-cloud keys rotate --tenant <id>`; the re-seal
+pass (every 15 minutes) moves its values and retires the old version. `pos-cloud keys erase` makes
+a tenant's secrets unreadable for good and needs the owner's approval reference
+([`docs/architecture.md`](../docs/architecture.md), tenant keys). Never delete a sealed key file by
+hand: what it wrapped would be lost.
+
+## Your keys: status, the key bundle and rotation
+
+Every key this deployment uses was generated on this host and belongs to whoever deployed it
+([ADR-0280](../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)); the
+repository ships none. These commands need no database. `secrets/cloud.toml` is mounted read-only
+into `pos_cloud`, so the ones that read or change `secrets/` run in a one-off container with the
+directory mounted (as root, so it can read every file; ownership is kept):
+
+```bash
+keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /work \
+  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud pos-cloud keys "$@"; }
+```
+
+- `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
+  value), with how each is kept and rotated, and names K21, the store-LAN root, which the database
+  holds (its fingerprint is on the console's Keys and Devices screens).
+- `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env nats.conf caddy.env` (add
+  `nats-ca/ca.key` and your rclone configuration where they exist) seals those files into one
+  encrypted file in `secrets/` and writes a recovery sheet beside it. The **recovery passphrase is
+  shown once** on the terminal and stored nowhere: write it on the sheet or keep it in your password
+  manager, and copy the bundle off the host. Make a new bundle after every rotation.
+- Add `--store-lan-root` once a store server has been activated: the bundle then also holds the
+  deployment's store-LAN root (K21, ADR-0281) as `store-lan-root/v1/root.crt.pem` and
+  `root.key.pem`, read from the database and opened with the environment key. It refuses while the
+  deployment has made no root yet, so a bundle never seems to hold one it does not.
+- On a new host, `keys bundle-open key-bundle-<date>.pkb --to restored/` asks for the passphrase
+  and restores the files (mode 0600) under `secrets/restored/`. It never overwrites a file.
+- `keys rotate table-token [--overlap-days 30]` gives `table_token_secret` (K8) a new random value
+  and keeps the old one accepted for the overlap, so the QR codes on the tables keep working. Restart
+  `pos_cloud`, print new table codes in the console within the overlap, then make a new bundle.
 
 ## TLS — four postures, chosen by `TLS_MODE`
 

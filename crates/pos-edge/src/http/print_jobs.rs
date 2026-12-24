@@ -268,6 +268,7 @@ where
     get,
     path = "/api/print/jobs",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the print queue the print agent drains"))),
     params(
         ("kicks_drawer" = Option<bool>, Query, description = "`true` when the agent carries a drawer kick. \
                                                               Anything else reads as no"),
@@ -376,6 +377,7 @@ where
     post,
     path = "/api/print/jobs/{job_id}/ack",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the print agent confirms a job it printed"))),
     params(
         ("job_id" = String, Path, description = "The print job's id, a ULID"),
     ),

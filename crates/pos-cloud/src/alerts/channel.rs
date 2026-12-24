@@ -177,6 +177,40 @@ impl<T: WebhookTransport + Sync> AlertChannel for WebhookAlertChannel<T> {
     }
 }
 
+/// Two channels at once: the webhook and email (ADR-0282 decision 1). Each present one receives the
+/// whole batch; one failing does not stop the other, and the failure names which.
+#[derive(Debug)]
+pub struct BothChannels<A, B> {
+    first: Option<A>,
+    second: Option<B>,
+}
+
+impl<A, B> BothChannels<A, B> {
+    /// The two, or `None` when neither is armed, so the evaluator is not asked to deliver at all.
+    #[must_use]
+    pub fn of(first: Option<A>, second: Option<B>) -> Option<Self> {
+        (first.is_some() || second.is_some()).then_some(Self { first, second })
+    }
+}
+
+impl<A: AlertChannel + Sync, B: AlertChannel + Sync> AlertChannel for BothChannels<A, B> {
+    async fn deliver(&self, now: Timestamp, alerts: &[FiringAlert]) -> Result<(), ChannelError> {
+        let first = match &self.first {
+            Some(channel) => channel.deliver(now, alerts).await.err(),
+            None => None,
+        };
+        let second = match &self.second {
+            Some(channel) => channel.deliver(now, alerts).await.err(),
+            None => None,
+        };
+        match (first, second) {
+            (None, None) => Ok(()),
+            (Some(error), None) | (None, Some(error)) => Err(error),
+            (Some(first), Some(second)) => Err(ChannelError::new(format!("{first}; {second}"))),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use pos_proto::{TenantId, Timestamp, Ulid};
@@ -340,5 +374,49 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), tokens.len(), "severity tokens are distinct");
+    }
+
+    /// ADR-0282 decision 1: both channels are asked; one failing does not stop the other, and the
+    /// failure is reported.
+    #[tokio::test]
+    async fn both_channels_receive_the_batch_and_one_failing_does_not_stop_the_other() {
+        use super::BothChannels;
+        let ok = WebhookAlertChannel::new(
+            RecordingTransport::default(),
+            destination(),
+            SigningSecret::new("a".repeat(32)),
+        );
+        let failing = WebhookAlertChannel::new(
+            RecordingTransport {
+                fail: true,
+                ..RecordingTransport::default()
+            },
+            destination(),
+            SigningSecret::new("a".repeat(32)),
+        );
+        assert!(
+            BothChannels::<
+                WebhookAlertChannel<RecordingTransport>,
+                WebhookAlertChannel<RecordingTransport>,
+            >::of(None, None)
+            .is_none(),
+            "nothing armed, nothing to ask"
+        );
+        let both = BothChannels::of(Some(failing), Some(ok)).expect("two armed");
+        let error = both
+            .deliver(at(1), &[store_offline(None)])
+            .await
+            .expect_err("one refused");
+        assert!(error.to_string().contains("503"), "{error}");
+        let delivered = both
+            .second
+            .as_ref()
+            .expect("the second")
+            .transport
+            .sent
+            .lock()
+            .expect("lock")
+            .len();
+        assert_eq!(delivered, 1, "the other still delivered");
     }
 }

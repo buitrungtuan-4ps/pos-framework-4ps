@@ -84,7 +84,7 @@ describe("the tax grid's component names", () => {
       role: "owner",
       status: "active",
     });
-    selectTenant(TENANT, "Pizza 4P's India");
+    selectTenant(TENANT, "Demo Pizza India");
   });
   afterEach(() => {
     cleanup();

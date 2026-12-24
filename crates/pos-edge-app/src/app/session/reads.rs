@@ -7,10 +7,11 @@
 
 use std::collections::BTreeMap;
 
-use pos_core::business_date::{CutoffHour, StoreTimeZone};
+use pos_core::business_date::{CutoffHour, StoreTimeZone, local_time};
 use pos_core::campaign::{Campaign, Connectivity};
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::{RecipeBook, StockProjection};
+use pos_core::kitchen_hours::release_at;
 use pos_core::permission::{Permission, PermissionSet};
 use pos_proto::backup::PublishedBackup;
 use pos_proto::billing::PublishedBilling;
@@ -19,8 +20,11 @@ use pos_proto::devices::PublishedDevices;
 use pos_proto::display::DisplayPlan;
 use pos_proto::fees::PublishedFees;
 use pos_proto::floor::{FloorPlan, StationPlan};
-use pos_proto::ids::{CourseId, FeeId, MenuItemId, StationId, TableId, TaxClassId};
+use pos_proto::ids::{
+    CourseId, FeeId, MenuItemId, OrderId, StationId, TableId, TaxClassId, VendorId,
+};
 use pos_proto::integrations::PublishedIntegrations;
+use pos_proto::kitchen_release::KitchenRelease;
 use pos_proto::locale::{NumberFormat, TaxRate, TaxRateTable, TaxRounding};
 use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry};
 use pos_proto::money::CurrencyCode;
@@ -104,6 +108,9 @@ impl EdgeSession {
             cash_count_denominations: Vec::new(),
             // Half-up until the `locale` node says otherwise, as every bill was before the setting.
             tax_rounding: TaxRounding::HalfUp,
+            tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
+            combo_tax_mode: pos_proto::locale::ComboTaxMode::AllocateByStandalonePrice,
+            combo_component_void: pos_proto::locale::ComboComponentVoid::Refuse,
             // A year, matching `LocalePack::default` — chosen rather than left unbounded, because
             // "forever until somebody publishes a locale" is the wrong default for personal data.
             retention_days: 365,
@@ -122,6 +129,7 @@ impl EdgeSession {
             layout: DisplayPlan::new(),
             devices: PublishedDevices::default(),
             integrations: PublishedIntegrations::default(),
+            vendors: pos_proto::vendors::PublishedVendors::default(),
             // Nothing is invented here: a receipt headed with a guessed shop name is worse than one
             // headed with nothing (ADR-0106).
             profile: StoreProfile::default(),
@@ -136,6 +144,14 @@ impl EdgeSession {
             accepted_tender: None,
             tender_keys: PublishedTenderKeys::default(),
             counter: PublishedCounter::default(),
+            order_channels: pos_proto::order_channels::PublishedOrderChannels::default(),
+            wording: pos_proto::wording::PublishedWording::default(),
+            scan: pos_proto::scan::PublishedScan::default(),
+            weighing: pos_proto::weighing::PublishedWeighing::default(),
+            einvoice: pos_proto::einvoice::PublishedEInvoice::default(),
+            kiosk: pos_proto::kiosk::PublishedKiosk::default(),
+            store_lan_tls: pos_proto::store_lan::PublishedStoreLanTls::default(),
+            tabs: pos_proto::tabs::PublishedTabs::default(),
             billing: PublishedBilling::default(),
             backup: PublishedBackup::default(),
             package: None,
@@ -202,6 +218,23 @@ impl EdgeSession {
         } else {
             self.menu_book.catalog_for(channel)
         }
+    }
+
+    /// The catalogue an order on `channel` from `vendor_id` is priced from
+    /// ([ADR-0300](../../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 4): the price list the vendor's entry in the `vendors` node names, when the book
+    /// carries it under `channel`; otherwise [`menu_for`](Self::menu_for), the channel's own, as
+    /// for every order no vendor sent.
+    #[must_use]
+    pub fn menu_for_order(
+        &self,
+        channel: SalesChannel,
+        vendor_id: Option<VendorId>,
+    ) -> &MenuCatalog {
+        self.vendors
+            .price_list(vendor_id)
+            .and_then(|code| self.menu_book.price_list(channel, code))
+            .unwrap_or_else(|| self.menu_for(channel))
     }
 
     /// The published entry for `menu_item_id` on any channel: the store's own channel first, then
@@ -307,6 +340,22 @@ impl EdgeSession {
             .is_none_or(|set| set.contains(&method))
     }
 
+    /// The type a QR, API or app order takes: the first active type the store lists for its source
+    /// and base kind ([ADR-0260](../../../../../docs/adr/0260-order-types-and-sale-sources-are-published-lists.md)
+    /// decision 4); `None` records none, and the order reads as ADR-0259 derives it.
+    #[must_use]
+    pub fn intake_order_type(
+        &self,
+        channel: Option<SalesChannel>,
+        table_id: Option<TableId>,
+        vendor_id: Option<VendorId>,
+    ) -> Option<pos_proto::sale_channel::SaleToken> {
+        self.order_channels.matched_type(
+            pos_proto::sale_channel::derived_source(channel, vendor_id),
+            pos_proto::sale_channel::derived_order_type(channel, table_id),
+        )
+    }
+
     /// Whether a guest's order on `channel` naming `table_id` waits for a member of staff before
     /// the kitchen sees it ([ADR-0057](../../../../../docs/adr/0057-qr-ordering.md); the store can turn
     /// the hold off in its `qr` guardrail node,
@@ -336,10 +385,66 @@ impl EdgeSession {
         &self,
         channel: Option<SalesChannel>,
         table_id: Option<TableId>,
+        vendor_id: Option<VendorId>,
+        order_id: OrderId,
     ) -> bool {
-        channel == Some(SalesChannel::Qr)
+        // An order the store accepts and sends on arrival waits for nobody (ADR-0247 decision 3).
+        let automatic =
+            self.kitchen_release(channel, vendor_id, order_id) == KitchenRelease::AutoAcceptAndFire;
+        let qr = channel == Some(SalesChannel::Qr)
             && table_id.is_some()
-            && self.qr_staff_confirmation_required
+            && self.qr_staff_confirmation_required;
+        // A delivery order waits where its vendor's entry in the `vendors` node says staff confirm
+        // each of its orders (ADR-0215 decision 5), as a QR order waits (ADR-0012).
+        let delivery =
+            channel == Some(SalesChannel::Delivery) && self.vendors.staff_confirm(vendor_id);
+        (qr || delivery) && !automatic
+    }
+
+    /// How an order arriving on `channel`, through `vendor_id` for a delivery order, reaches the
+    /// kitchen
+    /// ([ADR-0247](../../../../../docs/adr/0247-a-guest-or-vendor-order-reaches-the-kitchen-as-the-store-chooses.md)):
+    /// the `qr` node's choice for a QR order, its vendor's for a delivery order, and two steps for
+    /// any other order, which no one confirms.
+    ///
+    /// A QR order's automatic send keeps the store's hours
+    /// ([ADR-0255](../../../../../docs/adr/0255-a-qr-orders-automatic-send-keeps-the-hours-the-store-sets.md)):
+    /// the minute it arrived, read from its id (a ULID minted from the edge's clock) in the store's
+    /// own time zone, decides, so the answer for an order never changes while it is open. A minute
+    /// that cannot be read is outside the window: a person sees the order.
+    #[must_use]
+    pub fn kitchen_release(
+        &self,
+        channel: Option<SalesChannel>,
+        vendor_id: Option<VendorId>,
+        order_id: OrderId,
+    ) -> KitchenRelease {
+        match channel {
+            Some(SalesChannel::Qr) => {
+                let outside = self.qr.kitchen_release_outside_hours();
+                let minute = i64::try_from(order_id.as_ulid().timestamp_ms())
+                    .ok()
+                    .and_then(|millis| {
+                        pos_proto::time::Timestamp::from_milliseconds_since_epoch(millis).ok()
+                    })
+                    .and_then(|arrived| local_time(arrived, &self.timezone).ok())
+                    .map(|at| at.minute_of_day());
+                match minute {
+                    Some(minute) => release_at(
+                        self.qr.kitchen_release(),
+                        self.qr.auto_fire_window(),
+                        outside,
+                        minute,
+                    ),
+                    None if self.qr.kitchen_release() == KitchenRelease::AutoAcceptAndFire => {
+                        outside
+                    }
+                    None => self.qr.kitchen_release(),
+                }
+            }
+            Some(SalesChannel::Delivery) => self.vendors.kitchen_release(vendor_id),
+            _ => KitchenRelease::ConfirmThenSend,
+        }
     }
 
     /// Installs a capability profile, for a test or the on-fakes example. The real store's profile

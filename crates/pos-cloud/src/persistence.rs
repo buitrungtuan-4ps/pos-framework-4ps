@@ -27,7 +27,7 @@ use store_postgres::{
     PendingOrderRow, PostgresAlerts, PostgresArtifacts, PostgresCampaigns, PostgresConfigTrees,
     PostgresFleet, PostgresOrderQueue, PostgresReasonCodes, PostgresReconcile,
     PostgresScheduledPublishes, PostgresStore, PostgresStoreDirectory, PostgresSubjects,
-    PostgresVouchers, PostgresWebhooks, ReasonCodeRow, ReleaseArtifactRow, ScheduledPublishRow,
+    PostgresVouchers, ReasonCodeRow, ReleaseArtifactRow, ScheduledPublishRow, SubjectRow,
     VoucherRow,
 };
 use store_postgres::{ConnectionRow, PostgresConnections};
@@ -100,16 +100,36 @@ use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
 // The registry's id parsers and the conditional-write translations moved to pos-cloud-config with
 // the registry's impl; every impl here still uses them.
 use crate::vouchers::{NewVoucher, VoucherRecord, VoucherStatus, VoucherStore, VoucherStoreError};
-use crate::webhook::sign::SigningSecret;
-use crate::webhook::store::{
-    PersistedWebhook, WebhookEndpointId, WebhookEndpointStore, WebhookStoreError, WebhookSummary,
-};
 use pos_cloud_config::persistence::{create_outcome, parse_registry_store, update_outcome};
 
 impl StoreCatalog for PostgresStore {
     async fn active_stores(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
         self.list_active_stores().await
     }
+}
+
+/// A row the sweep read, as the record it masks: `fetch_due` and `fetch_expired` return only
+/// unmasked rows, so `masked_at` is `None` by construction.
+fn unmasked_record(row: &SubjectRow) -> Result<SubjectRecord, RetentionError> {
+    let subject_id = row
+        .subject_id
+        .parse::<Ulid>()
+        .map(SubjectId::new)
+        .map_err(|_| {
+            RetentionError::new(format!("subject id is not a ULID: {}", row.subject_id))
+        })?;
+    let collected_at = Timestamp::from_milliseconds_since_epoch(row.collected_at_ms)
+        .map_err(|_| RetentionError::new("a subject's collected_at is out of range"))?;
+    let fields: BTreeMap<String, String> =
+        serde_json::from_str(&row.fields_json).map_err(|error| {
+            RetentionError::new(format!("decoding a subject's fields failed: {error}"))
+        })?;
+    Ok(SubjectRecord {
+        subject_id,
+        collected_at,
+        fields,
+        masked_at: None,
+    })
 }
 
 impl SubjectStore for PostgresSubjects {
@@ -122,30 +142,19 @@ impl SubjectStore for PostgresSubjects {
             .fetch_due(cutoff.as_milliseconds_since_epoch(), i64::from(limit))
             .await
             .map_err(|error| RetentionError::new(error.to_string()))?;
-        let mut records = Vec::with_capacity(rows.len());
-        for row in rows {
-            let subject_id = row
-                .subject_id
-                .parse::<Ulid>()
-                .map(SubjectId::new)
-                .map_err(|_| {
-                    RetentionError::new(format!("subject id is not a ULID: {}", row.subject_id))
-                })?;
-            let collected_at = Timestamp::from_milliseconds_since_epoch(row.collected_at_ms)
-                .map_err(|_| RetentionError::new("a subject's collected_at is out of range"))?;
-            let fields: BTreeMap<String, String> =
-                serde_json::from_str(&row.fields_json).map_err(|error| {
-                    RetentionError::new(format!("decoding a subject's fields failed: {error}"))
-                })?;
-            // `fetch_due` returns only unmasked rows, so `masked_at` is `None` by construction.
-            records.push(SubjectRecord {
-                subject_id,
-                collected_at,
-                fields,
-                masked_at: None,
-            });
-        }
-        Ok(records)
+        rows.iter().map(unmasked_record).collect()
+    }
+
+    async fn expired_by(
+        &self,
+        now: Timestamp,
+        limit: u32,
+    ) -> Result<Vec<SubjectRecord>, RetentionError> {
+        let rows = self
+            .fetch_expired(now.as_milliseconds_since_epoch(), i64::from(limit))
+            .await
+            .map_err(|error| RetentionError::new(error.to_string()))?;
+        rows.iter().map(unmasked_record).collect()
     }
 
     async fn save_masked(&self, records: &[SubjectRecord]) -> Result<u64, RetentionError> {
@@ -214,114 +223,6 @@ impl SubjectStore for PostgresSubjects {
             fields,
             masked_at,
         }))
-    }
-}
-
-impl WebhookEndpointStore for PostgresWebhooks {
-    async fn insert(&self, endpoint: &PersistedWebhook) -> Result<(), WebhookStoreError> {
-        // A freshly registered endpoint always has no cursor and is enabled; the adapter's `create`
-        // defaults those, so only the durable identity + destination + secret cross here.
-        self.create(
-            &endpoint.id.to_string(),
-            &endpoint.tenant_id.to_string(),
-            &endpoint.store_id.to_string(),
-            &endpoint.url,
-            endpoint.secret.expose_secret(),
-        )
-        .await
-        .map_err(|error| WebhookStoreError::new(error.to_string()))
-    }
-
-    async fn list_for_tenant(
-        &self,
-        tenant_id: TenantId,
-    ) -> Result<Vec<WebhookSummary>, WebhookStoreError> {
-        let rows = self
-            .list(&tenant_id.to_string())
-            .await
-            .map_err(|error| WebhookStoreError::new(error.to_string()))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| WebhookSummary {
-                id: row.id,
-                store_id: row.store_id,
-                url: row.url,
-                cursor: row.cursor,
-                disabled: row.disabled,
-            })
-            .collect())
-    }
-
-    async fn delete(
-        &self,
-        tenant_id: TenantId,
-        id: WebhookEndpointId,
-    ) -> Result<bool, WebhookStoreError> {
-        self.remove(&tenant_id.to_string(), &id.to_string())
-            .await
-            .map_err(|error| WebhookStoreError::new(error.to_string()))
-    }
-
-    async fn load_enabled(&self) -> Result<Vec<PersistedWebhook>, WebhookStoreError> {
-        let rows = self
-            .fetch_enabled()
-            .await
-            .map_err(|error| WebhookStoreError::new(error.to_string()))?;
-        let mut endpoints = Vec::with_capacity(rows.len());
-        for row in rows {
-            let id = row
-                .id
-                .parse::<Ulid>()
-                .map(WebhookEndpointId::new)
-                .map_err(|_| {
-                    WebhookStoreError::new(format!("endpoint id is not a ULID: {}", row.id))
-                })?;
-            let tenant_id = row
-                .tenant_id
-                .parse::<TenantId>()
-                .map_err(|_| WebhookStoreError::new("a webhook tenant id is not a ULID"))?;
-            let store_id = row
-                .store_id
-                .parse::<StoreId>()
-                .map_err(|_| WebhookStoreError::new("a webhook store id is not a ULID"))?;
-            let cursor = match row.cursor {
-                Some(text) => Some(text.parse::<EventId>().map_err(|_| {
-                    WebhookStoreError::new("a webhook cursor is not an event-id ULID")
-                })?),
-                None => None,
-            };
-            endpoints.push(PersistedWebhook {
-                id,
-                tenant_id,
-                store_id,
-                url: row.url,
-                secret: SigningSecret::new(row.secret),
-                cursor,
-                // `fetch_enabled` returns only enabled rows.
-                disabled: false,
-            });
-        }
-        Ok(endpoints)
-    }
-
-    async fn save_cursor(
-        &self,
-        id: WebhookEndpointId,
-        cursor: EventId,
-    ) -> Result<(), WebhookStoreError> {
-        self.advance_cursor(&id.to_string(), &cursor.to_string())
-            .await
-            .map_err(|error| WebhookStoreError::new(error.to_string()))
-    }
-
-    async fn set_disabled(
-        &self,
-        id: WebhookEndpointId,
-        disabled: bool,
-    ) -> Result<(), WebhookStoreError> {
-        self.mark_disabled(&id.to_string(), disabled)
-            .await
-            .map_err(|error| WebhookStoreError::new(error.to_string()))
     }
 }
 
@@ -895,6 +796,8 @@ fn fleet_row(row: FleetStoreRow) -> Result<FleetRow, FleetStoreError> {
     Ok(FleetRow {
         package: crate::fleet::ReportedPackage::from_row(&row),
         config_wake: crate::fleet::ReportedConfigWake::from_row(&row),
+        devices: crate::fleet::ReportedDevices::from_row(&row),
+        disk: crate::fleet::ReportedDisk::from_row(&row),
         store_id: parse_registry_store(&row.store_id)
             .map_err(|error| FleetStoreError::new(error.to_string()))?,
         name: row.name,
@@ -925,9 +828,8 @@ fn fleet_row(row: FleetStoreRow) -> Result<FleetRow, FleetStoreError> {
         region: stored_region(row.region_country.as_deref(), row.region_label.as_deref()),
         // Fails safe too: an unreadable handover reports none, the state showing *less* confidence.
         superseded_generation: stored_count(row.superseded_generation),
-        // An unreadable instant drops the retirement rather than inventing one, and that direction
-        // is deliberate too: a handover reported as *not* retired is the reading that leaves an
-        // operator looking at the machine, which is the safer mistake.
+        // An unreadable instant drops the retirement rather than inventing one: a handover shown as
+        // *not* retired leaves an operator looking at the machine, which is the safer mistake.
         retired_at: stored_instant(row.retired_at),
         retired_by: row.retired_by,
         print_agents: stored_print_agents(row.print_agents.as_deref()),
@@ -2133,6 +2035,9 @@ impl AnchorLedger for PostgresAnchors {
         })
     }
 }
+
+#[path = "persistence/webhooks.rs"]
+mod webhooks;
 
 #[cfg(test)]
 #[path = "persistence/tests/fleet_row.rs"]

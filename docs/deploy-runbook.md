@@ -129,6 +129,54 @@ is spent. Sign in at `/admin/login` with the password and a current code.
   the one secret here captured rather than generated — but the capture is scripted, not a step for a
   person. Watch the bootstrap log for `create garage artifact credentials`; a `warn` there means the
   block was not written and the artifact route stays off, which affects only OTA.
+- **Limit where webhooks may go** ([ADR-0287](adr/0287-integrators-read-a-reference-page-and-their-keys-name-a-partner-limit-its-networks-and-rotate-with-an-overlap.md)).
+  By default a tenant may register a webhook for any public HTTPS host (private and internal
+  addresses are always refused). To allow only your partners, list their hosts at the top of
+  `secrets/cloud.toml`, above the first `[section]`, and restart `pos_cloud`:
+
+  ```toml
+  webhook_allowed_hosts = ["hooks.partner-a.example", "*.partner-b.example"]
+  ```
+
+  `*.partner-b.example` covers its subdomains, not `partner-b.example` itself. A malformed entry
+  stops the boot. Registration of another host answers `400 WEBHOOK_HOST_NOT_ALLOWED`; an endpoint
+  already registered for a host you remove is skipped (its cursor kept) until the host is listed
+  again or the endpoint deleted.
+- **Alerts by email** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+  Add your own SMTP server to `secrets/cloud.toml` on the box and restart `pos_cloud`:
+
+  ```toml
+  [alert_email]
+  smtp_host = "smtp.example.com"   # as its certificate names it
+  smtp_port = 465                  # 465 for tls = "implicit" (the default), 587 for "starttls"
+  tls = "implicit"                 # there is no plain mode
+  username = "alerts@example.com"  # optional; with password, both or neither
+  password = "…"                   # yours alone; never logged, never shown
+  from = "POS Cloud <alerts@example.com>"
+  to = ["ops@example.com"]         # 1 to 10 addresses
+  ```
+
+  Every newly-opened alert batch is one email, beside the webhook if that is armed too. The boot log
+  says `alert email channel armed`; a failed delivery shows in the alert evaluator's health. **To
+  rotate the password:** change it at your mail provider, put the new one in `cloud.toml`, restart
+  `pos_cloud`. Stores keep selling through the restart.
+- **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
+  `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
+  deletes alerts resolved earlier than that and console sessions that expired earlier than that,
+  which carry each sign-in's IP address and user agent. Container logs are capped by `LOG_MAX_SIZE`
+  (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
+  not swept: its retention is the ISMS owner's decision.
+- **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
+  decision 1, security finding G1). Point a second DNS name you own at the box, such as
+  `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).
+  `bootstrap.sh` records it in `secrets/caddy.env`, Caddy answers for it with a certificate of its
+  own (with `byo-cert`, the certificate must cover both names), and `guest_host` in
+  `secrets/cloud.toml` tells `pos_cloud` to serve only `/qr/*`, `/v1/qr/*` and `/health` there.
+  On the console's host `/qr/` then redirects to the guest host, keeping the table token, so codes
+  already printed keep working; new codes print with the guest host. The bootstrap log says
+  `set    cloud.toml guest_host = …`.
+  With `TLS_MODE=external`, the Caddy here already answers every host on `:80`; the proxy in front
+  that terminates TLS must route the guest host to this box too and hold a certificate for it.
 - **Fetching a release from the console**: a `[release_source]` block in `secrets/cloud.toml` gives
   the Ota screen a button that pulls the signed pair straight from the release that published it,
   instead of an operator moving six files by hand
@@ -239,6 +287,37 @@ is spent. Sign in at `/admin/login` with the password and a current code.
 - **Rotating a brought certificate (`byo-cert`)**: replace both files in
   `deploy/secrets/tls/`, then `docker compose -f deploy/compose.yml kill -s HUP caddy`. Nothing
   automates this — the source of those files is outside this deployment by definition.
+
+- **HTTPS on the store LAN** ([ADR-0281](adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+  Nothing to configure in the cloud. It needs an environment key: the `systemd-creds` keeper in
+  production, or `integration_secret` with the `file` keeper. Without one, no store server gets a
+  certificate and every store keeps serving HTTP.
+  - **What happens on its own.** POS Cloud makes the deployment's root the first time a store
+    server sends its public key. That happens when the store server is activated or claimed with
+    this release, or at its first renewal after it updates.
+  - **Make a new key bundle** with `--store-lan-root` (section 5, keys) once the root exists. The
+    root's fingerprint is on POS Console's Devices screen and on the Keys screen as K21.
+  - **Roll out by canary**, as configuration only. In POS Console's shared settings, set
+    `store_lan_tls.mode` ("HTTPS on the store's network") on one store or store group at a time:
+    1. **`OFF`** (the default): nothing changes. The store server serves HTTP only.
+    2. **`OFFERED`**: the store server opens its HTTPS port (8443 by default, `https_bind` in its
+       `config.toml`) beside HTTP.
+       - A till, kitchen display or POS Desktop that trusts the root moves to `https://` and
+         `wss://`; one that does not keeps working over HTTP.
+       - Each device trusts the root once, at its "Trust this store" step, or through your MDM
+         profile.
+       - Run the full till replay over HTTPS (`POS_EDGE_TLS=1 pnpm replay` in `ui/`) before
+         `OFFERED` reaches a ring.
+    3. **`REQUIRED`**, once the console's store list shows **0 devices on HTTP** for that store.
+       - HTTP then serves only the health check, pairing, activation, the root download
+         (`/api/pair/ca`) and the till's own files.
+       - Everything else gets a `308` to HTTPS, so a device that does not trust the root yet is
+         shown the trust step.
+  - **The safety rules.** A store whose store server holds no certificate yet narrows nothing,
+    whatever its mode: selling never waits for a certificate. To undo, set the mode back to
+    `OFFERED` or `OFF`. The HTTPS port closes within seconds of an `OFF` reaching the store.
+  - **The store's firewall** must allow the HTTPS port (8443/tcp) from the store's devices, as it
+    allows 8787.
 
 ## 6. The store event bus
 

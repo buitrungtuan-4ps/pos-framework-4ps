@@ -11,19 +11,23 @@ use pos_ports::event_store::{EventQuery, EventStore};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     BillingBillMerged, BillingBillOpened, BillingBillSettled, BillingBillSplit, BillingBillVoided,
-    BillingDiscountApplied, BillingFeeWaived, BillingPaymentCaptured, BillingReceiptReprinted,
-    CashDrawerDropped, CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted,
-    CashShiftOpened, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType,
-    InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped, SalesOrderClosed,
-    SalesOrderConfirmedByStaff, SalesOrderLineAdded, SalesOrderLineFired, SalesOrderLineUpdated,
-    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
-    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
+    BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied, BillingFeeWaived,
+    BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped, CashDrawerPaidIn,
+    CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened, DataCustomFieldSet,
+    DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
+    FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
+    SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
+    SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
+    SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided, SalesOrderOpened,
+    SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
+    SalesTableTransferred,
 };
 use pos_proto::time::Timestamp;
 use pos_proto::{BillState, OrderLineState, PaymentMethod, ShiftState, TableState};
 
 use crate::app::{
     AppError, BillRecord, CashMovement, Edge, LineRecord, Projection, ShiftRecord, StaffDecision,
+    TakenPayment,
 };
 
 impl<S: EventStore> Edge<S> {
@@ -176,6 +180,10 @@ impl<S: EventStore> Edge<S> {
             EventType::BillingPaymentCaptured => {
                 let event: BillingPaymentCaptured =
                     envelope.data.decode().map_err(AppError::Encode)?;
+                // Only a captured payment moves money (ADR-0230 decision 5).
+                if !projection.fold_card_outcome(&event) {
+                    return Ok(());
+                }
                 // Only cash reaches the drawer, and the roll-up is the reason payments are evented. The
                 // payment names its drawer's shift on its envelope (ADR-0167 decision 5); one
                 // written without one went to the store's drawer's.
@@ -183,12 +191,17 @@ impl<S: EventStore> Edge<S> {
                 if event.method.known() == PaymentMethod::Cash {
                     projection.collect_cash(shift, event.applied_to_bill)?;
                 }
-                projection.collect_tender(shift, event.method.known(), event.applied_to_bill)?;
-                projection.record_payment(
+                projection.record_tender(
+                    shift,
                     event.bill_id,
                     event.method.known(),
                     event.applied_to_bill,
                 )?;
+                // A part payment's drawer is held open until its bill settles (ADR-0220); a
+                // payment whose settle follows in the same transaction is dropped again at once.
+                projection.record_part_payment(event.bill_id, shift);
+                projection
+                    .record_taken(event.bill_id, TakenPayment::of(&event, envelope.event_time));
             }
             EventType::BillingBillSettled => {
                 let event: BillingBillSettled = envelope.data.decode().map_err(AppError::Encode)?;
@@ -274,11 +287,26 @@ impl<S: EventStore> Edge<S> {
         if known == EventType::SalesOrderLineVoided {
             let event: SalesOrderLineVoided = envelope.data.decode().map_err(AppError::Encode)?;
             projection.set_line_state(event.order_line_id, OrderLineState::Voided);
+        } else if known == EventType::SalesOrderLineComponentVoided {
+            // One component of a combo off the line (ADR-0295 decision 9).
+            let event: SalesOrderLineComponentVoided =
+                envelope.data.decode().map_err(AppError::Encode)?;
+            projection.void_component(
+                event.order_line_id,
+                (event.menu_item_id, event.modifier_group_id),
+                event.amount_delta,
+            );
+        } else if known == EventType::SalesOrderLineRemoved {
+            // A line never sent, taken off the order (ADR-0263): it ends where a void does.
+            let event: SalesOrderLineRemoved = envelope.data.decode().map_err(AppError::Encode)?;
+            projection.remove_line(event.order_line_id);
         } else {
             let event: BillingBillVoided = envelope.data.decode().map_err(AppError::Encode)?;
             // A paid bill's void gives its cash back from the drawer the void was stamped with
             // (ADR-0184 decision 6); an unpaid one's moves no money.
-            if projection.is_settled(event.bill_id) {
+            // A bill voided before it settled with payments taken towards it gives them back too
+            // (ADR-0220 decision 4).
+            if projection.is_settled(event.bill_id) || projection.paid(event.bill_id).is_some() {
                 projection
                     .void_settled_record(event.bill_id, envelope.shift_id)
                     .map_err(AppError::Domain)?;
@@ -301,11 +329,27 @@ impl<S: EventStore> Edge<S> {
         // guessed variant would tax a bill at a rate nobody chose.
         projection.open_order_origin(event.order_id, event.channel.require().ok(), event.table_id);
         projection.record_opened(event.order_id, event.guest_count, event.package_version_id);
+        projection.record_opening_act(event.order_id, event.opened_by_action_id);
+        projection.record_recipient(event.order_id, event.subject_id);
+        projection.record_vendor(event.order_id, event.vendor_id);
+        projection.record_sale_tokens(event.order_id, event.order_type, event.sale_source);
+        projection.record_tab(event.order_id, event.tab_number);
+        projection.record_opener(event.order_id, envelope.employee_id);
         // A waiter's order already sat down on its `sales.table.opened`; a guest's has no
         // other record of its table (`seat_guest_order`). Seating either twice is a no-op.
         if let Some(table_id) = event.table_id {
             projection.seat_guest_order(table_id, event.order_id);
         }
+        Ok(())
+    }
+
+    /// Replays a guest count recorded on a seated table's open order (ADR-0254): the latest wins.
+    fn fold_guests_counted(
+        projection: &mut Projection,
+        envelope: &EventEnvelope<RawPayload>,
+    ) -> Result<(), AppError> {
+        let event: SalesOrderGuestsCounted = envelope.data.decode().map_err(AppError::Encode)?;
+        projection.record_guest_count(event.order_id, event.guest_count);
         Ok(())
     }
 
@@ -354,13 +398,16 @@ impl<S: EventStore> Edge<S> {
                 Self::fold_staff_decision(projection, envelope, known)?;
             }
             EventType::SalesOrderClosed => Self::fold_order_closed(projection, envelope)?,
+            EventType::SalesOrderGuestsCounted => Self::fold_guests_counted(projection, envelope)?,
             EventType::SalesTableTransferred => Self::fold_transfer(projection, envelope)?,
             EventType::SalesOrderLineAdded
             | EventType::SalesOrderLineFired
-            | EventType::SalesOrderLineUpdated => Self::fold_line(projection, envelope, known)?,
-            EventType::SalesOrderLineVoided | EventType::BillingBillVoided => {
-                Self::fold_void(projection, envelope, known)?;
-            }
+            | EventType::SalesOrderLineUpdated
+            | EventType::SalesOrderLineRepriced => Self::fold_line(projection, envelope, known)?,
+            EventType::SalesOrderLineVoided
+            | EventType::SalesOrderLineRemoved
+            | EventType::SalesOrderLineComponentVoided
+            | EventType::BillingBillVoided => Self::fold_void(projection, envelope, known)?,
             EventType::BillingBillOpened
             | EventType::BillingPaymentCaptured
             | EventType::BillingBillSettled
@@ -373,6 +420,18 @@ impl<S: EventStore> Edge<S> {
             // its log without them would reopen a bill somebody has already been charged for
             // through its parts (ADR-0128 decision 10). Each part's own `billing.bill.opened`, in
             // the same transaction, folds the lines it covers; the split adds its fees' wholes.
+            EventType::BillingCheckPrinted => {
+                // A printed check's marker (ADR-0218 decision 2), at the instant it printed.
+                let event: BillingCheckPrinted =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.record_check(
+                    event.order_id,
+                    event.bill_id,
+                    envelope.event_time,
+                    event.total_due,
+                    event.copy,
+                );
+            }
             EventType::BillingBillSplit | EventType::BillingBillMerged => {
                 Self::fold_regroup(projection, envelope, known)?;
             }
@@ -383,6 +442,10 @@ impl<S: EventStore> Edge<S> {
             | EventType::CashDrawerPaidOut
             | EventType::CashDrawerDropped => {
                 Self::fold_movement(projection, envelope, known)?;
+            }
+            EventType::BillingCompApplied => {
+                let event: BillingCompApplied = envelope.data.decode().map_err(AppError::Encode)?;
+                projection.apply_comp(&event).map_err(AppError::Domain)?;
             }
             EventType::KitchenTicketBumped => {
                 let event: KitchenTicketBumped =
@@ -405,7 +468,52 @@ impl<S: EventStore> Edge<S> {
                 let event: DataSubjectMasked = envelope.data.decode().map_err(AppError::Encode)?;
                 projection.fold_subject_masked(&event);
             }
+            EventType::FiscalInvoiceIssued
+            | EventType::FiscalInvoiceScheduled
+            | EventType::FiscalCorrectionRequested
+            | EventType::FiscalCorrectionDecided
+            | EventType::FiscalInvoiceNumbered => {
+                Self::fold_fiscal(projection, envelope, known)?;
+            }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Folds an e-invoice issued or scheduled (ADR-0225, ADR-0229), and a correction requested or
+    /// decided (ADR-0250), lifted out of [`Self::fold`] to keep that function inside its line budget.
+    fn fold_fiscal(
+        projection: &mut Projection,
+        envelope: &EventEnvelope<RawPayload>,
+        known: EventType,
+    ) -> Result<(), AppError> {
+        if known == EventType::FiscalCorrectionRequested {
+            let event: pos_proto::events::FiscalCorrectionRequested =
+                envelope.data.decode().map_err(AppError::Encode)?;
+            projection.invoices.fold_requested(&event.request);
+        } else if known == EventType::FiscalCorrectionDecided {
+            let event: pos_proto::events::FiscalCorrectionDecided =
+                envelope.data.decode().map_err(AppError::Encode)?;
+            projection.invoices.fold_decided(&event.decision);
+        } else if known == EventType::FiscalInvoiceNumbered {
+            let event: pos_proto::events::FiscalInvoiceNumbered =
+                envelope.data.decode().map_err(AppError::Encode)?;
+            projection.invoices.fold_numbered(&event.number);
+        } else if known == EventType::FiscalInvoiceIssued {
+            let event: FiscalInvoiceIssued = envelope.data.decode().map_err(AppError::Encode)?;
+            projection
+                .invoices
+                .fold(&event, envelope.event_id, envelope.event_time);
+        } else {
+            let event: FiscalInvoiceScheduled = envelope.data.decode().map_err(AppError::Encode)?;
+            // Who settled the bill, whom its issue is recorded against when it falls due.
+            let settled_by = pos_core::decision::Actor {
+                employee_id: envelope
+                    .employee_id
+                    .unwrap_or(pos_proto::ids::EmployeeId::new(pos_proto::ulid::Ulid::NIL)),
+                device_id: envelope.device_id,
+            };
+            projection.invoices.fold_scheduled(&event, settled_by);
         }
         Ok(())
     }
@@ -457,6 +565,11 @@ impl<S: EventStore> Edge<S> {
                 let event: SalesOrderLineUpdated =
                     envelope.data.decode().map_err(AppError::Encode)?;
                 projection.set_line_quantity(event.order_line_id, event.quantity, event.line_total);
+            }
+            EventType::SalesOrderLineRepriced => {
+                let event: SalesOrderLineRepriced =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.reprice_line(event.order_line_id, event.unit_price, event.line_total);
             }
             // Unreachable: `fold` delegates only the arms above.
             _ => {}

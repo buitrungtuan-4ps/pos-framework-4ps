@@ -13,15 +13,21 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/activate` | `activate_device` | public: an activation code from the store's setup sheet (ADR-0050) | — | [`crates/pos-edge/src/activation.rs`](../../crates/pos-edge/src/activation.rs) |
 | GET | `/api/activation` | `activation_standing` | public: nothing: it says only whether this box is activated yet | — | [`crates/pos-edge/src/activation.rs`](../../crates/pos-edge/src/activation.rs) |
 | GET | `/api/bills/settled` | `settled_bills` | `till_session` | — | [`crates/pos-edge/src/http/counter.rs`](../../crates/pos-edge/src/http/counter.rs) |
+| GET | `/api/bills/{id}/card` | `parked_card` | `till_session` | — | [`crates/pos-edge/src/http/card.rs`](../../crates/pos-edge/src/http/card.rs) |
+| POST | `/api/bills/{id}/card` | `take_card` | `till_session` | `billing.payment.take` | [`crates/pos-edge/src/http/card.rs`](../../crates/pos-edge/src/http/card.rs) |
+| POST | `/api/bills/{id}/card/{payment_id}/resolve` | `resolve_card` | `till_session` | `billing.payment.take` | [`crates/pos-edge/src/http/card.rs`](../../crates/pos-edge/src/http/card.rs) |
 | GET | `/api/bills/{id}/check` | `bill_check` | `till_session` | — | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
 | POST | `/api/bills/{id}/check/print` | `print_bill_check` | `till_session` | `billing.bill.open` | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
+| POST | `/api/bills/{id}/comp` | `comp_line` | `till_session` | `billing.comp.apply` | [`crates/pos-edge/src/http/comp.rs`](../../crates/pos-edge/src/http/comp.rs) |
+| POST | `/api/bills/{id}/correction_request` | `request_correction` | `till_session` | `billing.bill.void_settled` | [`crates/pos-edge/src/http/correction_request.rs`](../../crates/pos-edge/src/http/correction_request.rs) |
 | POST | `/api/bills/{id}/discount` | `discount_bill` | `till_session` | `billing.discount.apply`, `billing.discount.override_ceiling` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
 | POST | `/api/bills/{id}/fees/{fee_id}/waive` | `waive_fee` | `till_session` | `billing.fee.waive` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
 | POST | `/api/bills/{id}/merge` | `merge_bills` | `till_session` | `billing.bill.split` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
+| POST | `/api/bills/{id}/payments` | `take_payment` | `till_session` | `billing.payment.take`, `cash.drawer.override_assignment` | [`crates/pos-edge/src/http/payments.rs`](../../crates/pos-edge/src/http/payments.rs) |
 | POST | `/api/bills/{id}/receipt/reprint` | `reprint_receipt` | `till_session` | `billing.receipt.reprint` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
 | POST | `/api/bills/{id}/settle` | `settle_bill` | `till_session` | `billing.payment.take`, `cash.drawer.override_assignment` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
 | POST | `/api/bills/{id}/split` | `split_bill` | `till_session` | `billing.bill.split` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
-| POST | `/api/bills/{id}/void` | `void_bill` | `till_session` | `billing.bill.void` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
+| POST | `/api/bills/{id}/void` | `void_bill` | `till_session` | `billing.bill.void` | [`crates/pos-edge/src/http/void_settled.rs`](../../crates/pos-edge/src/http/void_settled.rs) |
 | POST | `/api/bills/{id}/void_settled` | `void_settled_bill` | `till_session` | `billing.bill.void_settled`, `cash.drawer.override_assignment` | [`crates/pos-edge/src/http/void_settled.rs`](../../crates/pos-edge/src/http/void_settled.rs) |
 | GET | `/api/claim` | `claim_status` | public: nothing: only a box that belongs to no store yet serves it | — | [`crates/pos-edge/src/claim.rs`](../../crates/pos-edge/src/claim.rs) |
 | GET | `/api/custom-fields` | `object_custom_fields` | `till_session` | — | [`crates/pos-edge/src/http/custom_data.rs`](../../crates/pos-edge/src/http/custom_data.rs) |
@@ -33,11 +39,15 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/custom-records/{id}/values` | `change_custom_record` | `till_session` | `data.record.write` | [`crates/pos-edge/src/http/custom_data.rs`](../../crates/pos-edge/src/http/custom_data.rs) |
 | POST | `/api/drawer/open` | `open_drawer` | `till_session` | `cash.drawer.open_no_sale`, `cash.drawer.override_assignment` | [`crates/pos-edge/src/http/cash_movements.rs`](../../crates/pos-edge/src/http/cash_movements.rs) |
 | GET | `/api/floor` | `floor_plan` | `till_session` | — | [`crates/pos-edge/src/http/floor.rs`](../../crates/pos-edge/src/http/floor.rs) |
+| POST | `/api/gateway/calls` | `gateway_call` | `till_session` | `integrations.lookup.run` | [`crates/pos-edge/src/http/gateway.rs`](../../crates/pos-edge/src/http/gateway.rs) |
 | GET | `/api/integrations` | `list_integrations` | `till_session` | — | [`crates/pos-edge/src/http/integrations.rs`](../../crates/pos-edge/src/http/integrations.rs) |
 | POST | `/api/kds/bump` | `bump_ticket` | `till_session` | `sales.ticket.bump` | [`crates/pos-edge/src/http/kds.rs`](../../crates/pos-edge/src/http/kds.rs) |
 | GET | `/api/layout` | `layout_plan` | `till_session` | — | [`crates/pos-edge/src/http/layout.rs`](../../crates/pos-edge/src/http/layout.rs) |
+| POST | `/api/lines/{id}/components/void` | `void_combo_component` | `till_session` | `sales.line.add`, `sales.line.void_fired` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/lines/{id}/fire` | `fire_line` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
+| POST | `/api/lines/{id}/price` | `reprice_line` | `till_session` | `billing.price.override` | [`crates/pos-edge/src/http/reprice.rs`](../../crates/pos-edge/src/http/reprice.rs) |
 | POST | `/api/lines/{id}/quantity` | `set_quantity` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
+| POST | `/api/lines/{id}/remove` | `remove_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/lines/{id}/void` | `void_line` | `till_session` | `sales.line.add`, `sales.line.void_fired` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | GET | `/api/locale` | `locale_settings` | `till_session` | — | [`crates/pos-edge/src/http/locale.rs`](../../crates/pos-edge/src/http/locale.rs) |
 | GET | `/api/menu` | `menu_catalog` | `till_session` | — | [`crates/pos-edge/src/http/menu.rs`](../../crates/pos-edge/src/http/menu.rs) |
@@ -51,13 +61,19 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/orders/{id}/bill` | `open_for_order` | `till_session` | `billing.bill.open` | [`crates/pos-edge/src/http/bills.rs`](../../crates/pos-edge/src/http/bills.rs) |
 | GET | `/api/orders/{id}/check` | `order_check` | `till_session` | — | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
 | POST | `/api/orders/{id}/check/print` | `print_order_check` | `till_session` | `billing.bill.open` | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
+| POST | `/api/orders/{id}/close` | `close_order` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/tabs.rs`](../../crates/pos-edge/src/http/tabs.rs) |
 | POST | `/api/orders/{id}/confirm` | `confirm_order` | `till_session` | `sales.order.confirm_qr` | [`crates/pos-edge/src/http/qr.rs`](../../crates/pos-edge/src/http/qr.rs) |
 | POST | `/api/orders/{id}/fire` | `fire_order` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/fire/{course_id}` | `fire_course` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/orders/{id}/lines` | `add_order_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/counter.rs`](../../crates/pos-edge/src/http/counter.rs) |
+| GET | `/api/orders/{id}/recipient` | `read_recipient` | `till_session` | — | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
+| POST | `/api/orders/{id}/recipient` | `write_recipient` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/recipient.rs`](../../crates/pos-edge/src/http/recipient.rs) |
 | POST | `/api/orders/{id}/reject` | `reject_order` | `till_session` | `sales.order.confirm_qr` | [`crates/pos-edge/src/http/qr.rs`](../../crates/pos-edge/src/http/qr.rs) |
+| POST | `/api/orders/{id}/scan` | `scan_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/scan.rs`](../../crates/pos-edge/src/http/scan.rs) |
+| POST | `/api/orders/{id}/weigh` | `weigh_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
 | GET | `/api/package` | `package_standing` | `till_session` | — | [`crates/pos-edge/src/http/package.rs`](../../crates/pos-edge/src/http/package.rs) |
 | POST | `/api/pair` | `pair` | public: a pairing code a manager minted, spent once (ADR-0030) | — | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
+| GET | `/api/pair/ca` | `pair_ca` | public: nothing: a root certificate is public, and a device reads it before it is paired (ADR-0281) | — | [`crates/pos-edge/src/http/pair_ca.rs`](../../crates/pos-edge/src/http/pair_ca.rs) |
 | POST | `/api/pair/codes` | `mint_pairing_code` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
 | GET | `/api/pair/devices` | `paired_devices` | `till_session` | — | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
 | POST | `/api/pair/revoke` | `revoke_paired_device` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/pair.rs`](../../crates/pos-edge/src/http/pair.rs) |
@@ -71,7 +87,9 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/printers/{id}/test` | `test_printer` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/printers.rs`](../../crates/pos-edge/src/http/printers.rs) |
 | GET | `/api/reason-codes` | `list_reason_codes` | `till_session` | — | [`crates/pos-edge/src/http/reason_codes.rs`](../../crates/pos-edge/src/http/reason_codes.rs) |
 | GET | `/api/reports/takings` | `takings` | `till_session` | `reports.takings.view` | [`crates/pos-edge/src/http/reports.rs`](../../crates/pos-edge/src/http/reports.rs) |
+| GET | `/api/scale` | `read_scale` | `till_session` | — | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
 | GET | `/api/session` | `current_session` | `till_session` | — | [`crates/pos-edge/src/http/auth.rs`](../../crates/pos-edge/src/http/auth.rs) |
+| POST | `/api/session/kiosk` | `kiosk_sign_in` | `till_session` | — | [`crates/pos-edge/src/http/kiosk.rs`](../../crates/pos-edge/src/http/kiosk.rs) |
 | POST | `/api/session/sign-in` | `sign_in` | `till_session` | — | [`crates/pos-edge/src/http/auth.rs`](../../crates/pos-edge/src/http/auth.rs) |
 | POST | `/api/session/sign-out` | `sign_out` | `till_session` | — | [`crates/pos-edge/src/http/auth.rs`](../../crates/pos-edge/src/http/auth.rs) |
 | GET | `/api/shifts` | `list_drawers` | `till_session` | — | [`crates/pos-edge/src/http/shifts.rs`](../../crates/pos-edge/src/http/shifts.rs) |
@@ -94,10 +112,14 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | GET | `/api/tables/{id}/check` | `table_check` | `till_session` | — | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
 | POST | `/api/tables/{id}/check/print` | `print_table_check` | `till_session` | `billing.bill.open` | [`crates/pos-edge/src/http/check.rs`](../../crates/pos-edge/src/http/check.rs) |
 | POST | `/api/tables/{id}/clean` | `clean_table` | `till_session` | `sales.table.manage` | [`crates/pos-edge/src/http/tables.rs`](../../crates/pos-edge/src/http/tables.rs) |
+| POST | `/api/tables/{id}/guests` | `count_guests` | `till_session` | `sales.table.manage` | [`crates/pos-edge/src/http/tables.rs`](../../crates/pos-edge/src/http/tables.rs) |
 | POST | `/api/tables/{id}/lines` | `add_table_line` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/tables/{id}/release` | `release_table` | `till_session` | `sales.table.manage` | [`crates/pos-edge/src/http/tables.rs`](../../crates/pos-edge/src/http/tables.rs) |
 | POST | `/api/tables/{id}/seat` | `seat_table` | `till_session` | `sales.table.manage` | [`crates/pos-edge/src/http/tables.rs`](../../crates/pos-edge/src/http/tables.rs) |
 | POST | `/api/tables/{id}/transfer` | `transfer_table` | `till_session` | `sales.order.transfer`, `sales.table.manage` | [`crates/pos-edge/src/http/tables.rs`](../../crates/pos-edge/src/http/tables.rs) |
+| GET | `/api/tabs` | `open_tabs` | `till_session` | — | [`crates/pos-edge/src/http/tabs.rs`](../../crates/pos-edge/src/http/tabs.rs) |
+| POST | `/api/tabs/{id}/label` | `label_tab` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/tabs.rs`](../../crates/pos-edge/src/http/tabs.rs) |
+| GET | `/api/wording` | `till_wording` | `till_session` | — | [`crates/pos-edge/src/http/wording.rs`](../../crates/pos-edge/src/http/wording.rs) |
 | GET | `/healthz` | `healthz` | public: nothing: a liveness probe | — | [`crates/pos-edge/src/http/health.rs`](../../crates/pos-edge/src/http/health.rs) |
 | GET | `/ws` | `fan_out` | `till_session` | — | [`crates/pos-edge/src/http/ws.rs`](../../crates/pos-edge/src/http/ws.rs) |
 
@@ -107,6 +129,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 
 | Method | Path | Handler | Who | Permission | File |
 |---|---|---|---|---|---|
+| GET | `/admin/access-review` | `admin_access_review` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/access_review.rs`](../../crates/pos-cloud/src/http/admin/access_review.rs) |
 | POST | `/admin/activation-codes` | `admin_issue_activation_code` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/activation.rs`](../../crates/pos-cloud-devices/src/routes/activation.rs) |
 | POST | `/admin/activation-codes/revoke` | `admin_revoke_activation_codes` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/activation.rs`](../../crates/pos-cloud-devices/src/routes/activation.rs) |
 | GET | `/admin/admins` | `admin_list_admins` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/admins.rs`](../../crates/pos-cloud/src/http/admin/admins.rs) |
@@ -118,6 +141,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/api-keys` | `admin_list_api_keys` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
 | POST | `/admin/api-keys` | `admin_create_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
 | DELETE | `/admin/api-keys/{id}` | `admin_revoke_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_keys.rs`](../../crates/pos-cloud/src/http/admin/api_keys.rs) |
+| POST | `/admin/api-keys/{id}/rotate` | `admin_rotate_api_key` | `session_cookie` | `console.apikeys.manage` | [`crates/pos-cloud/src/http/admin/api_key_rotate.rs`](../../crates/pos-cloud/src/http/admin/api_key_rotate.rs) |
 | GET | `/admin/assignments` | `admin_list_assignments` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |
 | POST | `/admin/assignments` | `admin_create_assignment` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |
 | DELETE | `/admin/assignments/{assignment_id}` | `admin_remove_assignment` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/assignments.rs`](../../crates/pos-cloud-people/src/routes/assignments.rs) |
@@ -165,6 +189,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/catalog/menus/{menu_id}/placements` | `admin_create_placement` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/placements.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/placements.rs) |
 | PUT | `/admin/catalog/menus/{menu_id}/placements/{menu_item_id}` | `admin_update_placement` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/placements.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/placements.rs) |
 | DELETE | `/admin/catalog/menus/{menu_id}/placements/{menu_item_id}` | `admin_remove_placement` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/placements.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/placements.rs) |
+| GET | `/admin/catalog/menus/{menu_id}/price-rules` | `admin_list_price_rules` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs) |
+| PUT | `/admin/catalog/menus/{menu_id}/price-rules/{sales_channel}` | `admin_put_price_rule` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs) |
+| DELETE | `/admin/catalog/menus/{menu_id}/price-rules/{sales_channel}` | `admin_delete_price_rule` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/price_rules.rs) |
 | GET | `/admin/catalog/menus/{menu_id}/sections` | `admin_list_menu_sections` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/catalog/menus.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/menus.rs) |
 | POST | `/admin/catalog/menus/{menu_id}/sections` | `admin_create_menu_section` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/menus.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/menus.rs) |
 | PATCH | `/admin/catalog/menus/{menu_id}/sections/{menu_section_id}` | `admin_update_menu_section` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/menus.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/menus.rs) |
@@ -172,6 +199,8 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/catalog/modifier-groups` | `admin_create_modifier_group` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/modifier_groups.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/modifier_groups.rs) |
 | PATCH | `/admin/catalog/modifier-groups/{modifier_group_id}` | `admin_update_modifier_group` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/modifier_groups.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/modifier_groups.rs) |
 | POST | `/admin/catalog/publish` | `admin_publish_menu` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-catalog/src/routes/catalog/publish.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/publish.rs) |
+| POST | `/admin/catalog/quote` | `admin_quote_line` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-catalog/src/routes/catalog/quote.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/quote.rs) |
+| POST | `/admin/catalog/quote/drafts` | `admin_quote_drafts` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-catalog/src/routes/catalog/quote_drafts.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/quote_drafts.rs) |
 | GET | `/admin/catalog/tax-classes` | `admin_list_tax_classes` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs) |
 | POST | `/admin/catalog/tax-classes` | `admin_create_tax_class` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs) |
 | PATCH | `/admin/catalog/tax-classes/{tax_class_id}` | `admin_update_tax_class` | `session_cookie` | `console.catalog.manage` | [`crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs`](../../crates/pos-cloud-catalog/src/routes/catalog/tax_classes.rs) |
@@ -191,6 +220,8 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PUT | `/admin/config/capabilities` | `admin_publish_capabilities` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-people/src/routes/capabilities.rs`](../../crates/pos-cloud-people/src/routes/capabilities.rs) |
 | GET | `/admin/config/channels` | `admin_read_channels` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/config_nodes/channels.rs`](../../crates/pos-cloud/src/http/config_nodes/channels.rs) |
 | PUT | `/admin/config/channels` | `admin_publish_channels` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_nodes/channels.rs`](../../crates/pos-cloud/src/http/config_nodes/channels.rs) |
+| PUT | `/admin/config/einvoice-symbol` | `admin_publish_einvoice_symbol` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_nodes/einvoice_symbol.rs`](../../crates/pos-cloud/src/http/config_nodes/einvoice_symbol.rs) |
+| POST | `/admin/config/einvoice-symbol/allocate` | `admin_allocate_einvoice_symbol` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_nodes/einvoice_symbol.rs`](../../crates/pos-cloud/src/http/config_nodes/einvoice_symbol.rs) |
 | PUT | `/admin/config/integrations` | `admin_publish_integrations` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/integrations/publish.rs`](../../crates/pos-cloud/src/http/integrations/publish.rs) |
 | PUT | `/admin/config/inventory` | `admin_publish_inventory` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-inventory/src/routes/publish.rs`](../../crates/pos-cloud-inventory/src/routes/publish.rs) |
 | GET | `/admin/config/lease` | `admin_get_lease` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/ota_rollout/leases.rs`](../../crates/pos-cloud/src/http/ota_rollout/leases.rs) |
@@ -223,6 +254,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/devices/proposals` | `list_pending_devices` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
 | POST | `/admin/devices/proposals/{id}/agent` | `set_print_agent` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/printers.rs`](../../crates/pos-cloud-devices/src/routes/printers.rs) |
 | POST | `/admin/devices/proposals/{id}/approve` | `approve_device` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
+| POST | `/admin/devices/proposals/{id}/device-class` | `admin_set_terminal_device_class` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/terminals.rs`](../../crates/pos-cloud-devices/src/routes/terminals.rs) |
 | POST | `/admin/devices/proposals/{id}/drawer` | `set_drawer_attached` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/printers.rs`](../../crates/pos-cloud-devices/src/routes/printers.rs) |
 | POST | `/admin/devices/proposals/{id}/float` | `admin_set_terminal_float` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/terminals.rs`](../../crates/pos-cloud-devices/src/routes/terminals.rs) |
 | POST | `/admin/devices/proposals/{id}/paper` | `admin_set_printer_paper` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/printers.rs`](../../crates/pos-cloud-devices/src/routes/printers.rs) |
@@ -230,6 +262,11 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/devices/proposals/{id}/reject` | `reject_device` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
 | POST | `/admin/devices/publish` | `admin_publish_devices` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-devices/src/routes/publish.rs`](../../crates/pos-cloud-devices/src/routes/publish.rs) |
 | POST | `/admin/devices/terminals` | `create_terminal` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/terminals.rs`](../../crates/pos-cloud-devices/src/routes/terminals.rs) |
+| GET | `/admin/einvoices` | `admin_list_einvoices` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/einvoices.rs`](../../crates/pos-cloud/src/http/einvoices.rs) |
+| GET | `/admin/einvoices/correction-requests` | `admin_list_correction_requests` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/einvoices/correction_requests.rs`](../../crates/pos-cloud/src/http/einvoices/correction_requests.rs) |
+| POST | `/admin/einvoices/correction-requests/{request_id}/approve` | `admin_approve_correction_request` | `session_cookie` | `console.einvoices.correct` | [`crates/pos-cloud/src/http/einvoices/correction_requests.rs`](../../crates/pos-cloud/src/http/einvoices/correction_requests.rs) |
+| POST | `/admin/einvoices/correction-requests/{request_id}/decline` | `admin_decline_correction_request` | `session_cookie` | `console.einvoices.correct` | [`crates/pos-cloud/src/http/einvoices/correction_requests.rs`](../../crates/pos-cloud/src/http/einvoices/correction_requests.rs) |
+| POST | `/admin/einvoices/{invoice_id}/correct` | `admin_correct_einvoice` | `session_cookie` | `console.einvoices.correct` | [`crates/pos-cloud/src/http/einvoices.rs`](../../crates/pos-cloud/src/http/einvoices.rs) |
 | GET | `/admin/employees` | `admin_list_employees` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/employees.rs`](../../crates/pos-cloud-people/src/routes/employees.rs) |
 | POST | `/admin/employees` | `admin_create_employee` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/employees.rs`](../../crates/pos-cloud-people/src/routes/employees.rs) |
 | GET | `/admin/employees/{employee_id}` | `admin_get_employee` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/employees.rs`](../../crates/pos-cloud-people/src/routes/employees.rs) |
@@ -254,6 +291,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/floor/tables` | `admin_create_table` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
 | GET | `/admin/floor/tables/{table_id}` | `admin_get_table` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
 | PATCH | `/admin/floor/tables/{table_id}` | `admin_update_table` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/tables.rs`](../../crates/pos-cloud-floor/src/routes/tables.rs) |
+| GET | `/admin/grants` | `admin_list_grants` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
+| POST | `/admin/grants` | `admin_create_grant` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
+| DELETE | `/admin/grants/{grant_id}` | `admin_revoke_grant` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grants.rs`](../../crates/pos-cloud-people/src/routes/grants.rs) |
 | GET | `/admin/health/tasks` | `admin_task_health` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/health.rs`](../../crates/pos-cloud/src/http/health.rs) |
 | GET | `/admin/hq/rollups` | `admin_hq_rollups` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/cell/hq.rs`](../../crates/pos-cloud/src/cell/hq.rs) |
 | GET | `/admin/integrations/connections` | `admin_list_connections` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/connections.rs`](../../crates/pos-cloud/src/http/integrations/connections.rs) |
@@ -261,6 +301,13 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/integrations/connections/{connection_id}` | `admin_get_connection` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/connections.rs`](../../crates/pos-cloud/src/http/integrations/connections.rs) |
 | PUT | `/admin/integrations/connections/{connection_id}` | `admin_update_connection` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/connections.rs`](../../crates/pos-cloud/src/http/integrations/connections.rs) |
 | DELETE | `/admin/integrations/connections/{connection_id}` | `admin_delete_connection` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/connections.rs`](../../crates/pos-cloud/src/http/integrations/connections.rs) |
+| POST | `/admin/integrations/connections/{connection_id}/test` | `admin_test_connection` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/health.rs`](../../crates/pos-cloud/src/http/integrations/health.rs) |
+| GET | `/admin/integrations/gateway-endpoints` | `admin_list_gateway_endpoints` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/gateway_endpoints.rs`](../../crates/pos-cloud/src/http/integrations/gateway_endpoints.rs) |
+| POST | `/admin/integrations/gateway-endpoints` | `admin_create_gateway_endpoint` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/gateway_endpoints.rs`](../../crates/pos-cloud/src/http/integrations/gateway_endpoints.rs) |
+| GET | `/admin/integrations/gateway-endpoints/{gateway_endpoint_id}` | `admin_get_gateway_endpoint` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/gateway_endpoints.rs`](../../crates/pos-cloud/src/http/integrations/gateway_endpoints.rs) |
+| PUT | `/admin/integrations/gateway-endpoints/{gateway_endpoint_id}` | `admin_update_gateway_endpoint` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/gateway_endpoints.rs`](../../crates/pos-cloud/src/http/integrations/gateway_endpoints.rs) |
+| DELETE | `/admin/integrations/gateway-endpoints/{gateway_endpoint_id}` | `admin_delete_gateway_endpoint` | `session_cookie` | `console.integrations.manage` | [`crates/pos-cloud/src/http/integrations/gateway_endpoints.rs`](../../crates/pos-cloud/src/http/integrations/gateway_endpoints.rs) |
+| GET | `/admin/integrations/health` | `admin_integration_health` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/health.rs`](../../crates/pos-cloud/src/http/integrations/health.rs) |
 | GET | `/admin/integrations/providers` | `admin_list_providers` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/integrations/providers.rs`](../../crates/pos-cloud/src/http/integrations/providers.rs) |
 | GET | `/admin/inventory/ingredients` | `admin_list_ingredients` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-inventory/src/routes/ingredients.rs`](../../crates/pos-cloud-inventory/src/routes/ingredients.rs) |
 | POST | `/admin/inventory/ingredients` | `admin_create_ingredient` | `session_cookie` | `console.inventory.manage` | [`crates/pos-cloud-inventory/src/routes/ingredients.rs`](../../crates/pos-cloud-inventory/src/routes/ingredients.rs) |
@@ -281,6 +328,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/invites` | `admin_invite_admin` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
 | POST | `/admin/invites/accept` | `admin_accept_invite` | public: the single-use token from the invitation link | — | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
 | DELETE | `/admin/invites/{id}` | `admin_revoke_invite` | `session_cookie` | `console.admins.invite` | [`crates/pos-cloud/src/http/admin/invites.rs`](../../crates/pos-cloud/src/http/admin/invites.rs) |
+| GET | `/admin/keys` | `admin_list_keys` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/key_status.rs`](../../crates/pos-cloud/src/http/admin/key_status.rs) |
 | GET | `/admin/kitchen/routing` | `admin_list_routing` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |
 | POST | `/admin/kitchen/routing` | `admin_create_routing` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |
 | DELETE | `/admin/kitchen/routing/{rule_id}` | `admin_remove_routing` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/routing.rs`](../../crates/pos-cloud-floor/src/routes/routing.rs) |
@@ -290,7 +338,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PATCH | `/admin/kitchen/stations/{station_id}` | `admin_update_station` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/stations.rs`](../../crates/pos-cloud-floor/src/routes/stations.rs) |
 | GET | `/admin/locales` | `admin_list_locales` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/countries.rs`](../../crates/pos-cloud/src/http/countries.rs) |
 | POST | `/admin/login` | `admin_login` | public: an email, password and TOTP code (ADR-0034) | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
-| POST | `/admin/logout` | `admin_logout` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| POST | `/admin/logout` | `admin_logout` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
 | GET | `/admin/media` | `admin_list_media` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
 | POST | `/admin/media` | `admin_upload_media` | `session_cookie` | `console.media.manage` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
 | DELETE | `/admin/media/{media_id}` | `admin_delete_media` | `session_cookie` | `console.media.manage` | [`crates/pos-cloud-catalog/src/routes/media.rs`](../../crates/pos-cloud-catalog/src/routes/media.rs) |
@@ -306,24 +354,29 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/packages/{package_id}/versions` | `admin_list_package_versions` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/packages/authoring.rs`](../../crates/pos-cloud/src/http/packages/authoring.rs) |
 | POST | `/admin/packages/{package_id}/versions` | `admin_publish_package_version` | `session_cookie` | `console.packages.manage` | [`crates/pos-cloud/src/http/packages/authoring.rs`](../../crates/pos-cloud/src/http/packages/authoring.rs) |
 | POST | `/admin/packages/{package_id}/versions/dry-run` | `admin_dry_run_package_version` | `session_cookie` | `console.packages.manage` | [`crates/pos-cloud/src/http/packages/dry_run.rs`](../../crates/pos-cloud/src/http/packages/dry_run.rs) |
+| GET | `/admin/people/grant-resolution` | `admin_get_grant_resolution` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
+| PUT | `/admin/people/grant-resolution` | `admin_set_grant_resolution` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
+| GET | `/admin/people/grant-resolution/preview` | `admin_preview_grant_resolution` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
 | GET | `/admin/people/permissions` | `admin_list_permissions` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/people/publish` | `admin_publish_permissions` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-people/src/routes/publish.rs`](../../crates/pos-cloud-people/src/routes/publish.rs) |
+| GET | `/admin/people/readiness` | `admin_tenant_permissions_readiness` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/readiness.rs`](../../crates/pos-cloud-people/src/routes/readiness.rs) |
 | GET | `/admin/reason-codes` | `admin_list_reason_codes` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | POST | `/admin/reason-codes` | `admin_create_reason_code` | `session_cookie` | `console.reason_codes.manage` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | GET | `/admin/reason-codes/{reason_code_id}` | `admin_get_reason_code` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | PUT | `/admin/reason-codes/{reason_code_id}` | `admin_update_reason_code` | `session_cookie` | `console.reason_codes.manage` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | DELETE | `/admin/reason-codes/{reason_code_id}` | `admin_delete_reason_code` | `session_cookie` | `console.reason_codes.manage` | [`crates/pos-cloud/src/http/reason_codes/authoring.rs`](../../crates/pos-cloud/src/http/reason_codes/authoring.rs) |
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
-| GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
-| POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/roles` | `admin_create_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | GET | `/admin/roles/{role_id}` | `admin_get_role` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | PATCH | `/admin/roles/{role_id}` | `admin_update_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
-| GET | `/admin/session` | `admin_session` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
-| GET | `/admin/sessions` | `admin_list_sessions` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
-| POST | `/admin/sessions/revoke-others` | `admin_revoke_other_sessions` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
-| DELETE | `/admin/sessions/{id}` | `admin_revoke_session` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| GET | `/admin/session` | `admin_session` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| GET | `/admin/sessions` | `admin_list_sessions` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| POST | `/admin/sessions/revoke-others` | `admin_revoke_other_sessions` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
+| DELETE | `/admin/sessions/{id}` | `admin_revoke_session` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/sessions.rs`](../../crates/pos-cloud/src/http/admin/sessions.rs) |
 | GET | `/admin/settings` | `admin_list_settings` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/settings/catalogue.rs`](../../crates/pos-cloud/src/http/settings/catalogue.rs) |
 | PUT | `/admin/settings` | `admin_put_setting` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/values.rs`](../../crates/pos-cloud/src/http/settings/values.rs) |
 | DELETE | `/admin/settings` | `admin_clear_setting` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/values.rs`](../../crates/pos-cloud/src/http/settings/values.rs) |
@@ -331,7 +384,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/settings/effective` | `admin_effective_settings` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/settings/effective.rs`](../../crates/pos-cloud/src/http/settings/effective.rs) |
 | POST | `/admin/settings/presets` | `admin_apply_setting_presets` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/presets.rs`](../../crates/pos-cloud/src/http/settings/presets.rs) |
 | POST | `/admin/settings/publish` | `admin_publish_settings` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/publish.rs`](../../crates/pos-cloud/src/http/settings/publish.rs) |
+| GET | `/admin/settings/wording/till-catalogue` | `admin_till_catalogue` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/settings/wording_catalogue.rs`](../../crates/pos-cloud/src/http/settings/wording_catalogue.rs) |
 | POST | `/admin/setup` | `admin_setup` | public: the enrolment token from the server's environment, used once | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| GET | `/admin/standard-roles` | `admin_list_standard_roles` | `session_cookie` | `console.people.read` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/store-groups` | `admin_list_store_groups` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/store_groups/groups.rs`](../../crates/pos-cloud/src/http/store_groups/groups.rs) |
 | POST | `/admin/store-groups` | `admin_create_store_group` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/store_groups/groups.rs`](../../crates/pos-cloud/src/http/store_groups/groups.rs) |
 | PATCH | `/admin/store-groups/{group_id}` | `admin_update_store_group` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/store_groups/groups.rs`](../../crates/pos-cloud/src/http/store_groups/groups.rs) |
@@ -339,6 +394,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/store-groups/{group_id}/batches/{batch_id}` | `admin_read_store_group_batch` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/store_groups/history.rs`](../../crates/pos-cloud/src/http/store_groups/history.rs) |
 | PUT | `/admin/store-groups/{group_id}/members` | `admin_set_store_group_members` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/store_groups/groups.rs`](../../crates/pos-cloud/src/http/store_groups/groups.rs) |
 | POST | `/admin/store-groups/{group_id}/publish` | `admin_publish_to_store_group` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/store_groups/publish.rs`](../../crates/pos-cloud/src/http/store_groups/publish.rs) |
+| GET | `/admin/store-lan-tls` | `admin_store_lan_tls` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |
 | GET | `/admin/stores` | `admin_list_stores` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
 | POST | `/admin/stores` | `admin_create_store` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
 | PATCH | `/admin/stores/{store_id}` | `admin_update_store` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/registry/stores.rs`](../../crates/pos-cloud/src/http/registry/stores.rs) |
@@ -353,6 +409,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PUT | `/admin/stores/{store_id}/config/{level}` | `admin_config_publish` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_publish/store_config.rs`](../../crates/pos-cloud/src/http/config_publish/store_config.rs) |
 | GET | `/admin/stores/{store_id}/custom-values/summary` | `admin_custom_value_summary` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/custom_values.rs`](../../crates/pos-cloud/src/http/custom_values.rs) |
 | GET | `/admin/stores/{store_id}/custom-values/summary.csv` | `admin_custom_value_summary_csv` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/custom_values.rs`](../../crates/pos-cloud/src/http/custom_values.rs) |
+| GET | `/admin/stores/{store_id}/delivery/reconciliation` | `admin_delivery_reconciliation` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud/src/http/delivery_reconciliation.rs`](../../crates/pos-cloud/src/http/delivery_reconciliation.rs) |
 | GET | `/admin/stores/{store_id}/devices` | `admin_list_devices` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/registry/devices.rs`](../../crates/pos-cloud/src/http/registry/devices.rs) |
 | POST | `/admin/stores/{store_id}/devices` | `admin_create_device` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud/src/http/registry/devices.rs`](../../crates/pos-cloud/src/http/registry/devices.rs) |
 | GET | `/admin/stores/{store_id}/devices/admitted` | `admin_admitted_devices` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/admitted_devices.rs`](../../crates/pos-cloud/src/http/admitted_devices.rs) |
@@ -360,6 +417,8 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PATCH | `/admin/stores/{store_id}/devices/{device_id}` | `admin_update_device` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud/src/http/registry/devices.rs`](../../crates/pos-cloud/src/http/registry/devices.rs) |
 | GET | `/admin/stores/{store_id}/package` | `admin_store_package` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/settings/package_status.rs`](../../crates/pos-cloud/src/http/settings/package_status.rs) |
 | PUT | `/admin/stores/{store_id}/package/choice` | `admin_choose_package` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/settings/package_pin.rs`](../../crates/pos-cloud/src/http/settings/package_pin.rs) |
+| POST | `/admin/stores/{store_id}/permissions/enforce` | `admin_enforce_permissions` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/settings/permissions_switch.rs`](../../crates/pos-cloud/src/http/settings/permissions_switch.rs) |
+| POST | `/admin/stores/{store_id}/permissions/pause` | `admin_pause_permissions` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/settings/permissions_switch.rs`](../../crates/pos-cloud/src/http/settings/permissions_switch.rs) |
 | GET | `/admin/stores/{store_id}/permissions/readiness` | `admin_permissions_readiness` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/readiness.rs`](../../crates/pos-cloud-people/src/routes/readiness.rs) |
 | POST | `/admin/stores/{store_id}/region-acknowledgement` | `admin_acknowledge_region` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/fleet/regions.rs`](../../crates/pos-cloud/src/http/fleet/regions.rs) |
 | GET | `/admin/stores/{store_id}/reports/xz` | `admin_xz_report` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/xz.rs`](../../crates/pos-cloud-reports/src/xz.rs) |
@@ -377,7 +436,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/tenants` | `admin_list_tenants` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
 | POST | `/admin/tenants` | `admin_create_tenant` | `session_cookie` | `console.orgs.manage` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
 | PATCH | `/admin/tenants/{tenant_id}` | `admin_update_tenant` | `session_cookie` | `console.orgs.manage` | [`crates/pos-cloud/src/http/registry/tenants.rs`](../../crates/pos-cloud/src/http/registry/tenants.rs) |
-| POST | `/admin/totp` | `admin_reenrol_totp` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| POST | `/admin/totp` | `admin_reenrol_totp` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | GET | `/admin/translations` | `get_translations` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
 | PUT | `/admin/translations` | `put_translations` | `session_cookie` | `console.translations.manage` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
 | GET | `/admin/translations/export` | `export_translations` | `session_cookie` | `console.translations.manage` | [`crates/pos-cloud-catalog/src/routes/translations.rs`](../../crates/pos-cloud-catalog/src/routes/translations.rs) |
@@ -387,7 +446,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/webhooks` | `admin_register_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
 | DELETE | `/admin/webhooks/{id}` | `admin_delete_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
 | POST | `/admin/webhooks/{id}/enable` | `admin_enable_webhook` | `session_cookie` | `console.webhooks.manage` | [`crates/pos-cloud/src/http/integrations/webhooks.rs`](../../crates/pos-cloud/src/http/integrations/webhooks.rs) |
-| GET | `/admin/whoami` | `admin_whoami` | `session_cookie` | — | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
+| GET | `/admin/whoami` | `admin_whoami` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/auth.rs`](../../crates/pos-cloud/src/http/admin/auth.rs) |
 
 ## A store box on its cloud (`/sync`, `/activate`, `/claim`)
 
@@ -407,11 +466,14 @@ From [`docs/openapi-device.json`](../openapi-device.json).
 | POST | `/sync/stores/{store_id}/devices` | `propose_device` | `device_credential` (manage_devices) | — | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
 | POST | `/sync/stores/{store_id}/events` | `edge_publish_events` | `device_credential` (publish_events) | — | [`crates/pos-cloud/src/http/sync.rs`](../../crates/pos-cloud/src/http/sync.rs) |
 | POST | `/sync/stores/{store_id}/events/hello` | `edge_events_hello` | `device_credential` (publish_events) | — | [`crates/pos-cloud/src/http/sync.rs`](../../crates/pos-cloud/src/http/sync.rs) |
+| POST | `/sync/stores/{store_id}/gateway/calls` | `store_gateway_call` | `device_credential` (call_gateway) | — | [`crates/pos-cloud/src/gateway/sync.rs`](../../crates/pos-cloud/src/gateway/sync.rs) |
 | POST | `/sync/stores/{store_id}/heartbeat` | `edge_heartbeat` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/sync.rs`](../../crates/pos-cloud/src/http/sync.rs) |
 | GET | `/sync/stores/{store_id}/orders` | `pull_orders` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay.rs`](../../crates/pos-cloud/src/relay.rs) |
 | POST | `/sync/stores/{store_id}/orders/{queued_id}/ack` | `ack_order` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay.rs`](../../crates/pos-cloud/src/relay.rs) |
 | POST | `/sync/stores/{store_id}/reconcile` | `store_reconcile` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | POST | `/sync/stores/{store_id}/report` | `receive_store_report` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/ota/report.rs`](../../crates/pos-cloud/src/http/ota/report.rs) |
+| POST | `/sync/stores/{store_id}/store-lan-intermediate` | `renew_store_lan_intermediate` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |
+| GET | `/sync/stores/{store_id}/subjects/{subject_id}` | `read_recipient` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/connectors/recipient.rs`](../../crates/pos-cloud/src/connectors/recipient.rs) |
 | GET | `/sync/stores/{store_id}/translations` | `serve_store_grid` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/grid_sync.rs`](../../crates/pos-cloud/src/http/grid_sync.rs) |
 
 ## Integrators (`/v1`)

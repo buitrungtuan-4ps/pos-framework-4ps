@@ -6,6 +6,7 @@
 use core::time::Duration;
 use std::num::NonZeroU16;
 use std::sync::Arc;
+use store_lan_serve::{HttpsBits, HttpsSide};
 
 use tokio::net::TcpListener;
 
@@ -33,6 +34,7 @@ use crate::clock::SystemClock;
 use crate::cloud_http::{CloudHttpClient, OtaHttpTransport};
 use crate::config::{EdgeConfig, NatsConfig, ValueSource};
 use crate::config_client::{restore_device_revocations, restore_session_from_store};
+use crate::delivery_slips::Delivery;
 use crate::device_revocations::DeviceRevocations;
 use crate::discovery::{Advertiser, NoopAdvertiser};
 use crate::durable_auth::{DurableAuth, EdgeRegistry};
@@ -369,9 +371,15 @@ where
     );
 
     let listener = starting.listen_and_announce(&composed.pairing).await?;
-    let served = axum::serve(listener, composed.app.into_make_service())
-        .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
-        .await;
+    // With the peer's address, which the kiosk lock reads (ADR-0283 decision 2).
+    let served = axum::serve(
+        listener,
+        composed
+            .app
+            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx))
+    .await;
     starting
         .finish(served, composed.publisher, composed.farewell, &restart)
         .await
@@ -802,11 +810,13 @@ where
     let state_dir = crate::state_access::state_dir(&config.store_path);
     // Refuse a configuration that would misbehave rather than starting with it (ADR-0091).
     config.validate()?;
+    let (https_bits, https) = (HttpsBits::of(&config), HttpsSide::default());
     // Refuse to start if the compiled-in country modules disagree, and log which countries this
     // build can serve (ADR-0027).
     let countries = crate::countries::registry();
     countries.validate().map_err(EdgeError::Country)?;
     tracing::info!(countries = ?countries.country_codes(), "country modules loaded");
+    crate::countries::apply_law(&countries, &edge);
 
     // The configuration this store last synced, back into the live session before anything binds
     // (C1). A box that reboots with its broadband down — or that an OTA install has just restarted —
@@ -891,9 +901,9 @@ where
     let local_font_size = config.font_size_dots;
     let state = AppState::with_fanout(config, edge.fanout().clone())
         .with_pairing(Arc::clone(&pairing))
-        // The same cell the commands refuse on, so the `pos-lease-standing` header on every
-        // `/api/*` answer and the refusal a tap gets cannot disagree (ADR-0123).
-        .with_lease_standing(Arc::clone(edge.lease()));
+        // The cell the commands refuse on (ADR-0123), and the node `/ws` refuses a kiosk by (ADR-0224).
+        .with_lease_standing(Arc::clone(edge.lease()))
+        .with_devices(crate::state::DevicesReader::of(&edge));
     // One allow-list, shared by the CORS layer on every covered router, the `/ws` upgrade and the
     // config-pull loop that keeps it current (ADR-0111). Empty until a store publishes an `origins`
     // node, which allows same-origin and nothing else — exactly today's behaviour.
@@ -932,25 +942,22 @@ where
     // printer, and every composition that omits this — the fakes-backed example, a route test —
     // reports `NO_PRINTER`, which is the truth for it rather than a silent no-op.
     let printers = Arc::new(
-        match fonts {
-            Some(renderer) => crate::printing::Printers::tcp().with_fonts(renderer),
-            None => crate::printing::Printers::tcp(),
-        }
-        .with_local_font_size(local_font_size)
-        // The lane a printer that names an agent is reached through (ADR-0112). It holds the *same*
-        // three values the agent's routes hold, which is the whole point of the three `Arc::clone`s
-        // above: the dispatch that writes the row and the route the agent claims it from are two
-        // halves of one table, and the wake only works because the writer and the waiter are in one
-        // process.
-        .with_agents(Arc::new(crate::printing::AgentLane::new(
-            Arc::clone(&agents),
-            Arc::clone(&jobs),
-            Arc::clone(&wake),
-        ))),
+        base_printers(fonts, local_font_size)
+            // The lane a printer that names an agent is reached through (ADR-0112). It holds the *same*
+            // three values the agent's routes hold, which is the whole point of the three `Arc::clone`s
+            // above: the dispatch that writes the row and the route the agent claims it from are two
+            // halves of one table, and the wake only works because the writer and the waiter are in one
+            // process.
+            .with_agents(Arc::new(crate::printing::AgentLane::new(
+                Arc::clone(&agents),
+                Arc::clone(&jobs),
+                Arc::clone(&wake),
+            ))),
     );
     // The size rasterised lines are drawn at, and where it comes from, once at start-up; the
     // printers say it again whenever it changes.
     printers.say_font_size(&edge.session());
+    let (answers, answer_queue) = crate::delivery_answers::channel();
     let mut app = crate::http::router(state)
         .merge(crate::http::domain_router(
             edge,
@@ -962,7 +969,8 @@ where
             Arc::clone(&sessions),
             &origins,
         ))
-        .layer(axum::Extension(printers));
+        .layer(axum::Extension(Arc::clone(&printers)))
+        .layer(axum::Extension(answers.clone()));
 
     // The store's own retention sweep (ADR-0107). Spawned here, outside the cloud gate, because it
     // is the store's obligation and not the cloud's: a box that has never been activated, or whose
@@ -977,8 +985,10 @@ where
     let mut cloud = None;
     let mut publisher = None;
     let mut farewell = None;
+    let https_plan;
     if let Some(cloud_url) = cloud_url {
         let vault = open_vault().await;
+        https_plan = https_bits.plan(&*vault).await;
         let surface = compose_cloud_surface(
             app,
             CloudWiring {
@@ -994,6 +1004,8 @@ where
                 origins: &origins,
                 revocations: &revocations,
                 backup,
+                delivery: Some(Delivery::new(printers, answers, answer_queue)),
+                store_lan_devices: Arc::clone(&https.devices),
             },
             nats.as_ref(),
             Lifecycle {
@@ -1010,10 +1022,26 @@ where
         farewell = surface.farewell;
     } else {
         tracing::info!("no cloud_url set; running LAN-only (no activation or cloud sync)");
+        https_plan = https_bits.demo_plan();
     }
 
+    let app = finished(https.with_routes(app), standing);
+    let app = https.serve(&app, https_plan, mode_of(&config_edge), shutdown_rx);
+
+    Ok(Composed {
+        app,
+        pairing,
+        sessions,
+        cloud,
+        publisher,
+        farewell,
+    })
+}
+
+/// The last layers on the application, once every route it serves exists.
+fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding>) -> axum::Router {
     // Every route this binary serves now exists, so the stamp can reach all of them (ADR-0111,
-    // ADR-0123). Here rather than inside the cloud branch above, because a LAN-only box merges no
+    // ADR-0123). Here rather than in the cloud branch of [`compose`], because a LAN-only box merges no
     // activation router and would otherwise be the one deployment that answers without a version.
     // This is the last thing done to the application: a route merged below this line has no release
     // and no lease standing on its answers.
@@ -1025,16 +1053,15 @@ where
     // request the deadline cut off still gets an answer, and that answer should still say what this
     // box is running. A layer added below this line would sit inside the deadline rather than
     // covering it (see [`crate::http::time_out`]).
-    let app = crate::http::time_out(app);
+    crate::http::time_out(app)
+}
 
-    Ok(Composed {
-        app,
-        pairing,
-        sessions,
-        cloud,
-        publisher,
-        farewell,
-    })
+/// The store's `store_lan_tls` mode as its published node says it.
+fn mode_of<S: Send + Sync + 'static>(
+    edge: &Arc<Edge<S>>,
+) -> impl Fn() -> pos_proto::store_lan::StoreLanTlsMode + Send + 'static {
+    let edge = Arc::clone(edge);
+    move || edge.session().store_lan_tls.mode()
 }
 
 /// Builds the device-revocation carrier and carries out anything the stored config still names
@@ -1131,6 +1158,10 @@ struct CloudWiring<'a, S, Q, L, P> {
     origins: &'a Arc<crate::origins::Origins>,
     revocations: &'a Arc<DeviceRevocations>,
     backup: Option<BackupPlan>,
+    /// Where the relay prints a delivery order's slip and answers its vendor, or `None` for neither.
+    delivery: Option<Delivery>,
+    /// Which transport each paired device last used, for the heartbeat (ADR-0281).
+    store_lan_devices: Arc<crate::store_lan::devices::DeviceTransports>,
 }
 
 /// Composes the cloud surface onto `app` for a store that has a `cloud_url` (ADR-0086): the vault
@@ -1171,6 +1202,7 @@ where
     ));
     // Where the store keeps its copy of the tenant's translation grid (ADR-0043).
     let grid_file = state_dir.join(crate::grid_client::GRID_FILE_NAME);
+    let chain_dir = state_dir.clone();
     let app = app.merge(activation_router(
         Arc::clone(wiring.edge),
         cloud,
@@ -1186,7 +1218,15 @@ where
     // logged and the box runs without cloud sync rather than refusing to start.
     match boot_standing(&*vault).await {
         Ok(ActivationStanding::Activated) => {
-            start_cloud_sync(app, wiring, nats, &*vault, shutdown_rx, grid_file).await
+            start_cloud_sync(
+                app,
+                wiring,
+                nats,
+                &*vault,
+                shutdown_rx,
+                (grid_file, &chain_dir),
+            )
+            .await
         }
         Ok(ActivationStanding::NeedsActivation) => {
             tracing::info!(
@@ -1225,7 +1265,7 @@ async fn start_cloud_sync<S, Q, L, P, V>(
     nats: Option<&NatsConfig>,
     vault: &V,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
-    grid_file: std::path::PathBuf,
+    (grid_file, state_dir): (std::path::PathBuf, &std::path::Path),
 ) -> CloudSurface
 where
     S: EventStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
@@ -1259,6 +1299,10 @@ where
     // own endpoint and presents the device credential whatever key the loops use
     // (ADR-0087, ADR-0143).
     let publisher = event_rail::spawn_event_publish(edge, rail, cloud, vault, shutdown_rx).await;
+    // The till's lookups go out beside the loops, over the device credential (ADR-0214).
+    let app = gateway_link::with_gateway(app, edge.store_id(), cloud, vault).await;
+    // The store server's intermediate, kept current over the device credential (ADR-0281).
+    store_lan_link::spawn_renewal(edge.store_id(), cloud, vault, state_dir, shutdown_rx).await;
     CloudSurface {
         app,
         cloud: keyed_client,
@@ -1343,6 +1387,8 @@ fn spawn_retention_sweep<S>(edge: &Arc<Edge<S>>, shutdown_rx: &tokio::sync::watc
 where
     S: EventStore + SubjectStore + Send + Sync + 'static,
 {
+    // The store's other duty on its own clock, online or not: its deferred e-invoices (ADR-0229).
+    crate::invoice_loop::spawn_invoice_issuing(edge, shutdown_rx);
     let edge = Arc::clone(edge);
     let mut shutdown = shutdown_rx.clone();
     tokio::spawn(async move {
@@ -1473,6 +1519,19 @@ impl BackupPlan {
 /// provisioned before ADR-0055 Amendment 1 answers `None`, and so does the on-fakes example — both
 /// keep trading and simply do not self-update, which is why this is a detection rather than a
 /// refusal to start.
+/// The store's printers over TCP, drawing with `fonts` where this box has them, at its own font
+/// size until the store's `printing` node says otherwise.
+fn base_printers(
+    fonts: Option<pos_render::TextRenderer>,
+    local_font_size: Option<u16>,
+) -> crate::printing::Printers {
+    match fonts {
+        Some(renderer) => crate::printing::Printers::tcp().with_fonts(renderer),
+        None => crate::printing::Printers::tcp(),
+    }
+    .with_local_font_size(local_font_size)
+}
+
 /// Loads the store's printing fonts, and says at boot which scripts it can print.
 ///
 /// A thermal printer's own character set does not reach Vietnamese, let alone Japanese or
@@ -1800,5 +1859,8 @@ pub async fn shutdown_signal() {
 
 mod cloud_loops;
 mod event_rail;
+mod gateway_link;
+mod store_lan_link;
+mod store_lan_serve;
 #[cfg(test)]
 mod tests;

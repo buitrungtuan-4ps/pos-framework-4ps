@@ -167,6 +167,12 @@ http-body-util = "0.1"
 bytes          = "1"
 tokio-rustls   = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots   = "1"
+# The store-LAN certificates (ADR-0281 decisions 2 and 8): the store server's own P-256 key and the
+# 90-day leaf it mints under its intermediate, offline. The `ring` backend only, as in pos-cloud, so
+# no OpenSSL and no second crypto provider; both crates are already in the lock through pos-cloud.
+# `time` is the validity type rcgen takes.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+time  = { version = "0.3", default-features = false }
 # `serde` so `EdgeConfig.cloud_url` (an `Option<Url>`) deserializes from the TOML string.
 url            = { version = "2", features = ["serde"] }
 
@@ -175,6 +181,12 @@ url            = { version = "2", features = ["serde"] }
 # `windows-sys`, `widestring`, `bitflags` — is already in the lock (through tokio/rustls and the
 # keyring adapter), so this is one new crate rather than a platform SDK. MIT/Apache-2.0, so no new
 # cargo-deny entry.
+# How much room the store's database has left, for the heartbeat (ADR-0284): `statvfs`, safely.
+# `rustix` is already in the lock (through `tempfile`), so this is a direct-dependency line,
+# not a new crate. Windows reads it through `windows-protect`.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
 # Who may read the state directory, from its access-control list (ADR-0174).

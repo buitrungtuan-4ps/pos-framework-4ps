@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The six edge routes the app calls, and nothing else.
+//! The seven edge routes the app calls, and nothing else.
 //!
 //! | Route | Gate | Used for |
 //! |---|---|---|
 //! | `GET /healthz` | none | Station-mode detection, "is the edge up", its version |
 //! | `POST /api/pair` | none | redeeming the six-digit code for a device token |
+//! | `GET /api/pair/ca?format=json` | none | the store's `store_lan_tls` mode and root, after pairing (ADR-0281) |
 //! | `GET /api/pair/this_device` | paired device | "is this token still accepted" — touches no sign-in |
 //! | `GET /api/pair/devices` | paired device | the same question, only of an edge older than `this_device` |
 //! | `GET /api/sync` | paired + signed in | cloud link and outbox, only while a till is open |
@@ -24,6 +25,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::address::{EdgeOrigin, PairingCode};
+use crate::store_root::{PinnedRoot, StoreTrust, TRUST_PATH};
 
 /// How long any one call may take. A LAN edge answers in milliseconds; a hosted one in well under a
 /// second. The pairing POST is the only call an operator waits on.
@@ -142,16 +144,52 @@ pub(crate) struct EdgeClient {
 impl EdgeClient {
     /// A client with the app's timeouts, no proxy, and statuses returned rather than raised.
     pub(crate) fn new() -> Self {
-        let config = ureq::Agent::config_builder()
+        Self::configured(None)
+    }
+
+    /// The same, trusting the pinned store-LAN root alone for `https` (ADR-0281): the client for an
+    /// edge this device reached through the trust step.
+    pub(crate) fn pinned(root: &PinnedRoot) -> Self {
+        Self::configured(Some(root.tls_config()))
+    }
+
+    /// The client for `origin`: pinned when it is `https` and a root is pinned for it.
+    pub(crate) fn for_origin(origin: &EdgeOrigin, root: Option<&PinnedRoot>) -> Self {
+        match root {
+            Some(root) if origin.is_secure() => Self::pinned(root),
+            _ => Self::new(),
+        }
+    }
+
+    fn configured(tls: Option<ureq::tls::TlsConfig>) -> Self {
+        let builder = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .http_status_as_error(false)
             .proxy(None)
-            .user_agent(concat!("pos-station/", env!("CARGO_PKG_VERSION")))
-            .build();
+            .user_agent(concat!("pos-station/", env!("CARGO_PKG_VERSION")));
+        let config = match tls {
+            Some(tls) => builder.tls_config(tls).build(),
+            None => builder.build(),
+        };
         Self {
             agent: ureq::Agent::new_with_config(config),
         }
+    }
+
+    /// `GET /api/pair/ca?format=json`: the store's `store_lan_tls` mode and root. An edge older than
+    /// the route serves the till's page instead, which reads as `OFF`, as does any other answer.
+    pub(crate) fn store_trust(&self, origin: &EdgeOrigin) -> StoreTrust {
+        let Ok(mut response) = self.agent.get(&origin.url(TRUST_PATH)).call() else {
+            return StoreTrust::default();
+        };
+        if response.status().as_u16() != 200 {
+            return StoreTrust::default();
+        }
+        response
+            .body_mut()
+            .read_json::<StoreTrust>()
+            .unwrap_or_default()
     }
 
     /// `GET /healthz`.

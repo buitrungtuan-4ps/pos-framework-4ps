@@ -6,13 +6,16 @@
 //! to its table's order where the store says so, and looked up again by its idempotency key.
 
 use pos_core::business_date::derive_business_date;
+use pos_core::decision::{DecisionCtx, LineDecision};
 use pos_core::menu::PricedLine;
 use pos_ports::TxContext;
 use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
+use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{SalesOrderLineAdded, SalesOrderOpened, SalesTableMerged};
-use pos_proto::ids::{DeviceId, OrderId, OrderLineId, TableId};
+use pos_proto::ids::{DeviceId, OrderId, OrderLineId, StationId, TableId};
+use pos_proto::kitchen_release::KitchenRelease;
 use pos_proto::qr::TableOrder;
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::{ClockSource, Open, SalesChannel};
@@ -59,7 +62,7 @@ impl<S: EventStore> Edge<S> {
         intake: Option<IntakeIntent<'_>>,
     ) -> Result<InboundOrderOpened, AppError>
     where
-        S: IntakeLedger,
+        S: IntakeLedger + SubjectStore,
     {
         // A replaced machine takes no new channel order (ADR-0123). Refused *before* the
         // idempotency row is written, so the delivery is left un-acknowledged and the cloud can
@@ -79,11 +82,16 @@ impl<S: EventStore> Edge<S> {
         // back to the caller below rather than recomputed there. The caller holds its own snapshot
         // taken microseconds earlier, and the config-pull loop can swap the session between the
         // two; recomputing would reintroduce the disagreement this replaces, just more rarely.
-        let holds_for_staff = session.holds_for_staff_confirmation(order_channel, table_id);
+        let vendor_id = intake.as_ref().and_then(|intent| intent.vendor_id);
+        let price_differs = intake.as_ref().is_some_and(|intent| intent.repriced);
+        // Minted first: its time is the minute the order arrived, which the store's hours for an
+        // automatic send read (ADR-0255), here and whenever the hold is derived again.
+        let order_id = self.next_order_id();
+        let holds_for_staff =
+            session.holds_for_staff_confirmation(order_channel, table_id, vendor_id, order_id);
         let joins =
             self.order_joined_on_arrival(&session, order_channel, table_id, holds_for_staff);
 
-        let order_id = self.next_order_id();
         let package_version_id = self.opening_package_version();
         let opened = SalesOrderOpened {
             order_id,
@@ -91,8 +99,29 @@ impl<S: EventStore> Edge<S> {
             table_id,
             guest_count: None,
             package_version_id,
+            vendor_id,
+            subject_id: intake.as_ref().and_then(|intent| intent.subject_id),
+            tab_number: None,
+            // Intake opens through no catalogue act, so it enters no flow (ADR-0244).
+            opened_by_action_id: None,
+            order_type: session.intake_order_type(order_channel, table_id, vendor_id),
+            sale_source: None,
         };
-        let prepared = self.prepare_inbound(stamp, &opened, lines, joins)?;
+        let mut prepared = self.prepare_inbound(stamp, &opened, lines, joins)?;
+        // What the bill will open at, tax and fees included, is what the caller is answered with and
+        // what the ledger keeps for its retries (ADR-0248 decision 4).
+        let total = self.inbound_total(order_channel, &prepared.records);
+        let intake = intake.map(|mut intent| {
+            if let Some(total) = total {
+                intent.total = total;
+            }
+            intent
+        });
+        // Accepted on arrival and sent with itself where the store says so (ADR-0247).
+        let fires = (session.kitchen_release(order_channel, vendor_id, order_id)
+            == KitchenRelease::AutoAcceptAndFire)
+            .then(|| self.splice_intake_fires(stamp, &mut prepared, joins.is_some()))
+            .flatten();
         let (envelopes, messages): (Vec<_>, Vec<_>) = prepared.events.into_iter().unzip();
 
         let business_date = stamp.business_date;
@@ -109,12 +138,136 @@ impl<S: EventStore> Edge<S> {
                 joins,
             );
             projection.record_opened(order_id, None, package_version_id);
+            projection.record_recipient(order_id, opened.subject_id);
+            projection.record_vendor(order_id, vendor_id);
+            projection.record_sale_tokens(order_id, opened.order_type.clone(), None);
+            projection.record_price_flag(order_id, price_differs);
+        }
+        if let Some((ctx, applied)) = fires {
+            self.apply_fires(&ctx, applied);
         }
         Ok(InboundOrderOpened {
+            total,
             order_id,
             business_date,
             awaiting_staff_confirmation: holds_for_staff,
         })
+    }
+
+    /// What a bill over `records` would open at on `channel`, tax and fees included, not the lines'
+    /// sum before tax, which a delivery app took for the order's price (ADR-0248 decision 4).
+    /// `None` where it cannot be told: a channel this build does not know, a class with no rate.
+    fn inbound_total(
+        &self,
+        channel: Option<SalesChannel>,
+        records: &[(OrderLineId, LineRecord)],
+    ) -> Option<pos_proto::money::Money> {
+        let channel = channel?;
+        let lines = records.iter().map(|(_, record)| record.clone()).collect();
+        self.totals_of_lines(lines, channel)
+            .ok()
+            .map(|totals| totals.total_due)
+    }
+
+    /// Prepares the fires of an order accepted on arrival (ADR-0247) into `prepared`'s events,
+    /// before a join's, so the log reads as it happened and the replay folds them in that order;
+    /// what they make of the lines, to fold once they commit. `None` when they cannot be sent.
+    fn splice_intake_fires(
+        &self,
+        stamp: SystemStamp,
+        prepared: &mut PreparedOrder,
+        joins: bool,
+    ) -> Option<(DecisionCtx, Vec<SentLine>)> {
+        let (ctx, (envelopes, messages, applied)) = self.intake_fires(
+            stamp.device_id,
+            stamp.now,
+            stamp.business_date,
+            &prepared.records,
+        )?;
+        let at = prepared.events.len() - usize::from(joins);
+        prepared
+            .events
+            .splice(at..at, envelopes.into_iter().zip(messages));
+        Some((ctx, applied))
+    }
+
+    /// The subject an open delivery order names as its recipient
+    /// ([ADR-0215](../../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3):
+    /// the id the delivery slip reads the store's record by, or `None` for any other order and once
+    /// it closes.
+    #[must_use]
+    pub fn order_recipient(&self, order_id: OrderId) -> Option<pos_proto::ids::SubjectId> {
+        self.lock_projection().recipient(order_id)
+    }
+
+    /// The vendor an open delivery order came through, and the store's entry for it in the
+    /// `vendors` node, when the store takes that vendor's orders (ADR-0215 decision 5): who a
+    /// store answers about this order, and with how many minutes. `None` for any other order.
+    #[must_use]
+    pub fn order_vendor(&self, order_id: OrderId) -> Option<pos_proto::vendors::PublishedVendor> {
+        let vendor_id = self.lock_projection().vendor(order_id)?;
+        self.session().vendors.get(vendor_id).cloned()
+    }
+
+    /// What the store calls `vendor_id`, for a delivery order's badge on the counter and the
+    /// kitchen board (ADR-0248 decision 5): its entry's name in the `vendors` node. `None` for no
+    /// vendor, or one the store no longer lists.
+    #[must_use]
+    pub fn vendor_name(
+        &self,
+        vendor_id: Option<pos_proto::ids::VendorId>,
+    ) -> Option<pos_proto::text::DisplayName> {
+        let vendor_id = vendor_id?;
+        self.session()
+            .vendors
+            .get(vendor_id)
+            .map(|vendor| vendor.display_name.clone())
+    }
+
+    /// Whether `order_id` came from outside the store at a quoted price that differed from the
+    /// store's menu past its vendor's tolerance (ADR-0248 decision 1): the till flags it.
+    #[must_use]
+    pub fn order_price_differs(&self, order_id: OrderId) -> bool {
+        self.lock_projection().price_flagged(order_id)
+    }
+
+    /// Whether the kitchen has made every line of `order_id`: each one still on it bumped.
+    #[must_use]
+    pub fn order_made(&self, order_id: OrderId) -> bool {
+        self.lock_projection().order_made(order_id)
+    }
+
+    /// The recipient a delivery order's slip prints
+    /// ([ADR-0215](../../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3):
+    /// the store's record of the subject the open order names, while it still holds personal data.
+    /// `None` for an order with no recipient, a record this store does not hold, or one already
+    /// masked. Each read is audited by order and subject, never by value.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError`] if the subject store cannot be read.
+    pub async fn delivery_recipient(
+        &self,
+        order_id: OrderId,
+    ) -> Result<Option<SubjectRecord>, AppError>
+    where
+        S: SubjectStore,
+    {
+        let Some(subject_id) = self.order_recipient(order_id) else {
+            return Ok(None);
+        };
+        let record = SubjectStore::fetch(&self.store, self.identity.store_id, subject_id).await?;
+        let Some(record) = record.filter(|record| !record.is_masked()) else {
+            return Ok(None);
+        };
+        tracing::info!(
+            target: "audit",
+            action = "data.subject.printed",
+            order_id = %order_id,
+            subject_id = %subject_id,
+            "a delivery slip printed its recipient"
+        );
+        Ok(Some(record))
     }
 
     /// The inbound order's events, prepared in the order they are written: the order opened, one
@@ -143,9 +296,15 @@ impl<S: EventStore> Edge<S> {
         };
         let opened_event = self.system_prepare(device_id, now, business_date, opened)?;
         prepared.events.push(opened_event);
+        // The book the lines were priced from, on the order's own channel.
+        let session = self.session();
+        let channel = Some(opened.channel.known())
+            .filter(|channel| *channel != SalesChannel::Unspecified)
+            .unwrap_or(session.sales_channel);
         for (priced, note) in lines {
             let order_line_id = OrderLineId::new(self.next_ulid());
-            let added = line_added(order_id, order_line_id, priced, note.is_some());
+            let mut added = line_added(order_id, order_line_id, priced, note.is_some());
+            super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {
@@ -189,7 +348,7 @@ impl<S: EventStore> Edge<S> {
         intake: Option<IntakeIntent<'_>>,
     ) -> Result<(), AppError>
     where
-        S: IntakeLedger,
+        S: IntakeLedger + SubjectStore,
     {
         let mut tx = self.store.begin().await?;
         self.store.append(&mut tx, envelopes).await?;
@@ -201,15 +360,27 @@ impl<S: EventStore> Edge<S> {
                 repriced: intent.repriced,
                 awaiting_staff_confirmation: holds_for_staff,
             };
-            self.store
-                .record(
+            IntakeLedger::record(
+                &self.store,
+                &mut tx,
+                self.identity.store_id,
+                intent.sales_channel,
+                intent.external_reference,
+                &record,
+            )
+            .await?;
+            // The recipient commits with the order that names it, or neither does (ADR-0215
+            // decision 3; the `SubjectStore` contract).
+            if let (Some(subject_id), Some(recipient)) = (intent.subject_id, intent.recipient) {
+                SubjectStore::record(
+                    &self.store,
                     &mut tx,
                     self.identity.store_id,
-                    intent.sales_channel,
-                    intent.external_reference,
-                    &record,
+                    subject_id,
+                    recipient,
                 )
                 .await?;
+            }
         }
         tx.commit().await?;
         Ok(())
@@ -303,6 +474,9 @@ fn system_stamp(
     })
 }
 
+/// A line an order accepted on arrival sends, decided and not yet folded (ADR-0247).
+type SentLine = (OrderLineId, LineRecord, StationId, LineDecision);
+
 /// An inbound order's events, prepared for its transaction.
 struct PreparedOrder {
     /// Each event with the frame that announces it once it commits, in the order written.
@@ -337,5 +511,11 @@ fn line_added(
         // session snapshot, which the config pull may have swapped since.
         modifier_display_names: priced.modifier_display_names.clone(),
         note_present,
+        // An inbound order names no weight, so a weighed item was refused before it was priced.
+        weight_source: None,
+        modifier_choices: priced.modifier_choices.clone(),
+        combo_tax_mode: Open::default(),
+        component_shares: Vec::new(),
+        tax_parts: Vec::new(),
     }
 }

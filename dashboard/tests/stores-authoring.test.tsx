@@ -22,17 +22,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Stores } from "../src/screens/Stores";
 import { selectTenant } from "../src/state/session";
 
-const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Pizza 4P's Vietnam" };
+const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const STORE = {
   store_id: "01M221BB8BB5SESQDB895SJHJS",
-  name: "4P's Le Thanh Ton",
+  name: "Demo Pizza Le Thanh Ton",
   brand_id: null,
   status: "active",
   etag: "v1",
 };
 const BRAND = {
   brand_id: "01M221CCCCCCCCCCCCCCCCCCCC",
-  name: "Pizza 4P's",
+  name: "Demo Pizza",
   status: "active",
   etag: "v1",
 };
@@ -148,7 +148,7 @@ describe("authoring a store", () => {
     openEdit();
 
     const panel = screen.getByRole("dialog");
-    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "4P's Ben Thanh" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Demo Pizza Ben Thanh" } });
     fireEvent.change(screen.getByLabelText("Brand"), { target: { value: BRAND.brand_id } });
     fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
 
@@ -156,7 +156,7 @@ describe("authoring a store", () => {
       expect(updateStore).toHaveBeenCalledWith(
         STORE.store_id,
         TENANT.tenant_id,
-        { name: "4P's Ben Thanh", status: "active", brandId: BRAND.brand_id },
+        { name: "Demo Pizza Ben Thanh", status: "active", brandId: BRAND.brand_id },
         STORE.etag,
       ),
     );

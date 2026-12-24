@@ -17,6 +17,12 @@ use crate::catalog::{
 };
 use crate::registry::EntityStatus;
 
+mod combos;
+mod options;
+mod price_lists;
+mod price_rules;
+mod tree;
+
 fn tenant() -> TenantId {
     TenantId::new(Ulid::from_u128(1))
 }
@@ -45,6 +51,8 @@ fn item(id: u128, name: &str) -> CatalogItem {
         course_id: None,
         image_ref: None,
         status: EntityStatus::Active,
+        codes: pos_proto::item_codes::ItemCodes::default(),
+        combo: crate::catalog::ItemCombo::default(),
     }
 }
 
@@ -73,6 +81,7 @@ fn placement(menu: u128, item: u128, prices: Vec<ChannelPrice>, available: bool)
         menu_section_id: None,
         prices,
         available,
+        availability: Vec::new(),
     }
 }
 
@@ -175,6 +184,37 @@ fn per_locale_item_names_travel_onto_the_compiled_entry() {
 }
 
 #[test]
+fn an_items_codes_travel_onto_the_compiled_entry() {
+    // The till indexes these to resolve a scan (ADR-0222): they reach the entry unchanged.
+    let mut coded = item(500, "Sourdough");
+    coded.codes.barcodes = vec!["96385074".to_owned()];
+    coded.codes.plu = Some("4011".to_owned());
+    let placements = [placement(
+        10,
+        500,
+        vec![price(SalesChannel::DineIn, 50_000)],
+        true,
+    )];
+    let book = compile_menu(
+        &[coded],
+        &[menu(10, None)],
+        &placements,
+        &[],
+        &[],
+        menu_id(10),
+    )
+    .expect("compile");
+    let entry = book
+        .catalog_for(SalesChannel::DineIn)
+        .get(item_id(500))
+        .expect("priced dine-in")
+        .clone();
+    assert_eq!(entry.codes.barcodes, vec!["96385074".to_owned()]);
+    assert_eq!(entry.codes.plu.as_deref(), Some("4011"));
+    assert_eq!(entry.codes.open_price, None);
+}
+
+#[test]
 fn a_child_menu_overrides_a_parents_price_and_inherits_the_rest() {
     let items = [item(500, "Margherita"), item(501, "Marinara")];
     let menus = [menu(10, None), menu(11, Some(10))];
@@ -198,6 +238,65 @@ fn a_child_menu_overrides_a_parents_price_and_inherits_the_rest() {
         vnd(120_000),
         "an item the child does not touch is inherited from the parent"
     );
+}
+
+#[test]
+fn a_placements_windows_ride_on_every_channels_entry_and_a_child_menu_replaces_them() {
+    use pos_proto::campaign::PublishedSchedule;
+    let breakfast = PublishedSchedule {
+        days: 0b0111_1111,
+        start_minute: 6 * 60,
+        end_minute: 11 * 60,
+    };
+    let late = PublishedSchedule {
+        days: 0b0110_0000,
+        start_minute: 22 * 60,
+        end_minute: 2 * 60,
+    };
+    let items = [item(500, "Pho"), item(501, "Banh mi")];
+    let menus = [menu(10, None), menu(11, Some(10))];
+    let mut pho = placement(
+        10,
+        500,
+        vec![
+            price(SalesChannel::DineIn, 60_000),
+            price(SalesChannel::Delivery, 65_000),
+        ],
+        true,
+    );
+    pho.availability = vec![breakfast];
+    let mut banh_mi_parent = placement(10, 501, vec![price(SalesChannel::DineIn, 30_000)], true);
+    banh_mi_parent.availability = vec![breakfast];
+    // The child's placement replaces the parent's whole, windows included.
+    let mut banh_mi_child = placement(11, 501, vec![price(SalesChannel::DineIn, 30_000)], true);
+    banh_mi_child.availability = vec![late];
+    let placements = [pho, banh_mi_parent, banh_mi_child];
+
+    let book = compile_menu(&items, &menus, &placements, &[], &[], menu_id(11)).expect("compile");
+    for channel in [SalesChannel::DineIn, SalesChannel::Delivery] {
+        let entry = book.catalog_for(channel).get(item_id(500)).expect("priced");
+        assert_eq!(entry.availability, vec![breakfast], "{channel:?}");
+    }
+    let banh_mi = book
+        .catalog_for(SalesChannel::DineIn)
+        .get(item_id(501))
+        .expect("priced");
+    assert_eq!(banh_mi.availability, vec![late]);
+}
+
+#[test]
+fn a_placement_with_no_windows_compiles_byte_identical_to_before() {
+    let items = [item(500, "Pho")];
+    let menus = [menu(10, None)];
+    let placements = [placement(
+        10,
+        500,
+        vec![price(SalesChannel::DineIn, 60_000)],
+        true,
+    )];
+    let book = compile_menu(&items, &menus, &placements, &[], &[], menu_id(10)).expect("compile");
+    let text = serde_json::to_string(&book).expect("serialise");
+    assert!(!text.contains("availability"));
 }
 
 #[test]
@@ -318,16 +417,15 @@ fn group(
     members: &[u128],
     attached: &[u128],
 ) -> ModifierGroup {
-    ModifierGroup {
-        modifier_group_id: modifier_group_id(id),
-        tenant_id: tenant(),
-        name: name.to_owned(),
-        min_select,
-        max_select,
-        member_item_ids: members.iter().copied().map(item_id).collect(),
-        attached_item_ids: attached.iter().copied().map(item_id).collect(),
-        status: EntityStatus::Active,
-    }
+    ModifierGroup::legacy(
+        modifier_group_id(id),
+        tenant(),
+        name.to_owned(),
+        (min_select, max_select),
+        members.iter().copied().map(item_id).collect(),
+        attached.iter().copied().map(item_id).collect(),
+        EntityStatus::Active,
+    )
 }
 
 /// Two pizzas, both sizes, all four priced dine-in. Enough authoring for every test below to vary
@@ -582,6 +680,7 @@ fn display_category(n: u128, name: &str, status: EntityStatus) -> DisplayCategor
         display_category_id: display_category_id(n),
         tenant_id: tenant(),
         name: name.to_owned(),
+        parent_display_category_id: None,
         status,
     }
 }

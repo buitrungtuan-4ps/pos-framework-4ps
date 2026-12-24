@@ -130,7 +130,7 @@ const EMPLOYEE_SEARCH: &str = "($2::text IS NULL \
 /// The employee store over a shared pool. Built by [`PostgresStore::people`](crate::PostgresStore::people).
 #[derive(Clone, Debug)]
 pub struct PostgresPeople {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PostgresPeople {

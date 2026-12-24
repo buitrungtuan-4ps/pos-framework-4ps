@@ -71,7 +71,7 @@ use pos_proto::shift::PublishedShift;
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::tender_keys::PublishedTenderKeys;
 
-use crate::app::{Edge, EdgeSession, StaffAuth, StaffRoster};
+use crate::app::{Edge, EdgeSession, RoleIds, StaffAuth, StaffRoster};
 use crate::device_revocations::DeviceRevocations;
 use crate::lease_state::LeaseWatch;
 use crate::origins::Origins;
@@ -113,7 +113,7 @@ fn roster_from(staff: Vec<PublishedStaffMember>, currency: CurrencyCode) -> Staf
                 listed_with_approval.contains(*permission) && !permissions.contains(*permission)
             })
             .collect();
-        roster.insert(
+        roster.insert_with_roles(
             member.code,
             StaffAuth {
                 // The employee a sign-in under this code acts as (S0b/ADR-0084). A missing or
@@ -137,6 +137,7 @@ fn roster_from(staff: Vec<PublishedStaffMember>, currency: CurrencyCode) -> Staf
                     .map(|minor| Money::new(currency, minor)),
                 pin_phc: member.pin_phc,
             },
+            RoleIds::from_published(&member.role_ids),
         );
     }
     roster
@@ -178,6 +179,7 @@ pub fn session_from_config(base: &EdgeSession, document: &serde_json::Value) -> 
     apply::apply_pricing(&mut session, document);
     apply::apply_bill_rules(&mut session, document);
     apply::apply_till_settings(&mut session, document);
+    apply::apply_store_lan_tls(&mut session, document);
     apply::apply_qr_and_retention(&mut session, document);
     apply::apply_locale(&mut session, document);
     apply::apply_updates(&mut session, document);
@@ -689,16 +691,15 @@ mod tests {
         let base = EdgeSession::bootstrap();
         assert!(base.layout.is_empty(), "the bootstrap lays nothing out");
 
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Pizza"),
-            buttons: vec![DisplayButton {
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Pizza"),
+            vec![DisplayButton {
                 menu_item_id: item(),
                 label: DisplayName::new("Margherita"),
                 position: None,
             }],
-            subcategories: Vec::new(),
-        });
+        ));
         let book = LayoutBook::new().with(base.sales_channel, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });
@@ -719,12 +720,11 @@ mod tests {
         use pos_proto::ids::DisplayCategoryId;
 
         let base = EdgeSession::bootstrap(); // DineIn
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Grab"),
-            buttons: Vec::new(),
-            subcategories: Vec::new(),
-        });
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Grab"),
+            Vec::new(),
+        ));
         let book = LayoutBook::new().with(SalesChannel::Delivery, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });
@@ -1345,16 +1345,16 @@ mod tests {
 
         let table_id = TableId::new(Ulid::from_u128(0xA1));
         let station_id = StationId::new(Ulid::from_u128(1));
-        let floor = FloorPlan::new().with(FloorArea {
-            area_id: AreaId::new(Ulid::from_u128(1)),
-            name: DisplayName::new("Terrace"),
-            tables: vec![FloorTable {
+        let floor = FloorPlan::new().with(FloorArea::top(
+            AreaId::new(Ulid::from_u128(1)),
+            DisplayName::new("Terrace"),
+            vec![FloorTable {
                 table_id,
                 label: DisplayName::new("T1"),
                 seats: 4,
                 position: None,
             }],
-        });
+        ));
         let stations = StationPlan::new()
             .with_station(KitchenStation {
                 station_id,
@@ -2431,15 +2431,16 @@ mod tests {
                 .with_modifier_groups(vec![group_id]),
             )
             .with_modifier_group(MenuModifierGroup {
-                modifier_group_id: group_id,
-                display_name: DisplayName::new("Size"),
                 display_name_translations: std::collections::BTreeMap::from([(
                     "vi".to_owned(),
                     DisplayName::new("Cỡ"),
                 )]),
-                min_select: 1,
-                max_select: 1,
-                member_menu_item_ids: vec![MenuItemId::new(Ulid::from_u128(801))],
+                ..MenuModifierGroup::new(
+                    group_id,
+                    DisplayName::new("Size"),
+                    (1, 1),
+                    vec![MenuItemId::new(Ulid::from_u128(801))],
+                )
             });
         let book = MenuBook::new().with(base.sales_channel, catalog);
         let document = serde_json::json!({
@@ -2675,16 +2676,16 @@ mod tests {
         use pos_proto::ids::{AreaId, TableId};
 
         let table_id = TableId::new(Ulid::from_u128(0xA2));
-        let base = EdgeSession::bootstrap().with_floor(FloorPlan::new().with(FloorArea {
-            area_id: AreaId::new(Ulid::from_u128(2)),
-            name: DisplayName::new("Main"),
-            tables: vec![FloorTable {
+        let base = EdgeSession::bootstrap().with_floor(FloorPlan::new().with(FloorArea::top(
+            AreaId::new(Ulid::from_u128(2)),
+            DisplayName::new("Main"),
+            vec![FloorTable {
                 table_id,
                 label: DisplayName::new("M1"),
                 seats: 2,
                 position: None,
             }],
-        }));
+        )));
 
         // No floor/stations node: the seeded floor survives.
         let no_node = session_from_config(&base, &serde_json::json!({ "other": true }));

@@ -15,6 +15,7 @@ Everything in `src/lib.rs` is a constant, per
 | Numbers | `1,234,567` |
 | Language | `ja` |
 | Tax code | 登録番号: `T` and thirteen digits |
+| Tax caption, timezone | `登録番号` on the seller's line; `Asia/Tokyo` (the console's suggestions, [ADR-0269](../../docs/adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)) |
 
 ## Why Japan is the pack that exercises the whole table
 
@@ -55,4 +56,4 @@ bills in [`tests/conformance.rs`](tests/conformance.rs) that exercise them.
 ## Depends on / used by
 
 - **Depends on** (workspace crates): `pos-country`, `pos-ports`, `pos-proto`; in tests, `pos-contract-tests`, `pos-fakes`.
-- **Used by** (workspace crates): `pos-cloud`, `pos-edge`.
+- **Used by** (workspace crates): `pos-cloud`, `pos-edge`, `pos-simulator`; in tests, `pos-business-types`.

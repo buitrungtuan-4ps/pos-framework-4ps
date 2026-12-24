@@ -24,7 +24,8 @@
 //! body         n bytes   XChaCha20-Poly1305(deflate(snapshot)), 16-byte tag included
 //! ```
 //!
-//! The magic and version are also the **associated data**, together with the store's id. So an
+//! The magic is a legacy identifier (ADR-0274 decision 5): archives already stored carry it, so it
+//! is never renamed. The magic and version are also the **associated data**, together with the store's id. So an
 //! archive is cryptographically bound to the store it came from: presenting one shop's archive as
 //! another's fails to open rather than restoring the wrong shop's trading onto a till.
 //!
