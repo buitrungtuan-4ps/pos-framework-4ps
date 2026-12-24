@@ -22358,7 +22358,7 @@
         "summary": "A super-admin creates a role template. Both permission sets are validated against the catalogue\n([`granted_with_approval`]). Audited `role.create` with id, name, both sets and the ceiling (a\nrole name is not PII).",
         "operationId": "admin_create_role",
         "requestBody": {
-          "description": "`tenant_id`, `name`, `permissions` (granted directly), `permissions_with_approval` (granted only with a direct holder's approval, each PIN-flagged; absent is none) and `discount_ceiling_minor` (how much the role may discount without a manager, in the currency's minor unit; absent is no ceiling, which a store reads as zero). Every id must be in `GET /admin/people/permissions`, and none may be in both lists",
+          "description": "`tenant_id`, `name`, `permissions` (granted directly), `permissions_with_approval` (granted only with a direct holder's approval, each PIN-flagged; absent is none) and `discount_ceiling_minor` (how much the role may discount without a manager, in the currency's minor unit; absent is no ceiling, which a store reads as zero; deprecated, the ceiling in any currency the list does not name) and `discount_ceilings` (a list of `{currency_code, amount_minor}`, one per currency, 32 at most; a store takes its currency's entry; absent is none, ADR-0303). Every id must be in `GET /admin/people/permissions`, and none may be in both lists",
           "content": {
             "application/json": {
               "schema": {
@@ -22380,7 +22380,7 @@
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID; name is blank; a permission id is unknown, not PIN-flagged where granted with approval, or in both lists; or the ceiling is negative",
+            "description": "tenant_id is absent or not a ULID; name is blank; a permission id is unknown, not PIN-flagged where granted with approval, or in both lists; or a ceiling is negative, or `discount_ceilings` names a bad or repeated currency or more than 32",
             "content": {
               "application/json": {
                 "schema": {
@@ -22552,7 +22552,7 @@
           }
         ],
         "requestBody": {
-          "description": "The role as it should now stand: `tenant_id`, `name`, `permissions`, `discount_ceiling_minor` and `status` (`active` or `archived`), and optionally `permissions_with_approval` — absent, the role keeps what it grants with approval, less anything `permissions` now grants directly",
+          "description": "The role as it should now stand: `tenant_id`, `name`, `permissions`, `discount_ceiling_minor` and `status` (`active` or `archived`), and optionally `permissions_with_approval` — absent, the role keeps what it grants with approval, less anything `permissions` now grants directly — and `discount_ceilings` (ADR-0303) — absent, the role keeps its list",
           "content": {
             "application/json": {
               "schema": {
@@ -22577,7 +22577,7 @@
             "description": "Updated: a rename, a changed permission set or ceiling, or restoring the role. Nothing is published until someone publishes. The ETag carries the new version"
           },
           "400": {
-            "description": "tenant_id or role_id is absent or not a ULID; name is blank; a permission id is unknown, not PIN-flagged where granted with approval, or in both lists; status is not `active` or `archived`; the ceiling is negative; or If-Match is absent, malformed, or a wildcard",
+            "description": "tenant_id or role_id is absent or not a ULID; name is blank; a permission id is unknown, not PIN-flagged where granted with approval, or in both lists; status is not `active` or `archived`; a ceiling is negative; `discount_ceilings` names a bad or repeated currency or more than 32; or If-Match is absent, malformed, or a wildcard",
             "content": {
               "application/json": {
                 "schema": {
@@ -32735,6 +32735,13 @@
             "format": "int64",
             "description": "How much this role may discount before it needs a manager, in the currency's minor unit.\nAbsent leaves the role with no configured ceiling, which the edge reads as zero — every\ndiscount then needs a manager, exactly as it does today."
           },
+          "discount_ceilings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountCeilingEntry"
+            },
+            "description": "The role's ceiling per currency (ADR-0303): a store takes its currency's entry, else\n`discount_ceiling_minor`. Absent is none."
+          },
           "name": {
             "type": "string"
           },
@@ -33691,6 +33698,25 @@
             "type": "integer",
             "description": "How many it considered and left out.",
             "minimum": 0
+          }
+        }
+      },
+      "DiscountCeilingEntry": {
+        "type": "object",
+        "description": "One ceiling as a request carries it: a currency and an amount in its minor unit. Read as text, so\nthat a bad code is refused naming `discount_ceilings` ([`read_discount_ceilings`]).",
+        "required": [
+          "currency_code",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The ceiling, a non-negative integer in that currency's minor unit."
+          },
+          "currency_code": {
+            "type": "string",
+            "description": "The ISO 4217 currency the ceiling is in."
           }
         }
       },
@@ -43176,6 +43202,16 @@
             ],
             "format": "int64",
             "description": "How much this role may discount before it needs a manager, in the currency's minor unit.\nAbsent leaves the role with no configured ceiling, which the edge reads as zero — every\ndiscount then needs a manager, exactly as it does today."
+          },
+          "discount_ceilings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DiscountCeilingEntry"
+            },
+            "description": "The role's ceiling per currency (ADR-0303). Absent keeps the stored list, so a client that\npredates the field does not clear it."
           },
           "name": {
             "type": "string"

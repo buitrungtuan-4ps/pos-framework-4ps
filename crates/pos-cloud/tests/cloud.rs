@@ -136,6 +136,8 @@ mod package_pin;
 mod packages;
 #[path = "cloud/people.rs"]
 mod people;
+#[path = "cloud/people_ceilings.rs"]
+mod people_ceilings;
 #[path = "cloud/people_enforced.rs"]
 mod people_enforced;
 #[path = "cloud/people_grants.rs"]

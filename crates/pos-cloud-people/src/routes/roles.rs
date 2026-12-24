@@ -15,6 +15,7 @@ use pos_cloud_api::version::Versioned;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
+use pos_proto::money::Money;
 
 use super::PeopleState;
 use super::checks::planned_role_update;
@@ -26,9 +27,11 @@ use super::requests::{
 use crate::auth::admin::{AdminContext, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
+use crate::discount_ceilings::{DiscountCeilingEntry, read_discount_ceilings};
 use crate::people::{
     AssignmentStore, EmployeeStore, NewRoleTemplate, PermissionInfo, RoleTemplate, RoleTemplateId,
-    RoleTemplateStore, is_known_permission, is_pin_flagged_permission, permission_catalogue,
+    RoleTemplateStore, RoleTemplateUpdate, is_known_permission, is_pin_flagged_permission,
+    permission_catalogue,
 };
 use crate::registry::RegistryStore;
 use crate::version::UpdateOutcome;
@@ -256,7 +259,10 @@ pub(super) fn granted_with_approval(
                        `permissions_with_approval` (granted only with a direct holder's approval, \
                        each PIN-flagged; absent is none) and `discount_ceiling_minor` (how much the \
                        role may discount without a manager, in the currency's minor unit; absent is \
-                       no ceiling, which a store reads as zero). Every id must be in \
+                       no ceiling, which a store reads as zero; deprecated, the ceiling in any \
+                       currency the list does not name) and `discount_ceilings` (a list of \
+                       `{currency_code, amount_minor}`, one per currency, 32 at most; a store \
+                       takes its currency's entry; absent is none, ADR-0303). Every id must be in \
                        `GET /admin/people/permissions`, and none may be in both lists",
         content_type = "application/json",
     ),
@@ -265,7 +271,9 @@ pub(super) fn granted_with_approval(
                                       the new role's version"),
         (status = 400, description = "tenant_id is absent or not a ULID; name is blank; a \
                                       permission id is unknown, not PIN-flagged where granted with \
-                                      approval, or in both lists; or the ceiling is negative", body = pos_cloud_api::error_schema::ErrorResponse),
+                                      approval, or in both lists; or a ceiling is negative, or \
+                                      `discount_ceilings` names a bad or repeated currency or more \
+                                      than 32", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The people store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -302,6 +310,10 @@ where
         Ok(read) => read,
         Err(refusal) => return refusal,
     };
+    let discount_ceilings = match read_ceilings(&request.discount_ceilings) {
+        Ok(ceilings) => ceilings,
+        Err(refusal) => return refusal,
+    };
     let Some(role_template_id) =
         mint_ulid(state.clock.now().as_milliseconds_since_epoch()).map(RoleTemplateId::new)
     else {
@@ -314,7 +326,7 @@ where
         permissions: request.permissions.clone(),
         permissions_with_approval,
         discount_ceiling_minor: request.discount_ceiling_minor,
-        discount_ceilings: Vec::new(),
+        discount_ceilings,
     };
     match state.people.create(&new_role).await {
         Ok(version) => {
@@ -369,6 +381,22 @@ fn read_new_role(request: &CreateRoleRequest) -> Result<(TenantId, Vec<String>),
     Ok((TenantId::new(tenant_id), permissions_with_approval))
 }
 
+/// A request's ceilings per currency, checked and sorted, or the `400` naming `discount_ceilings`
+/// (ADR-0303 decision 5).
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it is the 400 the caller returns"
+)]
+pub(super) fn read_ceilings(entries: &[DiscountCeilingEntry]) -> Result<Vec<Money>, Response> {
+    read_discount_ceilings(entries).map_err(|refusal| {
+        api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            refusal.message(),
+            &[("discount_ceilings", refusal.reason())],
+        )
+    })
+}
+
 /// Records `role.create` with the id, the name, both permission sets and the ceiling (a role name
 /// is not PII).
 async fn record_role_create<P, R, Cfg, A, C>(
@@ -384,6 +412,7 @@ async fn record_role_create<P, R, Cfg, A, C>(
         "permissions": role.permissions,
         "permissions_with_approval": role.permissions_with_approval,
         "discount_ceiling_minor": role.discount_ceiling_minor,
+        "discount_ceilings": role.discount_ceilings,
     });
     audit_action(
         &state.audit,
@@ -413,7 +442,8 @@ async fn record_role_create<P, R, Cfg, A, C>(
         content = UpdateRoleRequest, description = "The role as it should now stand: `tenant_id`, `name`, `permissions`, \
                        `discount_ceiling_minor` and `status` (`active` or `archived`), and \
                        optionally `permissions_with_approval` — absent, the role keeps what it \
-                       grants with approval, less anything `permissions` now grants directly",
+                       grants with approval, less anything `permissions` now grants directly — \
+                       and `discount_ceilings` (ADR-0303) — absent, the role keeps its list",
         content_type = "application/json",
     ),
     responses(
@@ -429,7 +459,8 @@ async fn record_role_create<P, R, Cfg, A, C>(
         (status = 400, description = "tenant_id or role_id is absent or not a ULID; name is blank; a \
                                       permission id is unknown, not PIN-flagged where granted with \
                                       approval, or in both lists; status is not `active` or \
-                                      `archived`; the ceiling is negative; or If-Match is absent, \
+                                      `archived`; a ceiling is negative; `discount_ceilings` names a \
+                                      bad or repeated currency or more than 32; or If-Match is absent, \
                                       malformed, or a wildcard", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -519,14 +550,7 @@ where
     };
     match RoleTemplateStore::update(&state.people, &update, &expected).await {
         Ok(UpdateOutcome::Updated(version)) => {
-            let after = serde_json::json!({
-                "id": role_template_id.to_string(),
-                "name": update.name,
-                "permissions": update.permissions,
-                "permissions_with_approval": update.permissions_with_approval,
-                "discount_ceiling_minor": update.discount_ceiling_minor,
-                "status": status.as_str(),
-            });
+            let after = role_update_after(&update);
             audit_action(
                 &state.audit,
                 &state.clock,
@@ -548,4 +572,18 @@ where
         Ok(UpdateOutcome::NotFound) => not_found("role"),
         Err(error) => people_error_response(&error),
     }
+}
+
+/// What `role.update` records: what was written, both permission sets and both ceilings included.
+/// `discount_ceilings` is `null` when the request left the stored list as it was.
+fn role_update_after(update: &RoleTemplateUpdate) -> serde_json::Value {
+    serde_json::json!({
+        "id": update.role_template_id.to_string(),
+        "name": update.name,
+        "permissions": update.permissions,
+        "permissions_with_approval": update.permissions_with_approval,
+        "discount_ceiling_minor": update.discount_ceiling_minor,
+        "discount_ceilings": update.discount_ceilings,
+        "status": update.status.as_str(),
+    })
 }

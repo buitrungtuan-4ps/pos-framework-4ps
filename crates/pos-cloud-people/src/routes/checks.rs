@@ -13,7 +13,7 @@ use pos_proto::ids::{StoreId, TenantId};
 
 use super::PeopleState;
 use super::requests::{UpdateRoleRequest, people_error_response};
-use super::roles::granted_with_approval;
+use super::roles::{granted_with_approval, read_ceilings};
 use crate::people::{
     AssignmentScope, AssignmentStore, EmployeeId, EmployeeStore, RoleTemplateId, RoleTemplateStore,
     RoleTemplateUpdate,
@@ -51,6 +51,11 @@ where
         request.permissions_with_approval.as_deref(),
         &stored.permissions_with_approval,
     )?;
+    let discount_ceilings = request
+        .discount_ceilings
+        .as_deref()
+        .map(read_ceilings)
+        .transpose()?;
     let reached = if status == EntityStatus::Archived && stored.status != EntityStatus::Archived {
         let assignments =
             AssignmentStore::list_for_role(&state.people, tenant_id, role_template_id)
@@ -68,7 +73,7 @@ where
         permissions: request.permissions.clone(),
         permissions_with_approval,
         discount_ceiling_minor: request.discount_ceiling_minor,
-        discount_ceilings: None,
+        discount_ceilings,
         status,
     };
     Ok((update, reached))
