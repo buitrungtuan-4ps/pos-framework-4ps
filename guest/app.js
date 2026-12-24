@@ -292,10 +292,16 @@
     INVALID_ARGUMENT: "guest.invalid",
   };
 
-  async function refusalOf(response) {
+  // An order the store refuses as `FAILED_PRECONDITION` is most often a dish the kitchen has just
+  // run out of, which the menu read cannot know yet; the same status also says the store has just
+  // closed. On a send, the page says both rather than telling a guest at an open restaurant that
+  // it is closed.
+  const SEND_REFUSALS = { ...REFUSALS, FAILED_PRECONDITION: "guest.not_now" };
+
+  async function refusalOf(response, refusals = REFUSALS) {
     try {
       const body = await response.json();
-      return REFUSALS[body?.error?.status] || "guest.error";
+      return refusals[body?.error?.status] || "guest.error";
     } catch {
       return "guest.error";
     }
@@ -324,7 +330,7 @@
       });
       sending = false;
       if (!response.ok) {
-        const key = await refusalOf(response);
+        const key = await refusalOf(response, SEND_REFUSALS);
         render();
         app.prepend(el("p", { class: "error", role: "alert", text: t(key) }));
         return;
