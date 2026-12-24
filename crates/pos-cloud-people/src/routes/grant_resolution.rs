@@ -24,7 +24,7 @@ use pos_proto::wire_enum::{Open, WireEnum as _};
 use serde::{Deserialize, Serialize};
 
 use super::PeopleState;
-use super::publish::{PermissionsPublishResult, held_roles, store_country};
+use super::publish::{PermissionsPublishResult, held_roles, store_locale};
 use super::requests::people_error_response;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
@@ -398,7 +398,8 @@ where
     let mut people_affected = BTreeSet::new();
     let mut stores_affected = 0;
     for store_id in stores {
-        let country = store_country(&state.config_trees, tenant_id, store_id).await?;
+        let locale = store_locale(&state.config_trees, tenant_id, store_id).await?;
+        let country = locale.country;
         let assignments = AssignmentStore::list_for_store(people, tenant_id, store_id)
             .await
             .map_err(|error| people_error_response(&error))?;
@@ -411,6 +412,7 @@ where
             tenant_id,
             store_id,
             country,
+            currency: locale.currency,
         };
         let compile = |resolution| {
             compile_roster(

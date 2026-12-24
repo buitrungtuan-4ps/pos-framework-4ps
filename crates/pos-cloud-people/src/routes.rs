@@ -79,7 +79,8 @@ pub use grants::{__path_admin_create_grant, __path_admin_list_grants, __path_adm
 pub use publish::__path_admin_publish_permissions;
 pub use publish::republish_people;
 pub use publish::{
-    PermissionsPublishResult, PermissionsPublisher, permissions_nodes, store_country,
+    PermissionsPublishResult, PermissionsPublisher, StoreLocale, permissions_nodes, store_country,
+    store_locale,
 };
 pub use readiness::{
     __path_admin_permissions_readiness, __path_admin_tenant_permissions_readiness,

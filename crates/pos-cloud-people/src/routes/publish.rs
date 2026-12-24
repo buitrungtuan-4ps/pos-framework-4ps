@@ -17,6 +17,7 @@ use pos_cloud_api::response::{parse_ulid_fields, service_unavailable};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
+use pos_proto::money::CurrencyCode;
 use serde::Deserialize;
 
 use super::requests::people_error_response;
@@ -99,7 +100,8 @@ struct PublishPermissionsRequest {
 ///
 /// Every assignment and grant that reaches the store counts, combined by the tenant's
 /// `grant_resolution` ([ADR-0296](../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md));
-/// `country` is the store's published one ([`store_country`]), which a country grant reaches by.
+/// `locale` is the store's published country, which a country grant reaches by, and currency, which
+/// each role's ceiling is read in ([`store_locale`], ADR-0303).
 ///
 /// # Errors
 ///
@@ -108,7 +110,7 @@ pub async fn permissions_nodes<P>(
     people: &P,
     tenant_id: TenantId,
     store_id: StoreId,
-    country: Option<CountryCode>,
+    locale: StoreLocale,
 ) -> Result<(Vec<(String, serde_json::Value)>, usize), Response>
 where
     P: EmployeeStore + RoleTemplateStore + AssignmentStore,
@@ -135,7 +137,13 @@ where
     // The stored PIN hash for each assigned employee, read only here (the trusted publish path) and
     // never returned over the API. Deduplicated: a store assigns a person at most once, but reading
     // by a set keeps it robust.
-    let grants = match GrantStore::list_grants_for_store(people, tenant_id, store_id, country).await
+    let grants = match GrantStore::list_grants_for_store(
+        people,
+        tenant_id,
+        store_id,
+        locale.country,
+    )
+    .await
     {
         Ok(grants) => grants,
         Err(error) => return Err(people_error_response(&error)),
@@ -160,7 +168,8 @@ where
     let store = StoreFacts {
         tenant_id,
         store_id,
-        country,
+        country: locale.country,
+        currency: locale.currency,
     };
     let document = compile_roster(store, resolution, &employees, &roles, &held, &pins);
     let staff_count = document.staff.len();
@@ -192,6 +201,15 @@ pub(crate) fn held_roles(assignments: &[Assignment], grants: &[Grant]) -> Vec<He
     assigned.chain(granted).collect()
 }
 
+/// What a store's published `locale` node says that its roster depends on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StoreLocale {
+    /// The country, which a country grant reaches the store by (ADR-0296 decision 6).
+    pub country: Option<CountryCode>,
+    /// The currency, which each role's discount ceiling is read in (ADR-0303 decision 3).
+    pub currency: Option<CurrencyCode>,
+}
+
 /// The country a store's published `locale` names, which a country grant reaches it by
 /// (ADR-0296 decision 6); `None` for a store with no tree or no country.
 ///
@@ -206,17 +224,42 @@ pub async fn store_country<Cfg>(
 where
     Cfg: ConfigTreeStore,
 {
+    Ok(store_locale(config_trees, tenant_id, store_id)
+        .await?
+        .country)
+}
+
+/// The country and currency a store's published `locale` names; either is `None` for a store with
+/// no tree, or whose node names none or one that does not parse.
+///
+/// # Errors
+///
+/// A `503` when the configuration store cannot be read.
+pub async fn store_locale<Cfg>(
+    config_trees: &Cfg,
+    tenant_id: TenantId,
+    store_id: StoreId,
+) -> Result<StoreLocale, Response>
+where
+    Cfg: ConfigTreeStore,
+{
     match config_trees.load(tenant_id, store_id).await {
-        Ok(tree) => Ok(tree.and_then(|tree| {
-            tree.record
-                .effective()
-                .get("locale")?
-                .get("country_code")?
-                .as_str()
-                .and_then(|code| CountryCode::parse(code).ok())
+        Ok(tree) => Ok(tree.map_or_else(StoreLocale::default, |tree| {
+            let effective = tree.record.effective();
+            let field = |name: &str| {
+                effective
+                    .get("locale")?
+                    .get(name)?
+                    .as_str()
+                    .map(str::to_owned)
+            };
+            StoreLocale {
+                country: field("country_code").and_then(|code| CountryCode::parse(&code).ok()),
+                currency: field("currency_code").and_then(|code| CurrencyCode::parse(&code).ok()),
+            }
         })),
         Err(error) => {
-            tracing::error!(%error, "a store's country could not be read for its roster");
+            tracing::error!(%error, "a store's locale could not be read for its roster");
             Err(service_unavailable("configuration"))
         }
     }
@@ -352,9 +395,9 @@ where
         // Set the `permissions` key on the store's Store layer (index 2 in
         // Tenant→Brand→Store→Device) and re-publish that layer, preserving any other Store-level
         // keys (`menu`, `layout`, …).
-        let country = store_country(self.config_trees, tenant_id, store_id).await?;
+        let locale = store_locale(self.config_trees, tenant_id, store_id).await?;
         let (nodes, staff_count) =
-            permissions_nodes(self.people, tenant_id, store_id, country).await?;
+            permissions_nodes(self.people, tenant_id, store_id, locale).await?;
         let id = publish_config_nodes(
             self.config_trees,
             self.clock,
@@ -405,9 +448,9 @@ where
             Stale,
         }
         const NODE: &str = pos_proto::people::PublishedPermissions::NODE;
-        let country = store_country(self.config_trees, tenant_id, store_id).await?;
+        let locale = store_locale(self.config_trees, tenant_id, store_id).await?;
         let (nodes, staff_count) =
-            permissions_nodes(self.people, tenant_id, store_id, country).await?;
+            permissions_nodes(self.people, tenant_id, store_id, locale).await?;
         let mut held = None;
         let written = publish_config_nodes_with(
             self.config_trees,

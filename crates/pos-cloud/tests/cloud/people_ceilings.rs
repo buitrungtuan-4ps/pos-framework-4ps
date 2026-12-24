@@ -2,8 +2,9 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A role's discount ceiling per currency
-//! ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)): a
-//! `PATCH` stores the list sorted, a `PATCH` without it keeps it, and a bad list is refused by name.
+//! ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)): each
+//! store's node carries the figure in its own currency, a `PATCH` without the list keeps it, and a
+//! bad list is refused by name.
 
 use std::sync::Arc;
 
@@ -120,7 +121,7 @@ async fn patch_role(
 }
 
 #[tokio::test]
-async fn a_patch_stores_the_list_sorted_and_a_patch_without_it_keeps_it() {
+async fn each_store_gets_its_currencys_ceiling_and_a_patch_without_the_list_keeps_it() {
     let (router, config, owner, cashier) = two_currencies().await;
     let (etag, _) = read_role(&router, &owner, cashier).await;
     let list = serde_json::json!([
@@ -131,9 +132,12 @@ async fn a_patch_stores_the_list_sorted_and_a_patch_without_it_keeps_it() {
     assert_eq!(updated.status(), StatusCode::NO_CONTENT);
     publish_people(&router, &owner, store_id()).await;
     publish_people(&router, &owner, shop()).await;
-    // The roster does not read the list yet: each store gets the role's single figure.
-    assert_eq!(ceiling_at(&config, store_id()).await, Some(100_000));
-    assert_eq!(ceiling_at(&config, shop()).await, Some(100_000));
+    assert_eq!(ceiling_at(&config, store_id()).await, Some(2_500), "₹25.00");
+    assert_eq!(
+        ceiling_at(&config, shop()).await,
+        Some(150_000),
+        "150,000 ₫"
+    );
 
     let (etag, role) = read_role(&router, &owner, cashier).await;
     let sorted = serde_json::json!([

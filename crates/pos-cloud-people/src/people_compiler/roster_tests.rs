@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use pos_core::grant_scope::{ScopedGrant, StoreReach, effective_roles};
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
+use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::ulid::Ulid;
 use proptest::prelude::*;
 
@@ -41,6 +42,7 @@ fn facts(id: u128) -> StoreFacts {
         tenant_id: tenant(),
         store_id: store(id),
         country: Some(CountryCode::VN),
+        currency: Some(CurrencyCode::VND),
     }
 }
 
@@ -95,6 +97,69 @@ fn roles() -> Vec<RoleTemplate> {
         role(12, &["reports.takings.view"], &["sales.order.void"], None),
         role(13, &["sales.item.mark_unavailable"], &[], Some(1)),
     ]
+}
+
+/// A store's roster under `UNION` with one tenant-wide holder of every role in `roles`.
+fn ceiling_at(store: StoreFacts, roles: &[RoleTemplate]) -> Option<i64> {
+    let held: Vec<_> = roles
+        .iter()
+        .map(|role| HeldRole {
+            employee_id: EmployeeId::new(Ulid::from_u128(1)),
+            role_template_id: role.role_template_id,
+            scope: StoreGrantScope::Tenant,
+        })
+        .collect();
+    let document = compile_roster(
+        store,
+        GrantResolution::Union,
+        &employees(),
+        roles,
+        &held,
+        &BTreeMap::new(),
+    );
+    document
+        .staff
+        .first()
+        .and_then(|member| member.discount_ceiling_minor)
+}
+
+#[test]
+fn each_store_reads_a_roles_ceiling_in_its_own_currency() {
+    // ADR-0303 decision 3: the store's currency's entry, else the old figure, else none; then the
+    // highest over the person's roles.
+    let mut all = roles();
+    all[0].discount_ceilings = vec![
+        Money::new(CurrencyCode::INR, 2_500),
+        Money::new(CurrencyCode::VND, 150_000),
+    ];
+    all[2].discount_ceilings = vec![Money::new(CurrencyCode::JPY, 900)];
+    let at = |currency| StoreFacts {
+        currency,
+        ..facts(STORE_A)
+    };
+    assert_eq!(ceiling_at(at(Some(CurrencyCode::VND)), &all), Some(150_000));
+    assert_eq!(ceiling_at(at(Some(CurrencyCode::INR)), &all), Some(2_500));
+    assert_eq!(
+        ceiling_at(at(Some(CurrencyCode::JPY)), &all),
+        Some(50_000),
+        "50,000 > 900"
+    );
+    assert_eq!(
+        ceiling_at(at(Some(CurrencyCode::USD)), &all),
+        Some(50_000),
+        "the old figure"
+    );
+    assert_eq!(
+        ceiling_at(at(None), &all),
+        Some(50_000),
+        "currency not known"
+    );
+    let viewer_only = &all[2..3];
+    assert_eq!(
+        ceiling_at(at(Some(CurrencyCode::JPY)), viewer_only),
+        Some(900)
+    );
+    assert_eq!(ceiling_at(at(Some(CurrencyCode::USD)), viewer_only), None);
 }
 
 fn held(employee: u128, role: u128, scope: StoreGrantScope) -> HeldRole {

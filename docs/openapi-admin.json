@@ -40498,7 +40498,7 @@
             "items": {
               "$ref": "#/components/schemas/Money"
             },
-            "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its\ndecision 3 says how a store's roster reads it. Always on the wire, empty when there is none."
+            "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)). A\nstore's roster takes the entry for its currency, else [`Self::discount_ceiling_minor`]\n([`Self::discount_ceiling_in`]). Always on the wire, empty when there is none."
           },
           "name": {
             "type": "string",
@@ -45302,7 +45302,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Money"
                 },
-                "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its\ndecision 3 says how a store's roster reads it. Always on the wire, empty when there is none."
+                "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)). A\nstore's roster takes the entry for its currency, else [`Self::discount_ceiling_minor`]\n([`Self::discount_ceiling_in`]). Always on the wire, empty when there is none."
               },
               "name": {
                 "type": "string",
