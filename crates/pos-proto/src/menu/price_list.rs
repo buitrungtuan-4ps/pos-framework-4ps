@@ -52,6 +52,22 @@ impl PriceListCode {
     }
 }
 
+/// An optional price list code on an event, read leniently
+/// ([ADR-0302](../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+/// decision 4): a value that is not a well-formed code, or not a string, reads as absent, so the
+/// line reads as the channel's rather than the event failing to decode, and a recorded code is
+/// always one [`PriceListCode::is_valid`] admits.
+pub(crate) fn lenient_price_list_code<'de, D>(
+    deserializer: D,
+) -> Result<Option<PriceListCode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_str()
+        .and_then(PriceListCode::parse))
+}
+
 impl core::fmt::Display for PriceListCode {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.0)
