@@ -89,6 +89,13 @@ list names its items the same way. A receipt follows its own language rule (`pri
   another (`adoptStoreLanguage` in `ui/src/i18n/index.ts`).
 - **A key the server names at run time** that this front end does not ship yet (`tFromServer`) shows
   its fallback, usually the key or token itself.
+- **A catalogue the console has not fetched yet.** The console ships only `en` in its entry chunk;
+  `vi` and `ja` are chunks of their own, fetched once when first wanted (`loadCatalogue` in
+  `dashboard/src/i18n/index.ts`). The remembered language's catalogue is fetched before the first
+  render, and a switch to one not yet held keeps the current language on screen until it arrives,
+  so neither flashes English; a fetch that fails shows the `en` floor
+  (`dashboard/tests/i18n-lazy.test.ts`). The till holds all three, because it must switch language
+  with the edge out of reach.
 
 ## Right to left, and what a language needs before it ships
 

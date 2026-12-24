@@ -45,7 +45,7 @@ export function ObjectFields(props: { object: string; objectId: string | undefin
   return (
     <Show when={fields().length > 0 && props.objectId}>
       <details class="mt-2 rounded-token border border-line px-3 py-2" data-outcome="object-fields">
-        <summary class="min-h-touch cursor-pointer font-semibold">{t("details.title")}</summary>
+        <summary class="min-h-touch content-center cursor-pointer font-semibold">{t("details.title")}</summary>
         <For each={fields()}>{(field) => <FieldInput field={field} value={valueOf(field)} onInput={(value) => setDraft((was) => ({ ...was, [field.custom_field_id]: value }))} />}</For>
         <ConsentBoxes purposes={purposesFor(fields(), draft())} given={consented()} onTick={(purpose, ticked) => setConsented((was) => new Set(ticked ? [...was, purpose] : [...was].filter((key) => key !== purpose)))} />
         <Show when={outcome()}>{(key) => <p class="mt-2 text-sm" role="status" data-outcome="object-fields-outcome">{t(key())}</p>}</Show>
