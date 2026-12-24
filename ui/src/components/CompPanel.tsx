@@ -9,6 +9,7 @@ import { For, Show, createSignal } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { useCompAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
 import { formatAmount, reasonsFor, state } from "../state/store";
@@ -89,7 +90,7 @@ export function CompPanel(props: {
           </button>
         }
       >
-        <div class="mt-3 rounded-token border border-line bg-surface p-3" data-outcome="comp-panel">
+        <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3" data-outcome="comp-panel">
           <h2 class="font-semibold">{t("pay.comp_title")}</h2>
           <LinePicker lineIds={lines()} picked={picked()} onPick={setPicked} />
           <Show when={asks()}>

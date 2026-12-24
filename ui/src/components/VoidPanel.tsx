@@ -13,6 +13,7 @@ import { For, Show } from "solid-js";
 
 import type { ReasonCodeEntry } from "../api/schemas";
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { ApproverFields } from "./ApproverFields";
 
 export function VoidPanel(props: {
@@ -31,7 +32,7 @@ export function VoidPanel(props: {
   onCancel: () => void;
 }) {
   return (
-    <div class="mt-4 rounded-token border border-line bg-surface p-3">
+    <div ref={reveal} class="mt-4 rounded-token border border-line bg-surface p-3">
       <h2 class="font-semibold">{props.title}</h2>
       <Show when={props.hint}>{(hint) => <p class="mt-1 text-sm text-ink-muted">{hint()}</p>}</Show>
 
