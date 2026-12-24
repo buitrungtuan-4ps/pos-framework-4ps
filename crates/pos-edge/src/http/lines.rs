@@ -527,18 +527,21 @@ where
         return PrintOutcome::NoPrinter;
     };
     let session = edge.session();
-    printers
-        .print_ticket(
-            &session,
-            edge.store_id(),
-            // The line's own id as the idempotency key: a fire retried after an ambiguous failure
-            // reuses it, and the kitchen gets one ticket rather than making the dish twice.
-            EventId::new(view.order_line_id.as_ulid()),
-            &crate::printing::short_reference(&view.order_id.to_string()),
-            fired,
-            edge.line_note(view.order_line_id).as_ref(),
-        )
-        .await
+    let reference = crate::printing::short_reference(&view.order_id.to_string());
+    let note = edge.line_note(view.order_line_id);
+    // As the store's print bindings plan it (ADR-0297); with none, the one ticket it always was.
+    let ticket = crate::printing::FiredTicket {
+        store_id: edge.store_id(),
+        // The line's own id as the idempotency key: a fire retried after an ambiguous failure
+        // reuses it, and the kitchen gets one ticket rather than making the dish twice. A bound
+        // copy's key derives from it, so a retry prints each copy once.
+        job_id: EventId::new(view.order_line_id.as_ulid()),
+        reference: &reference,
+        fired,
+        note: note.as_ref(),
+        channel: edge.order_sales_channel(view.order_id),
+    };
+    printers.print_planned_tickets(&session, &ticket).await
 }
 
 /// Maps a line command outcome to a response.
