@@ -3,7 +3,7 @@
     "max-depth": 5
   },
   "src/api/client.ts": {
-    "max-lines": 2058
+    "max-lines": 2051
   },
   "src/components/AccountMenu.tsx": {
     "max-lines-per-function": 125
@@ -58,7 +58,7 @@
     "max-lines-per-function": 171
   },
   "src/screens/Campaigns.tsx": {
-    "max-lines-per-function": 745
+    "max-lines-per-function": 743
   },
   "src/screens/ChainFindings.tsx": {
     "max-lines-per-function": 113
@@ -107,8 +107,7 @@
     "max-lines-per-function": 553
   },
   "src/screens/People.tsx": {
-    "max-lines": 1018,
-    "max-lines-per-function": 952
+    "max-lines-per-function": 949
   },
   "src/screens/ReasonCodes.tsx": {
     "max-lines-per-function": 337
