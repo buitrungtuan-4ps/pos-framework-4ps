@@ -561,6 +561,8 @@ fn price_rule_record(row: &CatalogPriceRuleRow) -> Result<MenuPriceRule, Catalog
             .map_err(|error| CatalogStoreError::new(error.to_string()))?,
         menu_id: parse_catalog_menu_id(&row.menu_id)?,
         sales_channel: Open::parse(&row.sales_channel),
+        // Stored as `''` for the channel's own rule (ADR-0300 decision 2), which parses as none.
+        price_list_code: pos_proto::menu::PriceListCode::parse(&row.price_list_code),
         base_sales_channel: Open::parse(&row.base_sales_channel),
         adjust_mode: Open::parse(&row.adjust_mode),
         amount: row.amount,
