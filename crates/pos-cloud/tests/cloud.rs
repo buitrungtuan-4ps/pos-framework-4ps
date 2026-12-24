@@ -8452,6 +8452,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
                 permissions_with_approval: template.permissions_with_approval.clone(),
                 discount_ceiling_minor: template.discount_ceiling_minor,
                 status: EntityStatus::Active,
+                standard_role: None,
             },
             version.clone(),
         ));

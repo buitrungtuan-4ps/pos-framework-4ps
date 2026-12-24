@@ -2022,6 +2022,7 @@
   "people.roleCeilingNone": "Not set",
   "people.roleCeilingPlaceholder": "leave empty for none",
   "people.roleCreated": "Role created.",
+  "people.roleFromStandard": "Standard: {role}",
   "people.roleName": "Role name",
   "people.roleNamePlaceholder": "e.g. Cashier",
   "people.roleNameRequired": "A role name is required.",

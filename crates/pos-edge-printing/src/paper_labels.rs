@@ -331,6 +331,91 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     order_check: "PHIẾU GỌI MÓN",
 };
 
+/// Japanese, in the words a Japanese restaurant's receipt and register close (点検・精算) use.
+///
+/// A Japanese register calls an X a 点検 and a close a 精算, a drop to the safe a 中間回収, and a
+/// copy of a receipt a 控え; the order check is 注文確認. CJK prints only where this box holds a
+/// Japanese face ([`pos_render`]'s start-up coverage line names it), as Vietnamese needs its marks.
+pub static JAPANESE: PaperLabels = PaperLabels {
+    language: "ja",
+    pre_bill: "仮伝票",
+    not_a_receipt: "領収書ではありません",
+    copy: "控え",
+    reprint: "再発行",
+    bill_to: "宛名",
+    einvoice_number: "電子インボイス番号",
+    einvoice_lookup: "照会コード",
+    einvoice_number_pending: "番号発行待ち",
+    subtotal: "小計",
+    discount: "値引",
+    comps: "サービス品",
+    service_charge: "サービス料",
+    tax: "消費税",
+    rounding: "端数調整",
+    shift_report: "精算レポート",
+    opening_float: "釣銭準備金",
+    cash_taken: "現金売上",
+    paid_in: "入金",
+    paid_out: "出金",
+    expected_in_drawer: "理論在高",
+    counted: "実在高",
+    variance: "過不足",
+    short: "不足",
+    balanced: "過不足なし",
+    over: "過剰",
+    store_totals: "店舗合計",
+    tax_by_component: "税内訳",
+    note_lost: "備考あり - 担当者に確認してください",
+    void: "取消",
+    bill_voided: "会計取消",
+    amount: "金額",
+    reason: "理由",
+    yes: "はい",
+    no: "いいえ",
+    till: "レジ",
+    time: "日時",
+    cash_returned: "現金返金",
+    card_to_reverse: "カード・その他",
+    reverse_on_terminal: "カード端末で取消してください",
+    voided_after_payment: "会計後取消",
+    count_by_denomination: "金種別内訳",
+    uncounted: "その他・未計数",
+    dropped_to_safe: "中間回収",
+    x_not_a_close: "X 点検 - 精算ではありません",
+    sales: "売上",
+    all_tills_closed: "本日の全レジ精算済み",
+    opened_at: "開始",
+    closed_at: "終了",
+    bills: "会計件数",
+    tender_cash: "現金",
+    tender_card: "カード",
+    tender_qr: "QR",
+    tender_other: "その他",
+    tender_paid_via: "決済",
+    x_by_channel: "チャネル別・注文種別",
+    x_by_order_type: "注文種別",
+    x_by_base_kind: "店内 / テイクアウト / デリバリー別合計",
+    sale_tokens: &[
+        ("SALE_SOURCE_POS", "店舗POS"),
+        ("SALE_SOURCE_QR", "QRオーダー"),
+        ("SALE_SOURCE_KIOSK", "キオスク"),
+        ("SALE_SOURCE_API", "API"),
+        ("ORDER_TYPE_DINE_IN", "店内"),
+        ("ORDER_TYPE_TAKEAWAY", "テイクアウト"),
+        ("ORDER_TYPE_DELIVERY", "デリバリー"),
+        ("ORDER_TYPE_UNSPECIFIED", "注文種別なし"),
+        ("", "その他"),
+    ],
+    handover: "シフト引継ぎ",
+    counted_out: "前シフト計数",
+    counted_in: "次シフト計数",
+    handover_difference: "引継ぎ差額",
+    delivery: "デリバリー",
+    deliver_to: "お届け先",
+    phone: "電話",
+    order_check: "注文確認",
+};
+
 impl PaperLabels {
     /// The labels for a store printing in `language` (a BCP 47 tag, `vi` or `vi-VN`), on a box that
     /// can or cannot rasterise text its printer has no characters for.
@@ -351,6 +436,7 @@ impl PaperLabels {
             .map(str::to_ascii_lowercase);
         match primary.as_deref() {
             Some("vi") => Some(&VIETNAMESE),
+            Some("ja") => Some(&JAPANESE),
             Some("en") => Some(&ENGLISH),
             _ => None,
         }
@@ -359,7 +445,7 @@ impl PaperLabels {
 
 #[cfg(test)]
 mod tests {
-    use super::{ENGLISH, PaperLabels, VIETNAMESE};
+    use super::{ENGLISH, JAPANESE, PaperLabels, VIETNAMESE};
 
     #[test]
     fn a_vietnamese_store_prints_vietnamese_only_where_the_box_can_draw_it() {
@@ -371,11 +457,116 @@ mod tests {
     }
 
     #[test]
+    fn a_japanese_store_prints_japanese_only_where_the_box_can_draw_it() {
+        assert_eq!(PaperLabels::for_store(Some("ja"), true), &JAPANESE);
+        assert_eq!(PaperLabels::for_store(Some("ja-JP"), true), &JAPANESE);
+        assert_eq!(PaperLabels::for_store(Some("JA_jp"), true), &JAPANESE);
+        assert_eq!(PaperLabels::for_store(Some("ja"), false), &ENGLISH);
+        assert_eq!(JAPANESE.order_check, "注文確認");
+        assert_eq!(JAPANESE.copy, "控え");
+    }
+
+    #[test]
     fn a_language_with_no_table_or_no_language_reads_english() {
-        assert_eq!(PaperLabels::for_store(Some("ja-JP"), true), &ENGLISH);
+        assert_eq!(PaperLabels::for_store(Some("th-TH"), true), &ENGLISH);
         assert_eq!(PaperLabels::for_store(None, true), &ENGLISH);
-        assert_eq!(PaperLabels::in_language("ja-JP"), None);
+        assert_eq!(PaperLabels::in_language("th-TH"), None);
         assert_eq!(PaperLabels::in_language("en-GB"), Some(&ENGLISH));
+    }
+
+    /// Every label is written: the struct makes a missing field a compile error, and this makes an
+    /// empty one, or one left in English, a test failure. "QR" and "API" are the same in every
+    /// language.
+    #[test]
+    fn the_japanese_table_translates_every_label() {
+        let same_everywhere = ["QR", "API"];
+        let pairs = [
+            (ENGLISH.pre_bill, JAPANESE.pre_bill),
+            (ENGLISH.not_a_receipt, JAPANESE.not_a_receipt),
+            (ENGLISH.copy, JAPANESE.copy),
+            (ENGLISH.reprint, JAPANESE.reprint),
+            (ENGLISH.bill_to, JAPANESE.bill_to),
+            (ENGLISH.einvoice_number, JAPANESE.einvoice_number),
+            (ENGLISH.einvoice_lookup, JAPANESE.einvoice_lookup),
+            (
+                ENGLISH.einvoice_number_pending,
+                JAPANESE.einvoice_number_pending,
+            ),
+            (ENGLISH.subtotal, JAPANESE.subtotal),
+            (ENGLISH.discount, JAPANESE.discount),
+            (ENGLISH.comps, JAPANESE.comps),
+            (ENGLISH.service_charge, JAPANESE.service_charge),
+            (ENGLISH.tax, JAPANESE.tax),
+            (ENGLISH.rounding, JAPANESE.rounding),
+            (ENGLISH.shift_report, JAPANESE.shift_report),
+            (ENGLISH.opening_float, JAPANESE.opening_float),
+            (ENGLISH.cash_taken, JAPANESE.cash_taken),
+            (ENGLISH.paid_in, JAPANESE.paid_in),
+            (ENGLISH.paid_out, JAPANESE.paid_out),
+            (ENGLISH.expected_in_drawer, JAPANESE.expected_in_drawer),
+            (ENGLISH.counted, JAPANESE.counted),
+            (ENGLISH.variance, JAPANESE.variance),
+            (ENGLISH.short, JAPANESE.short),
+            (ENGLISH.balanced, JAPANESE.balanced),
+            (ENGLISH.over, JAPANESE.over),
+            (ENGLISH.store_totals, JAPANESE.store_totals),
+            (ENGLISH.tax_by_component, JAPANESE.tax_by_component),
+            (ENGLISH.note_lost, JAPANESE.note_lost),
+            (ENGLISH.void, JAPANESE.void),
+            (ENGLISH.bill_voided, JAPANESE.bill_voided),
+            (ENGLISH.amount, JAPANESE.amount),
+            (ENGLISH.reason, JAPANESE.reason),
+            (ENGLISH.yes, JAPANESE.yes),
+            (ENGLISH.no, JAPANESE.no),
+            (ENGLISH.till, JAPANESE.till),
+            (ENGLISH.time, JAPANESE.time),
+            (ENGLISH.cash_returned, JAPANESE.cash_returned),
+            (ENGLISH.card_to_reverse, JAPANESE.card_to_reverse),
+            (ENGLISH.reverse_on_terminal, JAPANESE.reverse_on_terminal),
+            (ENGLISH.voided_after_payment, JAPANESE.voided_after_payment),
+            (
+                ENGLISH.count_by_denomination,
+                JAPANESE.count_by_denomination,
+            ),
+            (ENGLISH.uncounted, JAPANESE.uncounted),
+            (ENGLISH.dropped_to_safe, JAPANESE.dropped_to_safe),
+            (ENGLISH.x_not_a_close, JAPANESE.x_not_a_close),
+            (ENGLISH.sales, JAPANESE.sales),
+            (ENGLISH.all_tills_closed, JAPANESE.all_tills_closed),
+            (ENGLISH.opened_at, JAPANESE.opened_at),
+            (ENGLISH.closed_at, JAPANESE.closed_at),
+            (ENGLISH.bills, JAPANESE.bills),
+            (ENGLISH.tender_cash, JAPANESE.tender_cash),
+            (ENGLISH.tender_card, JAPANESE.tender_card),
+            (ENGLISH.tender_qr, JAPANESE.tender_qr),
+            (ENGLISH.tender_other, JAPANESE.tender_other),
+            (ENGLISH.tender_paid_via, JAPANESE.tender_paid_via),
+            (ENGLISH.x_by_channel, JAPANESE.x_by_channel),
+            (ENGLISH.x_by_order_type, JAPANESE.x_by_order_type),
+            (ENGLISH.x_by_base_kind, JAPANESE.x_by_base_kind),
+            (ENGLISH.handover, JAPANESE.handover),
+            (ENGLISH.counted_out, JAPANESE.counted_out),
+            (ENGLISH.counted_in, JAPANESE.counted_in),
+            (ENGLISH.handover_difference, JAPANESE.handover_difference),
+            (ENGLISH.delivery, JAPANESE.delivery),
+            (ENGLISH.deliver_to, JAPANESE.deliver_to),
+            (ENGLISH.phone, JAPANESE.phone),
+            (ENGLISH.order_check, JAPANESE.order_check),
+        ];
+        let tokens = ENGLISH.sale_tokens.iter().zip(JAPANESE.sale_tokens).map(
+            |((english_token, english), (japanese_token, japanese))| {
+                assert_eq!(english_token, japanese_token, "the tokens are listed alike");
+                (*english, *japanese)
+            },
+        );
+        assert_eq!(ENGLISH.sale_tokens.len(), JAPANESE.sale_tokens.len());
+        for (english, japanese) in pairs.into_iter().chain(tokens) {
+            assert!(!japanese.is_empty(), "{english} has a Japanese label");
+            assert!(
+                japanese != english || same_everywhere.contains(&english),
+                "{english} is translated"
+            );
+        }
     }
 
     #[test]

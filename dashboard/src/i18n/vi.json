@@ -2022,6 +2022,7 @@
   "people.roleCeilingNone": "Chưa đặt",
   "people.roleCeilingPlaceholder": "để trống nếu không đặt",
   "people.roleCreated": "Đã tạo vai trò.",
+  "people.roleFromStandard": "Chuẩn: {role}",
   "people.roleName": "Tên vai trò",
   "people.roleNamePlaceholder": "ví dụ: Thu ngân",
   "people.roleNameRequired": "Cần nhập tên vai trò.",

@@ -11,7 +11,7 @@
 "crates/pos-cloud-catalog/src/fees.rs" = 1623
 "crates/pos-cloud/src/http.rs" = 2827
 "crates/pos-cloud/src/lease.rs" = 1236
-"crates/pos-cloud-people/src/people.rs" = 1069
+"crates/pos-cloud-people/src/people.rs" = 1033
 "crates/pos-cloud/src/persistence.rs" = 2129
 "crates/pos-cloud/src/scheduling.rs" = 1290
 "crates/pos-cloud/tests/cloud.rs" = 11654

@@ -2022,6 +2022,7 @@
   "people.roleCeilingNone": "未設定",
   "people.roleCeilingPlaceholder": "なしの場合は空欄",
   "people.roleCreated": "ロールを作成しました。",
+  "people.roleFromStandard": "標準: {role}",
   "people.roleName": "ロール名",
   "people.roleNamePlaceholder": "例: レジ担当",
   "people.roleNameRequired": "ロール名は必須です。",
