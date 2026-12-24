@@ -22291,7 +22291,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every role template of the tenant, as an array. A role names permissions, never a person",
+            "description": "Every role template of the tenant, as an array. A role names permissions, never a person; `standard_role` names the standard role it was seeded as, null for one HQ created",
             "content": {
               "application/json": {
                 "schema": {
@@ -40390,7 +40390,8 @@
           "permissions",
           "permissions_with_approval",
           "discount_ceiling_minor",
-          "status"
+          "status",
+          "standard_role"
         ],
         "properties": {
           "discount_ceiling_minor": {
@@ -40422,6 +40423,13 @@
           "role_template_id": {
             "$ref": "#/components/schemas/RoleTemplateId",
             "description": "The template's id."
+          },
+          "standard_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The standard role it was seeded as (`STANDARD_ROLE_*`), null for a role HQ created and for\nthe HQ preset, which no standard role is built on. Read from its id, never stored: the roles\nroutes fill it, and a store's read leaves it empty."
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -45135,7 +45143,8 @@
               "permissions",
               "permissions_with_approval",
               "discount_ceiling_minor",
-              "status"
+              "status",
+              "standard_role"
             ],
             "properties": {
               "discount_ceiling_minor": {
@@ -45167,6 +45176,13 @@
               "role_template_id": {
                 "$ref": "#/components/schemas/RoleTemplateId",
                 "description": "The template's id."
+              },
+              "standard_role": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The standard role it was seeded as (`STANDARD_ROLE_*`), null for a role HQ created and for\nthe HQ preset, which no standard role is built on. Read from its id, never stored: the roles\nroutes fill it, and a store's read leaves it empty."
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",

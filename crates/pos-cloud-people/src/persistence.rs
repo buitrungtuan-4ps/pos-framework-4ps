@@ -222,6 +222,7 @@ fn role_template_record(
             permissions_with_approval,
             discount_ceiling_minor: row.discount_ceiling_minor,
             status: EntityStatus::from_db(&row.status),
+            standard_role: None,
         },
         version,
     ))
