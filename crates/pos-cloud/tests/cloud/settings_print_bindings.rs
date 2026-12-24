@@ -83,10 +83,10 @@ async fn each_refusal_names_its_reason_and_writes_nothing() {
             "SWITCHED_BY_ANOTHER_SETTING",
         ),
         (
-            json!([{ "binding_id": "named", "when": "sales.order_line.fired",
-                     "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
-                     "template_id": "kitchen_big",
-                     "target": "PRINT_TARGET_LINE_STATION", "copies": 1 }]),
+            json!([{ "binding_id": "named", "when": "billing.check.printed",
+                     "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL",
+                     "template_id": "bill_big",
+                     "target": "PRINT_TARGET_TILL", "copies": 1 }]),
             "PRINT_TEMPLATE_NOT_AVAILABLE",
         ),
         (

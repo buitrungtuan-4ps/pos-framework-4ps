@@ -180,11 +180,28 @@ fn a_document_another_setting_switches_off_cannot_be_bound_to_none() {
 }
 
 #[test]
-fn a_template_is_refused_until_named_templates_exist() {
+fn a_template_is_named_only_for_a_kind_that_prints_one() {
     let named = with(ticket("t", 1), "template_id", json!("kitchen_big"));
+    let bindings = check_print_bindings(&json!([named])).expect("a kitchen ticket takes one");
     assert_eq!(
-        refusal(&json!([named])),
+        bindings
+            .first()
+            .and_then(|binding| binding.template_id.as_deref()),
+        Some("kitchen_big")
+    );
+    let check = json!({
+        "binding_id": "check", "when": "billing.check.printed",
+        "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL", "target": "PRINT_TARGET_TILL",
+        "copies": 1, "template_id": "bill_big"
+    });
+    assert_eq!(
+        refusal(&json!([check])),
         Some(BindingRefusal::NamesATemplate)
+    );
+    let badly_named = with(ticket("t", 1), "template_id", json!("Kitchen Big"));
+    assert_eq!(
+        refusal(&json!([badly_named])),
+        Some(BindingRefusal::NotABinding)
     );
 }
 

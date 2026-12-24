@@ -96,7 +96,7 @@ pub(super) struct PutSettingRequest {
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage; receipt.document_templates: console.print_templates.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such brand, store group or store", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "The store group is archived, so its values reach no store", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
@@ -307,7 +307,7 @@ pub(super) struct ClearSettingQuery {
                                       setting is written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage; receipt.document_templates: console.print_templates.manage); PERMISSION_DENIED names the one missing", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "No value is written there", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The settings store, the registry, the store groups or the \
                                       config tree is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -454,6 +454,19 @@ mod tests {
         );
         for role in [AdminRole::Owner, AdminRole::Admin, AdminRole::Ops] {
             assert_eq!(missing_own_permission(role, "receipt.print_bindings"), None);
+        }
+        // The named templates are Owner's and Admin's, not Ops' (ADR-0297 decision 6).
+        for role in [AdminRole::Ops, AdminRole::Viewer] {
+            assert_eq!(
+                missing_own_permission(role, "receipt.document_templates"),
+                Some("console.print_templates.manage")
+            );
+        }
+        for role in [AdminRole::Owner, AdminRole::Admin] {
+            assert_eq!(
+                missing_own_permission(role, "receipt.document_templates"),
+                None
+            );
         }
         // A setting with no permission of its own, and a key the register does not hold, ask for
         // nothing beyond the route's.
