@@ -9,7 +9,7 @@ import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
-import { ChoiceList } from "../components/ChoiceList";
+import { VoidPanel } from "../components/VoidPanel";
 import { OptionSheet } from "../components/OptionSheet";
 import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
@@ -43,7 +43,9 @@ import {
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
 import { writesPending } from "../state/edge-write";
-import { fireCourse, fireOrder, removeLine, voidLine } from "../state/order-writes";
+import { fireCourse, fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
+import { LineChoices } from "../components/ComboDishes";
+import type { ComboDish } from "../state/combo";
 import { releaseTable, setItemSoldOut } from "../state/floor-writes";
 import { errorMessage } from "../lib/errors";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
@@ -238,6 +240,8 @@ export function Order() {
   // approver's badge and PIN live here for the length of one refusal and no longer — `closeVoid`
   // clears both, and nothing writes either to storage.
   const [voiding, setVoiding] = createSignal<OrderLine | null>(null);
+  // The dish of a combo line being voided on its own (ADR-0295), or `null` for the whole line.
+  const [voidingDish, setVoidingDish] = createSignal<ComboDish | null>(null);
   const [approverCode, setApproverCode] = createSignal("");
   const [approverPin, setApproverPin] = createSignal("");
 
@@ -281,6 +285,7 @@ export function Order() {
 
   const closeVoid = () => {
     setVoiding(null);
+    setVoidingDish(null);
     setApproverCode("");
     setApproverPin("");
   };
@@ -339,6 +344,13 @@ export function Order() {
   // reason is chosen, which is what makes the reason mandatory rather than a follow-up question.
   const askVoid = (line: OrderLine) => {
     setError(null);
+    setVoidingDish(null);
+    setVoiding(line);
+  };
+  // "Void this dish" on a combo: the same picker, the same manager once fired, one dish.
+  const askVoidDish = (line: OrderLine, dish: ComboDish) => {
+    setError(null);
+    setVoidingDish(dish);
     setVoiding(line);
   };
 
@@ -347,13 +359,15 @@ export function Order() {
   // has recorded the void.
   const voidReason = (line: OrderLine, reasonCodeId: string) =>
     guard(async () => {
-      await voidLine(
-        line.orderLineId,
-        reasonCodeId,
-        needsApproval(line)
-          ? { approver_code: approverCode().trim(), approver_pin: approverPin() }
-          : undefined,
-      );
+      const approval = needsApproval(line)
+        ? { approver_code: approverCode().trim(), approver_pin: approverPin() }
+        : undefined;
+      const dish = voidingDish();
+      if (dish === null) {
+        await voidLine(line.orderLineId, reasonCodeId, approval);
+      } else {
+        await voidComponent(line.orderLineId, dish.index, reasonCodeId, approval);
+      }
       closeVoid();
     });
 
@@ -731,7 +745,15 @@ export function Order() {
                       line's choices are cancelled with it. */}
                   <Show when={lineChoiceRows(line).length > 0}>
                     <span class="block" data-outcome="line-modifiers">
-                      <ChoiceList rows={lineChoiceRows(line)} struck={voided(line)} />
+                      <LineChoices
+                        line={line}
+                        item={line.menuItemId === undefined ? undefined : menuItemMap().get(line.menuItemId)}
+                        rows={lineChoiceRows(line)}
+                        struck={voided(line)}
+                        mayVoid={!voided(line) && !provisional(line) && canVoid(line)}
+                        reasonsReady={reasonsFor(VOID_LINE).length > 0}
+                        onVoid={(dish) => askVoidDish(line, dish)}
+                      />
                     </span>
                   </Show>
                   {/* The guest's note, which the kitchen reads on its board and its ticket
@@ -853,60 +875,22 @@ export function Order() {
         </ul>
         <WhyNoReason action={VOID_LINE} id="why-reasons" />
 
-        {/*
-          The reason picker (ADR-0115). Every entry it offers declares `REASON_ACTION_VOID_LINE`, so
-          what a member of staff can cite is what the store published for voiding — the same question
-          the edge asks before it writes the event, which is why the list can never offer a reason
-          that would be refused.
-
-          A fired line adds the manager block above it. The badge and PIN are typed, not tapped, so
-          the void still costs the two taps `docs/ui-ux.md` §6 allows a rare action; the second tap
-          is disabled until both are filled rather than sending a request that can only come back
-          `403`.
-        */}
+        {/* The reason picker (`../components/VoidPanel`): a line's void, or one dish's off a combo. */}
         <Show when={voiding()}>
           {(line) => (
-            <div class="mt-4 rounded-token border border-line bg-surface p-3">
-              <h2 class="font-semibold">{t("order.void_title", { item: line().name })}</h2>
-
-              <Show when={needsApproval(line())}>
-                <p class="mt-1 text-sm text-ink-muted">{t("order.void_manager")}</p>
-                <ApproverFields
-                  id="void-line-approver"
-                  code={approverCode()}
-                  pin={approverPin()}
-                  onCode={setApproverCode}
-                  onPin={setApproverPin}
-                  codeLabel={t("order.approver_code")}
-                  pinLabel={t("order.approver_pin")}
-                />
-              </Show>
-
-              <p class="mt-3 text-sm text-ink-muted">{t("order.void_reason")}</p>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <For each={reasonsFor(VOID_LINE)}>
-                  {(reason) => (
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                      disabled={!readyToVoid(line())}
-                      data-step="voidReason"
-                      onClick={() => void voidReason(line(), reason.reason_code_id)}
-                    >
-                      {reason.display_name}
-                    </button>
-                  )}
-                </For>
-              </div>
-
-              <button
-                type="button"
-                class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-                onClick={() => closeVoid()}
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
+            <VoidPanel
+              title={voidingDish() === null ? t("order.void_title", { item: line().name }) : t("order.combo_dish_void_title", { dish: voidingDish()?.rows[0]?.text ?? "", item: line().name })}
+              hint={voidingDish() === null ? undefined : t("order.combo_dish_void_hint")}
+              needsApproval={needsApproval(line())}
+              approverCode={approverCode()}
+              approverPin={approverPin()}
+              onApproverCode={setApproverCode}
+              onApproverPin={setApproverPin}
+              reasons={reasonsFor(VOID_LINE)}
+              ready={readyToVoid(line())}
+              voidReason={(reason) => void voidReason(line(), reason)}
+              onCancel={closeVoid}
+            />
           )}
         </Show>
 

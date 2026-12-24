@@ -163,3 +163,40 @@ export async function voidLine(lineId: string, reasonCodeId: string, approval?: 
     reread: rereadOrders,
   });
 }
+
+/**
+ * Voids one dish of a combo line (ADR-0295 decision 9), citing a void reason, with the manager's
+ * badge and PIN once the line has fired, as a line void takes them. `componentIndex` is the dish's
+ * place in the line's `component_shares`. The dish shows as voiding at once; the edge's event takes
+ * it off the line with its share, and a refusal puts it back. The edge answers
+ * `COMBO_COMPONENT_VOID_REFUSED` where the store voids a combo whole.
+ */
+export async function voidComponent(
+  lineId: string,
+  componentIndex: number,
+  reasonCodeId: string,
+  approval?: ApproverRequest,
+): Promise<void> {
+  await editWrite("sales.line.void_component", {
+    paint: () => {
+      updateStore((draft) => {
+        const held = draft.lines[lineId];
+        if (held !== undefined) held.voidingDish = componentIndex;
+      });
+      return () =>
+        updateStore((draft) => {
+          const held = draft.lines[lineId];
+          if (held !== undefined) delete held.voidingDish;
+        });
+    },
+    send: () => api.voidComponent(lineId, { component_index: componentIndex, reason_code_id: reasonCodeId, ...approval }),
+    confirmed: (line) => {
+      // The last dish voids the line; any other leaves it as it was, less the dish, which the
+      // event or the read below brings with the edge's own figures.
+      answerLines([line]);
+      checkChanged();
+      rereadOrders();
+    },
+    reread: rereadOrders,
+  });
+}

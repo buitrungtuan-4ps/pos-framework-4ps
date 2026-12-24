@@ -184,16 +184,18 @@ where
         let Some(fired) = view.fired.as_ref() else {
             continue;
         };
-        let outcome = printers
-            .print_ticket(
-                &session,
-                edge.store_id(),
-                EventId::new(view.order_line_id.as_ulid()),
-                &crate::printing::short_reference(&view.order_id.to_string()),
-                fired,
-                edge.line_note(view.order_line_id).as_ref(),
-            )
-            .await;
+        let reference = crate::printing::short_reference(&view.order_id.to_string());
+        let note = edge.line_note(view.order_line_id);
+        // As the store's print bindings plan it (ADR-0297), as a person's send does.
+        let ticket = crate::printing::FiredTicket {
+            store_id: edge.store_id(),
+            job_id: EventId::new(view.order_line_id.as_ulid()),
+            reference: &reference,
+            fired,
+            note: note.as_ref(),
+            channel: edge.order_sales_channel(view.order_id),
+        };
+        let outcome = printers.print_planned_tickets(&session, &ticket).await;
         outcomes.push(outcome);
     }
     outcomes

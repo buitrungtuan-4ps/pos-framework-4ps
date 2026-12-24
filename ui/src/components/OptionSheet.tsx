@@ -9,6 +9,8 @@
 // - A half-and-half group names each choice as a half ("½"), and says how the halves are charged:
 //   at the dearer half or at their average.
 // - A group of preset notes ("No onion") says the notes go to the kitchen only.
+// - A combo (ADR-0295) says so above its slots, each slot a group under its own name. The price the
+//   sheet shows is the combo's own; how it splits over the dishes is the edge's to work out.
 //
 // The arithmetic is `../state/options.ts`; nothing here decides what is allowed.
 
@@ -16,6 +18,7 @@ import { For, Show } from "solid-js";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { isCombo } from "../state/combo";
 import { formatAmount } from "../state/store";
 import {
   type Asked,
@@ -198,5 +201,14 @@ export function OptionSheet(props: {
   onChoices: (choices: Choice[]) => void;
   menu: MenuView;
 }) {
-  return <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} />;
+  return (
+    <>
+      <Show when={isCombo(props.item)}>
+        <p class="text-sm font-medium" data-outcome="combo-sheet">
+          {t("order.combo_sheet")}
+        </p>
+      </Show>
+      <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} />
+    </>
+  );
 }
