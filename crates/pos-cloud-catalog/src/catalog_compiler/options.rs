@@ -285,6 +285,7 @@ fn assignments_for(
             let offered = offered_by_group
                 .get(group_id)
                 .map_or(&[][..], Vec::as_slice);
+            refuse_negative_slot_option(entry, *group_id, offered, &option_overrides)?;
             allocation_weights(entry, group, offered, priced)?
         } else {
             Vec::new()
@@ -302,6 +303,37 @@ fn assignments_for(
         });
     }
     Ok(assignments)
+}
+
+/// Refuses a combo's slot whose option the combo would sell below zero: its price on this combo
+/// (the combo's own override, else the group's published price) is the component's extras, which
+/// the split takes off the combo's price and which may not be negative (`pos_core::menu::combo_shares`).
+///
+/// # Errors
+///
+/// [`CompileError::ComboNegativeOption`] naming the combo, the slot and the option; the channel is
+/// filled in by the caller.
+fn refuse_negative_slot_option(
+    combo: &MenuEntry,
+    modifier_group_id: ModifierGroupId,
+    offered: &[MenuOption],
+    on_combo: &[MenuOption],
+) -> Result<(), CompileError> {
+    let below_zero = offered.iter().find_map(|option| {
+        let price = on_combo
+            .iter()
+            .find(|own| own.menu_item_id == option.menu_item_id)
+            .map_or(option.price, |own| own.price);
+        (price.amount_minor < 0).then_some(option.menu_item_id)
+    });
+    below_zero.map_or(Ok(()), |menu_item_id| {
+        Err(CompileError::ComboNegativeOption {
+            combo_id: combo.menu_item_id,
+            modifier_group_id,
+            menu_item_id,
+            sales_channel: String::new(),
+        })
+    })
 }
 
 /// What one of each option the channel offers in a combo's slot weighs: its item's standalone price

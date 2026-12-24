@@ -123,6 +123,14 @@ pub static PROVIDER: ProviderDescriptor = ProviderDescriptor {
             required: false,
         },
         SettingField {
+            key: super::vendors::PRICE_LIST,
+            label_key: "provider.field.price_list",
+            kind: FieldKind::Text {
+                max_len: pos_proto::menu::MAX_PRICE_LIST_CODE_LEN,
+            },
+            required: false,
+        },
+        SettingField {
             key: super::vendors::COMMISSION_BPS,
             label_key: "provider.field.commission_bps",
             kind: FieldKind::Number {
