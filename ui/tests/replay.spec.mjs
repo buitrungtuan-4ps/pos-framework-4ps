@@ -1421,6 +1421,14 @@ test("a table-service store still lands on the floor", async ({ page }) => {
   }
 });
 
+/** The whole seconds a kitchen ticket's `m:ss` wait reads, once it has been drawn. */
+async function secondsShown(locator) {
+  const text = (await locator.textContent()) ?? "";
+  const match = /^(\d+):(\d\d)$/.exec(text.trim());
+  expect(match, `a wait shown as m:ss, not "${text}"`).not.toBeNull();
+  return Number(match?.[1]) * 60 + Number(match?.[2]);
+}
+
 // Not a flow: the guard on the list above. A task that stops being replayable has to say so in the
 // A kitchen board says how long a ticket has been waiting, and says it louder once it is late.
 //
@@ -1447,18 +1455,28 @@ test("the kitchen board counts how long a ticket has waited, and marks it late",
     await navigateTo(page, "/kds");
 
     const waited = page.locator('[data-outcome="ticket-waited"]').first();
-    await expect(waited).toHaveText("0:00");
+    await expect(waited).toHaveText(/^0:0\d$/);
     await expect(page.locator('[data-outcome="ticket-waiting"]').first()).toBeVisible();
+
+    // The edge dates the ticket by the real clock and the page's clock flows with it until paused,
+    // so on a loaded machine a few real seconds pass between the board drawing the ticket and the
+    // first fast-forward. Pause the page's clock a little ahead (it cannot be moved back), take the
+    // number the board shows then as the baseline, and assert every later number exactly against
+    // it rather than against a literal.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+    const start = await secondsShown(waited);
+    expect(start).toBeLessThan(60);
+    const shows = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
     // Ninety seconds in: counting, still on time.
     await page.clock.fastForward(90_000);
-    await expect(waited).toHaveText("1:30");
+    await expect(waited).toHaveText(shows(start + 90));
     await expect(page.locator('[data-outcome="ticket-waiting"]').first()).toBeVisible();
     await expect(page.locator('[data-outcome="ticket-late"]')).toHaveCount(0);
 
     // Past ten minutes: the board says so, and still says the number.
     await page.clock.fastForward(9 * 60 * 1000);
-    await expect(waited).toHaveText("10:30");
+    await expect(waited).toHaveText(shows(start + 90 + 9 * 60));
     await expect(page.locator('[data-outcome="ticket-late"]').first()).toBeVisible();
     await expect(page.locator('[data-outcome="ticket-waiting"]')).toHaveCount(0);
   } finally {
