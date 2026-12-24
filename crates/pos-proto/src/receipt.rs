@@ -30,6 +30,13 @@ use crate::text::TranslationKey;
 use crate::wire_enum;
 use crate::wire_enum::{Open, WireEnum};
 
+mod bindings;
+
+pub use bindings::{
+    BINDING_CHANNELS_MAX, BINDING_ID_MAX, BINDINGS_BYTES_MAX, BINDINGS_MAX, BindingRefusal,
+    COPIES_MAX, PrintBinding, PrintDocumentKind, PrintTarget, check_print_bindings, targets_for,
+};
+
 /// The most translation keys a template prints above the legal body, and the most below it.
 pub const KEYS_MAX: usize = 4;
 
@@ -223,6 +230,11 @@ pub struct PublishedReceipt {
     /// Read it through [`Self::modifier_rows`]. Left off the wire while absent.
     #[serde(default, skip_serializing_if = "crate::wire_enum::is_absent")]
     pub modifier_rows: Open<ReceiptModifierRows>,
+    /// The print bindings, `receipt.print_bindings` (ADR-0297 decision 3). Empty, every document
+    /// prints where, when and as often as it did before bindings existed. Left off the wire while
+    /// empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub print_bindings: Vec<PrintBinding>,
 }
 
 impl PublishedReceipt {

@@ -1,6 +1,6 @@
 # ADR-0297 — A print is bound to its trigger, its template, its printer and its copies
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-23 · Owner request of
+**Status** Accepted 2026-12-24 (owner, in writing, option C) · **Owner** @maintainers-architecture · **Date** 2026-12-23 · Owner request of
 2026-12-23 ("print templates bound to actions") · Extends
 [ADR-0207](0207-a-receipt-is-a-structured-template-per-store-and-channel.md) · Relates to
 [ADR-0100](0100-receipt-and-ticket-printing.md), [ADR-0112](0112-print-agents.md),

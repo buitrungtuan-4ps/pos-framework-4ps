@@ -167,6 +167,8 @@ mod settings_country;
 mod settings_law;
 #[path = "cloud/settings_nodes.rs"]
 mod settings_nodes;
+#[path = "cloud/settings_print_bindings.rs"]
+mod settings_print_bindings;
 #[path = "cloud/store_groups.rs"]
 mod store_groups;
 #[path = "cloud/store_lan.rs"]
