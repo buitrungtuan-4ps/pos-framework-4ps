@@ -82,6 +82,7 @@ fn placement(menu: u128, item: u128, prices: Vec<ChannelPrice>, available: bool)
         prices,
         available,
         availability: Vec::new(),
+        list_prices: Vec::new(),
     }
 }
 
