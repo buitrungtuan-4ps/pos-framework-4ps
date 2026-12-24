@@ -623,3 +623,92 @@ async fn a_later_publish_keeps_what_a_rollback_restored() {
         "a store the rollback did not touch keeps the tenant's value"
     );
 }
+
+/// A tenant-wide `receipt.document_templates` value: one kitchen ticket template named `id`.
+fn templates_value(template_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "tenant_id": tenant().as_ulid().to_string(),
+        "setting_key": "receipt.document_templates",
+        "scope": "SETTING_SCOPE_TENANT",
+        "scope_id": tenant().as_ulid().to_string(),
+        "value": [{
+            "template_id": template_id,
+            "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+            "footer_keys": ["receipt.footer.thanks"]
+        }],
+    })
+}
+
+/// The id of the one named template `store_id` runs, read from its tree's layers as they merge.
+async fn template_id(config_trees: &FakeConfigTrees, store_id: StoreId) -> Option<String> {
+    let tree = config_trees.load(tenant(), store_id).await.expect("load")?;
+    tree.record.effective()["receipt"]["document_templates"][0]["template_id"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// ADR-0294 decision 3: a rollback holds a setting with a permission of its own only for a role
+/// that holds it. Ops may roll a store back, but the named templates it restored are not written as
+/// the store's own, so the next settings publish puts the tenant's back; an Owner's rollback holds
+/// them.
+#[tokio::test]
+async fn a_rollback_holds_named_templates_only_for_a_role_that_may_write_them() {
+    let (router, config_trees, admin) = crate::settings_print_bindings::settings_app_with_admin();
+    let owner = admin_cookie(&router).await;
+    let ops =
+        crate::role_session_cookie(&admin, pos_cloud::auth::admin::AdminRole::Ops, "ops-token")
+            .await;
+    let [by_ops, by_owner, _] = settings_stores();
+    let write = |body: serde_json::Value| {
+        let router = router.clone();
+        let owner = owner.clone();
+        async move {
+            let response = router
+                .oneshot(put_with_cookie("/admin/settings", &body, &owner))
+                .await
+                .expect("route the write");
+            assert_eq!(response.status(), StatusCode::OK);
+            json_body(response).await
+        }
+    };
+    let first = write(templates_value("kitchen_big")).await;
+    let second = write(templates_value("kitchen_small")).await;
+    for (store_id, cookie) in [(by_ops, &ops), (by_owner, &owner)] {
+        let rollback = router
+            .clone()
+            .oneshot(crate::post_config_with_etag(
+                &format!(
+                    "/admin/stores/{}/config/rollback?tenant_id={}",
+                    store_id.as_ulid(),
+                    tenant().as_ulid()
+                ),
+                &serde_json::json!({ "version_id": written_version(&first, store_id) }),
+                cookie,
+                &written_version(&second, store_id),
+            ))
+            .await
+            .expect("route the rollback");
+        assert_eq!(rollback.status(), StatusCode::OK);
+        assert_eq!(
+            template_id(&config_trees, store_id).await.as_deref(),
+            Some("kitchen_big"),
+            "the rollback restores what the store ran"
+        );
+    }
+
+    write(tenant_value(
+        "shift.no_shift_selling",
+        "NO_SHIFT_SELLING_REFUSE",
+    ))
+    .await;
+    assert_eq!(
+        template_id(&config_trees, by_ops).await.as_deref(),
+        Some("kitchen_small"),
+        "Ops' rollback did not hold the templates, so the tenant's come back"
+    );
+    assert_eq!(
+        template_id(&config_trees, by_owner).await.as_deref(),
+        Some("kitchen_big"),
+        "the Owner's rollback held them"
+    );
+}

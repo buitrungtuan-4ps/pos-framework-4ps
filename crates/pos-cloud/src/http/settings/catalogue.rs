@@ -76,7 +76,8 @@ impl SettingCatalogueEntry {
             | SettingShape::SaleSources
             | SettingShape::Wording
             | SettingShape::LanguageList { .. }
-            | SettingShape::PrintBindings => (None, None),
+            | SettingShape::PrintBindings
+            | SettingShape::DocumentTemplates => (None, None),
         };
         // An identifier list's most is its `max`; it has no `min` and no unit.
         let list_max = match &setting.shape {
@@ -89,6 +90,9 @@ impl SettingCatalogueEntry {
             }
             SettingShape::SaleSources => i64::try_from(pos_proto::order_channels::MAX_SOURCES).ok(),
             SettingShape::PrintBindings => i64::try_from(pos_proto::receipt::BINDINGS_MAX).ok(),
+            SettingShape::DocumentTemplates => {
+                i64::try_from(pos_proto::receipt::DOCUMENT_TEMPLATES_MAX).ok()
+            }
             _ => None,
         };
         Self {

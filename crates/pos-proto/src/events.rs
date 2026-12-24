@@ -130,15 +130,11 @@ event_catalogue! {
         seat: Option<u16>,
         /// Course, when courses are enabled.
         course_id: Option<CourseId>,
-        /// The modifiers chosen for this line, each itself a catalog item with its own price and
-        /// its own recipe (`docs/pos-spec.md` §8).
-        ///
-        /// Captured because **firing consumes them**: a large pizza is the base recipe plus the
-        /// "large" modifier's extra dough, and a line that does not record which modifiers it
-        /// carries cannot deduct them.
-        ///
-        /// Their *prices* are already inside `unit_price`, the summed figure the guest is charged;
-        /// these ids are for the kitchen and the stock ledger. A line before them replays with none.
+        /// The modifiers chosen for this line, each a catalog item with its own price and recipe
+        /// (`docs/pos-spec.md` §8), captured because **firing consumes them**: a large pizza is the
+        /// base recipe plus the "large" modifier's extra dough. Their *prices* are already inside
+        /// `unit_price`, the summed figure the guest is charged; these ids are for the kitchen and
+        /// the stock ledger. A line before them replays with none.
         #[serde(default)]
         modifier_menu_item_ids: Vec<MenuItemId>,
         /// The names the modifiers had when the line was priced, index-aligned with
@@ -168,6 +164,10 @@ event_catalogue! {
         /// What the bill taxes for a combo; empty, the line is taxed whole at `tax_class_id`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tax_parts: Vec<crate::menu::LineTaxPart>,
+        /// The price list that priced the line (ADR-0302 decision 4); absent for the channel's own.
+        /// Read leniently: anything but a well-formed code reads as absent.
+        #[serde(default, deserialize_with = "crate::menu::lenient_price_list_code", skip_serializing_if = "Option::is_none")]
+        price_list_code: Option<crate::menu::PriceListCode>,
     },
     /// A line's quantity or total changed while still editable.
     SalesOrderLineUpdated => "sales.order_line.updated", version = 1 {

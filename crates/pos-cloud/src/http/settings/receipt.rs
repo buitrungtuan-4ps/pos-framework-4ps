@@ -7,24 +7,28 @@
 //! decision 3, [`pos_cloud_config::receipt_template`]), as `receipt.modifier_rows` edits those
 //! sections at the stores a write reaches
 //! ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
-//! decision 1).
+//! decision 1). A `receipt.document_templates` write is held to the same grid, and a
+//! `receipt.print_bindings` binding that names a template must name one every place the write
+//! reaches holds for its kind
+//! ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+//! decision 2).
 
 use std::sync::Arc;
 
 use axum::response::Response;
-use pos_cloud_api::response::service_unavailable;
+use pos_cloud_api::response::{api_error_with_details, service_unavailable};
 use pos_cloud_catalog::translations::TranslationStore;
 use pos_cloud_config::receipt_template::{
-    MODIFIER_ROWS_KEY, RequiredSections, TEMPLATES_KEY, refusal, required_where,
-    resolved_modifier_rows,
+    DOCUMENT_TEMPLATES_KEY, MODIFIER_ROWS_KEY, RequiredSections, TEMPLATES_KEY,
+    document_templates_refusal, refusal, required_where, resolved_modifier_rows,
 };
 use pos_cloud_config::route::TenantLayout;
 use pos_cloud_config::settings::{SettingValue, StorePlacement};
 use pos_country::{CountryRegistry, SettingDefaultValue};
-use pos_proto::WireEnum;
 use pos_proto::ids::TenantId;
-use pos_proto::receipt::ReceiptModifierRows;
+use pos_proto::receipt::{ReceiptModifierRows, check_document_templates, check_print_bindings};
 use pos_proto::settings::SettingScope;
+use pos_proto::{ErrorStatus, WireEnum};
 
 use crate::http::grid_keys::{FallbackKeys, GridKeys, StoreGrid};
 use crate::http::setting_refusal::setting_refusal_response;
@@ -80,24 +84,21 @@ impl ReceiptChecks {
         (tenant, layout): (TenantId, &TenantLayout),
         (scope, scope_id): (SettingScope, &str),
     ) -> Vec<RequiredSections> {
-        let mut places: Vec<StorePlacement> = layout
-            .reached_by(scope, scope_id)
-            .into_iter()
-            .filter_map(|store_id| layout.placement(store_id))
-            .collect();
-        places.extend(scope_placement(tenant, scope, scope_id));
         required_where(
             &self.required,
-            places.iter().map(|place| {
-                let resolved = crate::settings::resolve_for_store(held, place);
-                resolved_modifier_rows(&resolved, self.optional_forbidden)
-            }),
+            places_reached(tenant, layout, scope, scope_id)
+                .iter()
+                .map(|place| {
+                    let resolved = crate::settings::resolve_for_store(held, place);
+                    resolved_modifier_rows(&resolved, self.optional_forbidden)
+                }),
         )
     }
 
     /// The `400` or `503` a write of `value` to `setting_key` answers, or `Ok` to write it. Only
     /// `receipt.templates` is checked here, after the register has taken its shape, against the
-    /// sections [`Self::required_for`] gives.
+    /// grid and the sections [`Self::required_for`] gives, and `receipt.document_templates` against
+    /// the grid (ADR-0297 decision 2).
     pub(super) async fn check(
         &self,
         tenant: TenantId,
@@ -105,19 +106,94 @@ impl ReceiptChecks {
         value: &serde_json::Value,
         required: &[RequiredSections],
     ) -> Result<(), Response> {
-        if setting_key != TEMPLATES_KEY {
+        if setting_key != TEMPLATES_KEY && setting_key != DOCUMENT_TEMPLATES_KEY {
             return Ok(());
         }
         let keys = self.grid.fallback_keys(tenant).await.map_err(|error| {
             tracing::warn!(%error, "a receipt template write could not read the translation grid");
             service_unavailable("translation store")
         })?;
-        match refusal(value, |key| keys.contains(key), required) {
+        let refused = if setting_key == DOCUMENT_TEMPLATES_KEY {
+            document_templates_refusal(value, |key| keys.contains(key))
+        } else {
+            refusal(value, |key| keys.contains(key), required)
+        };
+        match refused {
             Some(refused) => Err(setting_refusal_response(&refused)),
             None => Ok(()),
         }
     }
 }
+
+/// The places a write at `scope` reaches: every store it reaches, and the written scope itself as a
+/// store with nothing narrower would see it.
+fn places_reached(
+    tenant: TenantId,
+    layout: &TenantLayout,
+    scope: SettingScope,
+    scope_id: &str,
+) -> Vec<StorePlacement> {
+    let mut places: Vec<StorePlacement> = layout
+        .reached_by(scope, scope_id)
+        .into_iter()
+        .filter_map(|store_id| layout.placement(store_id))
+        .collect();
+    places.extend(scope_placement(tenant, scope, scope_id));
+    places
+}
+
+/// The `400` a `receipt.print_bindings` write of `value` at `scope` answers when a binding names a
+/// template that a place the write reaches does not hold for the binding's kind, given the
+/// tenant's `held` values (`PRINT_TEMPLATE_UNKNOWN`), or `None`. A template removed later is not
+/// refused here: the edge then prints that binding's kind as before.
+pub(super) fn unknown_template(
+    held: &[SettingValue],
+    (tenant, layout): (TenantId, &TenantLayout),
+    (setting_key, scope, scope_id): (&str, SettingScope, &str),
+    value: &serde_json::Value,
+) -> Option<Response> {
+    if setting_key != BINDINGS_KEY {
+        return None;
+    }
+    // The register has already taken the value; one it does not read names nothing here.
+    let bindings = check_print_bindings(value).unwrap_or_default();
+    let named: Vec<_> = bindings
+        .iter()
+        .filter_map(|binding| {
+            Some((
+                binding.template_id.as_deref()?,
+                binding.document_kind.known(),
+            ))
+        })
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
+    for place in places_reached(tenant, layout, scope, scope_id) {
+        let resolved = crate::settings::resolve_for_store(held, &place);
+        let templates = resolved
+            .iter()
+            .find(|setting| format!("{}.{}", setting.node, setting.field) == DOCUMENT_TEMPLATES_KEY)
+            .and_then(|setting| check_document_templates(&setting.value).ok())
+            .unwrap_or_default();
+        let missing = named.iter().any(|(template_id, kind)| {
+            !templates.iter().any(|template| {
+                template.template_id == *template_id && template.document_kind.known() == *kind
+            })
+        });
+        if missing {
+            return Some(api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                "a binding names a template a store it reaches does not hold for its document",
+                &[("value", "PRINT_TEMPLATE_UNKNOWN")],
+            ));
+        }
+    }
+    None
+}
+
+/// The print bindings, whose named templates [`unknown_template`] checks.
+const BINDINGS_KEY: &str = "receipt.print_bindings";
 
 /// Each compiled-in country and the optional sections its law requires.
 fn required_sections(countries: &CountryRegistry) -> Vec<RequiredSections> {

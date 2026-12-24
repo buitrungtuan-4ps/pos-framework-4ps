@@ -25,6 +25,7 @@ vi.mock("../src/api/client", () => ({
   api: {
     listStations: () => Promise.resolve([]),
     listStoreDevices: () => Promise.resolve([]),
+    listSettingValues: () => Promise.resolve([]),
   },
 }));
 

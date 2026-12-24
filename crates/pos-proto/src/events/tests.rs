@@ -381,6 +381,7 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         combo_tax_mode: Open::default(),
         component_shares: Vec::new(),
         tax_parts: Vec::new(),
+        price_list_code: None,
     };
     let mut json = serde_json::to_value(&line).expect("serialise");
     let removed = json
@@ -428,12 +429,41 @@ fn a_lines_choices_stay_off_the_wire_while_empty_and_round_trip_when_present() {
         combo_tax_mode: Open::default(),
         component_shares: Vec::new(),
         tax_parts: Vec::new(),
+        price_list_code: None,
     };
     let bare = serde_json::to_value(&line).expect("serialise");
     assert!(
         bare.get("modifier_choices").is_none(),
         "an empty list is left off the wire"
     );
+    // ADR-0302 decision 4: the price list rides only when a list priced the line.
+    assert!(bare.get("price_list_code").is_none());
+    let mut listed = line.clone();
+    listed.price_list_code = crate::menu::PriceListCode::parse("APP_A");
+    let json = serde_json::to_value(&listed).expect("serialise");
+    assert_eq!(
+        json.get("price_list_code"),
+        Some(&serde_json::json!("APP_A"))
+    );
+    let back: SalesOrderLineAdded = serde_json::from_value(json.clone()).expect("deserialise");
+    assert_eq!(back.price_list_code, listed.price_list_code);
+    // A payload stored before the field, or one whose value is not a well-formed code, reads as
+    // the channel's prices rather than failing to decode: a recorded code is always well formed.
+    let stored: SalesOrderLineAdded = serde_json::from_value(bare.clone()).expect("deserialise");
+    assert_eq!(stored.price_list_code, None);
+    for odd in [
+        serde_json::json!("app-a"),
+        serde_json::json!("guest@example.com"),
+        serde_json::json!(7),
+        serde_json::json!(null),
+    ] {
+        let mut odd_line = json.clone();
+        if let Some(fields) = odd_line.as_object_mut() {
+            fields.insert("price_list_code".to_owned(), odd);
+        }
+        let read: SalesOrderLineAdded = serde_json::from_value(odd_line).expect("deserialise");
+        assert_eq!(read.price_list_code, None);
+    }
 
     line.modifier_choices = vec![
         ModifierChoice {

@@ -93,7 +93,9 @@ pub(super) fn read_price_list(
 /// Every reason `rule` cannot be stored beside the menu's other `rules`.
 pub(super) fn rule_violations(rule: &MenuPriceRule, rules: &[MenuPriceRule]) -> Vec<String> {
     let mut violations = Vec::new();
-    if rule.sales_channel == rule.base_sales_channel {
+    // A price list's rule may start from its own channel's typed price ("APP_A = Delivery + 2 %",
+    // ADR-0302 decision 3); a channel cannot follow itself.
+    if rule.price_list_code.is_none() && rule.sales_channel == rule.base_sales_channel {
         violations.push("base_sales_channel must differ from the channel it derives".to_owned());
     }
     let fits = match rule.adjust_mode.known() {
@@ -211,7 +213,7 @@ where
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no such menu", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 422, description = "The base is the channel itself or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "The base is the channel itself (allowed for a price list's rule, ADR-0302) or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "menus",

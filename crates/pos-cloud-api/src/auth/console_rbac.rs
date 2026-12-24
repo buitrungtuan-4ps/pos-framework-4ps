@@ -130,6 +130,14 @@ console_permissions! {
         roles: [Owner, Admin, Ops],
         description: "Choose which act prints which document, at which printer, how many times",
     },
+    /// Write the named print templates a binding can point at
+    /// ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+    /// decisions 2 and 6). Asked beside `console.config.publish`, which every settings write needs.
+    ManagePrintTemplates {
+        id: "console.print_templates.manage",
+        roles: [Owner, Admin],
+        description: "Author the named templates a print binding can print with",
+    },
     /// Correct an issued e-invoice by an adjustment or a replacement
     /// ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)
     /// decision 5).
@@ -366,6 +374,7 @@ mod tests {
             ConsolePermission::ManageStores,
             ConsolePermission::ManageCatalog,
             ConsolePermission::SetNegativeOptionPrice,
+            ConsolePermission::ManagePrintTemplates,
             ConsolePermission::ManageTranslations,
             ConsolePermission::ManagePeople,
             ConsolePermission::ReadPeople,

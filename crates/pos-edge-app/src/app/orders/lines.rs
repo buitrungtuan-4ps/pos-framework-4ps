@@ -15,8 +15,8 @@ use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, TableId};
-use pos_proto::menu::MenuCatalog;
 use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{MenuCatalog, PriceListCode};
 use pos_proto::text::DisplayName;
 use pos_proto::weighing::WeightSource;
 use pos_proto::wire_enum::Open;
@@ -185,7 +185,8 @@ impl<S: EventStore> Edge<S> {
             return Err(AppError::BillAlreadyOpen);
         }
         let names = (modifier_display_names, modifier_choices);
-        self.append_line(&ctx, order_id, draft, names, note, None)
+        // Priced from the store's own book, never a vendor's list (ADR-0302 decision 4).
+        self.append_line(&ctx, order_id, draft, names, note, None, None)
             .await
     }
 
@@ -295,8 +296,10 @@ impl<S: EventStore> Edge<S> {
         let channel = origin.channel.unwrap_or(session.sales_channel);
         // The order's own channel's price book, not the store's: a takeaway order is priced at
         // takeaway prices, as it is taxed at the takeaway rate; a vendor's order at its price
-        // list's, as it came in (ADR-0300 decision 4).
-        let menu = session.menu_for_order(channel, vendor_id);
+        // list's, as it came in (ADR-0300 decision 4). The list is decided here, on the snapshot
+        // that prices the line, and recorded as it (ADR-0302 decision 4).
+        let (menu, price_list_code) = session.pricing_for_order(channel, vendor_id);
+        let price_list_code = price_list_code.cloned();
         let requested = RequestedLine {
             menu_item_id: choice.menu_item_id,
             quantity: choice.quantity,
@@ -331,8 +334,16 @@ impl<S: EventStore> Edge<S> {
             .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
         }
         let names = (priced.modifier_display_names, priced.modifier_choices);
-        self.append_line(&ctx, order_id, draft, names, note, choice.weight_source)
-            .await
+        self.append_line(
+            &ctx,
+            order_id,
+            draft,
+            names,
+            note,
+            choice.weight_source,
+            price_list_code,
+        )
+        .await
     }
 
     /// Records a line on an order and folds it into the projection: the shared tail of the table
@@ -340,7 +351,9 @@ impl<S: EventStore> Edge<S> {
     ///
     /// `names` — the modifiers' names and the choices as a tree — are the caller's, because each
     /// path priced the line against its own book: the device's copy of the session's menu, or the
-    /// edge's repricing (ADR-0144, ADR-0291 decision 10).
+    /// edge's repricing (ADR-0144, ADR-0291 decision 10). So is `price_list_code`, the list that
+    /// priced it (ADR-0302 decision 4): read again here, a config pull in between could name
+    /// another.
     ///
     /// A note is held before the write and forgotten if the write fails, so a device that reads the
     /// live orders the moment the frame reaches it finds the note already there (ADR-0157).
@@ -352,6 +365,7 @@ impl<S: EventStore> Edge<S> {
         names: (Vec<DisplayName>, Vec<ModifierChoice>),
         note: Option<NoteText>,
         weight_source: Option<WeightSource>,
+        price_list_code: Option<PriceListCode>,
     ) -> Result<LineView, AppError> {
         let (modifier_display_names, modifier_choices) = names;
         let order_line_id = OrderLineId::new(self.next_ulid());
@@ -378,6 +392,7 @@ impl<S: EventStore> Edge<S> {
             combo_tax_mode: Open::default(),
             component_shares: Vec::new(),
             tax_parts: Vec::new(),
+            price_list_code,
         };
         // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
         let session = self.session();

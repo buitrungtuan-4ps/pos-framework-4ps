@@ -141,6 +141,7 @@ mod tests {
             discount_ceiling_minor: fallback,
             discount_ceilings: ceilings,
             status: EntityStatus::Active,
+            standard_role: None,
         }
     }
 
