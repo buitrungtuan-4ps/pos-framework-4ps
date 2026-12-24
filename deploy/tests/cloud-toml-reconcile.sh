@@ -543,6 +543,47 @@ else
 fi
 
 # --------------------------------------------------------------------------------------------------
+# The first run of the WHOLE script, on a box with no secrets yet. The cloud.toml template is an
+# unquoted heredoc (it interpolates the minted secrets), so a backtick in one of its comments is a
+# command substitution: it RUNS that word on the box and pastes its output into the file. On a box
+# with ImageMagick installed, the word `stream` printed its usage text into cloud.toml as bare lines,
+# and pos_cloud refused to parse the file. Shims stand in for every word the comments name; each
+# shim leaves a marker, and docker answers "not here" so nothing tries to start a stack.
+# --------------------------------------------------------------------------------------------------
+first="$WORK/first-run"
+mkdir -p "$first/bin" "$first/deploy"
+cp -R "$HERE/../." "$first/deploy/"
+rm -rf "$first/deploy/secrets" "$first/deploy/.env"
+for word in stream pos_cloud nats subject filter_subject max_messages max_bytes get_or_create_stream; do
+  printf '#!/bin/sh\necho ran >> "%s/ran-%s"\necho\necho "OUTPUT OF %s"\n' "$first" "$word" "$word" > "$first/bin/$word"
+  chmod +x "$first/bin/$word"
+done
+printf '#!/bin/sh\nexit 1\n' > "$first/bin/docker"
+chmod +x "$first/bin/docker"
+name="I1 a first run completes"
+if out="$(cd "$first/deploy" && PATH="$first/bin:$PATH" POS_BOOTSTRAP_NO_UP=1 \
+  DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com bash ./bootstrap.sh 2>&1)"; then
+  pass "$name"
+else
+  fail "$name"; printf '%s\n' "$out" | tail -20 >&2
+fi
+name="I2 the cloud.toml template runs no command"
+if ls "$first"/ran-* >/dev/null 2>&1 || grep -q 'OUTPUT OF' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
+  fail "$name: $(cd "$first" && ls ran-* 2>/dev/null | tr '\n' ' ')"
+else
+  pass "$name"
+fi
+name="I3 the comments keep their words"
+if grep -q '^# `stream` must be the same name' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then pass "$name"; else fail "$name"; fi
+name="I4 every non-comment line of cloud.toml is TOML-shaped"
+stray="$(grep -v -e '^#' -e '^[[:space:]]*$' -e '^[a-z_]* = ' -e '^\[[a-z_]*\]$' "$first/deploy/secrets/cloud.toml" 2>/dev/null || true)"
+if [ -s "$first/deploy/secrets/cloud.toml" ] && [ -z "$stray" ]; then
+  pass "$name"
+else
+  fail "$name"; printf '%s\n' "$stray" | head -5 | sed 's/^/      /' >&2
+fi
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of
