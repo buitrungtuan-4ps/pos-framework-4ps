@@ -12,8 +12,12 @@
 //! ([ADR-0036](../../../../docs/adr/0036-materialised-rollups.md)), so the materialised rollup and
 //! a fold of the whole log agree.
 //!
-//! Bounded by the store's open orders: an order's lines are let go when `sales.order.closed` says no
-//! line of it can change again.
+//! An order's lines are let go when `sales.order.closed` says no line of it can change again. That
+//! event ends only an order that owed nothing (a table released empty, a refused guest order). A
+//! settled order is never closed by one, so the kept orders are also capped at
+//! [`MAX_WAITING`]: past it the oldest order (smallest ULID) goes first, and a later update to one
+//! of its lines changes nothing, as for a line the rollup never saw added. Without the cap the blob
+//! kept every line the store ever sold, about 390 bytes a line, and reloaded it every pass.
 //!
 //! The lines kept here are also what a settled bill sold
 //! ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
@@ -30,6 +34,7 @@ use pos_proto::events::{
     SalesOrderLineUpdated, SalesOrderLineVoided,
 };
 
+use super::vendors::MAX_WAITING;
 use crate::types::DailyRevenue;
 
 /// What one line last added to its day's mix.
@@ -98,6 +103,9 @@ pub fn fold_line_updates(
                             voided: false,
                         },
                     );
+                while kept.orders.len() > MAX_WAITING {
+                    kept.orders.pop_first();
+                }
             }
         }
         "sales.order_line.updated" => {
