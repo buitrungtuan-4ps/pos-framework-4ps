@@ -163,6 +163,10 @@ pub struct PaperLabels {
     pub deliver_to: &'static str,
     /// The word before the recipient's phone number.
     pub phone: &'static str,
+    /// The heading of an order check: every line of one fire on one slip, for the pass or a runner
+    /// ([ADR-0297](../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+    /// decision 1).
+    pub order_check: &'static str,
 }
 
 /// English, and the fallback for every case the module documentation names.
@@ -243,6 +247,7 @@ pub static ENGLISH: PaperLabels = PaperLabels {
     delivery: "DELIVERY",
     deliver_to: "Deliver to",
     phone: "Phone",
+    order_check: "ORDER CHECK",
 };
 
 /// Vietnamese, in the words a Vietnamese receipt and cash-up sheet use.
@@ -323,6 +328,7 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     delivery: "GIAO HÀNG",
     deliver_to: "Giao đến",
     phone: "Điện thoại",
+    order_check: "PHIẾU GỌI MÓN",
 };
 
 impl PaperLabels {
@@ -430,6 +436,7 @@ mod tests {
             ENGLISH.counted_out,
             ENGLISH.counted_in,
             ENGLISH.handover_difference,
+            ENGLISH.order_check,
         ] {
             assert!(label.is_ascii(), "{label}");
         }
