@@ -202,8 +202,10 @@ them in the environment rewrites `secrets/caddy.env`** — changing the posture 
 redeploying takes effect. A re-run with no environment keeps what the box already has.
 
 It prints a **one-time super-admin setup token** once (also written as `admin_setup_token` in
-`secrets/cloud.toml`). Enrol the first super-admin with it at `POST /admin/setup` — the route
-takes a chosen password and returns the TOTP enrolment once, then 409s ([ADR-0045](../docs/adr/0045-first-boot-admin-enrolment.md)).
+`secrets/cloud.toml`), with the address to use it at: open `https://<DOMAIN>/setup` in a browser,
+paste the token and choose a password. The console shows the TOTP enrolment once; sign in at
+`https://<DOMAIN>/login`. Behind the page is `POST /admin/setup`, which then 409s
+([ADR-0045](../docs/adr/0045-first-boot-admin-enrolment.md)).
 Set `POS_BOOTSTRAP_NO_UP=1` to generate secrets without starting the stack, or
 `POS_BOOTSTRAP_NO_BUILD=1` (with `POS_CLOUD_IMAGE`/`CADDY_IMAGE`) to run prebuilt images
 without rebuilding — the mode the deploy workflow uses.
@@ -221,7 +223,7 @@ which Caddy image CI builds — the plugin build happens only for `acme-dns01`.
 
 Running it with `reset_admin=true` invokes [`reset-admin.sh`](reset-admin.sh) after bring-up,
 which clears the super-admin and every session (`DELETE FROM super_admin; DELETE FROM
-admin_sessions;`) so a locked-out operator can re-enrol at `/admin/setup`. Reset lives here,
+admin_sessions;`) so a locked-out operator can re-enrol at `https://<DOMAIN>/setup`. Reset lives here,
 not in the app, so no reset flag ever rides in the container's environment.
 
 A rollback is re-running the workflow at an older commit — its image tag names a specific

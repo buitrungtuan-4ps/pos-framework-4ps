@@ -114,17 +114,19 @@ that point. If the run fails here, the log carries `docker compose ps` and the l
 
 ## 4. Enrol yourself
 
-Open `https://<your DOMAIN>/` — Caddy has a real certificate by now. Enrol the first super-admin:
+Open `https://<your DOMAIN>/setup` in a browser — Caddy has a real certificate by now. Paste the token
+from the run log, choose a passphrase (12 to 128 characters) and press the button. The page shows an
+`otpauth://` URI and its secret **once** — add it to your authenticator app. That is your TOTP second
+factor. The setup route now refuses further enrolments (`409`), so the token is spent. Sign in at
+`https://<your DOMAIN>/login` with the passphrase and a current code.
+
+Without a browser, the page's request is:
 
 ```
 curl -X POST https://<your DOMAIN>/admin/setup \
   -H 'content-type: application/json' \
   -d '{"setup_token":"<the token from the run log>","password":"<a strong passphrase, 12 to 128 characters>"}'
 ```
-
-The response carries an `otpauth://` URI once — add it to your authenticator app (or scan it as a
-QR). That is your TOTP second factor. The route now refuses further enrolments (`409`), so the token
-is spent. Sign in at `/admin/login` with the password and a current code.
 
 ## 5. Day-two
 
