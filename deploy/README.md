@@ -172,6 +172,16 @@ the [deploy runbook](../docs/deploy-runbook.md).
 
 ## Bootstrap and bring-up
 
+**Check the box first.** [`doctor.sh`](doctor.sh) is read-only: it checks Docker and the Compose
+plugin, memory, disk, the clock, root or passwordless sudo, that `DOMAIN` is a bare host name that
+resolves to this box, the inputs the chosen `TLS_MODE` needs, and that `:80`/`:443` are free for
+Caddy. Every problem is printed with the fix, and it exits non-zero while any remains. It takes the
+same environment as `bootstrap.sh`, so the command that passes it is the one to run next:
+
+```
+DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com ./doctor.sh
+```
+
 [`bootstrap.sh`](bootstrap.sh) generates `secrets/*` on the box and brings the stack up. It
 is idempotent — an existing *generated* secret is kept, never rotated — so it is safe to re-run.
 Only the reach-the-box and TLS values come from outside, in the environment:

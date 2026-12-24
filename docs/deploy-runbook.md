@@ -28,6 +28,18 @@ what a fork configures — all 13 repository secrets, and the per-store values t
   drive. Optional for a first bring-up, required before you trust the cell with real data
   ([ADR-0046](adr/0046-backups-and-restore.md)).
 
+**Check the box before the first deploy** (two minutes, optional, and the cheapest way to avoid a red
+run). [`deploy/doctor.sh`](../deploy/doctor.sh) is read-only and names the fix for each problem:
+Docker or the Compose plugin missing, too little memory or disk, a `DOMAIN` that is a URL or does not
+resolve to the box, a `TLS_MODE` without its inputs, something else already on `:80`/`:443`.
+
+```bash
+scp deploy/doctor.sh <VPS_USER>@<VPS_HOST>:
+ssh <VPS_USER>@<VPS_HOST> 'DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com ./doctor.sh'
+```
+
+After a deploy it is on the box beside `bootstrap.sh`; run it there first when a deploy fails.
+
 > **Four TLS postures, chosen by `TLS_MODE`** ([ADR-0090](adr/0090-tls-postures.md)). Set it
 > explicitly; nothing is inferred from the hostname, and an unset value means `acme-http01`.
 >
