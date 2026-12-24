@@ -6,11 +6,12 @@
 //! authored, kept by an older console's edit, and refused when they break a rule.
 
 use axum::http::StatusCode;
+use pos_cloud::auth::admin::AdminRole;
 use tower::ServiceExt;
 
 use crate::{
     FakeCatalog, admin_cookie, catalog_app, json_body, patch_with_etag, post_with_cookie,
-    provisioned_admin, ulid_text,
+    provisioned_admin, role_session_cookie, ulid_text,
 };
 
 /// One "Size" group: required on the Margherita, optional on the Marinara, with the 40 cm at the
@@ -149,4 +150,48 @@ async fn an_option_that_would_offer_itself_is_refused() {
         .await
         .expect("route create loop");
     assert_eq!(back.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// An Admin holds `console.catalog.negative_option_price` by default (ADR-0301): "No cheese" at the
+/// item's price minus 10,000 is stored, and a rename that keeps it is too.
+#[tokio::test]
+async fn an_admin_may_set_an_option_price_that_takes_money_off_and_keep_it() {
+    let admin = provisioned_admin();
+    let cookie = role_session_cookie(&admin, AdminRole::Admin, "admin-token").await;
+    let router = catalog_app(admin, FakeCatalog::default());
+    let tenant = ulid_text(1);
+    let mut body = size_group(&tenant);
+    body["options"][1]["price_amount"] = serde_json::json!(-10_000);
+
+    let created = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/catalog/modifier-groups",
+            &body,
+            &cookie,
+        ))
+        .await
+        .expect("route create");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created = json_body(created).await;
+    assert_eq!(created["options"][1]["price_amount"], -10_000);
+    let etag = created["etag"].as_str().expect("an etag").to_owned();
+    let group_id = created["modifier_group_id"]
+        .as_str()
+        .expect("an id")
+        .to_owned();
+
+    body["name"] = serde_json::json!("Cheese");
+    body["status"] = serde_json::json!("active");
+    let kept = router
+        .oneshot(patch_with_etag(
+            &format!("/admin/catalog/modifier-groups/{group_id}"),
+            &body,
+            &cookie,
+            &etag,
+        ))
+        .await
+        .expect("route update");
+    assert_eq!(kept.status(), StatusCode::OK);
+    assert_eq!(json_body(kept).await["options"][1]["price_amount"], -10_000);
 }
