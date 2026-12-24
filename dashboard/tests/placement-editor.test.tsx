@@ -81,9 +81,35 @@ describe("the placement editor", () => {
     const { onClose, onSaved } = mount(PLACEMENT);
     fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    // The editor shows the placement's windows (none here), so the save sends them back as they are.
-    expect(updatePlacement).toHaveBeenCalledWith(TENANT, MENU, ITEM, "3", PLACEMENT.prices, true, null, []);
+    // The editor shows the placement's windows and list prices (none here), so the save sends them
+    // back as they are.
+    expect(updatePlacement).toHaveBeenCalledWith(TENANT, MENU, ITEM, "3", PLACEMENT.prices, true, null, [], []);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a placement's list prices and saves them back, refusing a malformed code (ADR-0302)", async () => {
+    updatePlacement.mockResolvedValue(undefined);
+    const appA = {
+      sales_channel: "SALES_CHANNEL_DELIVERY",
+      price_list_code: "APP_A",
+      unit_price: { currency_code: "VND", amount_minor: 33_000 },
+    };
+    const { onSaved } = mount({ ...PLACEMENT, list_prices: [appA] } as unknown as MenuPlacement);
+    expect((screen.getByLabelText("Price list") as HTMLInputElement).value).toBe("APP_A");
+    fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(updatePlacement).toHaveBeenCalledWith(TENANT, MENU, ITEM, "3", PLACEMENT.prices, true, null, [], [appA]);
+
+    cleanup();
+    updatePlacement.mockClear();
+    mount(PLACEMENT);
+    fireEvent.click(screen.getByRole("button", { name: "Add a price list price" }));
+    fireEvent.input(screen.getByLabelText("Price list"), { target: { value: "1bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save placement" }));
+    expect(toastError).toHaveBeenCalledWith(
+      "Each price list price needs a code such as APP_A, a price of zero or more, and only one per channel and list.",
+    );
+    expect(updatePlacement).not.toHaveBeenCalled();
   });
 
   it("asks for an item before adding a placement", () => {
