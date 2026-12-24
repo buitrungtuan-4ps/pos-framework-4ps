@@ -217,6 +217,7 @@ where
         order: &InboundOrder,
         priced: &PricedOrder,
         recipient: Option<&SubjectRecord>,
+        session: &EdgeSession,
     ) -> Result<InboundOrderOpened, AppError> {
         let intent = IntakeIntent {
             sales_channel: order.sales_channel.as_wire(),
@@ -228,6 +229,8 @@ where
             // Kept only with the subject the order names: a record without one has nowhere to go.
             recipient: recipient.filter(|_| order.subject_id.is_some()),
             price_list_code: priced.price_list_code.as_ref(),
+            // The order is opened on the snapshot its lines were priced on.
+            priced_on: Some(session),
         };
         self.edge
             .open_inbound_order(
@@ -317,7 +320,7 @@ where
             business_date,
             awaiting_staff_confirmation,
             total,
-        } = match self.open(order, &priced, recipient).await {
+        } = match self.open(order, &priced, recipient, &session).await {
             Ok(opened) => opened,
             Err(AppError::Port(error)) if error.status() == ErrorStatus::AlreadyExists => {
                 return self.race_winner(order).await;
