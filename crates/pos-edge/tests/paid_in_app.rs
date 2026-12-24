@@ -58,6 +58,7 @@ fn edge_paid(payment: &str) -> (Arc<Edge<FakeStore>>, FakeStore) {
         price_source: Open::default(),
         price_difference_bps: 0,
         commission_bps: 0,
+        price_list_code: None,
         payment: Open::parse(payment),
     }]);
     let log = FakeStore::default();
