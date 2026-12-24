@@ -28,18 +28,8 @@ import {
 } from "../lib/role-grants";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { PermissionsRollout } from "../components/PermissionsRollout";
-import { actingAdmin, storeId, tenantId } from "../state/session";
-import {
-  Banner,
-  Button,
-  Card,
-  CheckboxField,
-  PageHeader,
-  SelectField,
-  Skeleton,
-  StatusBadge,
-  TextField,
-} from "../components/ui";
+import { actingAdmin, storeId, tenantId, tenantName } from "../state/session";
+import { Banner, Button, Card, CheckboxField, PageHeader, SelectField, Skeleton, StatusBadge, TextField } from "../components/ui";
 import {
   type Column,
   CLIENT_PAGE_SIZE,
@@ -65,6 +55,7 @@ import type {
 import { technicalColumn } from "../components/technical-column";
 import { groupName, roleColumns } from "../components/role-columns";
 import { RolePresetsButton } from "../components/RolePresets";
+import { PersonGrants } from "../components/PersonGrants";
 
 /** The most digits a PIN may have, and the fewest while the tenant asks for no more (ADR-0160). */
 const PIN_MOST_DIGITS = 8;
@@ -774,13 +765,11 @@ export function People() {
                   empty={<EmptyState title={t("people.employeesEmpty")} />}
                   actionsHeader={t("common.actions")}
                   actions={(row) => (
-                    <Show when={canManage()}>
-                      <div class="flex flex-wrap gap-2">
-                        <Button
-                          variant="secondary"
-                          disabled={busy()}
-                          onClick={() => openPin(row)}
-                        >
+                    <div class="flex flex-wrap gap-2">
+                      {/* Roles at a scope opens for a reader too; it offers no write without manage. */}
+                      <PersonGrants tenant={tenantId()} tenantLabel={tenantName()} employee={row} roles={roles()} groups={groups()} canManage={canManage()} onPublished={reportFailedStores} />
+                      <Show when={canManage()}>
+                        <Button variant="secondary" disabled={busy()} onClick={() => openPin(row)}>
                           {t("people.setPin")}
                         </Button>
                         <Show
@@ -805,8 +794,8 @@ export function People() {
                             {t("people.restore")}
                           </Button>
                         </Show>
-                      </div>
-                    </Show>
+                      </Show>
+                    </div>
                   )}
                 />
               )}
