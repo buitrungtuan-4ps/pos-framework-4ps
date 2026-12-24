@@ -18,7 +18,7 @@ use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
 
 use crate::app::{EdgeSession, ReceiptLine};
-use crate::paper_labels::{ENGLISH, PaperLabels, VIETNAMESE};
+use crate::paper_labels::{ENGLISH, JAPANESE, PaperLabels, VIETNAMESE};
 use crate::printing::tests::{STORE, lines_of, style, totals_of};
 use crate::printing::{
     pre_bill_document, printed_totals, receipt_copy_document, receipt_document, receipt_language,
@@ -60,12 +60,16 @@ fn a_receipt_follows_the_display_language_until_the_store_chooses_its_own() {
         Some("vi"),
         "a store whose locale names no country language prints in its display language"
     );
-    session.country_language = Some("ja".to_owned());
+    session.country_language = Some("th".to_owned());
     assert_eq!(
         receipt_language(&session, &STORE).as_deref(),
         Some("vi"),
         "and so does one whose country's language the edge has no labels in"
     );
+    session.country_language = Some("ja".to_owned());
+    let language = receipt_language(&session, &STORE);
+    assert_eq!(language.as_deref(), Some("ja"), "Japanese has labels");
+    assert_eq!(PaperLabels::for_store(language.as_deref(), true), &JAPANESE);
     session.display_language = Some("en".to_owned());
     session.country_language = Some("vi".to_owned());
     let language = receipt_language(&session, &STORE);
