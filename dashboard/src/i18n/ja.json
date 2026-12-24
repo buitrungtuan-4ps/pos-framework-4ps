@@ -3703,6 +3703,7 @@
   "integrations.publish": "連携を適用",
   "integrations.publishNeedsStore": "先に店舗を選んでください。",
   "integrations.published": "適用しました: 接続 {connections} 件、デリバリーアプリ {vendors} 件。",
+  "integrations.unknownPriceLists": "適用しましたが、この店舗のメニューに価格表 {codes} がありません。ルールまたは価格表の価格が設定されるまで、そのアプリの注文はデリバリー価格で計算されます。",
   "provider.field.price_source": "デリバリー注文の価格",
   "provider.field.price_source.VENDOR_PRICE_SOURCE_APP": "アプリの価格（お客様が支払った額）",
   "provider.field.price_source.VENDOR_PRICE_SOURCE_MENU": "店舗のデリバリーメニュー",
