@@ -824,7 +824,9 @@ if [ "$CLOUD_TOML_CREATED" = "1" ] && [ -n "${SETUP_TOKEN:-}" ]; then
   echo
   echo "================= ONE-TIME SUPER-ADMIN SETUP TOKEN ================="
   echo "  $SETUP_TOKEN"
-  echo "  Enrol the first super-admin with it at POST /admin/setup, then it is void."
+  echo "  Once the stack is up, open https://${CADDY_DOMAIN:-<DOMAIN>}/setup in a browser, paste"
+  echo "  this token, choose a password and add the code it shows to an authenticator app. Then"
+  echo "  sign in at https://${CADDY_DOMAIN:-<DOMAIN>}/login. The token is void after that."
   echo "==================================================================="
   echo
 else
