@@ -960,7 +960,7 @@ export function Settings() {
                   />
                 </Match>
                 <Match when={setting().kind === RECEIPT || LIST_KINDS.includes(setting().kind)}>
-                  <StructuredEditor kind={setting().kind} tenantId={tenantId()} value={draft() ?? hereValue()} saved={hereValue()} fallback={setting().default} onChange={pick} disabled={writing.saving()} />
+                  <StructuredEditor kind={setting().kind} tenantId={tenantId()} storeId={kind() === STORE ? target() : null} value={draft() ?? hereValue()} saved={hereValue()} fallback={setting().default} onChange={pick} disabled={writing.saving()} />
                 </Match>
                 <Match when={setting().kind === CHOICE}>
                   <SelectField
