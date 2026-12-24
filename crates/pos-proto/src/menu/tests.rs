@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
+use super::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup, PriceListCode};
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use crate::money::{CurrencyCode, Money};
@@ -186,6 +186,61 @@ fn a_menu_book_round_trips_through_json() {
     let json = serde_json::to_string(&book).expect("serialise");
     let back: MenuBook = serde_json::from_str(&json).expect("deserialise");
     assert_eq!(back, book);
+}
+
+#[test]
+fn a_vendor_s_price_list_prices_its_orders_and_anything_else_falls_back_to_the_channel() {
+    // ADR-0300 decision 4: one app's list at base + 20 %, the channel at base + 18 %.
+    let app_a = PriceListCode::parse("APP_A").expect("a code");
+    let app_b = PriceListCode::parse("APP_B").expect("a code");
+    let book = MenuBook::new()
+        .with(
+            SalesChannel::Delivery,
+            MenuCatalog::new().with(priced(177_000)),
+        )
+        .with_price_list(
+            SalesChannel::Delivery,
+            app_a.clone(),
+            MenuCatalog::new().with(priced(180_000)),
+        );
+    let price = |channel, code: Option<&PriceListCode>| {
+        book.catalog_for_price_list(channel, code)
+            .get(item(500))
+            .map(|entry| entry.unit_price)
+    };
+    assert_eq!(
+        price(SalesChannel::Delivery, Some(&app_a)),
+        Some(vnd(180_000))
+    );
+    assert_eq!(
+        price(SalesChannel::Delivery, Some(&app_b)),
+        Some(vnd(177_000)),
+        "a list the book does not carry is the channel's price"
+    );
+    assert_eq!(price(SalesChannel::Delivery, None), Some(vnd(177_000)));
+    assert_eq!(
+        price(SalesChannel::DineIn, Some(&app_a)),
+        None,
+        "a list answers only under its own channel"
+    );
+    let json = serde_json::to_value(&book).expect("serialise");
+    assert_eq!(
+        json.pointer("/price_lists/0/price_list_code")
+            .and_then(serde_json::Value::as_str),
+        Some("APP_A")
+    );
+    let back: MenuBook = serde_json::from_value(json).expect("deserialise");
+    assert_eq!(back, book);
+}
+
+#[test]
+fn a_book_with_no_price_list_leaves_the_field_off_the_wire() {
+    let book = MenuBook::new().with(
+        SalesChannel::Delivery,
+        MenuCatalog::new().with(priced(177_000)),
+    );
+    let json = serde_json::to_value(&book).expect("serialise");
+    assert!(json.get("price_lists").is_none());
 }
 
 #[test]
