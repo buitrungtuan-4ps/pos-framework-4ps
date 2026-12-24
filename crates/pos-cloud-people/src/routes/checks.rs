@@ -68,6 +68,7 @@ where
         permissions: request.permissions.clone(),
         permissions_with_approval,
         discount_ceiling_minor: request.discount_ceiling_minor,
+        discount_ceilings: None,
         status,
     };
     Ok((update, reached))

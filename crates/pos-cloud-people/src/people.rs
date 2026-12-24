@@ -38,6 +38,7 @@ use core::future::Future;
 use serde::Serialize;
 
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::money::Money;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::WireEnum;
 
@@ -389,7 +390,8 @@ pub struct RoleTemplate {
     /// decision 4). Each is a PIN-flagged catalogue id, and none is also in [`Self::permissions`].
     /// Always on the wire, empty for a role that grants everything directly.
     pub permissions_with_approval: Vec<String>,
-    /// How much this role may discount before it needs a manager, in the currency's minor unit.
+    /// **Deprecated** (ADR-0303): the ceiling in any currency [`Self::discount_ceilings`] does not
+    /// name, in that currency's minor unit.
     ///
     /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own
     /// description is *"apply a discount up to the role's configured ceiling"*, and until this field
@@ -403,6 +405,10 @@ pub struct RoleTemplate {
     /// column refuses it, and so does the route.
     #[schema(required = true)]
     pub discount_ceiling_minor: Option<i64>,
+    /// The role's ceiling in each currency it names, sorted by code, at most one per currency
+    /// ([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its
+    /// decision 3 says how a store's roster reads it. Always on the wire, empty when there is none.
+    pub discount_ceilings: Vec<Money>,
     /// Active or archived.
     pub status: EntityStatus,
     /// The standard role it was seeded as (`STANDARD_ROLE_*`), null for a role HQ created and for
@@ -426,19 +432,10 @@ pub struct NewRoleTemplate {
     /// The permission ids granted only with approval (ADR-0158 decision 4): PIN-flagged, none also
     /// in [`Self::permissions`] — both checked by the caller.
     pub permissions_with_approval: Vec<String>,
-    /// How much this role may discount before it needs a manager, in the currency's minor unit.
-    ///
-    /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own
-    /// description is *"apply a discount up to the role's configured ceiling"*, and until this field
-    /// existed there was nowhere to configure one. The edge reads an absent ceiling as **zero**
-    /// rather than as "no limit" — the safe direction — so a role that leaves this `None` keeps
-    /// today's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a
-    /// manager's PIN.
-    ///
-    /// `None` and `Some(0)` land in the same place and are not the same statement. The first is an
-    /// absence; the second is a tenant saying this role discounts nothing. Never negative — the
-    /// column refuses it, and so does the route.
+    /// The ceiling in any currency the list does not name, as [`RoleTemplate::discount_ceiling_minor`].
     pub discount_ceiling_minor: Option<i64>,
+    /// The ceilings by currency, as [`RoleTemplate::discount_ceilings`].
+    pub discount_ceilings: Vec<Money>,
 }
 
 /// An update to a role template's name, permission sets, ceiling and/or status.
@@ -455,19 +452,10 @@ pub struct RoleTemplateUpdate {
     /// The new set granted only with approval (ADR-0158 decision 4): PIN-flagged, none also in
     /// [`Self::permissions`] — both checked by the caller.
     pub permissions_with_approval: Vec<String>,
-    /// How much this role may discount before it needs a manager, in the currency's minor unit.
-    ///
-    /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own
-    /// description is *"apply a discount up to the role's configured ceiling"*, and until this field
-    /// existed there was nowhere to configure one. The edge reads an absent ceiling as **zero**
-    /// rather than as "no limit" — the safe direction — so a role that leaves this `None` keeps
-    /// today's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a
-    /// manager's PIN.
-    ///
-    /// `None` and `Some(0)` land in the same place and are not the same statement. The first is an
-    /// absence; the second is a tenant saying this role discounts nothing. Never negative — the
-    /// column refuses it, and so does the route.
+    /// The ceiling in any currency the list does not name, as [`RoleTemplate::discount_ceiling_minor`].
     pub discount_ceiling_minor: Option<i64>,
+    /// The ceilings by currency, as [`RoleTemplate::discount_ceilings`]; `None` keeps the stored list.
+    pub discount_ceilings: Option<Vec<Money>>,
     /// The new status (archiving retires the role without deleting it).
     pub status: EntityStatus,
 }

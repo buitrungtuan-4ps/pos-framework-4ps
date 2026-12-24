@@ -221,6 +221,7 @@ async fn seeding_a_tenant_again_writes_nothing_and_keeps_a_rename() {
         permissions: cashier.record.permissions.clone(),
         permissions_with_approval: cashier.record.permissions_with_approval.clone(),
         discount_ceiling_minor: None,
+        discount_ceilings: None,
         status: EntityStatus::Active,
     };
     RoleTemplateStore::update(&people, &rename, &cashier.etag)
@@ -433,6 +434,7 @@ async fn older_tenant_with_a_cashier(
             permissions: vec!["sales.line.add".to_owned()],
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         },
     )
     .await

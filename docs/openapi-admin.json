@@ -40454,6 +40454,7 @@
           "permissions",
           "permissions_with_approval",
           "discount_ceiling_minor",
+          "discount_ceilings",
           "status",
           "standard_role"
         ],
@@ -40464,7 +40465,14 @@
               "null"
             ],
             "format": "int64",
-            "description": "How much this role may discount before it needs a manager, in the currency's minor unit.\n\n`billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own\ndescription is *\"apply a discount up to the role's configured ceiling\"*, and until this field\nexisted there was nowhere to configure one. The edge reads an absent ceiling as **zero**\nrather than as \"no limit\" — the safe direction — so a role that leaves this `None` keeps\ntoday's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a\nmanager's PIN.\n\n`None` and `Some(0)` land in the same place and are not the same statement. The first is an\nabsence; the second is a tenant saying this role discounts nothing. Never negative — the\ncolumn refuses it, and so does the route."
+            "description": "**Deprecated** (ADR-0303): the ceiling in any currency [`Self::discount_ceilings`] does not\nname, in that currency's minor unit.\n\n`billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own\ndescription is *\"apply a discount up to the role's configured ceiling\"*, and until this field\nexisted there was nowhere to configure one. The edge reads an absent ceiling as **zero**\nrather than as \"no limit\" — the safe direction — so a role that leaves this `None` keeps\ntoday's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a\nmanager's PIN.\n\n`None` and `Some(0)` land in the same place and are not the same statement. The first is an\nabsence; the second is a tenant saying this role discounts nothing. Never negative — the\ncolumn refuses it, and so does the route."
+          },
+          "discount_ceilings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Money"
+            },
+            "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its\ndecision 3 says how a store's roster reads it. Always on the wire, empty when there is none."
           },
           "name": {
             "type": "string",
@@ -45240,6 +45248,7 @@
               "permissions",
               "permissions_with_approval",
               "discount_ceiling_minor",
+              "discount_ceilings",
               "status",
               "standard_role"
             ],
@@ -45250,7 +45259,14 @@
                   "null"
                 ],
                 "format": "int64",
-                "description": "How much this role may discount before it needs a manager, in the currency's minor unit.\n\n`billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own\ndescription is *\"apply a discount up to the role's configured ceiling\"*, and until this field\nexisted there was nowhere to configure one. The edge reads an absent ceiling as **zero**\nrather than as \"no limit\" — the safe direction — so a role that leaves this `None` keeps\ntoday's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a\nmanager's PIN.\n\n`None` and `Some(0)` land in the same place and are not the same statement. The first is an\nabsence; the second is a tenant saying this role discounts nothing. Never negative — the\ncolumn refuses it, and so does the route."
+                "description": "**Deprecated** (ADR-0303): the ceiling in any currency [`Self::discount_ceilings`] does not\nname, in that currency's minor unit.\n\n`billing.discount.apply` is granted to a **server** and is not PIN-flagged; its own\ndescription is *\"apply a discount up to the role's configured ceiling\"*, and until this field\nexisted there was nowhere to configure one. The edge reads an absent ceiling as **zero**\nrather than as \"no limit\" — the safe direction — so a role that leaves this `None` keeps\ntoday's behaviour exactly: every discount needs `billing.discount.override_ceiling` and a\nmanager's PIN.\n\n`None` and `Some(0)` land in the same place and are not the same statement. The first is an\nabsence; the second is a tenant saying this role discounts nothing. Never negative — the\ncolumn refuses it, and so does the route."
+              },
+              "discount_ceilings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "description": "The role's ceiling in each currency it names, sorted by code, at most one per currency\n([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its\ndecision 3 says how a store's roster reads it. Always on the wire, empty when there is none."
               },
               "name": {
                 "type": "string",

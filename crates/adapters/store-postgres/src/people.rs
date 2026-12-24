@@ -23,6 +23,10 @@ use crate::store::{
     RowUpdate, already_exists_or_unavailable, pool_unavailable, unavailable, window_total,
 };
 
+mod role_writes;
+
+pub use role_writes::RoleTemplateWrite;
+
 /// An employee as listed — identity, code, status, and whether a PIN is set. Never the PIN hash.
 #[derive(Clone, Debug)]
 pub struct EmployeeRow {
@@ -401,6 +405,10 @@ pub struct RoleTemplateRow {
     /// through today; they are kept apart because the first is an absence and the second is a
     /// policy, and a console that could not tell them apart would have to invent a number.
     pub discount_ceiling_minor: Option<i64>,
+    /// The role's ceilings by currency, as the JSON array text of `{currency_code, amount_minor}`
+    /// stored in the `jsonb` column (migration 0123,
+    /// [ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
+    pub discount_ceilings_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -409,7 +417,8 @@ pub struct RoleTemplateRow {
 
 /// The role-template columns a read returns; both permission lists are read as their `jsonb` text.
 const ROLE_TEMPLATE_COLUMNS: &str = "id, tenant_id, name, permissions::text, \
-     permissions_with_approval::text, status, discount_ceiling_minor, xmin::text";
+     permissions_with_approval::text, status, discount_ceiling_minor, xmin::text, \
+     discount_ceilings::text";
 
 /// An assignment as listed — identity plus the three ids it binds.
 #[derive(Clone, Debug)]
@@ -483,7 +492,7 @@ const ASSIGNMENT_JOIN: &str = "(SELECT id, tenant_id, employee_id, 'STORE' AS sc
 
 impl PostgresPeople {
     /// Inserts a role template, each of its permission sets given as JSON array text cast into its
-    /// `jsonb` column.
+    /// `jsonb` column, with no ceilings by currency: [`Self::insert_role`] with none.
     ///
     /// # Errors
     ///
@@ -498,25 +507,14 @@ impl PostgresPeople {
         permissions_with_approval_json: &str,
         discount_ceiling_minor: Option<i64>,
     ) -> Result<String, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let row = connection
-            .query_one(
-                "INSERT INTO role_templates (id, tenant_id, name, permissions, \
-                     permissions_with_approval, discount_ceiling_minor) \
-                 VALUES ($1, $2, $3, $4::text::jsonb, $5::text::jsonb, $6) \
-                 RETURNING xmin::text",
-                &[
-                    &id,
-                    &tenant_id,
-                    &name,
-                    &permissions_json,
-                    &permissions_with_approval_json,
-                    &discount_ceiling_minor,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(row.get(0))
+        let write = RoleTemplateWrite {
+            name,
+            permissions_json,
+            permissions_with_approval_json,
+            discount_ceiling_minor,
+            discount_ceilings_json: None,
+        };
+        self.insert_role(id, tenant_id, &write).await
     }
 
     /// Lists a tenant's role templates, newest first.
@@ -566,8 +564,9 @@ impl PostgresPeople {
         Ok(row.as_ref().map(role_template_row))
     }
 
-    /// Updates a role template's name, both permission sets, ceiling and status. Applies only if
-    /// the row is still at `expected`.
+    /// Updates a role template's name, both permission sets, ceiling and status, keeping its
+    /// ceilings by currency: [`Self::update_role`] with none. Applies only if the row is still at
+    /// `expected`.
     ///
     /// # Errors
     ///
@@ -588,43 +587,15 @@ impl PostgresPeople {
         discount_ceiling_minor: Option<i64>,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let updated = connection
-            .query_opt(
-                "UPDATE role_templates \
-                 SET name = $3, permissions = $4::text::jsonb, \
-                     permissions_with_approval = $5::text::jsonb, status = $6, \
-                     discount_ceiling_minor = $7, updated_at = now() \
-                 WHERE tenant_id = $1 AND id = $2 \
-                 AND xmin::text = $8 RETURNING xmin::text",
-                &[
-                    &tenant_id,
-                    &id,
-                    &name,
-                    &permissions_json,
-                    &permissions_with_approval_json,
-                    &status,
-                    &discount_ceiling_minor,
-                    &expected,
-                ],
-            )
+        let write = RoleTemplateWrite {
+            name,
+            permissions_json,
+            permissions_with_approval_json,
+            discount_ceiling_minor,
+            discount_ceilings_json: None,
+        };
+        self.update_role(tenant_id, id, &write, status, expected)
             .await
-            .map_err(unavailable)?;
-        if let Some(row) = updated {
-            return Ok(RowUpdate::Updated(row.get(0)));
-        }
-        let present = connection
-            .query_opt(
-                "SELECT 1 FROM role_templates WHERE tenant_id = $1 AND id = $2",
-                &[&tenant_id, &id],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(if present.is_some() {
-            RowUpdate::VersionMismatch
-        } else {
-            RowUpdate::NotFound
-        })
     }
 
     /// Inserts an assignment binding an employee to a store with a role.
@@ -905,6 +876,7 @@ fn role_template_row(row: &tokio_postgres::Row) -> RoleTemplateRow {
         status: row.get(5),
         discount_ceiling_minor: row.get(6),
         version: row.get(7),
+        discount_ceilings_json: row.get(8),
     }
 }
 
