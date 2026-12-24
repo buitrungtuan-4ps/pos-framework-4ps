@@ -49,11 +49,12 @@ import { technicalColumn } from "../components/technical-column";
 import { groupName, roleColumns } from "../components/role-columns";
 import { RolePresetsButton } from "../components/RolePresets";
 import {
-  type CeilingDraft,
-  ceilingDraft,
+  type CeilingsDraft,
+  ceilingsDraft,
   ceilingInvalidMessage,
-  NO_CEILING,
-  RoleCeilingField,
+  NO_CEILINGS,
+  readCeilings,
+  RoleCeilingsField,
   useStoreCurrency,
 } from "../components/RoleCeiling";
 import { PersonGrants } from "../components/PersonGrants";
@@ -137,9 +138,9 @@ export function People() {
   const [roleName, setRoleName] = createSignal("");
   // Every permission the role grants, and which of them only with approval (ADR-0158 decision 4).
   const [roleGrants, setRoleGrants] = createSignal<RoleGrants>(NO_GRANTS);
-  // An empty box and a typed `0` stay apart: the first is "no ceiling configured" and the second is
-  // "this role discounts nothing". Typed as money in the top-bar store's currency (RoleCeiling.tsx).
-  const [roleCeiling, setRoleCeiling] = createSignal<CeilingDraft>(NO_CEILING);
+  // One ceiling per currency, each typed as money in its own (ADR-0303, RoleCeiling.tsx). An empty
+  // box is no entry for that currency; a typed `0` is a ceiling of nothing.
+  const [roleCeiling, setRoleCeiling] = createSignal<CeilingsDraft>(NO_CEILINGS);
   const currency = useStoreCurrency();
 
   // Assign form. "Where" is the top-bar store, one of the tenant's store groups, or every store
@@ -382,7 +383,7 @@ export function People() {
     setRoleDraftEtag("");
     setRoleName("");
     setRoleGrants(NO_GRANTS);
-    setRoleCeiling(NO_CEILING);
+    setRoleCeiling(NO_CEILINGS);
     setRoleOpen(true);
   };
   const openEditRole = (role: RoleTemplate) => {
@@ -390,7 +391,7 @@ export function People() {
     setRoleDraftEtag(role.etag);
     setRoleName(role.name);
     setRoleGrants(grantsOf(role));
-    setRoleCeiling(ceilingDraft(role.discount_ceiling_minor));
+    setRoleCeiling(ceilingsDraft(role));
     setRoleOpen(true);
   };
   // A link may name one role to edit, `?role=` — the readiness panel on Settings links each role it
@@ -418,9 +419,9 @@ export function People() {
       setError(t("people.roleNameRequired"));
       return;
     }
-    const ceiling = roleCeiling();
+    const ceiling = readCeilings(roleCeiling());
     if ("invalid" in ceiling) {
-      setError(ceilingInvalidMessage(currency()));
+      setError(ceilingInvalidMessage(ceiling.invalid));
       return;
     }
     const lists = grantLists(roleGrants());
@@ -433,14 +434,14 @@ export function People() {
           {
             name,
             ...lists,
-            discountCeilingMinor: ceiling.minor,
+            ...ceiling,
             status: "active",
           },
           roleDraftEtag(),
         );
         toast.ok(t("people.roleUpdated"));
       } else {
-        await api.createRole(tenantId(), name, lists, ceiling.minor);
+        await api.createRole(tenantId(), name, lists, ceiling);
         toast.ok(t("people.roleCreated"));
       }
       setRoleOpen(false);
@@ -461,9 +462,10 @@ export function People() {
         {
           name: role.name,
           // Carried through unchanged: archiving is a status change. Both lists go as they stand,
-          // and a PATCH that left the ceiling out would quietly wipe one somebody configured.
+          // and a PATCH that left the single ceiling out would wipe it; the ceilings per currency are
+          // left out, which keeps them (ADR-0303).
           ...grantLists(grantsOf(role)),
-          discountCeilingMinor: role.discount_ceiling_minor ?? null,
+          discount_ceiling_minor: role.discount_ceiling_minor ?? null,
           status: role.status === "archived" ? "active" : "archived",
         },
         role.etag,
@@ -1044,7 +1046,7 @@ export function People() {
               onInput={setRoleName}
               placeholder={t("people.roleNamePlaceholder")}
             />
-            <RoleCeilingField currency={currency()} value={roleCeiling()} onChange={setRoleCeiling} />
+            <RoleCeilingsField storeCurrency={currency()} value={roleCeiling()} onChange={setRoleCeiling} />
             <FormField label={t("people.permissions")}>
               <div class="flex flex-col gap-4">
                 <For each={groupedCatalogue()}>

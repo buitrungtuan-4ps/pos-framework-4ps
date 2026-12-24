@@ -13,7 +13,7 @@ import { setLocale } from "../src/i18n";
 const TENANT = "01M22190WCY5PS7KCA7ET7H679";
 const STORE = { store_id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Fake Thảo Điền", status: "active" };
 const GROUP = { group_id: "01GROUPAAAAAAAAAAAAAAAAAAA", tenant_id: TENANT, name: "Fake airport stores", status: "active", store_ids: [], etag: "g1" };
-const MANAGER = { role_template_id: "01ROLEAAAAAAAAAAAAAAAAAAAA", tenant_id: TENANT, name: "Store manager", permissions: [], permissions_with_approval: [], discount_ceiling_minor: null, status: "active", etag: "r1" };
+const MANAGER = { role_template_id: "01ROLEAAAAAAAAAAAAAAAAAAAA", tenant_id: TENANT, name: "Store manager", permissions: [], permissions_with_approval: [], discount_ceiling_minor: null, discount_ceilings: [], status: "active", etag: "r1" };
 const PERSON = { employee_id: "01EMPAAAAAAAAAAAAAAAAAAAAA", tenant_id: TENANT, code: "F01", name: "Fake Person", status: "active", has_pin: true, etag: "e1" };
 const grant = (grant_id: string, scope_kind: string, scope_id?: string) => ({
   grant_id, scope_kind, scope_id, tenant_id: TENANT, employee_id: PERSON.employee_id, role_template_id: MANAGER.role_template_id, created_by: "01ADMINAAAAAAAAAAAAAAAAAAA",
