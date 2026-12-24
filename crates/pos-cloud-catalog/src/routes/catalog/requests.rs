@@ -12,7 +12,7 @@ use pos_proto::locale::{ComboComponentVoid, ComboTaxMode};
 use pos_proto::menu::{GroupPricingMode, ItemKind};
 use pos_proto::wire_enum::Open;
 
-use crate::catalog::{ChannelPrice, GroupAssignment, GroupOption};
+use crate::catalog::{ChannelPrice, GroupAssignment, GroupOption, ListPrice};
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub(super) struct CreateItemRequest {
@@ -361,6 +361,10 @@ pub(super) struct CreatePlacementRequest {
     #[serde(default)]
     #[schema(nullable = false)]
     availability: Option<Vec<PublishedSchedule>>,
+    /// The item's prices typed for price lists (ADR-0302 decision 1); absent or empty is none.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    list_prices: Option<Vec<ListPrice>>,
 }
 
 impl CreatePlacementRequest {
@@ -372,6 +376,7 @@ impl CreatePlacementRequest {
             prices: self.prices,
             available: self.available,
             availability: self.availability,
+            list_prices: self.list_prices,
         }
     }
 }
@@ -390,6 +395,12 @@ pub(super) struct SetPlacementRequest {
     #[serde(default)]
     #[schema(nullable = false)]
     pub(super) availability: Option<Vec<PublishedSchedule>>,
+    /// The item's prices typed for price lists (ADR-0302 decision 1): each `sales_channel`,
+    /// `price_list_code` and `unit_price` (zero or more), one per (channel, list), at most 16. The
+    /// per-item override on its list; absent on an update keeps what the placement had.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub(super) list_prices: Option<Vec<ListPrice>>,
 }
 
 /// The ADR-0291 fields of a create or an update, as one value.
