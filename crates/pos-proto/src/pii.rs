@@ -117,6 +117,13 @@ no_pii!(locale::TaxComponentName);
 // prefix, so it names a kind of order and cannot carry a name, an e-mail or a phone number.
 no_pii!(crate::sale_channel::SaleToken);
 
+// A price list's code, which `sales.order_line.added` records ([ADR-0302](../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+// decision 4). It names a list of prices the tenant authored, never a vendor or a person: 1-32 of
+// upper-case letters, digits and underscores starting with a letter, which the cloud checks on
+// every write and the edge checks again before it records one, so it cannot carry an e-mail or a
+// phone number.
+no_pii!(menu::PriceListCode);
+
 // The chain hash (ADR-0131), and the argument is worth stating because "a hash" is not
 // by itself an answer: a hash of personal data is still personal data under PDPD and
 // GDPR, pseudonymised rather than anonymous.

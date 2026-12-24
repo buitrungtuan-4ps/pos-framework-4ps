@@ -381,6 +381,7 @@ fn a_line_recorded_before_modifier_names_existed_still_reads() {
         combo_tax_mode: Open::default(),
         component_shares: Vec::new(),
         tax_parts: Vec::new(),
+        price_list_code: None,
     };
     let mut json = serde_json::to_value(&line).expect("serialise");
     let removed = json
@@ -428,12 +429,24 @@ fn a_lines_choices_stay_off_the_wire_while_empty_and_round_trip_when_present() {
         combo_tax_mode: Open::default(),
         component_shares: Vec::new(),
         tax_parts: Vec::new(),
+        price_list_code: None,
     };
     let bare = serde_json::to_value(&line).expect("serialise");
     assert!(
         bare.get("modifier_choices").is_none(),
         "an empty list is left off the wire"
     );
+    // ADR-0302 decision 4: the price list rides only when a list priced the line.
+    assert!(bare.get("price_list_code").is_none());
+    let mut listed = line.clone();
+    listed.price_list_code = crate::menu::PriceListCode::parse("APP_A");
+    let json = serde_json::to_value(&listed).expect("serialise");
+    assert_eq!(
+        json.get("price_list_code"),
+        Some(&serde_json::json!("APP_A"))
+    );
+    let back: SalesOrderLineAdded = serde_json::from_value(json).expect("deserialise");
+    assert_eq!(back.price_list_code, listed.price_list_code);
 
     line.modifier_choices = vec![
         ModifierChoice {
