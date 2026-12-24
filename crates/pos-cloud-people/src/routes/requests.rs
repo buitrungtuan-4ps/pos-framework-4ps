@@ -9,6 +9,7 @@ use pos_proto::ErrorStatus;
 use serde::Deserialize;
 
 use crate::auth::password::hash_password;
+use crate::discount_ceilings::DiscountCeilingEntry;
 
 /// The tenant a people read/write is scoped to (the super-admin is global, ADR-0060).
 #[derive(Debug, Clone, Deserialize)]
@@ -125,6 +126,10 @@ pub(super) struct CreateRoleRequest {
     /// discount then needs a manager, exactly as it does today.
     #[serde(default)]
     pub(super) discount_ceiling_minor: Option<i64>,
+    /// The role's ceiling per currency (ADR-0303): a store takes its currency's entry, else
+    /// `discount_ceiling_minor`. Absent is none.
+    #[serde(default)]
+    pub(super) discount_ceilings: Vec<DiscountCeilingEntry>,
 }
 
 /// Update a role template's name, permission sets, ceiling and status.
@@ -144,6 +149,10 @@ pub(super) struct UpdateRoleRequest {
     /// discount then needs a manager, exactly as it does today.
     #[serde(default)]
     pub(super) discount_ceiling_minor: Option<i64>,
+    /// The role's ceiling per currency (ADR-0303). Absent keeps the stored list, so a client that
+    /// predates the field does not clear it.
+    #[serde(default)]
+    pub(super) discount_ceilings: Option<Vec<DiscountCeilingEntry>>,
     pub(super) status: String,
 }
 
