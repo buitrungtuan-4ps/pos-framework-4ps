@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pos_core::grant_scope::{ScopedGrant, StoreReach, effective_roles};
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
+use pos_proto::money::CurrencyCode;
 use pos_proto::people::{PublishedPermissions, PublishedStaffMember};
 
 use crate::grants::{GrantResolution, StoreGrantScope};
@@ -68,6 +69,8 @@ struct Held<'a> {
 ///
 /// Of two ceilings the higher wins, and a configured `0` is higher than none: both mean "every
 /// discount needs a manager", but the node keeps them apart so the console can show which was said.
+/// This function does not know the store's currency, so each role gives its
+/// [`RoleTemplate::discount_ceiling_minor`]; [`compile_roster`] reads the store's (ADR-0303).
 #[must_use]
 pub fn compile_permissions(
     store_id: StoreId,
@@ -79,7 +82,7 @@ pub fn compile_permissions(
     let held = assignments
         .iter()
         .map(|assignment| (assignment.employee_id, assignment.role_template_id));
-    compile_held(store_id, employees, roles, held, pins)
+    compile_held((store_id, None), employees, roles, held, pins)
 }
 
 /// What a store is, for resolving whose grants count there.
@@ -91,6 +94,10 @@ pub struct StoreFacts {
     pub store_id: StoreId,
     /// The country its published locale names, if any (ADR-0296 decision 6).
     pub country: Option<CountryCode>,
+    /// The currency its published locale names, if any: each role's ceiling is read in it
+    /// ([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)
+    /// decision 3).
+    pub currency: Option<CurrencyCode>,
 }
 
 /// A role a person holds at the store, and the scope it reaches the store from: an assignment read
@@ -126,7 +133,13 @@ pub fn compile_roster(
     pins: &BTreeMap<String, Option<String>>,
 ) -> PublishedPermissions {
     let pairs = resolve_held(store, resolution, held);
-    compile_held(store.store_id, employees, roles, pairs, pins)
+    compile_held(
+        (store.store_id, store.currency),
+        employees,
+        roles,
+        pairs,
+        pins,
+    )
 }
 
 /// The (person, role) pairs that count at the store under `resolution`, in `held`'s order.
@@ -177,9 +190,10 @@ fn resolve_held(
 }
 
 /// The shared body of [`compile_permissions`] and [`compile_roster`]: one entry per person over the
-/// (person, role) pairs that count.
+/// (person, role) pairs that count, each role's ceiling read in the store's currency, `None` when it
+/// is not known ([`RoleTemplate::discount_ceiling_in`]).
 fn compile_held(
-    store_id: StoreId,
+    (store_id, currency): (StoreId, Option<CurrencyCode>),
     employees: &[Employee],
     roles: &[RoleTemplate],
     pairs: impl IntoIterator<Item = (EmployeeId, RoleTemplateId)>,
@@ -220,10 +234,11 @@ fn compile_held(
                 .extend(role.permissions_with_approval.iter().cloned());
             // Resolved from the role, like the permissions beside it and for the same reason: the
             // edge authorises one person at a time and should not have to hold the role table to do
-            // it. `Option`'s order puts `None` below every ceiling, so `max` keeps the highest.
+            // it. `Option`'s order puts `None` below every ceiling, so `max` keeps the highest of
+            // the figures in the store's currency (ADR-0303 decision 3).
             person.discount_ceiling_minor = person
                 .discount_ceiling_minor
-                .max(role.discount_ceiling_minor);
+                .max(role.discount_ceiling_in(currency));
             // The roles a package's role variants and homes are chosen by (ADR-0213 decision 1):
             // the active ones only, so an archived role draws its screens for nobody, as it grants
             // nothing.

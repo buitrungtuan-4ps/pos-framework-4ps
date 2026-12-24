@@ -406,8 +406,9 @@ pub struct RoleTemplate {
     #[schema(required = true)]
     pub discount_ceiling_minor: Option<i64>,
     /// The role's ceiling in each currency it names, sorted by code, at most one per currency
-    /// ([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)); its
-    /// decision 3 says how a store's roster reads it. Always on the wire, empty when there is none.
+    /// ([ADR-0303](../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)). A
+    /// store's roster takes the entry for its currency, else [`Self::discount_ceiling_minor`]
+    /// ([`Self::discount_ceiling_in`]). Always on the wire, empty when there is none.
     pub discount_ceilings: Vec<Money>,
     /// Active or archived.
     pub status: EntityStatus,
