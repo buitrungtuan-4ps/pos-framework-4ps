@@ -233,3 +233,50 @@ async fn a_price_list_s_rule_sits_beside_its_channel_s_and_is_removed_on_its_own
         "the channel's rule was still there"
     );
 }
+
+/// ADR-0302 decision 3: a price list's rule may start from its own channel's typed price, but not
+/// while a channel rule derives that channel, and a channel rule may not then derive it.
+#[tokio::test]
+async fn a_price_list_s_rule_may_start_from_its_own_channel_s_typed_price() {
+    let router = catalog_app(provisioned_admin(), FakeCatalog::default());
+    let cookie = admin_cookie(&router).await;
+    let tenant = ulid_text(1);
+    let menu_id = brand_menu(&router, &cookie, &tenant).await;
+    let delivery = format!("/admin/catalog/menus/{menu_id}/price-rules/SALES_CHANNEL_DELIVERY");
+    let put = |list: Option<&str>, base: &str| {
+        let mut body = serde_json::json!({
+            "tenant_id": tenant, "base_sales_channel": base,
+            "adjust_mode": "PRICE_ADJUST_MODE_PLUS_PERCENT", "bps": 200, "rounding_step": 1_000,
+        });
+        if let Some(list) = list {
+            body["price_list_code"] = serde_json::json!(list);
+        }
+        router
+            .clone()
+            .oneshot(put_with_cookie(&delivery, &body, &cookie))
+    };
+    let own = put(Some("APP_A"), "SALES_CHANNEL_DELIVERY")
+        .await
+        .expect("route put list");
+    assert_eq!(
+        own.status(),
+        StatusCode::OK,
+        "Delivery for APP_A = Delivery + 2 %"
+    );
+    let itself = put(None, "SALES_CHANNEL_DELIVERY")
+        .await
+        .expect("route put channel");
+    assert_eq!(
+        itself.status(),
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a channel cannot follow itself"
+    );
+    let derives_the_base = put(None, "SALES_CHANNEL_DINE_IN")
+        .await
+        .expect("route put channel rule");
+    assert_eq!(
+        derives_the_base.status(),
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "delivery is APP_A's base, so it stays typed"
+    );
+}
