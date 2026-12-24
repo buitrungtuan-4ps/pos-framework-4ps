@@ -34,7 +34,7 @@ async fn write(router: &axum::Router, cookie: &str, value: &Value) -> (StatusCod
 }
 
 #[tokio::test]
-async fn copies_and_a_second_printer_reach_every_store_on_its_receipt_node() {
+async fn copies_reach_every_store_on_its_receipt_node() {
     let (router, config_trees, _) = settings_app();
     let cookie = admin_cookie(&router).await;
     let bindings = json!([
@@ -46,12 +46,12 @@ async fn copies_and_a_second_printer_reach_every_store_on_its_receipt_node() {
             "copies": 2
         },
         {
-            "binding_id": "bill_check_at_bar",
+            "binding_id": "bill_check_twice",
             "when": "billing.check.printed",
             "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL",
-            "target": "PRINT_TARGET_PRINTER",
-            "device_id": "01J0000000000000000000PR01",
-            "copies": 1
+            "target": "PRINT_TARGET_TILL",
+            "copies": 2,
+            "channels": ["SALES_CHANNEL_DINE_IN"]
         }
     ]);
     let (status, body) = write(&router, &cookie, &bindings).await;
@@ -107,4 +107,33 @@ async fn each_refusal_names_its_reason_and_writes_nothing() {
         tenant_layer_node(&config_trees, first, "receipt").await,
         None
     );
+}
+
+#[tokio::test]
+async fn a_named_station_is_written_at_its_store_and_must_be_the_stores() {
+    let (router, _, _) = settings_app();
+    let cookie = admin_cookie(&router).await;
+    let at_station = json!([{ "binding_id": "tickets_at_oven", "when": "sales.order_line.fired",
+                              "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+                              "target": "PRINT_TARGET_STATION",
+                              "station_id": "01J0000000000000000000ST01", "copies": 1 }]);
+    let (status, body) = write(&router, &cookie, &at_station).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body.to_string().contains("PRINT_TARGET_NEEDS_STORE_SCOPE"),
+        "{body}"
+    );
+
+    let [first, _, _] = settings_stores();
+    let mut at_store = put_number(KEY, &at_station);
+    at_store["scope"] = json!("SETTING_SCOPE_STORE");
+    at_store["scope_id"] = json!(first.as_ulid().to_string());
+    let answer = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/settings", &at_store, &cookie))
+        .await
+        .expect("route the write");
+    assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+    let body = json_body(answer).await;
+    assert!(body.to_string().contains("PRINT_TARGET_UNKNOWN"), "{body}");
 }

@@ -118,6 +118,23 @@ pub enum CompileError {
         /// The channel's wire token.
         sales_channel: String,
     },
+    /// An option of a combo's slot would take money off the combo, so the split could not take the
+    /// slot's extras off its price (ADR-0291 decision 6, ADR-0295 decision 4). A slot option costs
+    /// zero or more; a price that takes money off belongs on an item sold alone.
+    #[error(
+        "combo {combo_id} cannot offer option {menu_item_id} of slot {modifier_group_id} on \
+         {sales_channel}: it is priced below zero there, and a combo's slot option costs zero or more"
+    )]
+    ComboNegativeOption {
+        /// The combo.
+        combo_id: MenuItemId,
+        /// The slot.
+        modifier_group_id: ModifierGroupId,
+        /// The option's item.
+        menu_item_id: MenuItemId,
+        /// The channel's wire token.
+        sales_channel: String,
+    },
 }
 
 impl CompileError {
@@ -130,6 +147,17 @@ impl CompileError {
                 menu_item_id,
                 ..
             } => Self::ComboWithoutWeight {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                sales_channel: channel.as_wire().to_owned(),
+            },
+            Self::ComboNegativeOption {
+                combo_id,
+                modifier_group_id,
+                menu_item_id,
+                ..
+            } => Self::ComboNegativeOption {
                 combo_id,
                 modifier_group_id,
                 menu_item_id,
