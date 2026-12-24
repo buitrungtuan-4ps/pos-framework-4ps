@@ -65,7 +65,9 @@ wire_enum! {
     /// configures is the *reasons*, which are data (`crate::enums`' module documentation makes the
     /// same split for courses, tax classes and station names).
     ReasonAction, prefix = "REASON_ACTION";
-    /// Voiding a line — `sales.order_line.voided`. A void *after* firing needs
+    /// Voiding a line — `sales.order_line.voided`, and one component of a combo line,
+    /// `sales.order_line.component_voided`, which takes the same reasons (ADR-0295 decision 9).
+    /// A void *after* firing needs
     /// `Permission::VoidFiredLine` and a verified PIN; an unfired line is an ordinary cancel
     /// (`docs/pos-spec.md` §5).
     VoidLine = "VOID_LINE",
@@ -538,9 +540,12 @@ mod tests {
         // fourteen; a fifteenth event that declares a `reason_code_id` fails here until
         // `ReasonAction` and the framework default set grow to cover it, rather than shipping a
         // field the console cannot author a value for.
+        // An event that cites the reasons of another's action, and so adds no action of its own.
+        let sharing = ["sales.order_line.component_voided\t"];
         let demanded = crate::snapshot::render()
             .lines()
             .filter(|line| line.ends_with("\tfield=reason_code_id"))
+            .filter(|line| !sharing.iter().any(|event| line.starts_with(event)))
             .count();
         assert_eq!(
             ReasonAction::ALL.len() - 1,

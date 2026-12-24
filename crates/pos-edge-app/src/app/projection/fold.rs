@@ -17,9 +17,10 @@ use pos_proto::events::{
     DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
     FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
     SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
-    SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
-    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
-    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
+    SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
+    SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided, SalesOrderOpened,
+    SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
+    SalesTableTransferred,
 };
 use pos_proto::time::Timestamp;
 use pos_proto::{BillState, OrderLineState, PaymentMethod, ShiftState, TableState};
@@ -286,6 +287,15 @@ impl<S: EventStore> Edge<S> {
         if known == EventType::SalesOrderLineVoided {
             let event: SalesOrderLineVoided = envelope.data.decode().map_err(AppError::Encode)?;
             projection.set_line_state(event.order_line_id, OrderLineState::Voided);
+        } else if known == EventType::SalesOrderLineComponentVoided {
+            // One component of a combo off the line (ADR-0295 decision 9).
+            let event: SalesOrderLineComponentVoided =
+                envelope.data.decode().map_err(AppError::Encode)?;
+            projection.void_component(
+                event.order_line_id,
+                (event.menu_item_id, event.modifier_group_id),
+                event.amount_delta,
+            );
         } else if known == EventType::SalesOrderLineRemoved {
             // A line never sent, taken off the order (ADR-0263): it ends where a void does.
             let event: SalesOrderLineRemoved = envelope.data.decode().map_err(AppError::Encode)?;
@@ -392,9 +402,11 @@ impl<S: EventStore> Edge<S> {
             EventType::SalesTableTransferred => Self::fold_transfer(projection, envelope)?,
             EventType::SalesOrderLineAdded
             | EventType::SalesOrderLineFired
-            | EventType::SalesOrderLineUpdated => Self::fold_line(projection, envelope, known)?,
+            | EventType::SalesOrderLineUpdated
+            | EventType::SalesOrderLineRepriced => Self::fold_line(projection, envelope, known)?,
             EventType::SalesOrderLineVoided
             | EventType::SalesOrderLineRemoved
+            | EventType::SalesOrderLineComponentVoided
             | EventType::BillingBillVoided => Self::fold_void(projection, envelope, known)?,
             EventType::BillingBillOpened
             | EventType::BillingPaymentCaptured
@@ -430,11 +442,6 @@ impl<S: EventStore> Edge<S> {
             | EventType::CashDrawerPaidOut
             | EventType::CashDrawerDropped => {
                 Self::fold_movement(projection, envelope, known)?;
-            }
-            EventType::SalesOrderLineRepriced => {
-                let event: SalesOrderLineRepriced =
-                    envelope.data.decode().map_err(AppError::Encode)?;
-                projection.reprice_line(event.order_line_id, event.unit_price, event.line_total);
             }
             EventType::BillingCompApplied => {
                 let event: BillingCompApplied = envelope.data.decode().map_err(AppError::Encode)?;
@@ -558,6 +565,11 @@ impl<S: EventStore> Edge<S> {
                 let event: SalesOrderLineUpdated =
                     envelope.data.decode().map_err(AppError::Encode)?;
                 projection.set_line_quantity(event.order_line_id, event.quantity, event.line_total);
+            }
+            EventType::SalesOrderLineRepriced => {
+                let event: SalesOrderLineRepriced =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.reprice_line(event.order_line_id, event.unit_price, event.line_total);
             }
             // Unreachable: `fold` delegates only the arms above.
             _ => {}

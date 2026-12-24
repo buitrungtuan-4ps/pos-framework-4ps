@@ -121,6 +121,15 @@ console_permissions! {
         roles: [Owner, Admin, Ops],
         description: "Publish configuration, catalog, and layout to stores",
     },
+    /// Write the print bindings: which committed event prints which document, where and how many
+    /// times
+    /// ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+    /// decision 6). Asked beside `console.config.publish`, which every settings write needs.
+    ManagePrintBindings {
+        id: "console.print_bindings.manage",
+        roles: [Owner, Admin, Ops],
+        description: "Choose which act prints which document, at which printer, how many times",
+    },
     /// Correct an issued e-invoice by an adjustment or a replacement
     /// ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)
     /// decision 5).
@@ -134,6 +143,18 @@ console_permissions! {
         id: "console.catalog.manage",
         roles: [Owner, Admin],
         description: "Author catalog items, menus, and layout",
+    },
+    /// Set an option price that takes money off its line: a negative `ITEM_PLUS_AMOUNT` amount or
+    /// `ITEM_PLUS_PERCENT` share, on an option or one item's override
+    /// ([ADR-0301](../../../../docs/adr/0301-an-option-price-that-takes-money-off-needs-its-own-permission.md)).
+    ///
+    /// Checked beside `ManageCatalog` by a modifier-group write that adds or changes such a figure;
+    /// a figure already stored, and an edit that keeps, removes or raises it, need only
+    /// `ManageCatalog`. Owner/Admin by default, so HQ can grant it apart once roles carry grants.
+    SetNegativeOptionPrice {
+        id: "console.catalog.negative_option_price",
+        roles: [Owner, Admin],
+        description: "Set an option price that takes money off its line",
     },
     /// Edit the translation grid.
     ManageTranslations {
@@ -326,6 +347,7 @@ mod tests {
             ConsolePermission::ManageDevices,
             ConsolePermission::ManageWebhooks,
             ConsolePermission::PublishConfig,
+            ConsolePermission::ManagePrintBindings,
             ConsolePermission::ManageAlerts,
             ConsolePermission::Read,
         ] {
@@ -343,6 +365,7 @@ mod tests {
             ConsolePermission::ManageOrgs,
             ConsolePermission::ManageStores,
             ConsolePermission::ManageCatalog,
+            ConsolePermission::SetNegativeOptionPrice,
             ConsolePermission::ManageTranslations,
             ConsolePermission::ManagePeople,
             ConsolePermission::ReadPeople,

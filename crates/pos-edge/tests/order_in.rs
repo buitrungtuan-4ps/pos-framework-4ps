@@ -335,12 +335,21 @@ mod channel_prices {
     use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
     use pos_proto::SalesChannel;
     use pos_proto::ids::{DeviceId, MenuItemId};
-    use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry};
+    use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry, PriceListCode};
     use pos_proto::money::{CurrencyCode, Money};
     use pos_proto::quantity::Quantity;
     use pos_proto::text::DisplayName;
     use pos_proto::ulid::Ulid;
     use pos_proto::wire_enum::Open;
+
+    use std::num::NonZeroU32;
+
+    use pos_core::Actor;
+    use pos_edge::OrderLineChoice;
+    use pos_ports::event_store::{EventQuery, EventStore};
+    use pos_proto::events::SalesOrderLineAdded;
+    use pos_proto::ids::{EmployeeId, VendorId};
+    use pos_proto::vendors::{PublishedVendor, PublishedVendors};
 
     use super::{seeded_session, store};
 
@@ -413,6 +422,123 @@ mod channel_prices {
         let takeaway = run_ready(intake.submit(&one_margherita("WEB-1", SalesChannel::Takeaway)))
             .expect("the store accepts it");
         assert_eq!(takeaway.total, Money::new(CurrencyCode::VND, 132_000));
+    }
+
+    /// A vendor whose entry names `list`, priced at the app's quote with a 1% tolerance.
+    fn vendor(n: u128, list: Option<&str>) -> PublishedVendor {
+        PublishedVendor {
+            vendor_id: VendorId::new(Ulid::from_u128(n)),
+            display_name: DisplayName::new("Sandbox delivery"),
+            staff_confirm: false,
+            prep_minutes: 20,
+            kitchen_release: Open::default(),
+            price_source: Open::default(),
+            price_difference_bps: 100,
+            payment: Open::parse("VENDOR_PAYMENT_AT_STORE"),
+            commission_bps: 0,
+            price_list_code: list.and_then(PriceListCode::parse),
+        }
+    }
+
+    /// The unit price of the newest line in `log`.
+    fn last_unit_price(log: &FakeStore) -> i64 {
+        let query = EventQuery::first(store(), NonZeroU32::new(200).expect("a positive limit"));
+        let events = run_ready(log.read(&query)).expect("read the log");
+        let added: SalesOrderLineAdded = events
+            .iter()
+            .rev()
+            .find(|envelope| envelope.event_type.as_str() == "sales.order_line.added")
+            .expect("a line")
+            .data
+            .decode()
+            .expect("decodes");
+        added.unit_price.amount_minor
+    }
+
+    /// ADR-0300 decision 4: a vendor's order is priced from the list its entry names, a line the
+    /// till adds to it too, and the app's quote is held to the list's price; a vendor naming a list
+    /// the book does not carry, or none, is charged the delivery price.
+    #[test]
+    fn a_vendor_s_order_is_priced_from_its_price_list() {
+        let code = PriceListCode::parse("APP_A").expect("a code");
+        let book = MenuBook::new()
+            .with(SalesChannel::Delivery, catalog_at(135_000))
+            .with_price_list(SalesChannel::Delivery, code, catalog_at(140_000));
+        let mut session = seeded_session().with_menu_book(book);
+        session.vendors = PublishedVendors::new(vec![
+            vendor(0xA1, Some("APP_A")),
+            vendor(0xA2, Some("APP_Z")),
+            vendor(0xA3, None),
+        ]);
+        let log = FakeStore::default();
+        let edge = Arc::new(
+            Edge::new(
+                log.clone(),
+                StoreIdentity::for_store(store()),
+                session,
+                Arc::new(InMemoryReceipts::new()),
+            )
+            .expect("seed the id generator"),
+        );
+        let intake = EdgeOrderIn::new(
+            Arc::clone(&edge),
+            InMemoryQueueNumbers::new(),
+            DeviceId::new(Ulid::from_u128(20)),
+        );
+        let from = |n: u128, reference: &str, quoted: Option<i64>| {
+            let mut order = one_margherita(reference, SalesChannel::Delivery);
+            order.vendor_id = Some(VendorId::new(Ulid::from_u128(n)));
+            for line in &mut order.lines {
+                line.quoted_unit_price = quoted.map(|minor| Money::new(CurrencyCode::VND, minor));
+            }
+            run_ready(intake.submit(&order)).expect("the store accepts it")
+        };
+
+        let listed = from(0xA1, "CN1:1", Some(140_000));
+        assert_eq!(last_unit_price(&log), 140_000);
+        assert!(!listed.repriced, "the app quoted the list's price");
+        let actor = Actor {
+            employee_id: EmployeeId::new(Ulid::from_u128(10)),
+            device_id: DeviceId::new(Ulid::from_u128(20)),
+        };
+        run_ready(edge.add_line_to_order(
+            actor,
+            listed.order_id,
+            OrderLineChoice {
+                menu_item_id: margherita(),
+                quantity: Quantity::ONE,
+                modifier_menu_item_ids: Vec::new(),
+                seat: None,
+                course_id: None,
+                note_present: false,
+                typed_unit_price: None,
+                weight_source: None,
+            },
+        ))
+        .expect("the till adds a line");
+        assert_eq!(
+            last_unit_price(&log),
+            140_000,
+            "a line the till adds is priced from the vendor's list too"
+        );
+
+        let quoted_delivery = from(0xA1, "CN1:2", Some(135_000));
+        assert!(
+            quoted_delivery.repriced,
+            "a quote at the delivery price is beyond the tolerance of the list's"
+        );
+        from(0xA2, "CN2:1", None);
+        assert_eq!(
+            last_unit_price(&log),
+            135_000,
+            "a list the book does not carry"
+        );
+        from(0xA3, "CN3:1", None);
+        assert_eq!(
+            last_unit_price(&log),
+            135_000,
+            "a vendor that names no list"
+        );
     }
 }
 

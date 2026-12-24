@@ -46,4 +46,15 @@ pub(crate) fn apply_law<S: pos_ports::event_store::EventStore>(
     // The latest an e-invoice may be issued after its sale (ADR-0229 decision 2), which every
     // schedule is clamped to.
     edge.limit_invoice_issue(countries.einvoice_issue_limit());
+    // A receipt's modifier rows, where the country requires them (ADR-0298 decision 1).
+    if countries.modules().any(|module| {
+        module
+            .receipt_required_sections()
+            .contains(&pos_proto::receipt::ReceiptSection::Modifiers)
+    }) {
+        edge.require_modifier_rows(countries.forbids(
+            "receipt.modifier_rows",
+            pos_country::SettingDefaultValue::Choice("RECEIPT_MODIFIER_ROWS_OPTIONAL"),
+        ));
+    }
 }

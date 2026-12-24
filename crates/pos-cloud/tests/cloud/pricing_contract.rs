@@ -180,6 +180,9 @@ async fn place_and_derive(authored: &Authored, table: &PricingFixture) {
                     if let Some(bps) = rule.bps {
                         body["bps"] = json!(bps);
                     }
+                    if let Some(code) = &rule.price_list_code {
+                        body["price_list_code"] = json!(code);
+                    }
                     body
                 },
                 cookie,
@@ -331,17 +334,21 @@ async fn quote(authored: &Authored, case: &Case) -> Outcome {
             body
         })
         .collect();
+    let mut body = json!({
+        "tenant_id": ulid_text(TENANT), "store_id": ulid_text(STORE),
+        "menu_id": authored.menu_id, "sales_channel": case.sales_channel,
+        "menu_item_id": authored.items[&case.item], "quantity": case.quantity,
+        "modifier_choices": choices,
+    });
+    if let Some(code) = &case.price_list_code {
+        body["price_list_code"] = json!(code);
+    }
     let answer = authored
         .router
         .clone()
         .oneshot(post_with_cookie(
             "/admin/catalog/quote",
-            &json!({
-                "tenant_id": ulid_text(TENANT), "store_id": ulid_text(STORE),
-                "menu_id": authored.menu_id, "sales_channel": case.sales_channel,
-                "menu_item_id": authored.items[&case.item], "quantity": case.quantity,
-                "modifier_choices": choices,
-            }),
+            &body,
             &authored.cookie,
         ))
         .await
@@ -356,16 +363,20 @@ async fn quote_draft(authored: &Authored, case: &Case) -> Option<Outcome> {
     if case.quantity != 1 || !case.choices.is_empty() {
         return None;
     }
+    let mut body = json!({
+        "tenant_id": ulid_text(TENANT), "store_id": ulid_text(STORE),
+        "menu_id": authored.menu_id, "sales_channel": case.sales_channel,
+        "menu_item_ids": [authored.items[&case.item]],
+    });
+    if let Some(code) = &case.price_list_code {
+        body["price_list_code"] = json!(code);
+    }
     let answer = authored
         .router
         .clone()
         .oneshot(post_with_cookie(
             "/admin/catalog/quote/drafts",
-            &json!({
-                "tenant_id": ulid_text(TENANT), "store_id": ulid_text(STORE),
-                "menu_id": authored.menu_id, "sales_channel": case.sales_channel,
-                "menu_item_ids": [authored.items[&case.item]],
-            }),
+            &body,
             &authored.cookie,
         ))
         .await

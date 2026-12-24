@@ -19,6 +19,7 @@ use crate::registry::EntityStatus;
 
 mod combos;
 mod options;
+mod price_lists;
 mod price_rules;
 mod tree;
 

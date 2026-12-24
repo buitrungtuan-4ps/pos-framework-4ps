@@ -43,6 +43,7 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | GET | `/api/integrations` | `list_integrations` | `till_session` | — | [`crates/pos-edge/src/http/integrations.rs`](../../crates/pos-edge/src/http/integrations.rs) |
 | POST | `/api/kds/bump` | `bump_ticket` | `till_session` | `sales.ticket.bump` | [`crates/pos-edge/src/http/kds.rs`](../../crates/pos-edge/src/http/kds.rs) |
 | GET | `/api/layout` | `layout_plan` | `till_session` | — | [`crates/pos-edge/src/http/layout.rs`](../../crates/pos-edge/src/http/layout.rs) |
+| POST | `/api/lines/{id}/components/void` | `void_combo_component` | `till_session` | `sales.line.add`, `sales.line.void_fired` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/lines/{id}/fire` | `fire_line` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/lines/{id}/price` | `reprice_line` | `till_session` | `billing.price.override` | [`crates/pos-edge/src/http/reprice.rs`](../../crates/pos-edge/src/http/reprice.rs) |
 | POST | `/api/lines/{id}/quantity` | `set_quantity` | `till_session` | `sales.line.add` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
@@ -353,6 +354,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/packages/{package_id}/versions` | `admin_list_package_versions` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/packages/authoring.rs`](../../crates/pos-cloud/src/http/packages/authoring.rs) |
 | POST | `/admin/packages/{package_id}/versions` | `admin_publish_package_version` | `session_cookie` | `console.packages.manage` | [`crates/pos-cloud/src/http/packages/authoring.rs`](../../crates/pos-cloud/src/http/packages/authoring.rs) |
 | POST | `/admin/packages/{package_id}/versions/dry-run` | `admin_dry_run_package_version` | `session_cookie` | `console.packages.manage` | [`crates/pos-cloud/src/http/packages/dry_run.rs`](../../crates/pos-cloud/src/http/packages/dry_run.rs) |
+| GET | `/admin/people/grant-resolution` | `admin_get_grant_resolution` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
+| PUT | `/admin/people/grant-resolution` | `admin_set_grant_resolution` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
+| GET | `/admin/people/grant-resolution/preview` | `admin_preview_grant_resolution` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/grant_resolution.rs`](../../crates/pos-cloud-people/src/routes/grant_resolution.rs) |
 | GET | `/admin/people/permissions` | `admin_list_permissions` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/people/publish` | `admin_publish_permissions` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-people/src/routes/publish.rs`](../../crates/pos-cloud-people/src/routes/publish.rs) |
 | GET | `/admin/people/readiness` | `admin_tenant_permissions_readiness` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/readiness.rs`](../../crates/pos-cloud-people/src/routes/readiness.rs) |

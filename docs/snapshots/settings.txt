@@ -7,6 +7,8 @@
 # change. ADR-0160 decision 9.
 # A REMOVED confirm line fails CI too: it is a value written only with a recorded
 # confirmation, and dropping that takes an ADR. ADR-0169.
+# A permission line names the console permission a write needs beyond
+# console.config.publish. ADR-0294 decision 3, ADR-0297.
 backup.interval_hours
 backup.interval_hours	default=24
 backup.interval_hours	kind=SETTING_KIND_INT
@@ -125,6 +127,16 @@ einvoice.cancel_window_minutes	scope=SETTING_SCOPE_STORE_GROUP
 einvoice.cancel_window_minutes	scope=SETTING_SCOPE_TENANT
 einvoice.cancel_window_minutes	since=0.14.1
 einvoice.cancel_window_minutes	unit=SETTING_UNIT_MINUTES
+einvoice.combo_rows
+einvoice.combo_rows	default=EINVOICE_COMBO_ROWS_ONE_ROW_WHEN_RATES_MATCH
+einvoice.combo_rows	kind=SETTING_KIND_CHOICE
+einvoice.combo_rows	scope=SETTING_SCOPE_BRAND
+einvoice.combo_rows	scope=SETTING_SCOPE_STORE
+einvoice.combo_rows	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.combo_rows	scope=SETTING_SCOPE_TENANT
+einvoice.combo_rows	since=0.14.1
+einvoice.combo_rows	value=EINVOICE_COMBO_ROWS_ONE_ROW_WHEN_RATES_MATCH
+einvoice.combo_rows	value=EINVOICE_COMBO_ROWS_ROW_PER_COMPONENT
 einvoice.correction_kind
 einvoice.correction_kind	default=EINVOICE_KIND_ADJUSTMENT
 einvoice.correction_kind	kind=SETTING_KIND_CHOICE
@@ -434,6 +446,26 @@ qr.table_order	scope=SETTING_SCOPE_TENANT
 qr.table_order	since=0.14.1
 qr.table_order	value=TABLE_ORDER_JOIN
 qr.table_order	value=TABLE_ORDER_SEPARATE
+receipt.modifier_rows
+receipt.modifier_rows	default=RECEIPT_MODIFIER_ROWS_REQUIRED
+receipt.modifier_rows	kind=SETTING_KIND_CHOICE
+receipt.modifier_rows	scope=SETTING_SCOPE_BRAND
+receipt.modifier_rows	scope=SETTING_SCOPE_STORE
+receipt.modifier_rows	scope=SETTING_SCOPE_STORE_GROUP
+receipt.modifier_rows	scope=SETTING_SCOPE_TENANT
+receipt.modifier_rows	since=0.14.1
+receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_OPTIONAL
+receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_REQUIRED
+receipt.print_bindings
+receipt.print_bindings	default=[]
+receipt.print_bindings	kind=SETTING_KIND_PRINT_BINDINGS
+receipt.print_bindings	max=64
+receipt.print_bindings	permission=console.print_bindings.manage
+receipt.print_bindings	scope=SETTING_SCOPE_BRAND
+receipt.print_bindings	scope=SETTING_SCOPE_STORE
+receipt.print_bindings	scope=SETTING_SCOPE_STORE_GROUP
+receipt.print_bindings	scope=SETTING_SCOPE_TENANT
+receipt.print_bindings	since=0.14.1
 receipt.templates
 receipt.templates	default={}
 receipt.templates	kind=SETTING_KIND_RECEIPT_TEMPLATES

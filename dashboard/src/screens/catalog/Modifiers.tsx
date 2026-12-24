@@ -7,7 +7,9 @@
 // The list is a searchable `DataTable`; one drawer creates and edits a group (`OptionGroupEditor`),
 // showing what each option comes to on a preview menu and channel. A second card puts the groups on
 // one item in the order the till shows them, by dragging. Archive and restore keep the group's rows:
-// they send none of its ADR-0291 fields, which the cloud reads as "keep".
+// they send none of its ADR-0291 fields, which the cloud reads as "keep". A price that takes money
+// off needs `console.catalog.negative_option_price` (ADR-0301), which Owner and Admin hold: Save stops
+// before sending one set without it, naming the permission, as the cloud's refusal would.
 
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
@@ -15,7 +17,7 @@ import { api } from "../../api/client";
 import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
-import { storeId, tenantId } from "../../state/session";
+import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
@@ -27,7 +29,10 @@ import {
   type GroupDraft,
   newGroupDraft,
   modifierGroupBody,
+  NEGATIVE_OPTION_PRICE_PERMISSION,
+  setsNegativePrice,
 } from "../../lib/option-groups";
+import { youNeed } from "../../lib/api-words";
 import { GroupOrder } from "./GroupOrder";
 import { OptionGroupEditor } from "./OptionGroupEditor";
 import { MOST_DRAFT_ITEMS, type QuoteDraftsRequest } from "../../api/quote";
@@ -43,6 +48,22 @@ function noteFor(store: boolean, attached: boolean, quote: DraftQuote): string {
     return t("preview.attachFirst");
   }
   return quote.error() ?? (quote.pricing() ? t("preview.pricing") : t("optionGroups.previewHint"));
+}
+
+// console.catalog.negative_option_price → owner/admin (ADR-0301); the cloud re-checks.
+const mayTakeMoneyOff = () => ["owner", "admin"].includes(actingAdmin()?.role ?? "");
+
+/** The group being edited as stored, which a price that takes money off is kept from; `null` if new. */
+const storedOf = (target: { group: ModifierGroup | null } | null): GroupDraft | null =>
+  target?.group ? draftFromGroup(target.group) : null;
+
+/** Why `draft` cannot be saved over `stored`, in words, or `null`; the cloud's answer is final. */
+function saveRefusal(draft: GroupDraft, stored: GroupDraft | null): string | null {
+  const gap = draftGap(draft);
+  if (gap !== null) {
+    return "index" in gap ? t(gap.key, { row: gap.index + 1 }) : t(gap.key);
+  }
+  return !mayTakeMoneyOff() && setsNegativePrice(draft, stored) ? youNeed(NEGATIVE_OPTION_PRICE_PERMISSION) : null;
 }
 
 export function CatalogModifiers() {
@@ -123,10 +144,9 @@ export function CatalogModifiers() {
 
   const saveGroup = async () => {
     const current = draft();
-    const gap = draftGap(current);
-    if (gap !== null) {
-      toast.error("index" in gap ? t(gap.key, { row: gap.index + 1 }) : t(gap.key));
-      return;
+    const refusal = saveRefusal(current, storedOf(open()));
+    if (refusal !== null) {
+      return toast.error(refusal);
     }
     const target = open();
     if (target === null) {
@@ -332,6 +352,7 @@ export function CatalogModifiers() {
             onChange={setDraft}
             items={editorItems()}
             preview={quote.view()}
+            moneyOff={{ may: mayTakeMoneyOff(), stored: storedOf(open()) }}
             currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? "VND"}
           />
         </div>

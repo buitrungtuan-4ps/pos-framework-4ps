@@ -347,7 +347,8 @@ fn assert_well_formed(setting: &Setting) {
         | SettingShape::ReceiptTemplates
         | SettingShape::OrderTypes
         | SettingShape::SaleSources
-        | SettingShape::Wording => {}
+        | SettingShape::Wording
+        | SettingShape::PrintBindings => {}
         SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
             assert!(*max > 0, "{key} holds nothing");
         }
@@ -512,6 +513,18 @@ fn samples(setting: &Setting) -> Vec<Value> {
             }),
         ],
         SettingShape::LanguageList { .. } => vec![json!([]), json!(["ja"])],
+        // Fake identifiers only (ADR-0297).
+        SettingShape::PrintBindings => vec![
+            json!([]),
+            json!([
+                { "binding_id": "tickets_twice", "when": "sales.order_line.fired",
+                  "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+                  "target": "PRINT_TARGET_LINE_STATION", "copies": 2 },
+                { "binding_id": "bill_check_at_bar", "when": "billing.check.printed",
+                  "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL",
+                  "target": "PRINT_TARGET_PRINTER", "device_id": V1, "copies": 1 }
+            ]),
+        ],
         SettingShape::SaleSources => vec![
             json!([]),
             json!([
@@ -691,6 +704,7 @@ fn read_back_einvoice(field: &str, document: Value) -> Option<Value> {
     let einvoice: crate::einvoice::PublishedEInvoice = serde_json::from_value(document).ok()?;
     match field {
         "issue_moment" => Some(json!(einvoice.issue_moment().as_wire())),
+        "combo_rows" => Some(json!(einvoice.combo_rows().as_wire())),
         "delay_minutes" => Some(json!(einvoice.delay_minutes())),
         "batch_minute" => Some(json!(einvoice.batch_minute())),
         "symbol_allocation" => Some(json!(einvoice.symbol_allocation().as_wire())),
@@ -722,6 +736,8 @@ fn read_back_receipt(field: &str, document: Value) -> Option<Value> {
     let receipt: PublishedReceipt = serde_json::from_value(document).ok()?;
     match field {
         "templates" => serde_json::to_value(receipt.templates.unwrap_or_default()).ok(),
+        "modifier_rows" => Some(json!(receipt.modifier_rows().as_wire())),
+        "print_bindings" => serde_json::to_value(receipt.print_bindings).ok(),
         _ => None,
     }
 }
@@ -797,4 +813,32 @@ fn the_default_is_what_an_empty_node_reads_as() {
             setting.key()
         );
     }
+}
+
+#[test]
+fn every_own_permission_names_a_setting_and_a_console_permission() {
+    let keys: Vec<String> = register().iter().map(Setting::key).collect();
+    for (setting, permission) in super::OWN_PERMISSIONS {
+        assert!(
+            keys.iter().any(|key| key == setting),
+            "{setting} is not in the register"
+        );
+        assert!(
+            permission.starts_with("console.") && *permission != "console.config.publish",
+            "{setting}: {permission} is not a permission beyond console.config.publish"
+        );
+    }
+    let bindings = register()
+        .into_iter()
+        .find(|setting| setting.key() == "receipt.print_bindings")
+        .expect("in the register");
+    assert_eq!(
+        bindings.own_permission(),
+        Some("console.print_bindings.manage")
+    );
+    let templates = register()
+        .into_iter()
+        .find(|setting| setting.key() == "receipt.templates")
+        .expect("in the register");
+    assert_eq!(templates.own_permission(), None);
 }

@@ -1892,6 +1892,79 @@
         "x-any-signed-in-person": "the published till layout"
       }
     },
+    "/api/lines/{id}/components/void": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off\nthe line (ADR-0295 decision 9).",
+        "operationId": "void_combo_component",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The combo line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`component_index`, then what a line void takes: `reason_code_id` and, where the void needs a manager, `approver_code` and `approver_pin`, which are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidComponentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The combo line, repriced without the component; the last component voids the line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in, or the needed manager approval was missing or refused"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such component, or the rule is to void the whole combo), a reason that is not a void reason, or what voiding the line would refuse"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": [
+          "sales.line.add",
+          "sales.line.void_fired"
+        ]
+      }
+    },
     "/api/lines/{id}/fire": {
       "post": {
         "tags": [
@@ -6224,6 +6297,13 @@
             "type": "string",
             "description": "What came of that print: `PRINTED`, `NO_PRINTER`, `PRINTER_UNAVAILABLE`, `UNPRINTABLE_TEXT`,\nor absent when the settle asked for no receipt (ADR-0100). Until this field existed the till\nrendered \"Printing receipt…\" over a store with no printer wired at all."
           },
+          "receipt_prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptPaper"
+            },
+            "description": "Each paper the settle printed, where the store's print bindings print more than the one\nreceipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):\nthe binding, which copy of it, and what came of it. The first is the original, which\n`receipt_print` reports. Absent when the settle printed the one receipt, as before."
+          },
           "state": {
             "type": "string",
             "description": "The bill's state (`BILL_STATE_OPEN`, `BILL_STATE_SETTLED`, …)."
@@ -6908,6 +6988,40 @@
           },
           "reason_code_id": {
             "$ref": "#/components/schemas/ReasonCodeId"
+          }
+        }
+      },
+      "ComponentShareResponse": {
+        "type": "object",
+        "description": "One dish of a combo line and its share of the line's total now (ADR-0295).",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "extras_amount",
+          "allocated_amount"
+        ],
+        "properties": {
+          "allocated_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Its share of the line's total now, extras included."
+          },
+          "extras_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What its own options charge, for the whole line, inside `allocated_amount`."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The dish's item."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The slot it was chosen in. Omitted for a choice recorded without its group."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it, per one combo.",
+            "minimum": 0
           }
         }
       },
@@ -8090,6 +8204,10 @@
           "state"
         ],
         "properties": {
+          "order_check_print": {
+            "type": "string",
+            "description": "What came of its order's order check, the one slip per order the fire printed for the pass\nwhere the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent\nwhere none was printed, which is every store with no such binding."
+          },
           "order_id": {
             "type": "string"
           },
@@ -8142,6 +8260,7 @@
         "description": "One line of an open order, with everything a screen needs to draw it and act on it.",
         "required": [
           "order_line_id",
+          "menu_item_id",
           "display_name",
           "quantity",
           "line_total",
@@ -8154,6 +8273,13 @@
           "bumped": {
             "type": "boolean",
             "description": "Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired\nonce it is made, and this is what stops a kitchen display re-showing a ticket it has bumped."
+          },
+          "component_shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComponentShareResponse"
+            },
+            "description": "For a combo, each dish still on the line with its share of the line's total now\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),\nin the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided\ndish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is\nthe one to send. The shares sum to `line_total`. Omitted for every other line, and on a line\nan older edge recorded before combos."
           },
           "course_id": {
             "type": "string",
@@ -8169,6 +8295,10 @@
           "line_total": {
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The item it sells. What a device that reloaded reads where it would have read the add's\nevent: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295)."
           },
           "modifier_choices": {
             "type": "array",
@@ -8420,6 +8550,10 @@
             },
             "description": "The barcodes a till indexes to resolve a scan without asking the edge\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 2). Absent where the item has none; the edge still prices the line."
           },
+          "combo_component_void": {
+            "type": "string",
+            "description": "For a combo, the rule for voiding one of its dishes, resolved: the combo's own\n`combo_component_void`, else the store's `locale.combo_component_void`, as a\n`COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till\noffers \"void this dish\" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.\nAbsent on every item that is not a combo."
+          },
           "course_id": {
             "$ref": "#/components/schemas/CourseId",
             "description": "The course this item goes out on, or absent for an item on none (ADR-0130).\n\nAn id, not a name: the courses are listed once on the response below, for the reason the\nmodifier groups are. The till reads it to group an order into starters, mains and desserts,\nand to know which lines a fire-by-course will send."
@@ -8427,6 +8561,10 @@
           "display_name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show the guest, already in the store's display language."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose\ngroups are its slots\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).\nAbsent for a standard item, and from an edge older than the field."
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId",
@@ -10061,6 +10199,30 @@
             "items": {
               "$ref": "#/components/schemas/ReasonCodeResponse"
             }
+          }
+        }
+      },
+      "ReceiptPaper": {
+        "type": "object",
+        "description": "One paper of a settle's receipt, as the store's print bindings planned it (ADR-0297).",
+        "required": [
+          "copy",
+          "print"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "description": "The binding it came from; absent for the receipt the store always printed."
+          },
+          "copy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which copy of that binding, counted from 1.",
+            "minimum": 0
+          },
+          "print": {
+            "type": "string",
+            "description": "What came of it, as `receipt_print` says it."
           }
         }
       },
@@ -11764,6 +11926,38 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "VoidComponentRequest": {
+        "type": "object",
+        "required": [
+          "component_index",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's badge code, when one is needed."
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's PIN. Never logged and never stored."
+          },
+          "component_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which component, counted from 0 in the order the line's `component_shares` list them.",
+            "minimum": 0
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
           }
         }
       },

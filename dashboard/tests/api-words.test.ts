@@ -52,6 +52,13 @@ describe("a refusal in words", () => {
     expect(apiMessage(caught)).toBe("Bạn không có quyền thực hiện thao tác này.\nrole lacks console.catalog.manage");
   });
 
+  it("names the missing permission by its label (ADR-0294 decision 4)", () => {
+    const caught = new ApiError(403, "insufficient permissions", "PERMISSION_DENIED", [], false, "console.catalog.negative_option_price");
+    expect(apiMessage(caught)).toBe("You need: Set an option price that takes money off. Ask someone who holds it.");
+    setLocale("vi");
+    expect(apiMessage(caught)).toBe("Bạn cần quyền: Đặt giá tùy chọn trừ tiền. Hãy nhờ người có quyền này.");
+  });
+
   it("looks a reason up in a screen's own table", () => {
     const caught = new ApiError(422, "x", "UNPROCESSABLE", [{ field: "a", reason: "NOT_ON_MENU" }]);
     expect(reasonWords(caught, { NOT_ON_MENU: "catalog.name" })).toBe("Name");

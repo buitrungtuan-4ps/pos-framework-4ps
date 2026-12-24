@@ -288,6 +288,41 @@ async fn an_order_sent_on_arrival_prints_its_kitchen_tickets_once() {
     }
 }
 
+/// A store that binds the fire's order check at the pizza station prints one slip for the order
+/// after its ticket, once however often the order is taken (ADR-0297 decision 1).
+#[tokio::test]
+async fn an_order_check_binding_prints_one_slip_for_the_order_after_its_tickets_once() {
+    let mut bound = session(KitchenRelease::AutoAcceptAndFire);
+    bound.receipt.print_bindings = serde_json::from_value(serde_json::json!([{
+        "binding_id": "pass", "when": "sales.order_line.fired",
+        "document_kind": "PRINT_DOCUMENT_KIND_ORDER_CHECK", "target": "PRINT_TARGET_STATION",
+        "station_id": StationId::new(Ulid::from_u128(900)).to_string(), "copies": 1
+    }]))
+    .expect("a binding");
+    let edge = Edge::new(
+        FakeStore::default(),
+        StoreIdentity::for_store(store_id()),
+        bound,
+        Arc::new(InMemoryReceipts::new()),
+    )
+    .expect("seed the id generator");
+    let paper = Arc::new(Paper::default());
+    let printers = Printers::over(Arc::new(PaperRolls(Arc::clone(&paper))));
+    let opened = a_guest_order(&edge).await;
+    for _ in 0..2 {
+        let tickets =
+            pos_edge::delivery_slips::print_sent_tickets(&printers, &edge, opened.order_id).await;
+        assert_eq!(tickets.len(), 1, "one ticket for the one line");
+    }
+    let jobs = paper.0.lock().expect("the paper").clone();
+    assert_eq!(jobs.len(), 2, "the ticket, then the order check, each once");
+    assert!(
+        jobs[1]
+            .windows(b"ORDER CHECK".len())
+            .any(|window| window == b"ORDER CHECK")
+    );
+}
+
 /// Under two steps nothing is sent on arrival, so nothing prints until staff send it.
 #[tokio::test]
 async fn an_order_that_waits_prints_no_ticket_on_arrival() {

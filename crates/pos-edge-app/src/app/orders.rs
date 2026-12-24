@@ -7,6 +7,7 @@
 mod amend;
 mod close;
 mod combo;
+mod component_void;
 mod confirmation;
 mod counter;
 mod inbound;

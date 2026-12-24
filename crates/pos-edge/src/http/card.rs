@@ -299,7 +299,7 @@ where
                 if view.print_receipt {
                     let printed =
                         print_receipt_for(printers, edge, actor.device_id, &view, None).await;
-                    response.receipt_print = Some(printed.as_wire().to_owned());
+                    response.record_receipt_prints(&printed);
                 }
                 settled = Some(response);
             }

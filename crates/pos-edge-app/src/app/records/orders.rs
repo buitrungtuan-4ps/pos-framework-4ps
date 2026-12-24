@@ -5,12 +5,12 @@
 //! it stands with staff.
 
 use pos_core::billing::{BillLine, ClassBase};
-use pos_core::menu::allocate_by_weight;
+use pos_core::menu::{allocate_by_weight, without_component};
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
-use pos_proto::menu::{LineTaxPart, ModifierChoice};
+use pos_proto::menu::{ComboComponentShare, LineTaxPart, ModifierChoice};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -138,9 +138,109 @@ pub(in crate::app) struct LineRecord {
     /// ([ADR-0295](../../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
     /// decision 7); empty for every other line, which is taxed whole at its class.
     pub(in crate::app) tax_parts: Vec<LineTaxPart>,
+    /// For a combo, each component's share as the line recorded it (ADR-0295 decision 7), less
+    /// any component voided since; empty for every other line.
+    pub(in crate::app) component_shares: Vec<ComboComponentShare>,
 }
 
 impl LineRecord {
+    /// A combo's component shares now: as recorded, or, should the line's total have moved
+    /// since, the new total split over them by the same rule.
+    pub(in crate::app) fn current_shares(&self) -> Vec<Money> {
+        let recorded: Vec<i64> = self
+            .component_shares
+            .iter()
+            .map(|share| share.allocated_amount.amount_minor)
+            .collect();
+        let amounts = if recorded.iter().sum::<i64>() == self.line_total.amount_minor {
+            recorded
+        } else {
+            allocate_by_weight(self.line_total.amount_minor, &recorded).unwrap_or(recorded)
+        };
+        amounts
+            .into_iter()
+            .map(|amount| Money::new(self.line_total.currency_code, amount))
+            .collect()
+    }
+
+    /// A combo's component shares as a screen reads them: each dish still on the line, its
+    /// `allocated_amount` its share now ([`Self::current_shares`]). Empty for every other line.
+    pub(in crate::app) fn component_shares_now(&self) -> Vec<ComboComponentShare> {
+        self.component_shares
+            .iter()
+            .zip(self.current_shares())
+            .map(|(share, now)| ComboComponentShare {
+                allocated_amount: now,
+                ..share.clone()
+            })
+            .collect()
+    }
+
+    /// Takes the `component`-th component off a combo line (ADR-0295 decision 9): its share
+    /// (`amount_delta`, negative) leaves the total and its tax part, and its choices leave the
+    /// line, so it is neither made nor printed. Every other share stays as it was.
+    pub(in crate::app) fn void_component(&mut self, component: usize, amount_delta: Money) {
+        if component >= self.component_shares.len() {
+            return;
+        }
+        let shares = self.current_shares();
+        let parts_by_component = self.tax_parts.len() == self.component_shares.len();
+        self.component_shares.remove(component);
+        if parts_by_component {
+            self.tax_parts.remove(component);
+            for (part, share) in self.tax_parts.iter_mut().zip(
+                shares
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| *index != component)
+                    .map(|(_, share)| share),
+            ) {
+                part.line_total = *share;
+            }
+        } else if let Some(part) = self.tax_parts.first_mut() {
+            part.line_total = part
+                .line_total
+                .checked_add(amount_delta)
+                .unwrap_or(part.line_total);
+        }
+        for (share, now) in self.component_shares.iter_mut().zip(
+            shares
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != component)
+                .map(|(_, share)| share),
+        ) {
+            share.allocated_amount = *now;
+        }
+        self.line_total = self
+            .line_total
+            .checked_add(amount_delta)
+            .unwrap_or(self.line_total);
+        let units = self.quantity.as_milli() / 1_000;
+        if units > 0
+            && self.quantity.as_milli() % 1_000 == 0
+            && amount_delta.amount_minor % units == 0
+        {
+            self.unit_price = Money::new(
+                self.unit_price.currency_code,
+                self.unit_price.amount_minor + amount_delta.amount_minor / units,
+            );
+        }
+        if let Some((kept, flat)) = without_component(&self.modifier_choices, component) {
+            if self.modifier_menu_item_ids.len() == flat.len() {
+                let mut keep = flat.iter();
+                self.modifier_menu_item_ids
+                    .retain(|_| keep.next().copied().unwrap_or(true));
+            }
+            if self.modifier_display_names.len() == flat.len() {
+                let mut keep = flat.iter();
+                self.modifier_display_names
+                    .retain(|_| keep.next().copied().unwrap_or(true));
+            }
+            self.modifier_choices = kept;
+        }
+    }
+
     /// The amounts the bill taxes for this line, each with its class: the whole line at its class,
     /// or a combo's tax parts. Should the line's total have moved since it was added (a quantity
     /// change or a price override), the new total is split over the recorded parts by the same
@@ -210,6 +310,7 @@ impl From<SalesOrderLineAdded> for LineRecord {
             // Only `sales.order_line.removed` takes a line off unsent.
             removed: false,
             tax_parts: event.tax_parts,
+            component_shares: event.component_shares,
         }
     }
 }

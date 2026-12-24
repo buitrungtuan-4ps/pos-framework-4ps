@@ -78,6 +78,17 @@ pub struct PrintedField {
     pub value: PrintedValue,
 }
 
+impl<S: EventStore> Edge<S> {
+    /// The sales channel of `order_id`, or `SALES_CHANNEL_UNSPECIFIED` for an order this edge does
+    /// not know: what a print binding limited to channels is matched against (ADR-0297).
+    #[must_use]
+    pub fn order_sales_channel(&self, order_id: OrderId) -> SalesChannel {
+        self.lock_projection()
+            .order_channel(order_id)
+            .unwrap_or(SalesChannel::Unspecified)
+    }
+}
+
 impl<S: EventStore + SubjectStore> Edge<S> {
     /// The sales channel a document's template is picked by: its order's, or
     /// `SALES_CHANNEL_UNSPECIFIED` (the base template) for a record, or an order whose channel this

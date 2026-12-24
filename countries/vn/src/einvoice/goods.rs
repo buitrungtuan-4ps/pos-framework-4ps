@@ -9,9 +9,14 @@
 //! whenever every part it was taxed in carries the same rate. That is always so under today's VN
 //! table, and always under `COMBO_TAX_MODE_COMBO_ITEM_RATE`, whose one part is the whole combo, so no
 //! invoice changes. Only when the parts' rates differ does it split, into one row per rate, because
-//! one row cannot carry two rates. Whether proportional allocation is an accepted method, and whether
-//! a combo must list a row per component, is for legal to confirm (R25). This module is where that
-//! answer becomes a value.
+//! one row cannot carry two rates. Whether a combo must list a row per component is for legal to
+//! confirm (R25), so the layout is the store's `einvoice.combo_rows`
+//! ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+//! decision 2), and once legal rules this pack forbids the other value.
+
+use pos_country::{CountryModule, SettingDefaultValue};
+use pos_proto::einvoice::EInvoiceComboRows;
+use pos_proto::wire_enum::WireEnum;
 
 /// One part a combo line was taxed in: a component's share under
 /// `COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE`, or the whole line under
@@ -39,13 +44,34 @@ pub struct GoodsRow {
     pub rate_basis_points: u32,
 }
 
-/// The goods rows for one combo line named `combo_name`, taxed in `parts`: one row when every
-/// part carries one rate, otherwise one row per rate in the order the rates first appear. A combo
-/// with no part gives no row; the caller passes the combo's own line as one part.
+/// The goods rows for one combo line named `combo_name`, taxed in `parts`, laid out as the
+/// store's `einvoice.combo_rows` says (ADR-0298 decision 2):
+///
+/// - [`EInvoiceComboRows::OneRowWhenRatesMatch`] (the default): one row when every part carries
+///   one rate, otherwise one row per rate in the order the rates first appear;
+/// - [`EInvoiceComboRows::RowPerComponent`]: one row per part, in the parts' order.
+///
+/// A value this pack forbids is never applied: it reads as the other one (decision 4). One part
+/// (a combo taxed whole at its own rate) is one row under either value. A combo with no part gives
+/// no row; the caller passes the combo's own line as one part.
 ///
 /// The rows always sum to the parts' sum, which is the combo's price.
 #[must_use]
-pub fn combo_goods_rows(combo_name: &str, parts: &[TaxedPart<'_>]) -> Vec<GoodsRow> {
+pub fn combo_goods_rows(
+    combo_name: &str,
+    parts: &[TaxedPart<'_>],
+    combo_rows: EInvoiceComboRows,
+) -> Vec<GoodsRow> {
+    if effective(combo_rows, forbidden) == EInvoiceComboRows::RowPerComponent && parts.len() > 1 {
+        return parts
+            .iter()
+            .map(|part| GoodsRow {
+                description: format!("{combo_name} ({})", part.description),
+                amount_minor: part.amount_minor,
+                rate_basis_points: part.rate_basis_points,
+            })
+            .collect();
+    }
     let mut rates: Vec<u32> = Vec::new();
     for part in parts {
         if !rates.contains(&part.rate_basis_points) {
@@ -76,9 +102,48 @@ pub fn combo_goods_rows(combo_name: &str, parts: &[TaxedPart<'_>]) -> Vec<GoodsR
         .collect()
 }
 
+/// `combo_rows` as this pack applies it: absent or unspecified reads as the default, and a value
+/// `forbidden` names (this pack's `forbidden_settings`, in [`combo_goods_rows`]) reads as the other value.
+fn effective(
+    combo_rows: EInvoiceComboRows,
+    forbidden: impl Fn(EInvoiceComboRows) -> bool,
+) -> EInvoiceComboRows {
+    let chosen = match combo_rows {
+        EInvoiceComboRows::RowPerComponent => EInvoiceComboRows::RowPerComponent,
+        EInvoiceComboRows::Unspecified | EInvoiceComboRows::OneRowWhenRatesMatch => {
+            EInvoiceComboRows::OneRowWhenRatesMatch
+        }
+    };
+    if forbidden(chosen) {
+        match chosen {
+            EInvoiceComboRows::RowPerComponent => EInvoiceComboRows::OneRowWhenRatesMatch,
+            EInvoiceComboRows::Unspecified | EInvoiceComboRows::OneRowWhenRatesMatch => {
+                EInvoiceComboRows::RowPerComponent
+            }
+        }
+    } else {
+        chosen
+    }
+}
+
+/// Whether this pack forbids `combo_rows` (ADR-0223 decision 3).
+fn forbidden(combo_rows: EInvoiceComboRows) -> bool {
+    crate::Vietnam.forbidden_settings().iter().any(|entry| {
+        entry.setting_key == COMBO_ROWS_KEY
+            && entry.value == SettingDefaultValue::Choice(combo_rows.as_wire())
+    })
+}
+
+/// The setting [`combo_goods_rows`] reads.
+const COMBO_ROWS_KEY: &str = "einvoice.combo_rows";
+
 #[cfg(test)]
 mod tests {
-    use super::{GoodsRow, TaxedPart, combo_goods_rows};
+    use pos_proto::einvoice::EInvoiceComboRows;
+
+    use super::{GoodsRow, TaxedPart, combo_goods_rows, effective};
+
+    const DEFAULT: EInvoiceComboRows = EInvoiceComboRows::OneRowWhenRatesMatch;
 
     fn part(description: &str, amount_minor: i64, rate_basis_points: u32) -> TaxedPart<'_> {
         TaxedPart {
@@ -95,6 +160,7 @@ mod tests {
         let rows = combo_goods_rows(
             "Combo A",
             &[part("Pizza A", 50_000, 800), part("Coca", 25_000, 800)],
+            DEFAULT,
         );
         assert_eq!(
             rows,
@@ -108,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_combo_taxed_at_its_own_rate_is_one_row() {
-        let rows = combo_goods_rows("Combo A", &[part("Combo A", 75_000, 1_000)]);
+        let rows = combo_goods_rows("Combo A", &[part("Combo A", 75_000, 1_000)], DEFAULT);
         assert_eq!(rows.len(), 1);
         assert_eq!(
             rows.first()
@@ -124,7 +190,7 @@ mod tests {
             part("Beer", 20_000, 1_000),
             part("Salad", 5_000, 800),
         ];
-        let rows = combo_goods_rows("Combo B", &parts);
+        let rows = combo_goods_rows("Combo B", &parts, DEFAULT);
         assert_eq!(
             rows,
             vec![
@@ -146,6 +212,75 @@ mod tests {
 
     #[test]
     fn no_part_gives_no_row() {
-        assert!(combo_goods_rows("Combo A", &[]).is_empty());
+        for value in [DEFAULT, EInvoiceComboRows::RowPerComponent] {
+            assert!(combo_goods_rows("Combo A", &[], value).is_empty());
+        }
+    }
+
+    /// ADR-0298 decision 2: one row per component, each at its share and rate, summing to the
+    /// combo's price, even where every part shares a rate.
+    #[test]
+    fn row_per_component_lists_each_part_at_its_share() {
+        let parts = [part("Pizza A", 50_000, 800), part("Coca", 25_000, 800)];
+        let rows = combo_goods_rows("Combo A", &parts, EInvoiceComboRows::RowPerComponent);
+        assert_eq!(
+            rows,
+            vec![
+                GoodsRow {
+                    description: "Combo A (Pizza A)".to_owned(),
+                    amount_minor: 50_000,
+                    rate_basis_points: 800,
+                },
+                GoodsRow {
+                    description: "Combo A (Coca)".to_owned(),
+                    amount_minor: 25_000,
+                    rate_basis_points: 800,
+                },
+            ]
+        );
+        assert_eq!(rows.iter().map(|row| row.amount_minor).sum::<i64>(), 75_000);
+    }
+
+    /// A combo taxed whole at its own rate is one part, so one row under either value.
+    #[test]
+    fn a_combo_taxed_whole_is_one_row_under_row_per_component() {
+        let rows = combo_goods_rows(
+            "Combo A",
+            &[part("Combo A", 75_000, 1_000)],
+            EInvoiceComboRows::RowPerComponent,
+        );
+        assert_eq!(
+            rows,
+            vec![GoodsRow {
+                description: "Combo A".to_owned(),
+                amount_minor: 75_000,
+                rate_basis_points: 1_000,
+            }]
+        );
+    }
+
+    /// Unspecified reads as the default, and a value the pack forbids reads as the other one
+    /// (ADR-0298 decision 4); today the pack forbids neither.
+    #[test]
+    fn unspecified_is_the_default_and_a_forbidden_value_is_never_applied() {
+        let none = |_: EInvoiceComboRows| false;
+        assert_eq!(effective(EInvoiceComboRows::Unspecified, none), DEFAULT);
+        assert_eq!(
+            effective(EInvoiceComboRows::RowPerComponent, none),
+            EInvoiceComboRows::RowPerComponent
+        );
+        let one_row_forbidden = |value: EInvoiceComboRows| value == DEFAULT;
+        assert_eq!(
+            effective(EInvoiceComboRows::Unspecified, one_row_forbidden),
+            EInvoiceComboRows::RowPerComponent
+        );
+        let per_component_forbidden =
+            |value: EInvoiceComboRows| value == EInvoiceComboRows::RowPerComponent;
+        assert_eq!(
+            effective(EInvoiceComboRows::RowPerComponent, per_component_forbidden),
+            DEFAULT
+        );
+        assert!(!super::forbidden(DEFAULT));
+        assert!(!super::forbidden(EInvoiceComboRows::RowPerComponent));
     }
 }

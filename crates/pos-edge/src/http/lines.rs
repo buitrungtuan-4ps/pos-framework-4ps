@@ -29,7 +29,8 @@ use pos_core::menu::RequestedChoice;
 use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{
-    CourseId, MenuItemId, OrderId, OrderLineId, ReasonCodeId, StationId, TableId, TaxClassId,
+    CourseId, DeviceId, MenuItemId, OrderId, OrderLineId, ReasonCodeId, StationId, TableId,
+    TaxClassId,
 };
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
@@ -41,6 +42,8 @@ use crate::app::{Approval, Edge, LineDraft, LineView};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::printing::{PrintOutcome, Printers};
+
+pub(crate) mod order_checks;
 
 /// A line as a device asks for it to be added. The amounts, name and tax rate are the device's copy
 /// of the menu; the edge prices the line itself and reads them only for an open-price item's typed
@@ -160,6 +163,12 @@ pub(crate) struct LineResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     ticket_print: Option<String>,
+    /// What came of its order's order check, the one slip per order the fire printed for the pass
+    /// where the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent
+    /// where none was printed, which is every store with no such binding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    order_check_print: Option<String>,
 }
 
 impl From<LineView> for LineResponse {
@@ -173,6 +182,7 @@ impl From<LineView> for LineResponse {
                 .as_ref()
                 .map(|fired| fired.station_id.to_string()),
             ticket_print: None,
+            order_check_print: None,
         }
     }
 }
@@ -289,6 +299,15 @@ where
     if let Some(fired) = view.fired.as_ref() {
         let printed = print_ticket_for(printers.as_deref(), &edge, &view, fired).await;
         response.ticket_print = Some(printed.as_wire().to_owned());
+    }
+    if let Some(printers) = printers.as_deref() {
+        let device = Some(actor.device_id);
+        let checks =
+            order_checks::print_order_checks(printers, &edge, device, std::slice::from_ref(&view))
+                .await;
+        response.order_check_print = checks
+            .first()
+            .map(|(_, outcome)| outcome.as_wire().to_owned());
     }
     Json(response).into_response()
 }
@@ -416,29 +435,43 @@ where
         Err(error) => return error_response(&error),
     };
 
-    Json(fired_with_tickets(printers.as_deref(), &edge, views).await).into_response()
+    Json(fired_with_tickets(printers.as_deref(), &edge, Some(actor.device_id), views).await)
+        .into_response()
 }
 
-/// Prints a ticket per fired line and returns the responses, for both batch fire routes.
+/// Prints a ticket per fired line, then an order check per order where the store's bindings ask
+/// for one, and returns the responses, for every fire route. `device` is the till that fired, whose
+/// printer a till-bound order check prints at; `None` for a fire no person's device made.
 ///
 /// After the commit, never inside it: a printer that is down must not un-fire food the kitchen is
 /// already making, which is why this runs over views the transaction has already produced.
 pub(super) async fn fired_with_tickets<S>(
     printers: Option<&Arc<Printers>>,
     edge: &Arc<Edge<S>>,
+    device: Option<DeviceId>,
     views: Vec<LineView>,
 ) -> Vec<LineResponse>
 where
     S: EventStore + Send + Sync + 'static,
 {
     let mut body = Vec::with_capacity(views.len());
-    for view in views {
+    for view in &views {
         let mut response = LineResponse::from(view.clone());
         if let Some(fired) = view.fired.as_ref() {
-            let printed = print_ticket_for(printers, edge, &view, fired).await;
+            let printed = print_ticket_for(printers, edge, view, fired).await;
             response.ticket_print = Some(printed.as_wire().to_owned());
         }
         body.push(response);
+    }
+    let Some(printers) = printers else {
+        return body;
+    };
+    let checks = order_checks::print_order_checks(printers, edge, device, &views).await;
+    for (response, view) in body.iter_mut().zip(&views) {
+        response.order_check_print = checks
+            .iter()
+            .find(|(order_id, _)| *order_id == view.order_id && view.fired.is_some())
+            .map(|(_, outcome)| outcome.as_wire().to_owned());
     }
     body
 }
@@ -508,7 +541,8 @@ where
         Ok(views) => views,
         Err(error) => return error_response(&error),
     };
-    Json(fired_with_tickets(printers.as_deref(), &edge, views).await).into_response()
+    Json(fired_with_tickets(printers.as_deref(), &edge, Some(actor.device_id), views).await)
+        .into_response()
 }
 
 /// Runs the kitchen-ticket effect and says what came of it.
@@ -527,18 +561,21 @@ where
         return PrintOutcome::NoPrinter;
     };
     let session = edge.session();
-    printers
-        .print_ticket(
-            &session,
-            edge.store_id(),
-            // The line's own id as the idempotency key: a fire retried after an ambiguous failure
-            // reuses it, and the kitchen gets one ticket rather than making the dish twice.
-            EventId::new(view.order_line_id.as_ulid()),
-            &crate::printing::short_reference(&view.order_id.to_string()),
-            fired,
-            edge.line_note(view.order_line_id).as_ref(),
-        )
-        .await
+    let reference = crate::printing::short_reference(&view.order_id.to_string());
+    let note = edge.line_note(view.order_line_id);
+    // As the store's print bindings plan it (ADR-0297); with none, the one ticket it always was.
+    let ticket = crate::printing::FiredTicket {
+        store_id: edge.store_id(),
+        // The line's own id as the idempotency key: a fire retried after an ambiguous failure
+        // reuses it, and the kitchen gets one ticket rather than making the dish twice. A bound
+        // copy's key derives from it, so a retry prints each copy once.
+        job_id: EventId::new(view.order_line_id.as_ulid()),
+        reference: &reference,
+        fired,
+        note: note.as_ref(),
+        channel: edge.order_sales_channel(view.order_id),
+    };
+    printers.print_planned_tickets(&session, &ticket).await
 }
 
 /// Maps a line command outcome to a response.
@@ -634,6 +671,75 @@ where
             approval.as_ref(),
         )
         .await,
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct VoidComponentRequest {
+    /// Which component, counted from 0 in the order the line's `component_shares` list them.
+    component_index: u16,
+    reason_code_id: ReasonCodeId,
+    /// The approving manager's badge code, when one is needed.
+    #[serde(default)]
+    approver_code: Option<String>,
+    /// The approving manager's PIN. Never logged and never stored.
+    #[serde(default)]
+    approver_pin: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/api/lines/{id}/components/void",
+    security(("till_session" = [])),
+    extensions(("x-permission" = json!(["sales.line.add", "sales.line.void_fired"]))),
+    params(
+        ("id" = String, Path, description = "The combo line's id, a ULID"),
+    ),
+    request_body(
+        content = VoidComponentRequest, description = "`component_index`, then what a line void takes: \
+                       `reason_code_id` and, where the void needs a manager, `approver_code` and \
+                       `approver_pin`, which are never logged",
+        content_type = "application/json",
+    ),
+    responses(
+        (status = 200, body = LineResponse, description = "The combo line, repriced without the component; \
+                                      the last component voids the line"),
+        (status = 400, description = "The id is not a ULID"),
+        (status = 401, description = "This device is not paired"),
+        (status = 403, description = "Nobody is signed in, or the needed manager approval was missing or refused"),
+        (status = 404, description = "The edge holds no such line"),
+        (status = 409, description = "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such \
+                                      component, or the rule is to void the whole combo), a reason \
+                                      that is not a void reason, or what voiding the line would refuse"),
+        (status = 503, description = "The store is unavailable, and nothing was recorded"),
+        (status = 500, description = "The edge could not apply the command"),
+    ),
+    tag = "orders",
+))]
+/// `POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off
+/// the line (ADR-0295 decision 9).
+pub(crate) async fn void_combo_component<S>(
+    State(edge): State<Arc<Edge<S>>>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+    Json(request): Json<VoidComponentRequest>,
+) -> Response
+where
+    S: EventStore + Send + Sync + 'static,
+{
+    let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
+        return bad_request("an order line id is a ULID");
+    };
+    let approval = request
+        .approver_code
+        .zip(request.approver_pin)
+        .map(|(code, pin)| Approval { code, pin });
+    let component = usize::from(request.component_index);
+    let reason = request.reason_code_id;
+    respond(
+        edge.void_combo_component(actor, order_line_id, component, reason, approval.as_ref())
+            .await,
     )
 }
 

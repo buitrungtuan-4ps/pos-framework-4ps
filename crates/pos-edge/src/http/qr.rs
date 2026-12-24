@@ -221,6 +221,7 @@ where
             let _tickets = super::lines::fired_with_tickets(
                 printers.as_ref().map(|Extension(printers)| printers),
                 &edge,
+                Some(actor.device_id),
                 fired,
             )
             .await;

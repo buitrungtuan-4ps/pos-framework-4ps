@@ -13,21 +13,24 @@ use std::sync::Arc;
 
 use pos_core::decision::Actor;
 use pos_core::menu::RequestedChoice;
+use pos_edge::AppError;
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, LineDraft, StoreIdentity};
 use pos_fakes::FakeStore;
 use pos_fakes::executor::run_ready;
 use pos_ports::event_store::{EventQuery, EventStore};
 use pos_proto::SalesChannel;
+use pos_proto::ids::ReasonCodeId;
 use pos_proto::ids::{
     DeviceId, EmployeeId, MenuItemId, ModifierGroupId, StoreId, TableId, TaxClassId,
 };
-use pos_proto::locale::{ComboTaxMode, TaxRate, TaxRateTable};
+use pos_proto::locale::{ComboComponentVoid, ComboTaxMode, TaxRate, TaxRateTable};
 use pos_proto::menu::{
     ItemKind, MenuAllocationWeight, MenuCatalog, MenuEntry, MenuModifierAssignment,
     MenuModifierGroup, MenuOption,
 };
 use pos_proto::money::{CurrencyCode, Money, Ratio};
 use pos_proto::quantity::Quantity;
+use pos_proto::reason_codes::{PublishedReasonCodes, ReasonAction};
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -223,6 +226,35 @@ fn a_combo_records_its_shares_and_the_bill_taxes_each_at_its_class() {
 }
 
 #[test]
+fn the_live_read_carries_each_dish_and_its_share_in_the_order_a_void_counts() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default(), ComboTaxMode::Unspecified);
+        edge.seat_table(server(), table(), None)
+            .await
+            .expect("seats");
+        edge.add_chosen_line(server(), table(), a_combo(), &choices(), None)
+            .await
+            .expect("sold");
+        let orders = edge.live_orders();
+        let combo = orders
+            .first()
+            .and_then(|order| order.lines.first())
+            .expect("the line");
+        let shares: Vec<_> = combo
+            .component_shares
+            .iter()
+            .map(|share| (share.menu_item_id, share.allocated_amount.amount_minor))
+            .collect();
+        assert_eq!(shares, vec![(item(500), 50_000), (item(701), 25_000)]);
+        assert_eq!(
+            combo.menu_item_id,
+            item(800),
+            "a reloaded till knows the line's item"
+        );
+    });
+}
+
+#[test]
 fn a_combo_taxed_at_its_own_rate_is_one_part_and_still_records_its_shares() {
     run_ready(async {
         let store = FakeStore::default();
@@ -242,5 +274,138 @@ fn a_combo_taxed_at_its_own_rate_is_one_part_and_still_records_its_shares() {
         let bill = edge.open_bill(server(), table()).await.expect("a bill");
         let totals = edge.bill_totals(bill.bill_id).expect("totals");
         assert_eq!(totals.tax_lines.len(), 1);
+    });
+}
+
+/// The owner's combo with `rule` as its own component-void rule.
+fn edge_voiding(store: FakeStore, rule: ComboComponentVoid) -> Edge<FakeStore> {
+    let mut session = session(ComboTaxMode::Unspecified);
+    let mut menu = session.menu.clone();
+    let combo = menu.get(item(800)).cloned().expect("the combo");
+    let mut own = combo;
+    own.combo_component_void = Open::from_known(rule);
+    menu = MenuCatalog::new()
+        .with(own)
+        .with(menu.get(item(500)).cloned().expect("pizza"))
+        .with(menu.get(item(701)).cloned().expect("coca"))
+        .with_modifier_group(menu.modifier_groups()[0].clone())
+        .with_modifier_group(menu.modifier_groups()[1].clone());
+    session = session.with_menu(menu);
+    Edge::new(
+        store,
+        StoreIdentity::for_store(store_id()),
+        session,
+        Arc::new(InMemoryReceipts::new()),
+    )
+    .expect("seed the id generator")
+}
+
+fn void_reason() -> ReasonCodeId {
+    PublishedReasonCodes::framework_default()
+        .for_action(ReasonAction::VoidLine)
+        .next()
+        .expect("a framework void reason")
+        .id
+}
+
+#[test]
+fn a_component_is_refused_by_default_and_repriced_off_where_the_combo_says() {
+    run_ready(async {
+        let refusing = edge_voiding(FakeStore::default(), ComboComponentVoid::Unspecified);
+        refusing
+            .seat_table(server(), table(), None)
+            .await
+            .expect("seats");
+        let refused_line = refusing
+            .add_chosen_line(server(), table(), a_combo(), &choices(), None)
+            .await
+            .expect("sold");
+        let refused = refusing
+            .void_combo_component(server(), refused_line.order_line_id, 1, void_reason(), None)
+            .await;
+        assert!(
+            matches!(refused, Err(AppError::ComponentVoidRefused)),
+            "{refused:?}"
+        );
+
+        let store = FakeStore::default();
+        let edge = edge_voiding(store.clone(), ComboComponentVoid::RepriceWithoutComponent);
+        edge.seat_table(server(), table(), None)
+            .await
+            .expect("seats");
+        let line = edge
+            .add_chosen_line(server(), table(), a_combo(), &choices(), None)
+            .await
+            .expect("sold");
+        edge.void_combo_component(server(), line.order_line_id, 1, void_reason(), None)
+            .await
+            .expect("the Coca comes off");
+
+        let query = EventQuery::first(store_id(), NonZeroU32::new(256).expect("non-zero"));
+        let logged = store.read(&query).await.expect("read");
+        let voided: serde_json::Value = logged
+            .iter()
+            .find(|envelope| envelope.event_type.as_str() == "sales.order_line.component_voided")
+            .map(|envelope| serde_json::from_str(envelope.data.as_json()).expect("json"))
+            .expect("the component void");
+        assert_eq!(voided["menu_item_id"], item(701).to_string());
+        assert_eq!(voided["amount_delta"]["amount_minor"], -25_000);
+
+        let bill = edge.open_bill(server(), table()).await.expect("a bill");
+        // A rebuilt edge folds the same line and bill from the log.
+        let rebuilt = edge_voiding(store.clone(), ComboComponentVoid::RepriceWithoutComponent);
+        rebuilt.rebuild().await.expect("rebuild");
+        for edge in [&edge, &rebuilt] {
+            let orders = edge.live_orders();
+            let combo = orders
+                .first()
+                .and_then(|order| order.lines.first())
+                .expect("the line");
+            assert_eq!(
+                combo.modifier_choices.len(),
+                1,
+                "the Coca is not made or printed"
+            );
+            // The screens read the dish left, with its share, at the index a next void sends.
+            let shares: Vec<_> = combo
+                .component_shares
+                .iter()
+                .map(|share| (share.menu_item_id, share.allocated_amount.amount_minor))
+                .collect();
+            assert_eq!(shares, vec![(item(500), 50_000)]);
+            let totals = edge.bill_totals(bill.bill_id).expect("totals");
+            assert_eq!(totals.subtotal, vnd(50_000));
+            let bases: Vec<_> = totals
+                .tax_lines
+                .iter()
+                .map(|line| (line.tax_class_id, line.taxable_base.amount_minor))
+                .collect();
+            assert_eq!(bases, vec![(food(), 50_000)]);
+        }
+    });
+}
+
+#[test]
+fn voiding_the_last_component_voids_the_line() {
+    run_ready(async {
+        let edge = edge_voiding(
+            FakeStore::default(),
+            ComboComponentVoid::RepriceWithoutComponent,
+        );
+        edge.seat_table(server(), table(), None)
+            .await
+            .expect("seats");
+        let line = edge
+            .add_chosen_line(server(), table(), a_combo(), &choices(), None)
+            .await
+            .expect("sold");
+        edge.void_combo_component(server(), line.order_line_id, 0, void_reason(), None)
+            .await
+            .expect("the pizza comes off");
+        let last = edge
+            .void_combo_component(server(), line.order_line_id, 0, void_reason(), None)
+            .await
+            .expect("the Coca comes off");
+        assert_eq!(last.state, pos_proto::OrderLineState::Voided);
     });
 }
