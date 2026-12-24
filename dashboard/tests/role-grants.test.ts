@@ -25,6 +25,7 @@ function role(permissions: string[], withApproval?: string[]): RoleTemplate {
     permissions_with_approval: withApproval ?? [],
     discount_ceiling_minor: null,
     status: "active",
+    standard_role: null,
     etag: "1",
   };
 }

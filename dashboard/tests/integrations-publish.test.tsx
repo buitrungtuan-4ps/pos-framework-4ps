@@ -47,6 +47,24 @@ describe("publishing a store's integrations", () => {
     expect(await screen.findAllByText("Published: 2 connections and 1 delivery apps.")).not.toHaveLength(0);
   });
 
+  it("warns of a price list the store's menu does not carry (ADR-0302)", async () => {
+    setStoreId(STORE);
+    publishIntegrations.mockResolvedValue({
+      config_version_id: "01M2219QK4T3W6Z0Y8FBQ2XV01",
+      integrations: 1,
+      vendors: 2,
+      unknown_price_lists: [
+        { connection_id: "01M2219QK4T3W6Z0Y8FBQ2XV02", price_list_code: "APP_Z" },
+        { connection_id: "01M2219QK4T3W6Z0Y8FBQ2XV03", price_list_code: "APP_Z" },
+      ],
+    });
+    render(() => <PublishIntegrations connections={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish integrations" }));
+    const warning = await screen.findByRole("status");
+    expect(warning.textContent).toContain("no price list APP_Z:");
+    expect(warning.textContent).toContain("delivery prices");
+  });
+
   it("asks for a store first", async () => {
     setStoreId("");
     render(() => <PublishIntegrations connections={[]} />);
