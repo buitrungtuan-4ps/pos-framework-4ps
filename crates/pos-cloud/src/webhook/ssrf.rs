@@ -131,8 +131,9 @@ pub enum ForbiddenReason {
     Benchmarking,
     /// Documentation ranges (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`, `2001:db8::/32`, `3fff::/20`).
     Documentation,
-    /// Reserved or future-use (`240/4`, `255.255.255.255`, and the part of `64:ff9b::/32` that
-    /// carries no assigned NAT64 prefix).
+    /// Reserved or future-use (`240/4`, `255.255.255.255`, the part of `64:ff9b::/32` that carries
+    /// no assigned NAT64 prefix, IETF-reserved v6 space such as `2001::/23`, `3ffe::/16` and
+    /// `fe00::/9`, and v6 subnet anycast).
     Reserved,
     /// Multicast (`224/4`, `ff00::/8`).
     Multicast,
@@ -251,7 +252,7 @@ fn classify_v4(ip: Ipv4Addr) -> Option<ForbiddenReason> {
     let is_ietf_protocol_or_relay =
         (a == 192 && b == 0 && c == 0) || (a == 192 && b == 88 && c == 99);
     // IANA's special-purpose anycast infrastructure, the IPv4 halves of the IPv6 blocks
-    // `is_special_purpose_v6` names: 192.52.193.0/24 AMT (RFC 7450), 192.31.196.0/24 AS112-v4
+    // `classify_reserved_v6` names: 192.52.193.0/24 AMT (RFC 7450), 192.31.196.0/24 AS112-v4
     // (RFC 7535) and 192.175.48.0/24 Direct Delegation AS112 (RFC 7534). Globally reachable, but a
     // relay or a DNS sink, never a webhook receiver.
     let is_special_purpose_anycast = (a == 192 && b == 52 && c == 193)
@@ -348,17 +349,36 @@ fn classify_nat64(segments: [u16; 8], ip: Ipv6Addr) -> Option<ForbiddenReason> {
     Some(classify_v4(low_32).unwrap_or(ForbiddenReason::Reserved))
 }
 
-/// Whether an IPv6 address, by its first three segments, is in one of IANA's special-purpose blocks
-/// that no webhook receiver lives in: `2001:3::/32` AMT (RFC 7450), `2001:4:112::/48` AS112-v6
-/// (RFC 7535), `2620:4f:8000::/48` Direct Delegation AS112 (RFC 7534), `2001:5::/32` LISP EID space
-/// (RFC 7954), `2001:30::/28` DRIP Entity Tags (RFC 9374) and `5f00::/16` `SRv6` SIDs (RFC 9602).
-fn is_special_purpose_v6(first: u16, second: u16, third: u16) -> bool {
-    (first == 0x2001 && second == 0x0003)
-        || (first == 0x2001 && second == 0x0004 && third == 0x0112)
+/// `Reserved` if an IPv6 address is in a block that no webhook receiver lives in:
+///
+/// - `100::/64` Discard-Only (RFC 6666) and `100:0:0:1::/64` Dummy Prefix (RFC 9780).
+/// - `2001::/23` IETF Protocol Assignments (RFC 2928), whole. It holds `2001:1::/32` PCP and TURN
+///   anycast (RFC 7723, RFC 8155), `2001:3::/32` AMT (RFC 7450), `2001:4:112::/48` AS112-v6
+///   (RFC 7535), `2001:5::/32` LISP EID space (RFC 7954), the ORCHID `/28`s (RFC 4843, RFC 7343),
+///   `2001:30::/28` DRIP Entity Tags (RFC 9374), and unassigned space; none is a webhook receiver.
+///   Teredo (`2001::/32`) and benchmarking (`2001:2::/48`) are classified before this.
+/// - `2620:4f:8000::/48` Direct Delegation AS112 (RFC 7534) and `5f00::/16` `SRv6` SIDs (RFC 9602).
+/// - `3ffe::/16`, the 6bone test block, returned to IANA (RFC 3701) and never routed (RFC 5156).
+/// - `fe00::/9`, reserved by the IETF (RFC 4291): `fe00::`–`fe7f::`, the half of `fe00::/8` below
+///   link-local `fe80::/10` and site-local `fec0::/10`, which are classified before this.
+/// - Subnet anycast, on the `/64` boundary every unicast subnet uses: the Subnet-Router address,
+///   interface identifier zero (RFC 4291 §2.6.1), and the reserved anycast identifiers
+///   `fdff:ffff:ffff:ff80`–`ffff` (RFC 2526 §2). They name a subnet's routers or anycast
+///   infrastructure, never a host; a subnet longer than `/64` cannot be recognised from the address.
+fn classify_reserved_v6(segments: [u16; 8]) -> Option<ForbiddenReason> {
+    let [first, second, third, fourth, iid_0, iid_1, iid_2, iid_3] = segments;
+    let is_subnet_router_anycast = iid_0 == 0 && iid_1 == 0 && iid_2 == 0 && iid_3 == 0;
+    let is_reserved_anycast =
+        iid_0 == 0xfdff && iid_1 == 0xffff && iid_2 == 0xffff && iid_3 >= 0xff80;
+    let is_reserved = (first == 0x0100 && second == 0 && third == 0 && fourth <= 1)
+        || (first == 0x2001 && second & 0xfe00 == 0)
         || (first == 0x2620 && second == 0x004f && third == 0x8000)
-        || (first == 0x2001 && second == 0x0005)
-        || (first == 0x2001 && second & 0xfff0 == 0x0030)
         || first == 0x5f00
+        || first == 0x3ffe
+        || first & 0xff80 == 0xfe00
+        || is_subnet_router_anycast
+        || is_reserved_anycast;
+    is_reserved.then_some(ForbiddenReason::Reserved)
 }
 
 /// The forbidden class of an IPv6 address, or `None` if it is public unicast.
@@ -446,13 +466,14 @@ fn classify_v6(ip: Ipv6Addr) -> Option<ForbiddenReason> {
         return classify_v4(client_v4);
     }
 
-    // 6to4 IPv6 prefix (`2002:WWXX:YYZZ::`): embeds IPv4 address WW.XX.YY.ZZ.
+    // 6to4 IPv6 prefix (`2002:WWXX:YYZZ::`): embeds IPv4 address WW.XX.YY.ZZ. Its subnets still
+    // have subnet anycast addresses.
     if first == 0x2002 {
         let a = (second >> 8) as u8;
         let b = (second & 0xff) as u8;
         let c = (third >> 8) as u8;
         let d = (third & 0xff) as u8;
-        return classify_v4(Ipv4Addr::new(a, b, c, d));
+        return classify_v4(Ipv4Addr::new(a, b, c, d)).or_else(|| classify_reserved_v6(segments));
     }
 
     if ip.is_multicast() {
@@ -471,20 +492,8 @@ fn classify_v6(ip: Ipv6Addr) -> Option<ForbiddenReason> {
     } else if first == 0x2001 && second == 0x0002 {
         // 2001:2::/48 benchmarking (RFC 5180).
         Some(ForbiddenReason::Benchmarking)
-    } else if first == 0x0100 && second == 0 && third == 0 && (segments[3] == 0 || segments[3] == 1)
-    {
-        // 100::/64 Discard-Only Address Block (RFC 6666) and 100:0:0:1::/64 Dummy IPv6 Prefix (RFC 9780).
-        Some(ForbiddenReason::Reserved)
-    } else if first == 0x2001 && second == 0x0001 {
-        // 2001:1::/32 PCP and TURN anycast (RFC 7723, RFC 8155), within 2001::/23 (RFC 2928).
-        Some(ForbiddenReason::Reserved)
-    } else if first == 0x2001 && (second & 0xfff0 == 0x0010 || second & 0xfff0 == 0x0020) {
-        // 2001:10::/28 (ORCHIDv1, RFC 4843) and 2001:20::/28 (ORCHIDv2, RFC 7343).
-        Some(ForbiddenReason::Reserved)
-    } else if is_special_purpose_v6(first, second, third) {
-        Some(ForbiddenReason::Reserved)
     } else {
-        None
+        classify_reserved_v6(segments)
     }
 }
 
