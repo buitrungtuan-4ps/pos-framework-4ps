@@ -84,6 +84,7 @@ impl SyncResponse {
     get,
     path = "/api/sync",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the sync state every till shows in its status bar"))),
     responses(
         (status = 200, body = SyncResponse, description = "The outbox depth and its level against the planned depth, the cloud link, \
                                       when the outbox last reached the cloud, and the box's measured clock offset. \

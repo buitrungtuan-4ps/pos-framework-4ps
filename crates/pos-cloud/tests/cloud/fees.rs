@@ -79,6 +79,7 @@ pub(super) fn fee_catalog() -> FakeCatalog {
                 image_ref: None,
                 status: EntityStatus::Active,
                 codes: pos_proto::item_codes::ItemCodes::default(),
+                combo: pos_cloud_catalog::catalog::ItemCombo::default(),
             },
             Version::new("1"),
         ));

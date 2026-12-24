@@ -57,19 +57,29 @@ pub(crate) struct FloorResponse {
     /// table's order id ([`Edge::seated_since`]), so every device shows the same figure however long
     /// it has been running.
     seated_times: BTreeMap<String, Timestamp>,
+    /// How many guests sit at each seated table, keyed by table id, for the seated tables whose
+    /// count was recorded ([`Edge::seated_guest_count`]).
+    ///
+    /// The live read lists orders with lines, so a till that reloads or resyncs over a table seated
+    /// a minute ago with nothing ordered would otherwise never learn its count. A table in
+    /// `seated_times` and absent here was seated without a count.
+    guest_counts: BTreeMap<String, u16>,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
     path = "/api/floor",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the published floor plan and each table's live state, which every till draws"))),
     params(
         ("If-None-Match" = Option<String>, Header, description = "The ETag of the copy the till holds"),
     ),
     responses(
         (status = 200, body = FloorResponse, description = "`floor`, the published areas and tables; `stations`, the kitchen stations and \
                                       routing, each station with the threshold its board marks a ticket late \
-                                      after; and each table's live state. Empty until a floor is published. \
+                                      after; each table's live state; and, for each seated table, when it sat \
+                                      down (`seated_times`) and its recorded guest count (`guest_counts`). \
+                                      Empty until a floor is published. \
                                       The ETag tags this body"),
         (status = 304, description = "If-None-Match names the current ETag: nothing changed, and no body is sent"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
@@ -104,6 +114,14 @@ where
                 .map(|since| (table.table_id.to_string(), since))
         })
         .collect();
+    let guest_counts = session
+        .floor
+        .tables()
+        .filter_map(|table| {
+            edge.seated_guest_count(table.table_id)
+                .map(|count| (table.table_id.to_string(), count))
+        })
+        .collect();
     (
         StatusCode::OK,
         Json(FloorResponse {
@@ -111,6 +129,7 @@ where
             stations: resolved_thresholds(&session.stations),
             table_states,
             seated_times,
+            guest_counts,
         }),
     )
         .into_response()

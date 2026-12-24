@@ -36,6 +36,8 @@ utoipa     = "6"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# The roster property tests: UNION over grants is the pre-grant compile, as pos-core's own use it.
+proptest = "1"
 
 # The same lint table as pos-cloud, which this code came from.
 [lints.rust]

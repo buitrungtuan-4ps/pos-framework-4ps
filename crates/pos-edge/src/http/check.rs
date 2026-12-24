@@ -221,6 +221,7 @@ pub(crate) struct BillCheckResponse {
     get,
     path = "/api/tables/{id}/check",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the check a server shows the guest before paying"))),
     params(
         ("id" = String, Path, description = "The table's id, a ULID"),
     ),
@@ -269,6 +270,7 @@ where
     get,
     path = "/api/orders/{id}/check",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the check a server shows the guest before paying"))),
     params(
         ("id" = String, Path, description = "The order's id, a ULID"),
     ),
@@ -319,6 +321,7 @@ where
     get,
     path = "/api/bills/{id}/check",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the check a server shows the guest before paying"))),
     params(
         ("id" = String, Path, description = "The bill's id, a ULID"),
     ),

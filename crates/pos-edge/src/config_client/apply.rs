@@ -642,13 +642,19 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
     // default back, unparseable keeps the last. Read apart from the country's fields above, so a
     // store whose locale the cloud has not published yet still rounds as its settings say.
     match document.get(LocaleSettings::NODE) {
-        None => session.tax_rounding = LocaleSettings::default().tax_rounding(),
+        None => {
+            session.tax_rounding = LocaleSettings::default().tax_rounding();
+            session.combo_tax_mode = LocaleSettings::default().combo_tax_mode();
+            session.combo_component_void = LocaleSettings::default().combo_component_void();
+        }
         Some(value) => {
             if let Some(settings) = serde_json::to_string(value)
                 .ok()
                 .and_then(|text| serde_json::from_str::<LocaleSettings>(&text).ok())
             {
                 session.tax_rounding = settings.tax_rounding();
+                session.combo_tax_mode = settings.combo_tax_mode();
+                session.combo_component_void = settings.combo_component_void();
             }
         }
     }

@@ -4,25 +4,31 @@
 //! The org registry (ADR-0065): its audit trail, the roles a new tenant starts with, and tenants and
 //! stores created and renamed by name.
 
+use core::future::Future;
+use core::pin::Pin;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use pos_cloud::audit::{AuditRecorder, AuditSink, AuditStore, NoopAuditRecorder};
+use pos_cloud::config_tree::ConfigTreeStore;
 use pos_cloud::people::{
     NewRoleTemplate, RoleTemplate, RoleTemplateId, RoleTemplateStore, RoleTemplateUpdate,
 };
 use pos_cloud::registry::{EntityStatus, RegistryStore, TenantRecord};
-use pos_cloud::starting_roles::{seed_starting_roles, starting_role_grants, starting_role_name};
+use pos_cloud::starting_roles::{
+    AREA_PRESETS, preset_name, seed_starting_roles, starting_role_grants, starting_role_name,
+};
+use pos_cloud::starting_settings::{NewStoreValues, StartingSettings, StartingSettingsUnavailable};
 use pos_cloud::version::Versioned;
 use pos_core::permission::Role;
-use pos_proto::ids::TenantId;
+use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    FakeAudit, FakePeople, FakeRegistry, admin_cookie, create_tenant, get_with_cookie, json_body,
-    patch_with_etag, post_with_cookie, provisioned_admin, registry_app, registry_app_over_people,
-    registry_app_with_audit,
+    FakeAudit, FakeConfigTrees, FakePeople, FakeRegistry, admin_cookie, create_tenant,
+    get_with_cookie, json_body, patch_with_etag, post_with_cookie, provisioned_admin, registry_app,
+    registry_app_over, registry_app_over_people, registry_app_with_audit,
 };
 
 #[tokio::test]
@@ -67,8 +73,9 @@ async fn registry_writes_record_to_the_audit_trail() {
     let recorded = audit.list(None, 10).await.expect("list audit entries");
     assert_eq!(
         recorded.len(),
-        3,
-        "each successful write records one entry, and a new tenant's starting roles one more"
+        4,
+        "each successful write records one entry, a new tenant's starting roles one more, and a \
+         new store's new-store values one more"
     );
     let store_entry = recorded
         .iter()
@@ -126,7 +133,23 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
     let tenant_id = create_tenant(&router, &cookie, &body).await;
 
     let roles = roles_of(&people, tenant_id).await;
-    assert_eq!(roles.len(), Role::ALL.len(), "one role per built-in role");
+    assert_eq!(
+        roles.len(),
+        Role::ALL.len() + AREA_PRESETS.len(),
+        "one role per built-in role, and the country and branch managers (ADR-0294)"
+    );
+    for (_, role, key) in AREA_PRESETS {
+        let name = preset_name(key, Some("vi")).expect("named in Vietnamese");
+        let seeded = roles
+            .iter()
+            .find(|seeded| seeded.record.name == name)
+            .unwrap_or_else(|| panic!("{key} is seeded as {name}"));
+        assert_eq!(
+            seeded.record.permissions,
+            starting_role_grants(role).0,
+            "{key}"
+        );
+    }
     for role in Role::ALL {
         let name = starting_role_name(*role, Some("vi"));
         let seeded = roles
@@ -159,9 +182,9 @@ async fn a_new_tenant_starts_with_six_roles_granting_the_catalogue_defaults() {
         .find(|entry| entry.action == "role.seed")
         .expect("the seeding is audited");
     let after = seed.after.as_ref().expect("an after");
-    assert_eq!(after["created"], 6);
+    assert_eq!(after["created"], 8);
     assert_eq!(after["kept"], 0);
-    assert_eq!(after["role_template_ids"].as_array().map(Vec::len), Some(6));
+    assert_eq!(after["role_template_ids"].as_array().map(Vec::len), Some(8));
     assert_eq!(seed.entity_id, tenant_id.to_string());
     let trail = serde_json::to_string(after).expect("serialise");
     assert!(
@@ -208,9 +231,9 @@ async fn seeding_a_tenant_again_writes_nothing_and_keeps_a_rename() {
         .await
         .expect("seed again");
     assert!(again.created.is_empty(), "nothing is written twice");
-    assert_eq!(again.kept.len(), 6);
+    assert_eq!(again.kept.len(), 8);
     let after = roles_of(&people, tenant_id).await;
-    assert_eq!(after.len(), 6);
+    assert_eq!(after.len(), 8);
     assert!(
         after
             .iter()
@@ -253,7 +276,7 @@ async fn a_tenant_created_without_a_language_names_its_roles_in_english() {
     }
     assert_eq!(
         roles_of(&people, first).await.len(),
-        6,
+        8,
         "the first tenant is untouched by the others"
     );
 }
@@ -442,7 +465,7 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         .expect("route role presets");
     assert_eq!(first.status(), StatusCode::OK);
     let first = json_body(first).await;
-    assert_eq!(first["created"].as_array().map(Vec::len), Some(5));
+    assert_eq!(first["created"].as_array().map(Vec::len), Some(7));
     assert_eq!(first["kept"].as_array().map(Vec::len), Some(0));
     assert_eq!(first["skipped"], serde_json::json!([cashier]));
     let names: Vec<String> = roles_of(&people, tenant_id)
@@ -452,8 +475,8 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         .collect();
     assert_eq!(
         names.len(),
-        6,
-        "five presets beside the hand-made role: {names:?}"
+        8,
+        "seven presets beside the hand-made role: {names:?}"
     );
     for role in [
         Role::Owner,
@@ -480,8 +503,8 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         serde_json::json!([]),
         "nothing is written twice"
     );
-    assert_eq!(again["kept"].as_array().map(Vec::len), Some(5));
-    assert_eq!(roles_of(&people, tenant_id).await.len(), 6);
+    assert_eq!(again["kept"].as_array().map(Vec::len), Some(7));
+    assert_eq!(roles_of(&people, tenant_id).await.len(), 8);
 
     let seeds: Vec<_> = audit
         .list(None, 10)
@@ -504,4 +527,166 @@ async fn an_older_tenant_adds_the_role_presets_it_lacks_once() {
         .await
         .expect("route role presets for nobody");
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+}
+
+/// A new store's id and the body its create answered, created over `router` under `tenant_id`.
+async fn create_store(
+    router: &axum::Router,
+    cookie: &str,
+    tenant_id: TenantId,
+) -> (StoreId, serde_json::Value) {
+    let created = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/stores",
+            &serde_json::json!({ "tenant_id": tenant_id.to_string(), "name": "Thảo Điền" }),
+            cookie,
+        ))
+        .await
+        .expect("route create store");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let body = json_body(created).await;
+    let store_id = body["store_id"].as_str().expect("a store id");
+    (
+        StoreId::new(store_id.parse::<Ulid>().expect("a ULID")),
+        body,
+    )
+}
+
+#[tokio::test]
+async fn a_store_created_through_the_api_checks_each_persons_permissions_from_the_start() {
+    // ADR-0266 decision 1: a new store enforces. Before, only the console's wizard gave the
+    // new-store values (a second call), so a store a script or a partner created ran unenforced.
+    let registry = FakeRegistry::default();
+    let config_trees = FakeConfigTrees::default();
+    let starting_settings = crate::starting_settings_over(&registry, &config_trees);
+    let router = registry_app_over(
+        provisioned_admin(),
+        registry,
+        FakePeople::default(),
+        config_trees.clone(),
+        Arc::new(NoopAuditRecorder),
+        starting_settings,
+    );
+    let cookie = admin_cookie(&router).await;
+    let tenant_id = create_tenant(
+        &router,
+        &cookie,
+        &serde_json::json!({ "name": "Demo Pizza" }),
+    )
+    .await;
+
+    let (store_id, body) = create_store(&router, &cookie, tenant_id).await;
+
+    let given = &body["new_store_values"];
+    assert_eq!(given["published"], serde_json::json!(true));
+    assert!(
+        given["applied"]
+            .as_array()
+            .expect("the settings written")
+            .contains(&serde_json::json!("permissions.enforced")),
+        "the answer names what the store was given, for the console's wizard to show: {given}"
+    );
+    let tree = config_trees
+        .load(tenant_id, store_id)
+        .await
+        .expect("load")
+        .expect("the new store has a published configuration");
+    let tenant_layer = &tree.record.layers[0];
+    assert_eq!(
+        tenant_layer.get("permissions"),
+        Some(&serde_json::json!({ "enforced": true })),
+        "a new store decides with each person's own permissions from its first day"
+    );
+    assert_eq!(
+        tenant_layer.get("session"),
+        Some(&serde_json::json!({ "idle_lock_seconds": 120 })),
+        "and takes the rest of the new-store values with it"
+    );
+}
+
+/// A [`StartingSettings`] whose stores are unreachable.
+struct UnreachableSettings;
+
+impl StartingSettings for UnreachableSettings {
+    fn give<'a>(
+        &'a self,
+        _tenant: TenantId,
+        _store: StoreId,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<NewStoreValues, StartingSettingsUnavailable>> + Send + 'a>,
+    > {
+        Box::pin(async { Err(StartingSettingsUnavailable) })
+    }
+}
+
+#[tokio::test]
+async fn a_store_is_still_created_when_its_new_store_values_cannot_be_written() {
+    // The store row is already written: answering an error would invite a retry that creates a
+    // second store. `POST /admin/settings/presets` gives the values later.
+    let registry = FakeRegistry::default();
+    let router = registry_app_over(
+        provisioned_admin(),
+        registry.clone(),
+        FakePeople::default(),
+        FakeConfigTrees::default(),
+        Arc::new(NoopAuditRecorder),
+        Arc::new(UnreachableSettings),
+    );
+    let cookie = admin_cookie(&router).await;
+    let tenant_id = create_tenant(
+        &router,
+        &cookie,
+        &serde_json::json!({ "name": "Demo Pizza" }),
+    )
+    .await;
+
+    let (store_id, body) = create_store(&router, &cookie, tenant_id).await;
+
+    assert_eq!(
+        body.get("new_store_values"),
+        None,
+        "the console calls the presets itself when the answer does not say they were given"
+    );
+    let stores = registry.list_stores(tenant_id).await.expect("list stores");
+    assert_eq!(stores.len(), 1);
+    assert_eq!(stores[0].record.store_id, store_id);
+}
+
+/// The standard role set reads as the ten ADR-0294 lists, each with what it is built on and what it
+/// grants, from the two catalogues.
+#[tokio::test]
+async fn the_standard_roles_list_the_ten_with_their_scopes_and_grants() {
+    let router = registry_app_over_people(
+        provisioned_admin(),
+        FakeRegistry::default(),
+        FakePeople::default(),
+        Arc::new(AuditSink::new(FakeAudit::default())),
+    );
+    let cookie = admin_cookie(&router).await;
+    let listed = router
+        .oneshot(get_with_cookie("/admin/standard-roles", &cookie))
+        .await
+        .expect("route standard roles");
+    assert_eq!(listed.status(), StatusCode::OK);
+    let listed = json_body(listed).await;
+    let roles = listed.as_array().expect("a list");
+    assert_eq!(roles.len(), 10);
+    let branch = roles
+        .iter()
+        .find(|role| role["token"] == "STANDARD_ROLE_BRANCH_MANAGER")
+        .expect("the branch manager");
+    assert_eq!(branch["default_scope"], "GRANT_SCOPE_STORE_GROUP");
+    assert_eq!(branch["console_role"], "ops");
+    assert_eq!(branch["preset_key"], "branch_manager");
+    assert_eq!(
+        branch["store_permissions"],
+        serde_json::json!(starting_role_grants(Role::Manager).0)
+    );
+    let cashier = roles
+        .iter()
+        .find(|role| role["token"] == "STANDARD_ROLE_STORE_CASHIER")
+        .expect("the cashier");
+    assert!(cashier.get("console_role").is_none(), "{cashier}");
+    assert_eq!(cashier["console_permissions"], serde_json::json!([]));
 }

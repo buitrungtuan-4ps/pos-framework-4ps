@@ -44,6 +44,7 @@ use crate::events;
 use crate::fees;
 use crate::ids;
 use crate::locale;
+use crate::menu;
 use crate::money::{CurrencyCode, Money, Ratio};
 use crate::quantity::Quantity;
 use crate::text::{
@@ -156,6 +157,8 @@ no_pii!(
     ids::FeeId,
     ids::IngredientId,
     ids::MenuItemId,
+    // The option group a line's choice came from (ADR-0291 decision 10): menu configuration.
+    ids::ModifierGroupId,
     ids::OrderId,
     ids::OrderLineId,
     // A version of the tenant's package, which `sales.order.opened` records (ADR-0192 decision 5):
@@ -222,6 +225,9 @@ no_pii!(
     events::BillTaxComponent,
     events::DenominationCount,
     events::CustomFieldValue,
+    menu::ModifierChoice,
+    menu::ComboComponentShare,
+    menu::LineTaxPart,
 );
 
 impl<T: NoPii> sealed::Sealed for Option<T> {}

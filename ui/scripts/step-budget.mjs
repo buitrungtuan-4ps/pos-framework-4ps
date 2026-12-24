@@ -237,6 +237,29 @@ function actionsForRoute(route) {
   return resolved;
 }
 
+/**
+ * The tap actions of a part of a screen: a component file under `src/` that the route's screen
+ * imports, such as the option sheet the order screen opens. The import is required, so a part
+ * cannot name a file the screen no longer draws.
+ */
+function actionsForPart(route, part) {
+  const screen = actionsForRoute(route);
+  if (screen.error !== undefined) {
+    return screen;
+  }
+  const screenText = read(`${SRC}/screens/${screen.component}.tsx`) ?? "";
+  const module = part.replace(/\.tsx$/, "");
+  if (!screenText.includes(`"../${module}"`)) {
+    return { error: `route ${route} (${screen.component}) does not import ${part}, so it is not part of that screen` };
+  }
+  const path = `${SRC}/${part}`;
+  const text = read(path);
+  if (text === null) {
+    return { error: `part ${part} of route ${route} is missing` };
+  }
+  return { ...tapActions(path, text), component: `${screen.component} › ${part}` };
+}
+
 const failures = [];
 for (const { task, budget, steps, outcome } of TASKS) {
   if (steps.length > budget) {
@@ -245,7 +268,7 @@ for (const { task, budget, steps, outcome } of TASKS) {
     );
   }
   for (const [index, step] of steps.entries()) {
-    const resolved = actionsForRoute(step.route);
+    const resolved = step.part === undefined ? actionsForRoute(step.route) : actionsForPart(step.route, step.part);
     if (resolved.error !== undefined) {
       failures.push(`"${task}" step ${index + 1}: ${resolved.error}`);
       continue;

@@ -45,6 +45,7 @@ pub mod einvoice;
 pub mod error;
 pub mod floor;
 pub mod flow;
+pub mod grant_scope;
 pub mod inventory;
 pub mod kitchen_hours;
 pub mod lease;
@@ -55,6 +56,7 @@ pub mod package;
 pub mod permission;
 pub mod reaction;
 pub mod state_machine;
+pub mod tree;
 pub mod variable_measure;
 pub mod weighing;
 

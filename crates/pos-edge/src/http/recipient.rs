@@ -60,6 +60,7 @@ impl From<Recipient> for RecipientBody {
     get,
     path = "/api/orders/{id}/recipient",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("a delivery order's recipient, masked by its own rule (ADR-0215)"))),
     params(
         ("id" = String, Path, description = "The delivery order's id, a ULID"),
     ),

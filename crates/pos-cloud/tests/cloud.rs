@@ -9,6 +9,9 @@
 //! API-key tables) is proven by `store-postgres`'s own integration suite.
 
 mod assignment_contract;
+#[path = "cloud/registry_apps.rs"]
+mod registry_apps;
+use registry_apps::{registry_app_over, starting_settings_over};
 mod confirmed_values;
 mod employee_contract;
 // Each business area's route tests, in a directory beside this file.
@@ -18,20 +21,30 @@ mod admin;
 mod admin_management;
 #[path = "cloud/alerts.rs"]
 mod alerts;
+#[path = "cloud/api_key_partner.rs"]
+mod api_key_partner;
 #[path = "cloud/archives.rs"]
 mod archives;
 #[path = "cloud/audit.rs"]
 mod audit;
 #[path = "cloud/capabilities.rs"]
 mod capabilities;
+#[path = "cloud/catalog_availability.rs"]
+mod catalog_availability;
 #[path = "cloud/catalog_item_codes.rs"]
 mod catalog_item_codes;
 #[path = "cloud/catalog_items.rs"]
 mod catalog_items;
 #[path = "cloud/catalog_menus.rs"]
 mod catalog_menus;
+#[path = "cloud/catalog_option_groups.rs"]
+mod catalog_option_groups;
+#[path = "cloud/catalog_price_rules.rs"]
+mod catalog_price_rules;
 #[path = "cloud/catalog_publish.rs"]
 mod catalog_publish;
+#[path = "cloud/catalog_quote.rs"]
+mod catalog_quote;
 #[path = "cloud/catalog_taxonomy.rs"]
 mod catalog_taxonomy;
 #[path = "cloud/cell_standing.rs"]
@@ -93,6 +106,8 @@ mod floor_tree;
 mod gateway_calls;
 #[path = "cloud/gateway_endpoints.rs"]
 mod gateway_endpoints;
+#[path = "cloud/grants_fake.rs"]
+mod grants_fake;
 #[path = "cloud/hq_rollups.rs"]
 mod hq_rollups;
 #[path = "cloud/integration_health.rs"]
@@ -123,6 +138,8 @@ mod packages;
 mod people;
 #[path = "cloud/people_enforced.rs"]
 mod people_enforced;
+#[path = "cloud/people_grants.rs"]
+mod people_grants;
 #[path = "cloud/people_pins.rs"]
 mod people_pins;
 mod people_republish_contract;
@@ -130,6 +147,8 @@ mod people_republish_contract;
 mod people_republisher;
 #[path = "cloud/people_scopes.rs"]
 mod people_scopes;
+#[path = "cloud/pricing_contract.rs"]
+mod pricing_contract;
 #[path = "cloud/qr_menu.rs"]
 mod qr_menu;
 #[path = "cloud/reason_codes.rs"]
@@ -148,6 +167,8 @@ mod settings_country;
 mod settings_law;
 #[path = "cloud/settings_nodes.rs"]
 mod settings_nodes;
+#[path = "cloud/settings_print_bindings.rs"]
+mod settings_print_bindings;
 #[path = "cloud/store_groups.rs"]
 mod store_groups;
 #[path = "cloud/store_lan.rs"]
@@ -248,7 +269,6 @@ use pos_cloud::relay::{
     OrderQueueId, OrderQueueStore, OrderRecord, OrderRelay, OrderStatus, PendingOrder,
     QueuedOrderPayload, StoreOutcome, orders_sync_router_with_cap,
 };
-use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_groups::{
     BatchResult, ConfigBatch, ConfigBatchId, StoreGroup, StoreGroupId, StoreGroupStore,
     StoreGroupStoreError,
@@ -423,6 +443,8 @@ impl ApiKeyAdminStore for FakeKeys {
                 scopes: key.scope_wire_names(),
                 revoked: key.revoked,
                 expires_at_ms: key.expires_at_ms(),
+                label: key.label.clone(),
+                allowed_networks: key.allowed_network_strings(),
             })
             .collect())
     }
@@ -432,6 +454,17 @@ impl ApiKeyAdminStore for FakeKeys {
         match rows.get_mut(&id) {
             Some(key) if !key.revoked => {
                 key.revoked = true;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    async fn cut_expiry(&self, id: ApiKeyId, until: Timestamp) -> Result<bool, ApiKeyStoreError> {
+        let mut rows = self.rows.lock().expect("lock");
+        match rows.get_mut(&id) {
+            Some(key) if !key.revoked => {
+                key.expires_at = Some(key.expires_at.map_or(until, |at| at.min(until)));
                 Ok(true)
             }
             _ => Ok(false),
@@ -2344,6 +2377,38 @@ async fn the_openapi_document_is_served() {
     assert!(
         document["paths"]["/admin/login"].is_null(),
         "the admin surface is not part of the public OpenAPI contract"
+    );
+}
+
+#[tokio::test]
+async fn the_reference_page_is_served_as_html_without_a_key() {
+    let response = http::router(app(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+    ))
+    .oneshot(get("/v1/docs", None))
+    .await
+    .expect("route the request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(content_type.starts_with("text/html"), "{content_type}");
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("read the body")
+        .to_bytes();
+    let page = String::from_utf8(bytes.to_vec()).expect("the page is UTF-8");
+    assert!(page.contains("<code>/v1/orders</code>"));
+    assert!(
+        !page.contains("/admin/login"),
+        "the console surface is not on the page"
     );
 }
 
@@ -5671,21 +5736,16 @@ fn registry_app_over_people(
     people: FakePeople,
     audit: Arc<dyn AuditRecorder>,
 ) -> axum::Router {
-    let app = app_all(
-        Cloud::new(FakeStore::new()),
-        FakeRollups::default(),
-        FakeKeys::default(),
-        admin.clone(),
-        FakeConfigTrees::default(),
-        FakeWebhooks::default(),
-    );
-    http::router(app).merge(http::registry_router(
-        registry,
+    let config_trees = FakeConfigTrees::default();
+    let starting_settings = starting_settings_over(&registry, &config_trees);
+    registry_app_over(
         admin,
-        clock(),
+        registry,
+        people,
+        config_trees,
         audit,
-        Arc::new(RoleSeeder::new(people)),
-    ))
+        starting_settings,
+    )
 }
 
 // --- Fleet liveness read model (ADR-0068 slice 3) ----------------------------------------------
@@ -6454,6 +6514,7 @@ struct FakeCatalog {
     menus: Arc<Mutex<Vec<Versioned<Menu>>>>,
     menu_sections: Arc<Mutex<Vec<Versioned<MenuSection>>>>,
     placements: Arc<Mutex<Vec<Versioned<MenuPlacement>>>>,
+    price_rules: Arc<Mutex<Vec<pos_cloud::catalog::MenuPriceRule>>>,
     next_version: Arc<Mutex<u64>>,
 }
 
@@ -6772,6 +6833,7 @@ impl CatalogStore for FakeCatalog {
                     return Ok(UpdateOutcome::VersionMismatch);
                 }
                 row.record.name.clone_from(&category.name);
+                row.record.parent_display_category_id = category.parent_display_category_id;
                 row.record.status = category.status;
                 row.etag = version.clone();
                 return Ok(UpdateOutcome::Updated(version));
@@ -6992,6 +7054,56 @@ impl CatalogStore for FakeCatalog {
         row.record = course.clone();
         row.etag = version.clone();
         Ok(UpdateOutcome::Updated(version))
+    }
+
+    async fn list_price_rules(
+        &self,
+        tenant_id: TenantId,
+    ) -> Result<Vec<pos_cloud::catalog::MenuPriceRule>, CatalogStoreError> {
+        let mut rules: Vec<pos_cloud::catalog::MenuPriceRule> = self
+            .price_rules
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|rule| rule.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rules.sort_by(|a, b| {
+            (a.menu_id, a.sales_channel.as_wire(), &a.price_list_code).cmp(&(
+                b.menu_id,
+                b.sales_channel.as_wire(),
+                &b.price_list_code,
+            ))
+        });
+        Ok(rules)
+    }
+
+    async fn put_price_rule(
+        &self,
+        rule: &pos_cloud::catalog::MenuPriceRule,
+    ) -> Result<(), CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        rules.retain(|held| !held.same_key(rule));
+        rules.push(rule.clone());
+        Ok(())
+    }
+
+    async fn delete_price_rule(
+        &self,
+        tenant_id: TenantId,
+        menu_id: MenuId,
+        sales_channel: &str,
+        price_list_code: Option<&pos_proto::menu::PriceListCode>,
+    ) -> Result<bool, CatalogStoreError> {
+        let mut rules = self.price_rules.lock().expect("lock");
+        let before = rules.len();
+        rules.retain(|held| {
+            !(held.tenant_id == tenant_id
+                && held.menu_id == menu_id
+                && held.sales_channel.as_wire() == sales_channel
+                && held.price_list_code.as_ref() == price_list_code)
+        });
+        Ok(rules.len() != before)
     }
 
     async fn create_menu(&self, menu: &Menu) -> Result<Version, CatalogStoreError> {
@@ -8416,6 +8528,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
 struct FakeAssignments {
     rows: Arc<Mutex<Vec<Assignment>>>,
     groups: FakeStoreGroups,
+    grants: grants_fake::FakeGrants,
 }
 
 impl FakeAssignments {
@@ -8641,6 +8754,7 @@ async fn the_in_memory_assignment_store_holds_the_contract() {
         ..FakeAssignments::default()
     };
     assignment_contract::holds(&assignments, &groups, 0).await;
+    assignment_contract::grants_hold(&assignments, &groups, 0).await;
 }
 
 /// The in-memory employee store holds the seam's rule for staff codes, the one `PostgresPeople` is
@@ -9570,7 +9684,7 @@ async fn an_absence_is_enveloped_and_names_no_field() {
 /// reach exactly which grant to go after. The `401`/`403`/credential refusals are the sites where
 /// the temptation to be helpful is strongest, so the absence is asserted rather than assumed.
 #[tokio::test]
-async fn an_authorisation_refusal_names_no_field() {
+async fn an_authorisation_refusal_names_no_field_and_the_missing_permission() {
     let admin = provisioned_admin();
     let cookie = role_session_cookie(&admin, AdminRole::Viewer, "viewer-token").await;
     let router = registry_app(admin, FakeRegistry::default());
@@ -9593,7 +9707,14 @@ async fn an_authorisation_refusal_names_no_field() {
     assert_eq!(body["error"]["message"], "insufficient permissions");
     assert!(
         body["error"]["details"].is_null(),
-        "which permission was missing is exactly what a prober wants: {body}"
+        "a refusal is not about a field: {body}"
+    );
+    // A signed-in person is told which permission they lack, so the console can say who to ask
+    // (ADR-0294 decision 4). A key's scope refusal still names nothing.
+    assert_eq!(body["error"]["missing_permission"], "console.orgs.manage");
+    assert_eq!(
+        body["error"]["missing_permission_label_key"],
+        "permission.console.orgs.manage"
     );
 }
 
@@ -10485,12 +10606,15 @@ fn store_group_app_with_fees(
             registry.clone(),
             config_trees.clone(),
             http::batch_nodes(
-                catalog.clone(),
+                (
+                    catalog.clone(),
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                people.clone(),
+                (people.clone(), config_trees.clone()),
                 FakeFloor::default(),
                 fee_rules.clone(),
                 registry.clone(),
@@ -10501,14 +10625,17 @@ fn store_group_app_with_fees(
             audit,
         ))
         .merge(http::config_preview_router(
-            config_trees,
+            config_trees.clone(),
             http::batch_nodes(
-                catalog,
+                (
+                    catalog,
+                    pos_cloud_config::package_pin::InMemoryReleases::new(),
+                ),
                 FakeTaxRates::default(),
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                FakePeople::default(),
+                (FakePeople::default(), config_trees),
                 FakeFloor::default(),
                 fee_rules,
                 registry,
@@ -10596,12 +10723,15 @@ fn people_preview_app(
     .merge(http::config_preview_router(
         config.clone(),
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            people,
+            (people, config.clone()),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             FakeRegistry::default(),
@@ -10830,14 +10960,17 @@ fn config_release_app(
         scheduled,
         groups,
         registry.clone(),
-        config_trees,
+        config_trees.clone(),
         http::batch_nodes(
-            FakeCatalog::default(),
+            (
+                FakeCatalog::default(),
+                pos_cloud_config::package_pin::InMemoryReleases::new(),
+            ),
             FakeTaxRates::default(),
             FakeCampaigns,
             FakeInventory::default(),
             FakeReasonCodes::default(),
-            FakePeople::default(),
+            (FakePeople::default(), config_trees),
             FakeFloor::default(),
             InMemoryFeeRules::new(),
             registry,

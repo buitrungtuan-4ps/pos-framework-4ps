@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use pos_core::billing::BillTotals;
 use pos_ports::printer::{PrintBlock, TextStyle};
 use pos_proto::locale::NumberFormat;
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::text::DisplayName;
 
@@ -142,14 +143,19 @@ pub(super) fn row_blocks(
         if let Some(name) = names.and_then(|names| names.item.as_ref()) {
             blocks.push(plain(format!("  {name}")));
         }
-        for (position, modifier) in line.modifier_display_names.iter().enumerate() {
-            blocks.push(plain(format!("  + {}", modifier.as_str())));
-            if let Some(name) = names
-                .and_then(|names| names.modifiers.get(position))
-                .and_then(Option::as_ref)
-            {
-                blocks.push(plain(format!("    {name}")));
+        if line.modifier_choices.is_empty() {
+            for (position, modifier) in line.modifier_display_names.iter().enumerate() {
+                blocks.push(plain(format!("  + {}", modifier.as_str())));
+                if let Some(name) = names
+                    .and_then(|names| names.modifiers.get(position))
+                    .and_then(Option::as_ref)
+                {
+                    blocks.push(plain(format!("    {name}")));
+                }
             }
+        } else {
+            let seconds = names.map(|names| names.choices.as_slice());
+            blocks.extend(choice_blocks(&line.modifier_choices, seconds));
         }
         blocks.push(amount_line(
             &format!(
@@ -160,6 +166,41 @@ pub(super) fn row_blocks(
             line.line_total,
             money,
         ));
+    }
+    blocks
+}
+
+/// A line's options as a tree (ADR-0291 decision 10): each `+ name` indented two more spaces per
+/// level under the option it was chosen for, `2 x` before one chosen more than once, and its name in
+/// the second language under it, indented as far again.
+pub(super) fn choice_blocks(
+    choices: &[ModifierChoice],
+    seconds: Option<&[Option<DisplayName>]>,
+) -> Vec<PrintBlock> {
+    let mut depths: Vec<usize> = Vec::with_capacity(choices.len());
+    let mut blocks = Vec::new();
+    for (index, choice) in choices.iter().enumerate() {
+        let depth = choice
+            .parent_index
+            .and_then(|parent| depths.get(usize::from(parent)))
+            .map_or(1, |parent| parent + 1);
+        depths.push(depth);
+        let indent = "  ".repeat(depth);
+        let times = if choice.quantity > 1 {
+            format!("{} x ", choice.quantity)
+        } else {
+            String::new()
+        };
+        blocks.push(plain(format!(
+            "{indent}+ {times}{}",
+            choice.display_name.as_str()
+        )));
+        if let Some(name) = seconds
+            .and_then(|seconds| seconds.get(index))
+            .and_then(Option::as_ref)
+        {
+            blocks.push(plain(format!("{indent}  {name}")));
+        }
     }
     blocks
 }

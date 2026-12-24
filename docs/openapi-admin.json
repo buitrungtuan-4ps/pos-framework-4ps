@@ -733,7 +733,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked` and `expires_at_ms`. Never a token or a secret",
+            "description": "The tenant's keys, as an array: each with `id`, `store_id` (absent for a tenant-wide key), `scopes`, `revoked`, `expires_at_ms`, `label` and `allowed_networks`. Never a token or a secret",
             "content": {
               "application/json": {
                 "schema": {
@@ -801,7 +801,7 @@
         "description": "Behind the session guard. Mints a CSPRNG id and secret at the edge, [`issue`]s the key, and\npersists it (storing only the secret's hash). The token in the `201` body is the only time the\nsecret is visible.",
         "operationId": "admin_create_api_key",
         "requestBody": {
-          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires",
+          "description": "`tenant_id`; `store_id` to bind the key to one store, or absent for a tenant-wide key (a store's own sync credential must name its store); `scopes`, the only things the key may do: `read_rollups`, `read_config`, `manage_devices`, `place_orders`, `relay_orders`, `publish_events` or `call_gateway`; and `expires_at_ms`, or absent for a key that never expires; `label`, the partner the key is for (1 to 80 characters, an organisation, never a person); and `allowed_networks`, CIDR blocks the key may be used from (at most 32; absent or empty for any address)",
           "content": {
             "application/json": {
               "schema": {
@@ -823,7 +823,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, a scope is unknown, or expires_at_ms is out of range",
+            "description": "tenant_id or store_id is not a ULID, a scope is unknown, expires_at_ms is out of range, the label is empty or too long, or a network is not a CIDR block",
             "content": {
               "application/json": {
                 "schema": {
@@ -925,6 +925,115 @@
           },
           "503": {
             "description": "The key store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.apikeys.manage"
+      }
+    },
+    "/admin/api-keys/{id}/rotate": {
+      "post": {
+        "tags": [
+          "integrator access"
+        ],
+        "summary": "Rotates an API key: issues its replacement once and lets the old key live for the overlap.",
+        "operationId": "admin_rotate_api_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The id of the key to replace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`overlap_hours`, how long the old key keeps working (0 to 168, default 24), and `expires_at_ms` for the replacement, or absent for one that never expires. An empty object takes both defaults",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rotated. The body carries the replacement's `id` and its `token`, returned exactly once, the `replaced_id`, and `replaced_expires_at_ms`, when the old key stops. The audit entry records both ids and the overlap, never the token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateApiKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id is not a ULID, or overlap_hours or expires_at_ms is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.apikeys.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No key has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key is revoked or expired; issue a new one instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The key store or the entropy source is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2779,7 +2888,7 @@
         "summary": "A super-admin creates a display category; the id is minted here and returned once.",
         "operationId": "admin_create_display_category",
         "requestBody": {
-          "description": "`tenant_id` and the category's `name`, as the till's layout shows it",
+          "description": "`tenant_id` and the category's `name`, as the till's layout shows it, and optionally `parent_display_category_id`, the category it sits under",
           "content": {
             "application/json": {
               "schema": {
@@ -2801,7 +2910,7 @@
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID",
+            "description": "tenant_id or parent_display_category_id is not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -2822,6 +2931,16 @@
           },
           "403": {
             "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -2877,7 +2996,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, and the category's `name` and `status` (`active` or `archived`) as they should now stand",
+          "description": "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
           "content": {
             "application/json": {
               "schema": {
@@ -2940,6 +3059,16 @@
           },
           "412": {
             "description": "The display category changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is unknown, would make a loop, or would make the tree deeper than four levels",
             "content": {
               "application/json": {
                 "schema": {
@@ -4930,6 +5059,16 @@
               }
             }
           },
+          "422": {
+            "description": "The parent would make the inheritance chain hold more than eight menus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The catalog store or the entropy source is unavailable",
             "content": {
@@ -5049,7 +5188,7 @@
             }
           },
           "422": {
-            "description": "The parent would make the inheritance chain loop",
+            "description": "The parent would make the inheritance chain loop, or hold more than eight menus",
             "content": {
               "application/json": {
                 "schema": {
@@ -5490,6 +5629,320 @@
         "x-permission": "console.catalog.manage"
       }
     },
+    "/admin/catalog/menus/{menu_id}/price-rules": {
+      "get": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Lists a menu's channel price rules.",
+        "operationId": "admin_list_price_rules",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The menu's channel price rules, by channel (ADR-0292). A menu also follows the rules of the menus it inherits from, the most specific winning",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MenuPriceRule"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
+    "/admin/catalog/menus/{menu_id}/price-rules/{sales_channel}": {
+      "put": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Sets a menu's rule for one channel.",
+        "operationId": "admin_put_price_rule",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sales_channel",
+            "in": "path",
+            "description": "The channel it derives, a `SALES_CHANNEL_*` token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`tenant_id`, the `price_list_code` it prices under the channel (absent for the channel's own prices, ADR-0300), `base_sales_channel`, `adjust_mode` and its `amount` or `bps`, and `rounding_step`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutPriceRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set, replacing any rule the channel (or the price list under it) had on this menu. A price typed on a placement for the channel still wins. Audited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuPriceRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, a channel is not a sales channel, or the price list's code is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such menu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The base is the channel itself or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.catalog.manage"
+      },
+      "delete": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "Removes a menu's rule for one channel.",
+        "operationId": "admin_delete_price_rule",
+        "parameters": [
+          {
+            "name": "menu_id",
+            "in": "path",
+            "description": "The menu (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sales_channel",
+            "in": "path",
+            "description": "The channel, a `SALES_CHANNEL_*` token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "price_list_code",
+            "in": "query",
+            "description": "The price list whose rule goes (ADR-0300); absent for the channel's own rule",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed: the channel sells only what is typed for it again, or the price list sells at the channel's prices. Audited"
+          },
+          "400": {
+            "description": "An id is not a ULID or the price list's code is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.catalog.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The menu has no rule for that channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.catalog.manage"
+      }
+    },
     "/admin/catalog/menus/{menu_id}/sections": {
       "get": {
         "tags": [
@@ -5881,7 +6334,7 @@
         "summary": "A super-admin creates a modifier group; the id is minted here and returned once.",
         "operationId": "admin_create_modifier_group",
         "requestBody": {
-          "description": "`tenant_id`, then `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on)",
+          "description": "`tenant_id`, then `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on). Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
           "content": {
             "application/json": {
               "schema": {
@@ -5923,7 +6376,17 @@
             }
           },
           "403": {
-            "description": "The role lacks console.catalog.manage",
+            "description": "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5979,7 +6442,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, `status` (`active` or `archived`), and `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on), as they should now stand",
+          "description": "`tenant_id`, `status` (`active` or `archived`), and `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), `member_item_ids` (the items it offers) and `attached_item_ids` (the items it is offered on), as they should now stand. Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
           "content": {
             "application/json": {
               "schema": {
@@ -6021,7 +6484,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.catalog.manage",
+            "description": "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which",
             "content": {
               "application/json": {
                 "schema": {
@@ -6042,6 +6505,16 @@
           },
           "412": {
             "description": "The group changed since you read it: re-read it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6129,6 +6602,16 @@
               }
             }
           },
+          "409": {
+            "description": "The menu uses option prices or per-item group rules (ADR-0291) and the store has not reported a release that reads them (`OPTION_LINKS_MIN_EDGE_RELEASE`): it keeps its last menu until it updates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "412": {
             "description": "Every attempt to write the store's configuration lost a race with another publish: try again",
             "content": {
@@ -6166,6 +6649,193 @@
           }
         ],
         "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/catalog/quote": {
+      "post": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "`POST /admin/catalog/quote` — prices one line as a store would, so the console shows a price\nwithout its own copy of the arithmetic (ADR-0292 decision 4).",
+        "description": "A read: it compiles the menu as a publish would ([`menu_nodes`]), puts it in the place of the\nstore's `menu` node, and prices the line with [`quote_line`], which calls `pos_core`'s\n`reprice_line`. It writes and publishes nothing. Prices are T2, so it stands behind the\npermission a menu's placements are read with.",
+        "operationId": "admin_quote_line",
+        "requestBody": {
+          "description": "The tenant, the store whose tax table applies, the menu to compile (with the menus it inherits from), the sales channel (dine-in when absent), the price list a vendor's order names (`price_list_code`, ADR-0300; the channel's prices when absent or not on the menu), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of the earlier choice it is chosen for",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The line priced by the store's own function on the menu as it is authored now and the store's published tax table: the item's own price, what the options add, the unit price, the line total, the tax class and rate, and each choice with its group and published price. Advisory: nothing is written, and the store's priced line is the record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineQuoteView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, the channel is not one, or the quantity is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The menu does not compile; the store has no tax table published (NOT_PUBLISHED); or the store would refuse the line: not on the menu for the channel (NOT_ON_MENU), not available (NOT_AVAILABLE), sold only as an option (NOT_SOLD_ALONE), no tax rate (TAX_RATE_NOT_CONFIGURED), an open-price item (OPEN_PRICE), or options that break a group's rule or nest too deep (INVALID_CHOICES)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
+    "/admin/catalog/quote/drafts": {
+      "post": {
+        "tags": [
+          "menus"
+        ],
+        "summary": "`POST /admin/catalog/quote/drafts` — prices many items at once with an unsaved option group or\nprice rule in place, so the console's editors preview through `pos_core` and keep no copy of the\narithmetic (ADR-0292 decision 4).",
+        "operationId": "admin_quote_drafts",
+        "requestBody": {
+          "description": "The tenant, the store whose tax table applies, the menu to compile, the sales channel (dine-in when absent), 1 to 200 `menu_item_ids`, and optionally `draft_modifier_group` (the group as `POST /admin/catalog/modifier-groups` takes it, with the `modifier_group_id` it replaces, absent for a new group) and `draft_price_rule` (the channel it derives and the rule as its `PUT` takes it, on `menu_id`)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteDraftsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each item asked for, in order, priced by the store's own function on the menu as authored with the drafts in place: its own price on the channel, one of it with no options, and for each option of the draft group its price on that item and one of the item with that option. A line the store would refuse carries the reason instead. Nothing is stored, published or audited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftsQuoteView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, a channel is not one, a draft's tenant_id is not the request's, or there are no items, more than 200, or more than 5,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft names a modifier group the tenant does not have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A draft is refused as its write would refuse it; the menu does not compile with it; or the store has no tax table published (NOT_PUBLISHED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The catalog store, the config tree or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
       }
     },
     "/admin/catalog/tax-classes": {
@@ -14821,6 +15491,288 @@
         "x-permission": "console.floor.manage"
       }
     },
+    "/admin/grants": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Lists the tenant's active grants, or one employee's (ADR-0296). Assignments are listed by\n`GET /admin/assignments` as before; both count at a store.",
+        "operationId": "admin_list_grants",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose grants to list (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "description": "Only this employee's grants.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's active grants, oldest first: ids and scopes, never a name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Grant"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or employee_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Grants an employee a role at a scope (ADR-0296). Every id is checked before anything is\nwritten, as an assignment's are. Audited `grant.create` with ids only (ADR-0070), and published\nat once to every open store the grant reaches.",
+        "operationId": "admin_create_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Granted, and published at once to every open store the scope reaches (a country's: those whose published locale names it), each with its `outcome`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID; scope_kind is absent or not one of `GRANT_SCOPE_TENANT`, `_COUNTRY`, `_STORE_GROUP`, `_STORE`; or scope_id is missing, stray or malformed for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such employee, role, store or store group; the error names employee_id, role_template_id, store_id or store_group_id for the scope_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee, role, store or store group is archived, or the employee already holds that role there. Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups, the configuration or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
+    "/admin/grants/{grant_id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Revokes a grant: the row stays, stamped with who revoked it and when, and every store it reached\nis published at once. Audited `grant.revoke` with ids only.",
+        "operationId": "admin_revoke_grant",
+        "parameters": [
+          {
+            "name": "grant_id",
+            "in": "path",
+            "description": "The grant's 26-character ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant that owns the grant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked, and every open store the grant reached is published at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoresPublished_PermissionsPublishResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or grant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no active grant with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
     "/admin/health/tasks": {
       "get": {
         "tags": [
@@ -18611,7 +19563,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/media": {
@@ -20079,6 +21032,265 @@
         "x-permission": "console.packages.manage"
       }
     },
+    "/admin/people/grant-resolution": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Reads how the tenant's grants combine at a store (ADR-0296 decision 1).",
+        "operationId": "admin_get_grant_resolution",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant_resolution",
+            "in": "query",
+            "description": "The rule to preview, `GRANT_RESOLUTION_UNION` or `GRANT_RESOLUTION_MOST_SPECIFIC`; the\nother one than the tenant's when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's rule: `GRANT_RESOLUTION_UNION` until it switches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      },
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Switches how the tenant's grants combine (ADR-0296 decision 4): an explicit act that names the\npreview it was decided on, so nobody switches on a stale list.",
+        "operationId": "admin_set_grant_resolution",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGrantResolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Switched, audited `people.grant_resolution.set`, and every open store republished under the new rule; a switch to the rule the tenant runs writes and publishes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or grant_resolution is not a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PREVIEW_STALE: preview_digest is not the preview of this rule as the tenant's people stand now. Read the preview again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.manage"
+      }
+    },
+    "/admin/people/grant-resolution/preview": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "The readiness preview HQ reads before switching (ADR-0296 decision 4): every open store's roster\ncompiled under both rules, and each person who would hold less under the previewed one.",
+        "operationId": "admin_preview_grant_resolution",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant_resolution",
+            "in": "query",
+            "description": "The rule to preview, `GRANT_RESOLUTION_UNION` or `GRANT_RESOLUTION_MOST_SPECIFIC`; the\nother one than the tenant's when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everyone who would lose a permission, a permission with approval or ceiling, at which open store, under the previewed rule; writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResolutionPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or grant_resolution is not a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The people store, the registry, the store groups or the configuration is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
+      }
+    },
     "/admin/people/permissions": {
       "get": {
         "tags": [
@@ -20920,7 +22132,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       },
       "post": {
         "tags": [
@@ -20965,7 +22178,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/role-presets": {
@@ -21468,7 +22682,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions": {
@@ -21517,7 +22732,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/revoke-others": {
@@ -21556,7 +22772,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/sessions/{id}": {
@@ -21626,7 +22843,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/settings": {
@@ -21735,7 +22953,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true, a tenant-scope value names another tenant, a wording text names a key its catalogue lacks, drops or adds an argument or overrides a fixed key (UNKNOWN_MESSAGE_KEY, ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, permissions.enforced)",
+            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true, a tenant-scope value names another tenant, a wording text names a key its catalogue lacks, drops or adds an argument or overrides a fixed key (UNKNOWN_MESSAGE_KEY, ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), a print binding names a station or printer above a store's scope, one the store does not publish, or a station's printer for guest paper (PRINT_TARGET_NEEDS_STORE_SCOPE, PRINT_TARGET_UNKNOWN, PRINT_TARGET_NOT_ALLOWED), or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, permissions.enforced)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21755,7 +22973,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish",
+            "description": "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -21878,7 +23096,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish",
+            "description": "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -22358,6 +23576,56 @@
         },
         "security": [],
         "x-public-reason": "the enrolment token from the server's environment, used once"
+      }
+    },
+    "/admin/standard-roles": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "The standard role set, read-only ([`crate::standard_roles`]): what each grants, and what it is\nbuilt on, so the console can show HQ the standard set beside the tenant's own roles.",
+        "operationId": "admin_list_standard_roles",
+        "responses": {
+          "200": {
+            "description": "The ten standard roles, the same in every deployment (ADR-0294): each with its token, label key, default scope, the console role and store preset it is built on, and the permission ids it grants, read from the two catalogues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StandardRoleView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.people.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.people.read"
       }
     },
     "/admin/store-groups": {
@@ -23241,9 +24509,10 @@
           "registry"
         ],
         "summary": "A super-admin creates a store under a tenant, with an optional brand.",
+        "description": "The store is given the new-store values (ADR-0266 decision 1), `permissions.enforced = true`\namong them, so a store a script or a partner creates checks each person's permissions as one\nthe console creates does.",
         "operationId": "admin_create_store",
         "requestBody": {
-          "description": "The `tenant_id` the store belongs to, its `name`, and optionally the `brand_id` it trades under. A new store has no configuration until one is published to it",
+          "description": "The `tenant_id` the store belongs to, its `name`, and optionally the `brand_id` it trades under. The store is given the new-store values, as `POST /admin/settings/presets` gives them, so it starts checking each person's own permissions (ADR-0266)",
           "content": {
             "application/json": {
               "schema": {
@@ -23255,11 +24524,11 @@
         },
         "responses": {
           "201": {
-            "description": "Created, active, with the id minted here. The body is the record and the ETag carries its version",
+            "description": "Created, active, with the id minted here, and given the new-store values. The body is the record with `new_store_values` (the settings written and whether the store was republished), and the ETag carries its version. When the values could not be written the store is still created, without `new_store_values`; `POST /admin/settings/presets` gives them",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Versioned_StoreRecord"
+                  "$ref": "#/components/schemas/Versioned_CreatedStore"
                 }
               }
             }
@@ -27501,7 +28770,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     },
     "/admin/translations": {
@@ -28093,7 +29363,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found",
+            "description": "tenant_id or store_id is not a ULID, or the URL is refused. The refusal names the `url` field and does not say what this server's resolver found; `WEBHOOK_HOST_NOT_ALLOWED` when the deployment's `webhook_allowed_hosts` does not list the host",
             "content": {
               "application/json": {
                 "schema": {
@@ -28356,7 +29626,8 @@
           {
             "session_cookie": []
           }
-        ]
+        ],
+        "x-permission": "self"
       }
     }
   },
@@ -28872,9 +30143,18 @@
           "store_id",
           "scopes",
           "revoked",
-          "expires_at_ms"
+          "expires_at_ms",
+          "label",
+          "allowed_networks"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as `address/prefix`; empty means any address."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -28886,6 +30166,13 @@
           "id": {
             "type": "string",
             "description": "The public id (the ULID half of the token)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for, or `None` for a key issued before labels existed (ADR-0287)."
           },
           "revoked": {
             "type": "boolean",
@@ -29720,6 +31007,7 @@
           "display_category_id",
           "tenant_id",
           "name",
+          "parent_display_category_id",
           "status"
         ],
         "properties": {
@@ -29730,6 +31018,17 @@
           "name": {
             "type": "string",
             "description": "The name a screen shows as a tab or section."
+          },
+          "parent_display_category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayCategoryId",
+                "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -29779,6 +31078,10 @@
           {
             "$ref": "#/components/schemas/ItemCodes",
             "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+          },
+          {
+            "$ref": "#/components/schemas/ItemCombo",
+            "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
           },
           {
             "type": "object",
@@ -30734,6 +32037,13 @@
           "scopes"
         ],
         "properties": {
+          "allowed_networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The networks the key may be used from, as CIDR blocks (`203.0.113.0/24`, `2001:db8::/32`) or\nsingle addresses; at most 32. Absent or empty: any address (ADR-0287)."
+          },
           "expires_at_ms": {
             "type": [
               "integer",
@@ -30741,6 +32051,13 @@
             ],
             "format": "int64",
             "description": "An optional expiry, in milliseconds since the Unix epoch. Omit for a key that never expires."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner the key is for: the organisation or system, never a person; 1 to 80 characters\n(ADR-0287). Optional here so older callers keep working; the console always sends it."
           },
           "scopes": {
             "type": "array",
@@ -30913,6 +32230,13 @@
           "name": {
             "type": "string"
           },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
+          },
           "tenant_id": {
             "type": "string"
           }
@@ -30957,6 +32281,41 @@
           }
         }
       },
+      "CreateGrantRequest": {
+        "type": "object",
+        "description": "`POST /admin/grants`.",
+        "required": [
+          "tenant_id",
+          "employee_id",
+          "role_template_id",
+          "scope_kind"
+        ],
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "description": "The employee who will hold the role (a ULID)."
+          },
+          "role_template_id": {
+            "type": "string",
+            "description": "The role (a ULID)."
+          },
+          "scope_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ISO 3166-1 alpha-2 code for `GRANT_SCOPE_COUNTRY`, the store group's or store's ULID,\nabsent for `GRANT_SCOPE_TENANT`."
+          },
+          "scope_kind": {
+            "$ref": "#/components/schemas/OpenGrantScopeKind_GrantScopeKind",
+            "description": "Where it applies."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant (a ULID)."
+          }
+        }
+      },
       "CreateItemCategoryRequest": {
         "type": "object",
         "required": [
@@ -30991,6 +32350,20 @@
               }
             ]
           },
+          "combo_component_void": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
+          "combo_tax_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
           "course_id": {
             "type": [
               "string",
@@ -31016,6 +32389,13 @@
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries."
           },
           "name": {
             "type": "string"
@@ -31158,11 +32538,22 @@
           "name"
         ],
         "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupAssignment"
+            },
+            "description": "The item attachments with their overrides, replacing `attached_item_ids` when present."
+          },
           "attached_item_ids": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen only."
           },
           "max_select": {
             "type": "integer",
@@ -31183,6 +32574,31 @@
           "name": {
             "type": "string"
           },
+          "name_translations": {
+            "type": "object",
+            "description": "The group's name per locale.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupOption"
+            },
+            "description": "The options, replacing `member_item_ids` when present."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the group's choices add up (ADR-0291); absent keeps what the group had."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half)."
+          },
           "tenant_id": {
             "type": "string"
           }
@@ -31199,6 +32615,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3); absent or empty is always."
+          },
           "available": {
             "type": "boolean"
           },
@@ -31583,6 +33006,24 @@
             "description": "The new record's id, a ULID."
           }
         }
+      },
+      "CreatedStore": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoreRecord",
+            "description": "The store, flattened so the wire shape is a store's with one more field."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "new_store_values": {
+                "$ref": "#/components/schemas/NewStoreValues",
+                "description": "The new-store values the store was given (ADR-0266 decision 1); absent when they could not\nbe written, in which case `POST /admin/settings/presets` gives them."
+              }
+            }
+          }
+        ],
+        "description": "What creating a store answers: the store, and the new-store values it was given."
       },
       "CurrencyCode": {
         "type": "string",
@@ -32288,6 +33729,61 @@
         "type": "string",
         "description": "A `DisplaySubcategoryId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "DraftModifierGroup": {
+        "type": "object",
+        "description": "An option group being edited.",
+        "required": [
+          "group"
+        ],
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/CreateModifierGroupRequest",
+            "description": "The body `POST /admin/catalog/modifier-groups` takes; its `tenant_id` is the request's."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The group it replaces; absent for a group not created yet."
+          }
+        }
+      },
+      "DraftPriceRule": {
+        "type": "object",
+        "description": "A channel price rule being edited.",
+        "required": [
+          "sales_channel",
+          "rule"
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/PutPriceRuleRequest",
+            "description": "The body `PUT /admin/catalog/menus/{menu_id}/price-rules/{sales_channel}` takes; its\n`tenant_id` is the request's."
+          },
+          "sales_channel": {
+            "type": "string",
+            "description": "The channel it derives, a `SALES_CHANNEL_*` token."
+          }
+        }
+      },
+      "DraftsQuoteView": {
+        "type": "object",
+        "description": "The items priced with the drafts in place.",
+        "required": [
+          "sales_channel",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemPreviewView"
+            },
+            "description": "One per item asked for, in the order asked."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel"
+          }
+        }
       },
       "EInvoiceView": {
         "type": "object",
@@ -33697,6 +35193,204 @@
           }
         }
       },
+      "Grant": {
+        "type": "object",
+        "description": "An employee's grant of a role at a scope, as listed. Ids only, never a name (ADR-0070).",
+        "required": [
+          "grant_id",
+          "tenant_id",
+          "employee_id",
+          "role_template_id",
+          "scope_kind",
+          "created_by"
+        ],
+        "properties": {
+          "created_by": {
+            "type": "string",
+            "description": "The id of the admin who granted it."
+          },
+          "employee_id": {
+            "$ref": "#/components/schemas/EmployeeId",
+            "description": "The employee who holds it."
+          },
+          "grant_id": {
+            "$ref": "#/components/schemas/GrantId",
+            "description": "The grant id."
+          },
+          "role_template_id": {
+            "$ref": "#/components/schemas/RoleTemplateId",
+            "description": "The role it grants."
+          },
+          "scope_id": {
+            "type": "string",
+            "description": "The country code, store group or store it names; absent for the tenant."
+          },
+          "scope_kind": {
+            "$ref": "#/components/schemas/OpenGrantScopeKind_GrantScopeKind",
+            "description": "Where it applies."
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owning tenant."
+          }
+        }
+      },
+      "GrantCreated": {
+        "type": "object",
+        "description": "What a grant's create answers: its id, and how publishing to each store it reached went.",
+        "required": [
+          "grant_id",
+          "stores"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "description": "The new grant's id, a ULID."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionsPublishResult"
+            },
+            "description": "One result per store the grant reached."
+          }
+        }
+      },
+      "GrantId": {
+        "$ref": "#/components/schemas/Ulid",
+        "description": "A grant's identifier, a ULID minted at creation."
+      },
+      "GrantResolutionLoss": {
+        "type": "object",
+        "description": "One person at one store who would hold less under the previewed rule. Ids and the staff code,\nnever a name (ADR-0070).",
+        "required": [
+          "store_id",
+          "employee_id",
+          "employee_code",
+          "permissions_lost",
+          "permissions_with_approval_lost"
+        ],
+        "properties": {
+          "discount_ceiling_minor_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it would fall to; absent means no ceiling, every discount needing a manager."
+          },
+          "discount_ceiling_minor_before": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their discount ceiling now, when it would fall."
+          },
+          "employee_code": {
+            "type": "string",
+            "description": "Their staff code."
+          },
+          "employee_id": {
+            "type": "string",
+            "description": "The person."
+          },
+          "permissions_lost": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions they hold directly now and would not."
+          },
+          "permissions_with_approval_lost": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions they hold with approval now and would not hold at all."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store."
+          }
+        }
+      },
+      "GrantResolutionPreview": {
+        "type": "object",
+        "description": "The readiness preview: everyone who would lose something, and the digest a switch names.",
+        "required": [
+          "grant_resolution",
+          "target",
+          "losses",
+          "people_affected",
+          "stores_affected",
+          "truncated",
+          "preview_digest"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "What the tenant runs now."
+          },
+          "losses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantResolutionLoss"
+            },
+            "description": "Each person and store that would lose something, by store then staff code."
+          },
+          "people_affected": {
+            "type": "integer",
+            "description": "How many people would lose something somewhere.",
+            "minimum": 0
+          },
+          "preview_digest": {
+            "type": "string",
+            "description": "What `PUT /admin/people/grant-resolution` must name: it changes whenever the losses do."
+          },
+          "stores_affected": {
+            "type": "integer",
+            "description": "How many open stores would publish a narrower roster.",
+            "minimum": 0
+          },
+          "target": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "The rule previewed."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether `losses` stopped at its limit."
+          }
+        }
+      },
+      "GrantResolutionSet": {
+        "type": "object",
+        "description": "What a switch answers: the rule now, and how publishing each open store went.",
+        "required": [
+          "grant_resolution",
+          "stores"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "How the tenant's grants combine now."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionsPublishResult"
+            },
+            "description": "One result per open store, each republished under the new rule."
+          }
+        }
+      },
+      "GrantResolutionView": {
+        "type": "object",
+        "description": "What the tenant runs.",
+        "required": [
+          "grant_resolution"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "How the tenant's grants combine at a store now."
+          }
+        }
+      },
       "GridPosition": {
         "type": "object",
         "description": "Where a button sits on a POS terminal's fixed grid: zero-based `column` and `row`.",
@@ -33716,6 +35410,90 @@
             "format": "int32",
             "description": "Zero-based row from the top.",
             "minimum": 0
+          }
+        }
+      },
+      "GroupAssignment": {
+        "type": "object",
+        "description": "A group attached to one item, with that item's overrides of the group's rule\n(ADR-0291 decision 4). Absent = the group's own value.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "max_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most choices on this item.",
+            "minimum": 0
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The item the group is attached to."
+          },
+          "min_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The fewest choices on this item.",
+            "minimum": 0
+          },
+          "option_overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionOverride"
+            },
+            "description": "Per-option overrides on this item."
+          },
+          "sort": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The group's place among the item's groups; ties by group id."
+          }
+        }
+      },
+      "GroupOption": {
+        "type": "object",
+        "description": "One option of a group: the master item it offers and only what belongs to that link\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecisions 2–3).",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "allocation_price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What one of it weighs when a combo's price is split, in minor units, above zero: used\nonly where its item has no standalone price on the channel\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)\ndecision 4)."
+          },
+          "max_quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it one line may take, 1–99.",
+            "minimum": 0
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The master item offered."
+          },
+          "preselected": {
+            "type": "boolean",
+            "description": "Chosen before anyone taps."
+          },
+          "price_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minor units, for `FIXED` and `ITEM_PLUS_AMOUNT`."
+          },
+          "price_bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Basis points, for `ITEM_PLUS_PERCENT`."
+          },
+          "price_mode": {
+            "$ref": "#/components/schemas/OpenOptionPriceMode_OptionPriceMode",
+            "description": "How it is priced; unspecified reads as `INHERIT` (or `FREE` under a combo)."
+          },
+          "sort": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its place in the group; ties by item id."
           }
         }
       },
@@ -34117,6 +35895,24 @@
           }
         }
       },
+      "ItemCombo": {
+        "type": "object",
+        "description": "An item's kind and, for a combo, its overrides of the store's `locale` settings. Every field\nabsent is a standard item, which every item was before.",
+        "properties": {
+          "combo_component_void": {
+            "$ref": "#/components/schemas/OpenComboComponentVoid_ComboComponentVoid",
+            "description": "The combo's own rule for voiding one component, above `locale.combo_component_void`;\nabsent for none."
+          },
+          "combo_tax_mode": {
+            "$ref": "#/components/schemas/OpenComboTaxMode_ComboTaxMode",
+            "description": "The combo's own tax mode, above every scope's `locale.combo_tax_mode`; absent for none."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OpenItemKind_ItemKind",
+            "description": "`ITEM_KIND_COMBO` for a combo, whose option groups are its slots; absent for a standard\nitem."
+          }
+        }
+      },
       "ItemMix": {
         "type": "object",
         "description": "One menu item's gross ordered contribution on a trading day, and what of it the day's bills sold\n(part of [`DailyRevenue`]).",
@@ -34149,6 +35945,35 @@
             "type": "integer",
             "format": "int64",
             "description": "What those lines charged, minor units, at line prices as `ordered_value` is: before the\nbill's reductions and fees, and with the tax the prices hold. So on a day whose every line\nthe rollup saw and that had no reduction or fee, the items' `sold_value` sums to the day's\n`gross` where prices exclude tax, and to its `net` where they include it, as in Vietnam.\nLeft out while zero."
+          }
+        }
+      },
+      "ItemPreviewView": {
+        "type": "object",
+        "description": "One item as the store would sell it with the drafts in place.",
+        "required": [
+          "menu_item_id",
+          "line",
+          "options"
+        ],
+        "properties": {
+          "base_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's own price for one on the channel (typed or derived); absent when the channel\ndoes not sell it."
+          },
+          "line": {
+            "$ref": "#/components/schemas/LinePreviewView",
+            "description": "One of the item with no options, priced as the store prices it."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionPreviewView"
+            },
+            "description": "Each option of the draft group as this item offers it; empty without a draft group."
           }
         }
       },
@@ -34344,6 +36169,84 @@
           }
         }
       },
+      "LinePreviewView": {
+        "type": "object",
+        "description": "A line as the store would price it, or the reason it would refuse it.",
+        "properties": {
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "refusal_reason": {
+            "type": "string",
+            "description": "Why the store would refuse the line: a quote's `422` reason (`NOT_ON_MENU`,\n`NOT_AVAILABLE`, `NOT_SOLD_ALONE`, `TAX_RATE_NOT_CONFIGURED`, `OPEN_PRICE`,\n`INVALID_CHOICES`), or `NOT_OFFERED` for an option the item does not offer. A required\ngroup left empty refuses a line with `INVALID_CHOICES`, as at the store."
+          },
+          "tax_rate": {
+            "$ref": "#/components/schemas/Ratio"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "LineQuoteView": {
+        "type": "object",
+        "description": "The quoted line's price, broken down: the item's own price, what the options add, the unit\nprice and the line total, the tax class and rate it is taxed at, and each choice as the line\nwould record it.",
+        "required": [
+          "menu_item_id",
+          "display_name",
+          "sales_channel",
+          "quantity",
+          "base_unit_price",
+          "options_unit_price",
+          "unit_price",
+          "line_total",
+          "tax_class_id",
+          "tax_rate",
+          "modifier_choices"
+        ],
+        "properties": {
+          "base_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The item's price for one on the channel: its typed or derived placement price."
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "line_total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "Each choice with its group and its own published price on the item it was chosen for. A\ngroup that charges less than the sum (`MAX`, `AVERAGE_ROUND_UP`) is already in\n`options_unit_price`; these prices are not a second total."
+          },
+          "options_unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the options add to one, by each group's pricing mode."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel"
+          },
+          "tax_class_id": {
+            "type": "string"
+          },
+          "tax_rate": {
+            "$ref": "#/components/schemas/Ratio"
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
       "ListEntry": {
         "type": "object",
         "description": "One option of a list.",
@@ -34494,6 +36397,10 @@
                     {
                       "$ref": "#/components/schemas/ItemCodes",
                       "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ItemCombo",
+                      "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
                     },
                     {
                       "type": "object",
@@ -34814,6 +36721,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
@@ -34843,6 +36757,58 @@
               "$ref": "#/components/schemas/ChannelPrice"
             },
             "description": "The item's price per channel in this menu. A channel with no row here falls to the menu's\nparent (inheritance) or, failing that, is not sold on that channel."
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owning tenant."
+          }
+        }
+      },
+      "MenuPriceRule": {
+        "type": "object",
+        "description": "How one channel's prices follow a base channel's on one menu (and the menus that inherit it).",
+        "required": [
+          "tenant_id",
+          "menu_id",
+          "sales_channel",
+          "base_sales_channel",
+          "adjust_mode"
+        ],
+        "properties": {
+          "adjust_mode": {
+            "$ref": "#/components/schemas/OpenPriceAdjustMode_PriceAdjustMode",
+            "description": "The adjustment: `PRICE_ADJUST_MODE_NONE`, `_PLUS_AMOUNT` or `_PLUS_PERCENT`."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minor units, for `PLUS_AMOUNT` (may be negative)."
+          },
+          "base_sales_channel": {
+            "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel",
+            "description": "The channel whose typed prices it starts from."
+          },
+          "bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Basis points, for `PLUS_PERCENT`."
+          },
+          "menu_id": {
+            "$ref": "#/components/schemas/MenuId",
+            "description": "The menu it applies on."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list it prices under the channel\n([ADR-0300](../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)\ndecision 2); absent for the channel's own prices."
+          },
+          "rounding_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The step a derived price rounds to, half up, in minor units; 0 for none."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/OpenSalesChannel_SalesChannel",
+            "description": "The channel whose prices it derives."
           },
           "tenant_id": {
             "$ref": "#/components/schemas/TenantId",
@@ -34916,6 +36882,46 @@
           }
         }
       },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
+          }
+        }
+      },
       "ModifierGroup": {
         "type": "object",
         "description": "A modifier group — a set of modifier choices with a min/max selection rule, attached to items\n(ADR-0066 entities 4 and 5).\n\nA **modifier is itself an item** (a [`MenuItemId`] priced in the same money, ADR-0063), so this\nentity needs no separate modifier type: `member_item_ids` are the items offered as choices, and\n`attached_item_ids` are the items this group modifies (a pizza's \"Size\", \"Extra toppings\"). The\nselection rule is `min_select..=max_select`.\n\nThis is the **authoring** shape, and it reaches a store compiled\n([ADR-0127](../../../docs/adr/0127-modifier-groups-reach-the-edge.md)):\n[`crate::catalog_compiler::compile_menu`] inverts the attachment — the operator pins one group to\nforty pizzas, the till asks the opposite question once per tap — and emits a\n[`pos_proto::MenuModifierGroup`] carrying the rule, the name and the members, with no `tenant_id`,\n`etag` or `status`. An archived group is simply not published.",
@@ -34927,15 +36933,32 @@
           "max_select",
           "member_item_ids",
           "attached_item_ids",
-          "status"
+          "status",
+          "pricing_mode",
+          "split",
+          "kitchen_only",
+          "name_translations",
+          "options",
+          "assignments"
         ],
         "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupAssignment"
+            },
+            "description": "The items the group is attached to, with each item's overrides (ADR-0291 decision 4). Empty\nfor a group authored before them, read from [`attached_item_ids`](Self::attached_item_ids)."
+          },
           "attached_item_ids": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MenuItemId"
             },
             "description": "The items this group is attached to (the products that show this modifier set)."
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes: printed for the kitchen, not for the guest (ADR-0291 decision 8)."
           },
           "max_select": {
             "type": "integer",
@@ -34963,6 +36986,31 @@
           "name": {
             "type": "string",
             "description": "The human name (`Size`, `Extra toppings`)."
+          },
+          "name_translations": {
+            "type": "object",
+            "description": "The group's name per locale, as an item carries its own.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupOption"
+            },
+            "description": "The options with what belongs to each link (ADR-0291 decision 2), in authored order. Empty\nfor a group authored before them, which [`ModifierGroup::effective_options`] reads from\n[`member_item_ids`](Self::member_item_ids)."
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/OpenGroupPricingMode_GroupPricingMode",
+            "description": "How the group's choices add up to the line's price (ADR-0291 decision 7)."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item: half-and-half (ADR-0291 decision 7)."
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -34998,6 +37046,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "NewStoreValues": {
+        "type": "object",
+        "description": "What a new store was given: the settings written at its own scope, and whether its publish\nreached its configuration. `POST /admin/stores` answers it as the created store's\n`new_store_values`.",
+        "required": [
+          "applied",
+          "published"
+        ],
+        "properties": {
+          "applied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The setting keys written, in the register's order."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "`false` when the settings were written but the store could not be republished; the next\nsettings publish to the store carries them."
+          }
+        }
       },
       "NodePreview": {
         "type": "object",
@@ -35078,6 +37147,14 @@
           }
         }
       },
+      "OpenComboComponentVoid_ComboComponentVoid": {
+        "type": "string",
+        "description": "A `ComboComponentVoid` token: COMBO_COMPONENT_VOID_UNSPECIFIED, COMBO_COMPONENT_VOID_REFUSE, COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenComboTaxMode_ComboTaxMode": {
+        "type": "string",
+        "description": "A `ComboTaxMode` token: COMBO_TAX_MODE_UNSPECIFIED, COMBO_TAX_MODE_ALLOCATE_BY_STANDALONE_PRICE, COMBO_TAX_MODE_COMBO_ITEM_RATE, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenCustomFieldType_CustomFieldType": {
         "type": "string",
         "description": "A `CustomFieldType` token: CUSTOM_FIELD_TYPE_UNSPECIFIED, CUSTOM_FIELD_TYPE_INT, CUSTOM_FIELD_TYPE_BOOL, CUSTOM_FIELD_TYPE_CHOICE, CUSTOM_FIELD_TYPE_DATE, CUSTOM_FIELD_TYPE_QUANTITY, CUSTOM_FIELD_TYPE_TEXT, or one a newer build sent, which is kept as it arrived"
@@ -35106,9 +37183,29 @@
         "type": "string",
         "description": "A `FlowGuardScope` token: FLOW_GUARD_SCOPE_UNSPECIFIED, FLOW_GUARD_SCOPE_ENTERED, FLOW_GUARD_SCOPE_CHANNELS, FLOW_GUARD_SCOPE_ALL_ORDERS, or one a newer build sent, which is kept as it arrived"
       },
+      "OpenGrantResolution_GrantResolution": {
+        "type": "string",
+        "description": "A `GrantResolution` token: GRANT_RESOLUTION_UNSPECIFIED, GRANT_RESOLUTION_UNION, GRANT_RESOLUTION_MOST_SPECIFIC, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenGrantScopeKind_GrantScopeKind": {
+        "type": "string",
+        "description": "A `GrantScopeKind` token: GRANT_SCOPE_UNSPECIFIED, GRANT_SCOPE_TENANT, GRANT_SCOPE_COUNTRY, GRANT_SCOPE_STORE_GROUP, GRANT_SCOPE_STORE, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenGroupPricingMode_GroupPricingMode": {
+        "type": "string",
+        "description": "A `GroupPricingMode` token: GROUP_PRICING_MODE_UNSPECIFIED, GROUP_PRICING_MODE_SUM, GROUP_PRICING_MODE_MAX, GROUP_PRICING_MODE_AVERAGE_ROUND_UP, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenItemKind_ItemKind": {
+        "type": "string",
+        "description": "A `ItemKind` token: ITEM_KIND_UNSPECIFIED, ITEM_KIND_COMBO, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenKitchenRelease_KitchenRelease": {
         "type": "string",
         "description": "A `KitchenRelease` token: KITCHEN_RELEASE_UNSPECIFIED, KITCHEN_RELEASE_AUTO_ACCEPT_AND_FIRE, KITCHEN_RELEASE_CONFIRM_FIRES, KITCHEN_RELEASE_CONFIRM_THEN_SEND, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenOptionPriceMode_OptionPriceMode": {
+        "type": "string",
+        "description": "A `OptionPriceMode` token: OPTION_PRICE_MODE_UNSPECIFIED, OPTION_PRICE_MODE_INHERIT, OPTION_PRICE_MODE_FIXED, OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT, OPTION_PRICE_MODE_ITEM_PLUS_PERCENT, OPTION_PRICE_MODE_FREE, or one a newer build sent, which is kept as it arrived"
       },
       "OpenPaymentMethod_PaymentMethod": {
         "type": "string",
@@ -35131,6 +37228,10 @@
             "description": "The least the price may be."
           }
         }
+      },
+      "OpenPriceAdjustMode_PriceAdjustMode": {
+        "type": "string",
+        "description": "A `PriceAdjustMode` token: PRICE_ADJUST_MODE_UNSPECIFIED, PRICE_ADJUST_MODE_NONE, PRICE_ADJUST_MODE_PLUS_AMOUNT, PRICE_ADJUST_MODE_PLUS_PERCENT, or one a newer build sent, which is kept as it arrived"
       },
       "OpenReactionTrigger_ReactionTrigger": {
         "type": "string",
@@ -35167,6 +37268,58 @@
       "OpenVendorAvailability_VendorAvailability": {
         "type": "string",
         "description": "A `VendorAvailability` token: VENDOR_AVAILABILITY_UNSPECIFIED, VENDOR_AVAILABILITY_OPEN, VENDOR_AVAILABILITY_BUSY, VENDOR_AVAILABILITY_CLOSED, or one a newer build sent, which is kept as it arrived"
+      },
+      "OptionOverride": {
+        "type": "object",
+        "description": "One item's overrides of one option's price or preselection (ADR-0291 decision 4). Absent = the\noption's own.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option overridden."
+          },
+          "preselected": {
+            "type": "boolean",
+            "description": "Whether it is preselected on this item."
+          },
+          "price_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its amount on this item, minor units."
+          },
+          "price_bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its basis points on this item."
+          },
+          "price_mode": {
+            "$ref": "#/components/schemas/OpenOptionPriceMode_OptionPriceMode",
+            "description": "Its price mode on this item."
+          }
+        }
+      },
+      "OptionPreviewView": {
+        "type": "object",
+        "description": "One option of the draft group on one item.",
+        "required": [
+          "menu_item_id",
+          "line"
+        ],
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/LinePreviewView",
+            "description": "One of the item with this one option chosen, priced as the store prices it."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one on this item, with the item's own overrides; absent when the item does not\noffer it on the channel."
+          }
+        }
       },
       "PackageBeat": {
         "type": "object",
@@ -37245,6 +39398,47 @@
           }
         }
       },
+      "PutPriceRuleRequest": {
+        "type": "object",
+        "description": "The body of a `PUT`: the rule for the channel in the path.",
+        "required": [
+          "tenant_id",
+          "base_sales_channel",
+          "adjust_mode"
+        ],
+        "properties": {
+          "adjust_mode": {
+            "type": "string",
+            "description": "`PRICE_ADJUST_MODE_NONE`, `_PLUS_AMOUNT` or `_PLUS_PERCENT`."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minor units, for `PLUS_AMOUNT`."
+          },
+          "base_sales_channel": {
+            "type": "string",
+            "description": "The channel whose typed prices it starts from, a `SALES_CHANNEL_*` token."
+          },
+          "bps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Basis points, for `PLUS_PERCENT`, within ±100 000."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list the rule prices under the channel (ADR-0300): 1–32 of `A–Z`, `0–9` and `_`,\nstarting with a letter. Absent for the channel's own prices."
+          },
+          "rounding_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The step a derived price rounds to, half up, in minor units; 0 for none."
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
       "PutSettingRequest": {
         "type": "object",
         "description": "A `PUT /admin/settings` body: one value, at one scope.",
@@ -37352,6 +39546,122 @@
           }
         },
         "additionalProperties": false
+      },
+      "QuoteChoiceRequest": {
+        "type": "object",
+        "description": "One option chosen on the quoted line.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "type": "string",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
+          }
+        }
+      },
+      "QuoteDraftsRequest": {
+        "type": "object",
+        "description": "A `POST /admin/catalog/quote/drafts` body.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "menu_id",
+          "menu_item_ids"
+        ],
+        "properties": {
+          "draft_modifier_group": {
+            "$ref": "#/components/schemas/DraftModifierGroup",
+            "description": "An option group as the editor would save it, in place of the stored one."
+          },
+          "draft_price_rule": {
+            "$ref": "#/components/schemas/DraftPriceRule",
+            "description": "A channel price rule as the editor would save it on `menu_id`, in place of the stored one."
+          },
+          "menu_id": {
+            "type": "string",
+            "description": "The menu to compile, with the menus it inherits from."
+          },
+          "menu_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items to price, 1 to 200."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list to price the items on under the channel (ADR-0300); the channel's prices\nwhen absent or not on the menu."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel",
+            "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store whose tax table applies."
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "QuoteLineRequest": {
+        "type": "object",
+        "description": "A `POST /admin/catalog/quote` body: the menu to compile, the store whose tax table applies, the\nchannel, and the line with its options as a tree, in the shape the edge's line routes take.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "menu_id",
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_id": {
+            "type": "string",
+            "description": "The menu to compile, with the menus it inherits from."
+          },
+          "menu_item_id": {
+            "type": "string"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteChoiceRequest"
+            },
+            "description": "The options chosen, each under the line's item or an earlier choice (ADR-0291 decision 10)."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list a vendor's order names (ADR-0300): the line is priced from the list's\ncatalog, or the channel's when the menu carries no such list. Absent for the channel's."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units, 1 to 999; 1 when absent."
+          },
+          "sales_channel": {
+            "$ref": "#/components/schemas/SalesChannel",
+            "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
+          },
+          "store_id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
       },
       "Ratio": {
         "type": "object",
@@ -38140,6 +40450,58 @@
           }
         }
       },
+      "RotateApiKeyRequest": {
+        "type": "object",
+        "description": "A request to rotate a key. Every field is optional; an empty body is a one-day overlap and a\nreplacement that never expires.",
+        "properties": {
+          "expires_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The replacement's expiry, in milliseconds since the Unix epoch; absent for one that never\nexpires."
+          },
+          "overlap_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many hours the old key keeps working, 0 to 168; absent is 24. `0` retires it at once.",
+            "minimum": 0
+          }
+        }
+      },
+      "RotateApiKeyResponse": {
+        "type": "object",
+        "description": "The one-time answer: the replacement and its token, and when the old key stops.",
+        "required": [
+          "id",
+          "token",
+          "replaced_id",
+          "replaced_expires_at_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The replacement's public id."
+          },
+          "replaced_expires_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the replaced key stops working, in milliseconds since the Unix epoch."
+          },
+          "replaced_id": {
+            "type": "string",
+            "description": "The id of the key it replaces."
+          },
+          "token": {
+            "type": "string",
+            "description": "The replacement's full `pos_<id>_<secret>` token. **Shown once**."
+          }
+        }
+      },
       "RoutingRuleId": {
         "$ref": "#/components/schemas/Ulid",
         "description": "A routing rule's identifier — a ULID minted at creation. Cloud-local (like `pos-cloud`'s\n`people::EmployeeId`): a rule is authoring-only and compiles into the\n`stations` node's flat routing list, which carries no rule id."
@@ -38622,6 +40984,29 @@
           }
         }
       },
+      "SetGrantResolutionRequest": {
+        "type": "object",
+        "description": "`PUT /admin/people/grant-resolution`.",
+        "required": [
+          "tenant_id",
+          "grant_resolution",
+          "preview_digest"
+        ],
+        "properties": {
+          "grant_resolution": {
+            "$ref": "#/components/schemas/OpenGrantResolution_GrantResolution",
+            "description": "The rule to switch to."
+          },
+          "preview_digest": {
+            "type": "string",
+            "description": "The `preview_digest` of the preview of that rule, read just before."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant (a ULID)."
+          }
+        }
+      },
       "SetLayoutButtonRequest": {
         "type": "object",
         "required": [
@@ -38714,6 +41099,13 @@
           "available"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows the item is sold in (ADR-0292 decision 3): each `days` (a weekday mask,\nMonday = bit 0, 1–127), `start_minute` and `end_minute` (local minutes 0–1439, half-open,\nwrapping past midnight when the end is earlier), at most 14. Empty is always; absent on an\nupdate keeps what the placement had."
+          },
           "available": {
             "type": "boolean"
           },
@@ -38901,7 +41293,8 @@
           "SETTING_KIND_ORDER_TYPES",
           "SETTING_KIND_SALE_SOURCES",
           "SETTING_KIND_WORDING",
-          "SETTING_KIND_LANGUAGE_LIST"
+          "SETTING_KIND_LANGUAGE_LIST",
+          "SETTING_KIND_PRINT_BINDINGS"
         ]
       },
       "SettingPublishOutcome": {
@@ -39121,6 +41514,61 @@
             "type": "integer",
             "format": "int64",
             "description": "Its close's variance; negative is short."
+          }
+        }
+      },
+      "StandardRoleView": {
+        "type": "object",
+        "description": "One standard role as `GET /admin/standard-roles` lists it (ADR-0294 decision 1).",
+        "required": [
+          "token",
+          "label_key",
+          "default_scope",
+          "console_permissions",
+          "store_permissions",
+          "store_permissions_with_approval"
+        ],
+        "properties": {
+          "console_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The console permission ids it grants."
+          },
+          "console_role": {
+            "type": "string",
+            "description": "The console role it is built on, absent for a role that works only at a store."
+          },
+          "default_scope": {
+            "type": "string",
+            "description": "The scope it is granted at unless HQ says otherwise, `GRANT_SCOPE_*`."
+          },
+          "label_key": {
+            "type": "string",
+            "description": "The translation key of its label, `people.standardRole.<name>`."
+          },
+          "preset_key": {
+            "type": "string",
+            "description": "The key of the starting role template each tenant holds it as (`people.startingRole.<key>`),\nabsent for a role that works only in the console."
+          },
+          "store_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The store permission ids it grants directly."
+          },
+          "store_permissions_with_approval": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The store permission ids it grants only with another person's approval (ADR-0158 decision 4)."
+          },
+          "token": {
+            "type": "string",
+            "description": "`STANDARD_ROLE_*`."
           }
         }
       },
@@ -40372,6 +42820,13 @@
           "name": {
             "type": "string"
           },
+          "parent_display_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
+          },
           "status": {
             "type": "string"
           },
@@ -40477,6 +42932,20 @@
               }
             ]
           },
+          "combo_component_void": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_COMPONENT_VOID_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
+          "combo_tax_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The combo's own `COMBO_TAX_MODE_*`; absent keeps it, `*_UNSPECIFIED` clears it."
+          },
           "course_id": {
             "type": [
               "string",
@@ -40502,6 +42971,13 @@
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ITEM_KIND_COMBO` for a combo (ADR-0295); absent keeps what the item carries."
           },
           "name": {
             "type": "string"
@@ -40606,11 +43082,22 @@
           "status"
         ],
         "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupAssignment"
+            },
+            "description": "The item attachments with their overrides, replacing `attached_item_ids` when present."
+          },
           "attached_item_ids": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen only."
           },
           "max_select": {
             "type": "integer",
@@ -40630,6 +43117,31 @@
           },
           "name": {
             "type": "string"
+          },
+          "name_translations": {
+            "type": "object",
+            "description": "The group's name per locale.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupOption"
+            },
+            "description": "The options, replacing `member_item_ids` when present."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the group's choices add up (ADR-0291); absent keeps what the group had."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half)."
           },
           "status": {
             "type": "string"
@@ -41210,6 +43722,7 @@
               "display_category_id",
               "tenant_id",
               "name",
+              "parent_display_category_id",
               "status"
             ],
             "properties": {
@@ -41220,6 +43733,17 @@
               "name": {
                 "type": "string",
                 "description": "The name a screen shows as a tab or section."
+              },
+              "parent_display_category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DisplayCategoryId",
+                    "description": "The category this one sits under, or `None` for a top-level one, a tab on the till\n([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md))."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",
@@ -41313,6 +43837,10 @@
               {
                 "$ref": "#/components/schemas/ItemCodes",
                 "description": "Its barcodes, PLU and open price\n([ADR-0222](../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 1): `barcodes`, `plu` and `open_price` beside the other fields, each absent when the\nitem has none. The compiler carries them onto the [`pos_proto::MenuEntry`]."
+              },
+              {
+                "$ref": "#/components/schemas/ItemCombo",
+                "description": "Whether it is a combo, and the combo's own tax and void rules (ADR-0295): `kind`,\n`combo_tax_mode` and `combo_component_void` beside the other fields, each absent for a\nstandard item. The compiler carries them onto the [`pos_proto::MenuEntry`]."
               },
               {
                 "type": "object",
@@ -41541,6 +44069,46 @@
                 "description": "The owning tenant."
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "etag"
+            ],
+            "properties": {
+              "etag": {
+                "$ref": "#/components/schemas/Version",
+                "description": "The version [`record`](Self::record) was read at. Byte-identical to the `ETag` header\na single-resource read would carry, so a client never reformats it."
+              },
+              "updated_at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When the row was last written, in Unix milliseconds — `None` where the adapter does not\nproject it.\n\nEvery one of these tables has carried an `updated_at` since it was created; not one read\never returned it, so the console had no way to tell an operator whether what is on their\nscreen is newer than what the shop is running. The publish bar asked that question and had\nto answer it from a within-session signal, which forgets on reload (Wave 4 · PR-5b, F13).\n\n`Option` and skipped when absent, so this is additive twice over: the 80-odd existing\n[`new`](Self::new) call sites compile untouched, and a read that does not project the\ncolumn serialises exactly the bytes it did before."
+              }
+            }
+          }
+        ],
+        "description": "A record together with the version it was read at.\n\nSerialises as the record's own fields plus an `etag` — additive, so no existing field\nmoves or is renamed, and a list can carry a version per row where a header cannot.\n\nSerialize only. This shape is something the cloud *writes*; the console reads it in TypeScript,\nand no Rust caller parses one. Deriving `Deserialize` as well would pull in serde's flatten\nbuffer, whose `Content` enum carries `f32`/`f64` variants that `clippy.toml` bans outright —\na real cost (`docs/adr/0013`: money is never a float) for a capability nothing uses."
+      },
+      "Versioned_CreatedStore": {
+        "allOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreRecord",
+                "description": "The store, flattened so the wire shape is a store's with one more field."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "new_store_values": {
+                    "$ref": "#/components/schemas/NewStoreValues",
+                    "description": "The new-store values the store was given (ADR-0266 decision 1); absent when they could not\nbe written, in which case `POST /admin/settings/presets` gives them."
+                  }
+                }
+              }
+            ],
+            "description": "What creating a store answers: the store, and the new-store values it was given."
           },
           {
             "type": "object",
@@ -42039,6 +44607,13 @@
               "available"
             ],
             "properties": {
+              "availability": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PublishedSchedule"
+                },
+                "description": "The weekly windows the item is sold in on this menu, in the store's local time (ADR-0292\ndecision 3); empty means always. Compiled onto each channel's entry."
+              },
               "available": {
                 "type": "boolean",
                 "description": "Whether the item is for sale in this menu right now — the operator's *published* floor, which\nthe edge's live-stock auto-86 (`pos-core` §8) can only push further down, never re-raise."
@@ -42169,15 +44744,32 @@
               "max_select",
               "member_item_ids",
               "attached_item_ids",
-              "status"
+              "status",
+              "pricing_mode",
+              "split",
+              "kitchen_only",
+              "name_translations",
+              "options",
+              "assignments"
             ],
             "properties": {
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupAssignment"
+                },
+                "description": "The items the group is attached to, with each item's overrides (ADR-0291 decision 4). Empty\nfor a group authored before them, read from [`attached_item_ids`](Self::attached_item_ids)."
+              },
               "attached_item_ids": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/MenuItemId"
                 },
                 "description": "The items this group is attached to (the products that show this modifier set)."
+              },
+              "kitchen_only": {
+                "type": "boolean",
+                "description": "Preset notes: printed for the kitchen, not for the guest (ADR-0291 decision 8)."
               },
               "max_select": {
                 "type": "integer",
@@ -42205,6 +44797,31 @@
               "name": {
                 "type": "string",
                 "description": "The human name (`Size`, `Extra toppings`)."
+              },
+              "name_translations": {
+                "type": "object",
+                "description": "The group's name per locale, as an item carries its own.",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupOption"
+                },
+                "description": "The options with what belongs to each link (ADR-0291 decision 2), in authored order. Empty\nfor a group authored before them, which [`ModifierGroup::effective_options`] reads from\n[`member_item_ids`](Self::member_item_ids)."
+              },
+              "pricing_mode": {
+                "$ref": "#/components/schemas/OpenGroupPricingMode_GroupPricingMode",
+                "description": "How the group's choices add up to the line's price (ADR-0291 decision 7)."
+              },
+              "split": {
+                "type": "boolean",
+                "description": "Each choice is 1/N of one item: half-and-half (ADR-0291 decision 7)."
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",

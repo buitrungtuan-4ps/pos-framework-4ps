@@ -20,6 +20,16 @@ use pos_ports::PortError;
 
 use crate::store::{RowUpdate, pool_unavailable, unavailable, window_total};
 
+mod option_groups;
+mod price_rules;
+use option_groups::replace_group_links;
+pub use option_groups::{
+    CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupWrite,
+};
+pub use price_rules::CatalogPriceRuleRow;
+
+mod display;
+
 /// An item as listed — the product master.
 #[derive(Clone, Debug)]
 pub struct CatalogItemRow {
@@ -48,6 +58,12 @@ pub struct CatalogItemRow {
     /// The item's barcodes, PLU and open price as a JSON object, the `codes` jsonb column verbatim;
     /// `{}` when it has none ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)).
     pub codes: String,
+    /// An `ITEM_KIND_*` token; `ITEM_KIND_UNSPECIFIED` for a standard item (ADR-0291 decision 6).
+    pub kind: String,
+    /// A combo's own `COMBO_TAX_MODE_*`, or `None` (ADR-0295 decision 3).
+    pub combo_tax_mode: Option<String>,
+    /// A combo's own `COMBO_COMPONENT_VOID_*`, or `None` (ADR-0295 decision 9).
+    pub combo_component_void: Option<String>,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -137,6 +153,14 @@ pub struct CatalogModifierGroupRow {
     pub attached_item_ids_json: String,
     /// `active` or `archived`.
     pub status: String,
+    /// The group's pricing mode, a `GROUP_PRICING_MODE_*` token (ADR-0291).
+    pub pricing_mode: String,
+    /// Each choice is 1/N of one item.
+    pub split: bool,
+    /// Printed for the kitchen only.
+    pub kitchen_only: bool,
+    /// The per-locale names, as the JSON text stored in the `jsonb` column.
+    pub name_translations_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -198,6 +222,9 @@ pub struct CatalogPlacementRow {
     pub prices_json: String,
     /// Whether the item is for sale in this menu right now (the published-availability floor).
     pub available: bool,
+    /// The weekly windows the item is sold in, as the JSON text stored in the `jsonb` column
+    /// (ADR-0292 decision 3); `[]` for always.
+    pub availability_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -229,10 +256,14 @@ pub struct CatalogCourseRow {
     pub version: String,
 }
 
+/// A combo's `catalog_items` columns: `kind`, `combo_tax_mode` and `combo_component_void`
+/// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+pub type ComboColumns<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+
 /// The columns both item reads return, in a stable order matching [`catalog_item_row`].
 const CATALOG_ITEM_COLUMNS: &str = "menu_item_id, tenant_id, name, name_translations::text, \
      tax_class_id, item_category_id, item_subcategory_id, course_id, image_ref, status, \
-     xmin::text, codes::text";
+     xmin::text, codes::text, kind, combo_tax_mode, combo_component_void";
 
 /// A field the item master can be ordered by, as store-postgres knows it.
 ///
@@ -316,15 +347,17 @@ impl PostgresCatalog {
         (item_category_id, item_subcategory_id): (Option<&str>, Option<&str>),
         course_id: Option<&str>,
         image_ref: Option<&str>,
-        codes: &str,
+        (codes, combo): (&str, ComboColumns<'_>),
     ) -> Result<String, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_one(
                 "INSERT INTO catalog_items \
                  (menu_item_id, tenant_id, name, name_translations, tax_class_id, item_category_id, \
-                 item_subcategory_id, course_id, image_ref, codes) \
-                 VALUES ($1, $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9, $10::text::jsonb) \
+                 item_subcategory_id, course_id, image_ref, codes, kind, combo_tax_mode, \
+                 combo_component_void) \
+                 VALUES ($1, $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9, $10::text::jsonb, $11, \
+                 $12, $13) \
                  RETURNING xmin::text",
                 &[
                     &menu_item_id,
@@ -337,6 +370,9 @@ impl PostgresCatalog {
                     &course_id,
                     &image_ref,
                     &codes,
+                    &combo.0,
+                    &combo.1,
+                    &combo.2,
                 ],
             )
             .await
@@ -440,7 +476,7 @@ impl PostgresCatalog {
         course_id: Option<&str>,
         image_ref: Option<&str>,
         status: &str,
-        codes: &str,
+        (codes, combo): (&str, ComboColumns<'_>),
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
@@ -449,7 +485,7 @@ impl PostgresCatalog {
                 "UPDATE catalog_items SET name = $3, name_translations = $4::text::jsonb, \
                  tax_class_id = $5, item_category_id = $6, item_subcategory_id = $7, \
                  course_id = $8, image_ref = $9, status = $10, codes = $12::text::jsonb, \
-                 updated_at = now() \
+                 kind = $13, combo_tax_mode = $14, combo_component_void = $15, updated_at = now() \
                  WHERE tenant_id = $1 AND menu_item_id = $2 \
                  AND xmin::text = $11 RETURNING xmin::text",
                 &[
@@ -465,6 +501,9 @@ impl PostgresCatalog {
                     &status,
                     &expected,
                     &codes,
+                    &combo.0,
+                    &combo.1,
+                    &combo.2,
                 ],
             )
             .await
@@ -787,102 +826,6 @@ impl PostgresCatalog {
 
     // --- display taxonomy: categories and sub-categories (tenant-scoped) ---
 
-    /// Inserts a display category.
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the database cannot be reached or the insert fails.
-    pub async fn insert_display_category(
-        &self,
-        display_category_id: &str,
-        tenant_id: &str,
-        name: &str,
-    ) -> Result<String, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let row = connection
-            .query_one(
-                "INSERT INTO catalog_display_categories (display_category_id, tenant_id, name) \
-                 VALUES ($1, $2, $3) \
-                 RETURNING xmin::text",
-                &[&display_category_id, &tenant_id, &name],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(row.get(0))
-    }
-
-    /// Lists a tenant's display categories, newest first.
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn fetch_display_categories(
-        &self,
-        tenant_id: &str,
-    ) -> Result<Vec<CatalogTaxonomyRow>, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let rows = connection
-            .query(
-                "SELECT display_category_id, tenant_id, name, status, xmin::text \
-                 FROM catalog_display_categories \
-                 WHERE tenant_id = $1 ORDER BY created_at DESC",
-                &[&tenant_id],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(rows
-            .iter()
-            .map(|row| CatalogTaxonomyRow {
-                id: row.get(0),
-                tenant_id: row.get(1),
-                parent_id: None,
-                name: row.get(2),
-                status: row.get(3),
-                version: row.get(4),
-            })
-            .collect())
-    }
-
-    /// Renames a display category and sets its status. Applies only if the row is still at `expected`.
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn set_display_category(
-        &self,
-        tenant_id: &str,
-        display_category_id: &str,
-        name: &str,
-        status: &str,
-        expected: &str,
-    ) -> Result<RowUpdate, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let updated = connection
-            .query_opt(
-                "UPDATE catalog_display_categories SET name = $3, status = $4, updated_at = now() \
-                 WHERE tenant_id = $1 AND display_category_id = $2 \
-                 AND xmin::text = $5 RETURNING xmin::text",
-                &[&tenant_id, &display_category_id, &name, &status, &expected],
-            )
-            .await
-            .map_err(unavailable)?;
-        if let Some(row) = updated {
-            return Ok(RowUpdate::Updated(row.get(0)));
-        }
-        let present = connection
-            .query_opt(
-                "SELECT 1 FROM catalog_display_categories WHERE tenant_id = $1 AND display_category_id = $2",
-                &[&tenant_id, &display_category_id],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(if present.is_some() {
-            RowUpdate::VersionMismatch
-        } else {
-            RowUpdate::NotFound
-        })
-    }
-
     /// Inserts a display sub-category under a parent display category.
     ///
     /// # Errors
@@ -1182,42 +1125,50 @@ impl PostgresCatalog {
 
     // --- modifier groups (tenant-scoped) ---
 
-    /// Inserts a modifier group. `member_item_ids_json` / `attached_item_ids_json` are JSON arrays of
-    /// ULID strings, cast into `jsonb` columns.
+    /// Inserts a modifier group with its options and assignments, in one transaction.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the insert fails.
     pub async fn insert_modifier_group(
         &self,
-        modifier_group_id: &str,
-        tenant_id: &str,
-        name: &str,
-        min_select: i32,
-        max_select: i32,
-        member_item_ids_json: &str,
-        attached_item_ids_json: &str,
+        write: CatalogModifierGroupWrite<'_>,
     ) -> Result<String, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let row = connection
+        let group = write.group;
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let row = transaction
             .query_one(
                 "INSERT INTO catalog_modifier_groups \
                  (modifier_group_id, tenant_id, name, min_select, max_select, member_item_ids, \
-                  attached_item_ids) \
-                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb) \
+                  attached_item_ids, pricing_mode, split, kitchen_only, name_translations) \
+                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, $8, $9, $10, \
+                         $11::text::jsonb) \
                  RETURNING xmin::text",
                 &[
-                    &modifier_group_id,
-                    &tenant_id,
-                    &name,
-                    &min_select,
-                    &max_select,
-                    &member_item_ids_json,
-                    &attached_item_ids_json,
+                    &group.modifier_group_id,
+                    &group.tenant_id,
+                    &group.name,
+                    &group.min_select,
+                    &group.max_select,
+                    &group.member_item_ids_json,
+                    &group.attached_item_ids_json,
+                    &group.pricing_mode,
+                    &group.split,
+                    &group.kitchen_only,
+                    &group.name_translations_json,
                 ],
             )
             .await
             .map_err(unavailable)?;
+        replace_group_links(
+            &transaction,
+            &group.tenant_id,
+            &group.modifier_group_id,
+            &write,
+        )
+        .await?;
+        transaction.commit().await.map_err(unavailable)?;
         Ok(row.get(0))
     }
 
@@ -1333,7 +1284,8 @@ impl PostgresCatalog {
         let rows = connection
             .query(
                 "SELECT modifier_group_id, tenant_id, name, min_select, max_select, \
-                 member_item_ids::text, attached_item_ids::text, status, xmin::text \
+                 member_item_ids::text, attached_item_ids::text, status, xmin::text, \
+                 pricing_mode, split, kitchen_only, name_translations::text \
                  FROM catalog_modifier_groups WHERE tenant_id = $1 ORDER BY created_at DESC",
                 &[&tenant_id],
             )
@@ -1351,62 +1303,69 @@ impl PostgresCatalog {
                 attached_item_ids_json: row.get(6),
                 status: row.get(7),
                 version: row.get(8),
+                pricing_mode: row.get(9),
+                split: row.get(10),
+                kitchen_only: row.get(11),
+                name_translations_json: row.get(12),
             })
             .collect())
     }
 
-    /// Renames a modifier group, sets its selection rule, members, attachments and status. Returns
-    /// whether a row changed.
+    /// Sets every authored column of a modifier group and replaces its options and assignments,
+    /// in one transaction. Applies only at `expected`.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "an update sets each authored column explicitly; a params struct would only move \
-                  the list into the seam that calls this"
-    )]
     pub async fn set_modifier_group(
         &self,
-        tenant_id: &str,
-        modifier_group_id: &str,
-        name: &str,
-        min_select: i32,
-        max_select: i32,
-        member_item_ids_json: &str,
-        attached_item_ids_json: &str,
-        status: &str,
+        write: CatalogModifierGroupWrite<'_>,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let updated = connection
+        let group = write.group;
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let updated = transaction
             .query_opt(
                 "UPDATE catalog_modifier_groups SET name = $3, min_select = $4, max_select = $5, \
                  member_item_ids = $6::text::jsonb, attached_item_ids = $7::text::jsonb, \
-                 status = $8, updated_at = now() \
+                 status = $8, pricing_mode = $9, split = $10, kitchen_only = $11, \
+                 name_translations = $12::text::jsonb, updated_at = now() \
                  WHERE tenant_id = $1 AND modifier_group_id = $2 \
-                 AND xmin::text = $9 RETURNING xmin::text",
+                 AND xmin::text = $13 RETURNING xmin::text",
                 &[
-                    &tenant_id,
-                    &modifier_group_id,
-                    &name,
-                    &min_select,
-                    &max_select,
-                    &member_item_ids_json,
-                    &attached_item_ids_json,
-                    &status,
+                    &group.tenant_id,
+                    &group.modifier_group_id,
+                    &group.name,
+                    &group.min_select,
+                    &group.max_select,
+                    &group.member_item_ids_json,
+                    &group.attached_item_ids_json,
+                    &group.status,
+                    &group.pricing_mode,
+                    &group.split,
+                    &group.kitchen_only,
+                    &group.name_translations_json,
                     &expected,
                 ],
             )
             .await
             .map_err(unavailable)?;
         if let Some(row) = updated {
+            replace_group_links(
+                &transaction,
+                &group.tenant_id,
+                &group.modifier_group_id,
+                &write,
+            )
+            .await?;
+            transaction.commit().await.map_err(unavailable)?;
             return Ok(RowUpdate::Updated(row.get(0)));
         }
-        let present = connection
+        let present = transaction
             .query_opt(
                 "SELECT 1 FROM catalog_modifier_groups WHERE tenant_id = $1 AND modifier_group_id = $2",
-                &[&tenant_id, &modifier_group_id],
+                &[&group.tenant_id, &group.modifier_group_id],
             )
             .await
             .map_err(unavailable)?;
@@ -1643,15 +1602,16 @@ impl PostgresCatalog {
         menu_id: &str,
         menu_item_id: &str,
         menu_section_id: Option<&str>,
-        prices_json: &str,
+        (prices_json, availability_json): (&str, &str),
         available: bool,
     ) -> Result<Option<String>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let inserted = connection
             .query_opt(
                 "INSERT INTO catalog_placements \
-                 (tenant_id, menu_id, menu_item_id, menu_section_id, prices, available) \
-                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6) \
+                 (tenant_id, menu_id, menu_item_id, menu_section_id, prices, available, \
+                  availability) \
+                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6, $7::text::jsonb) \
                  ON CONFLICT (menu_id, menu_item_id) DO NOTHING \
                  RETURNING xmin::text",
                 &[
@@ -1661,6 +1621,7 @@ impl PostgresCatalog {
                     &menu_section_id,
                     &prices_json,
                     &available,
+                    &availability_json,
                 ],
             )
             .await
@@ -1668,7 +1629,7 @@ impl PostgresCatalog {
         Ok(inserted.map(|row| row.get(0)))
     }
 
-    /// Replaces a placement's section, prices and availability, only at `expected`.
+    /// Replaces a placement's section, prices, availability and windows, only at `expected`.
     ///
     /// # Errors
     ///
@@ -1679,7 +1640,7 @@ impl PostgresCatalog {
         menu_id: &str,
         menu_item_id: &str,
         menu_section_id: Option<&str>,
-        prices_json: &str,
+        (prices_json, availability_json): (&str, &str),
         available: bool,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
@@ -1688,7 +1649,7 @@ impl PostgresCatalog {
             .query_opt(
                 "UPDATE catalog_placements SET \
                   menu_section_id = $4, prices = $5::text::jsonb, available = $6, \
-                  updated_at = now() \
+                  availability = $8::text::jsonb, updated_at = now() \
                  WHERE tenant_id = $1 AND menu_id = $2 AND menu_item_id = $3 \
                  AND xmin::text = $7 RETURNING xmin::text",
                 &[
@@ -1699,6 +1660,7 @@ impl PostgresCatalog {
                     &prices_json,
                     &available,
                     &expected,
+                    &availability_json,
                 ],
             )
             .await
@@ -1735,7 +1697,7 @@ impl PostgresCatalog {
         let rows = connection
             .query(
                 "SELECT tenant_id, menu_id, menu_item_id, menu_section_id, prices::text, \
-                 available, xmin::text \
+                 available, xmin::text, availability::text \
                  FROM catalog_placements WHERE tenant_id = $1 AND menu_id = $2 \
                  ORDER BY created_at DESC",
                 &[&tenant_id, &menu_id],
@@ -1752,6 +1714,7 @@ impl PostgresCatalog {
                 prices_json: row.get(4),
                 available: row.get(5),
                 version: row.get(6),
+                availability_json: row.get(7),
             })
             .collect())
     }
@@ -1783,7 +1746,7 @@ impl PostgresCatalog {
 /// Reads one catalog item out of a query result.
 ///
 /// Shared by the whole-set and paged reads so their column order cannot drift: the paged query
-/// appends an eleventh column and this reads the first ten, so a column added at the *front* of
+/// appends the count after them and this reads the item's columns, so a column added at the *front* of
 /// either breaks both together rather than silently mismatching one.
 fn catalog_item_row(row: &tokio_postgres::Row) -> CatalogItemRow {
     CatalogItemRow {
@@ -1799,6 +1762,9 @@ fn catalog_item_row(row: &tokio_postgres::Row) -> CatalogItemRow {
         status: row.get(9),
         version: row.get(10),
         codes: row.get(11),
+        kind: row.get(12),
+        combo_tax_mode: row.get(13),
+        combo_component_void: row.get(14),
     }
 }
 

@@ -122,6 +122,18 @@ pub(crate) const LEASE_STANDING_HEADER: HeaderName = HeaderName::from_static("po
 /// the JSON shape and changing them would break every caller that shows them.
 pub(crate) const ERROR_REASON_HEADER: HeaderName = HeaderName::from_static("pos-error-reason");
 
+/// The header a `PERMISSION_DENIED` refusal carries beside its reason: the id of the permission the
+/// person lacks, such as `sales.line.void`
+/// ([ADR-0294](../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 4).
+pub(crate) const MISSING_PERMISSION_HEADER: HeaderName =
+    HeaderName::from_static("pos-missing-permission");
+
+/// Beside [`MISSING_PERMISSION_HEADER`]: its label's translation key, `permission.<id>`, which the
+/// till shows ("You need: <label>") rather than the raw id.
+pub(crate) const MISSING_PERMISSION_LABEL_KEY_HEADER: HeaderName =
+    HeaderName::from_static("pos-missing-permission-label-key");
+
 /// Stamps [`EDGE_VERSION_HEADER`] on every `/api/*` response.
 ///
 /// # Why a response header, and why on the whole application
@@ -576,6 +588,35 @@ fn refusal(status: StatusCode, reason: &'static str, message: String) -> Respons
         .into_response()
 }
 
+/// A `PERMISSION_DENIED` refusal naming the permission the person lacks and its label's translation
+/// key in two headers (ADR-0294 decision 4); the body stays the English sentence it was.
+pub(crate) fn permission_refusal(
+    status: StatusCode,
+    message: String,
+    permission_id: &'static str,
+) -> Response {
+    (
+        status,
+        [
+            (
+                ERROR_REASON_HEADER,
+                HeaderValue::from_static("PERMISSION_DENIED"),
+            ),
+            (
+                MISSING_PERMISSION_HEADER,
+                HeaderValue::from_static(permission_id),
+            ),
+        ],
+        // A permission id is ASCII by its catalogue's own test, so the key is a valid value; a
+        // value that were not is left off rather than failing the refusal.
+        HeaderValue::from_str(&pos_proto::error::permission_label_key(permission_id))
+            .map(|key| [(MISSING_PERMISSION_LABEL_KEY_HEADER, key)])
+            .ok(),
+        message,
+    )
+        .into_response()
+}
+
 /// The stable token for a failure kind — what a device translates, where the body is what a log
 /// reads. One per [`AppError`] variant, and one per [`DomainError`] rule, so a till can tell "the
 /// bill is underpaid" from "you may not do that" without parsing English.
@@ -613,6 +654,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         },
         AppError::NoOpenOrder => "NO_OPEN_ORDER",
         AppError::UnknownLine => "UNKNOWN_LINE",
+        AppError::ComponentVoidRefused => "COMBO_COMPONENT_VOID_REFUSED",
         AppError::PaymentExceedsRemaining => "PAYMENT_EXCEEDS_REMAINING",
         AppError::PartPaymentsOff => "PART_PAYMENTS_OFF",
         AppError::BillPartPaid => "BILL_PART_PAID",
@@ -689,13 +731,24 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
 /// is `409 Conflict` rather than `500`. An unreachable store is `503`; a clock or encoding failure is
 /// the edge's own `500`, and so is a bill whose lines do not come to its class bases, which the
 /// edge reads from one snapshot and so can only be a broken invariant (ADR-0159).
+/// A rule the core enforces, refused: a conflict, naming the missing permission where that is the
+/// rule (ADR-0294 decision 4), except the edge's own broken invariant, a server error (ADR-0159).
+fn domain_refusal(inner: &DomainError, reason: &'static str) -> Response {
+    match inner {
+        DomainError::LinesDoNotMatchBases => {
+            refusal(StatusCode::INTERNAL_SERVER_ERROR, reason, inner.to_string())
+        }
+        DomainError::PermissionDenied { permission } => {
+            permission_refusal(StatusCode::CONFLICT, inner.to_string(), permission)
+        }
+        _ => refusal(StatusCode::CONFLICT, reason, inner.to_string()),
+    }
+}
+
 pub(crate) fn error_response(error: &AppError) -> Response {
     let reason = error_reason(error);
     match error {
-        AppError::Domain(inner @ DomainError::LinesDoNotMatchBases) => {
-            refusal(StatusCode::INTERNAL_SERVER_ERROR, reason, inner.to_string())
-        }
-        AppError::Domain(inner) => refusal(StatusCode::CONFLICT, reason, inner.to_string()),
+        AppError::Domain(inner) => domain_refusal(inner, reason),
         // The one refusal with a body to read: the drawers still owed a reason, with the figures the
         // till shows beside its reasons (ADR-0167 decision 12).
         AppError::VarianceReasonRequired(shifts) => {
@@ -739,6 +792,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::AssigneeRequired
         | AppError::NotTheShiftHandedOver
         | AppError::ModifierSelectionInvalid
+        | AppError::ComponentVoidRefused
         | AppError::ChannelNotAccepted
         | AppError::EInvoiceSymbolMissing
         | AppError::ItemNotSellable
@@ -794,7 +848,10 @@ mod tests {
     use axum::http::StatusCode;
     use pos_core::error::DomainError;
 
-    use super::{ERROR_REASON_HEADER, error_reason, error_response};
+    use super::{
+        ERROR_REASON_HEADER, MISSING_PERMISSION_HEADER, MISSING_PERMISSION_LABEL_KEY_HEADER,
+        error_reason, error_response,
+    };
     use crate::app::AppError;
 
     /// A bill whose lines do not come to its class bases is the edge's own broken invariant
@@ -829,5 +886,37 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("BILLS_ON_DIFFERENT_ORDERS")
         );
+    }
+
+    /// A refusal for a missing permission names it and its label's key beside the reason, and keeps
+    /// the status and body it had (ADR-0294 decision 4).
+    #[test]
+    fn a_permission_refusal_names_the_permission_and_its_label_key() {
+        let refused = AppError::Domain(DomainError::PermissionDenied {
+            permission: "sales.line.void",
+        });
+        let response = error_response(&refused);
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let header = |name| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        assert_eq!(
+            header(ERROR_REASON_HEADER).as_deref(),
+            Some("PERMISSION_DENIED")
+        );
+        assert_eq!(
+            header(MISSING_PERMISSION_HEADER).as_deref(),
+            Some("sales.line.void")
+        );
+        assert_eq!(
+            header(MISSING_PERMISSION_LABEL_KEY_HEADER).as_deref(),
+            Some("permission.sales.line.void")
+        );
+        let other = error_response(&AppError::NoOpenOrder);
+        assert!(other.headers().get(MISSING_PERMISSION_HEADER).is_none());
     }
 }

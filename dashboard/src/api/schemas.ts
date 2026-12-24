@@ -33,6 +33,8 @@ export type TranslationImportReport = Schemas["ImportReport"];
 export type Tenant = Schemas["Versioned_TenantRecord"];
 export type Brand = Schemas["Versioned_BrandRecord"];
 export type Store = Schemas["Versioned_StoreRecord"];
+/** A store as its create answers it: the record and the new-store values it was given (ADR-0266). */
+export type CreatedStore = Schemas["Versioned_CreatedStore"];
 export type StoreGroup = Schemas["StoreGroupView"];
 export type BatchResultRow = Schemas["BatchResultView"];
 export type ConfigBatchReport = Schemas["BatchReport"];

@@ -54,6 +54,7 @@ struct TabResponse {
     get,
     path = "/api/tabs",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the open bar tabs a till lists"))),
     responses(
         (status = 200, body = Vec<TabResponse>, description = "Every open tab not moved to a table, by \
                                       number: its order, `tab_number`, any `label`, `total_due`, its \

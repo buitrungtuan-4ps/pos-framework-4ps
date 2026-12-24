@@ -6,6 +6,7 @@
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -164,6 +165,10 @@ pub struct FiredLine {
     pub quantity: Quantity,
     /// The modifiers chosen, in the order they were added.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The same choices as a tree, each with its group, quantity and the choice it was made for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Empty for a line added without one, which `modifier_menu_item_ids` describes.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whether a guest note was written for the line, so a ticket whose note the edge no longer
     /// holds says one was lost rather than printing nothing (ADR-0157).
     pub note_present: bool,
@@ -229,6 +234,9 @@ pub struct CounterOrderView {
 pub struct LiveOrderLine {
     /// The line, so the device can fire, void or bump it.
     pub order_line_id: OrderLineId,
+    /// The item it sells, so a device knows the line's item after a reload as it does from the
+    /// add's event: whether it is a combo, and that combo's rules (ADR-0295).
+    pub menu_item_id: MenuItemId,
     /// The item's name as the store's published menu spells it, falling back to the id for an item
     /// the store has since removed — the same rule [`CounterOrderLine`] follows, and for the same
     /// reason: an order that can no longer be read is worse than one naming an id.
@@ -253,6 +261,10 @@ pub struct LiveOrderLine {
     /// mid-service, which is exactly what this read exists for, rebuilt every ticket with no
     /// modifiers on it, so a cook could not tell a 25cm from a 30cm.
     pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree, each under the item or the option it was chosen for, with its group,
+    /// quantity, price and the name it had when the line was added (ADR-0291 decision 10): what a
+    /// kitchen board indents and a halves group prints as "½". Empty for a line without them.
+    pub modifier_choices: Vec<ModifierChoice>,
     /// Whose dish it is, or `None` for the table's — the same omission, one field over.
     ///
     /// A server assigns seats so that the food can be put in front of the right person; a till that
@@ -272,6 +284,12 @@ pub struct LiveOrderLine {
     /// The note's text while the edge still holds it (ADR-0157). `None` with `note_present` set is
     /// a note lost to a restart, which a screen says rather than hides.
     pub note: Option<NoteText>,
+    /// For a combo, each dish still on the line with its share now
+    /// ([ADR-0295](../../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)):
+    /// in the order a component void counts `component_index` in, a voided dish gone from the list
+    /// as it is from the choices, each `allocated_amount` the line's current total split as the
+    /// edge splits it. Empty for every other line.
+    pub component_shares: Vec<ComboComponentShare>,
 }
 
 /// An order still owing money, with its lines — what a device reads to rebuild its screens.

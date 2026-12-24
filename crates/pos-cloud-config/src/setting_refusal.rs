@@ -41,7 +41,11 @@ pub fn setting_refusal_response(refusal: &SettingRefusal) -> Response {
                 | ValueRefusal::NotAnIdentifier
                 | ValueRefusal::NotATemplate
                 | ValueRefusal::NotAList
-                | ValueRefusal::NotWording => "INVALID_VALUE",
+                | ValueRefusal::NotWording
+                | ValueRefusal::NotPrintBindings => "INVALID_VALUE",
+                ValueRefusal::NotPrintable => "PRINT_TARGET_NOT_ALLOWED",
+                ValueRefusal::SwitchedElsewhere => "SWITCHED_BY_ANOTHER_SETTING",
+                ValueRefusal::NamesATemplate => "PRINT_TEMPLATE_NOT_AVAILABLE",
             },
         ),
         SettingRefusal::WrittenThroughItsRoute { .. } => {

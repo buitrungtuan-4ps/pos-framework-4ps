@@ -22,6 +22,7 @@ pub mod links;
 pub mod lint_config;
 pub mod migrations;
 pub mod mirrored_files;
+pub mod permissions_declared;
 pub mod print_agent_deps;
 pub mod repo_map;
 pub mod snapshot;

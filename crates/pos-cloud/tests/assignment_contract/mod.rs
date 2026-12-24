@@ -14,6 +14,9 @@
 //! crosses a tenant. The group's membership is written through the
 //! [`StoreGroupStore`] seam, the one the group routes write, because that is where it lives.
 
+mod grants;
+pub(crate) use grants::grants_hold;
+
 use pos_cloud::people::{
     Assignment, AssignmentId, AssignmentScope, AssignmentStore, AssignmentStoreError, EmployeeId,
     NewAssignment, RoleTemplateId,

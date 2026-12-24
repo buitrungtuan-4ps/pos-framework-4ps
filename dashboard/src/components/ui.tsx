@@ -1160,7 +1160,7 @@ export function Banner(props: { tone: "ok" | "danger"; message: string }) {
   return (
     <div
       role={props.tone === "danger" ? "alert" : "status"}
-      class={`rounded-token border bg-surface-raised px-3 py-2 text-sm ${palette}`}
+      class={`whitespace-pre-line rounded-token border bg-surface-raised px-3 py-2 text-sm ${palette}`}
     >
       {props.message}
     </div>

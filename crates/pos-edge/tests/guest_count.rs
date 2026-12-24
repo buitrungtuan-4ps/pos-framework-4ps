@@ -194,3 +194,34 @@ fn a_free_table_or_a_count_of_zero_is_refused() {
         assert!(counts_logged(&store).await.is_empty(), "nothing is written");
     });
 }
+
+/// The floor read's `guest_counts` (`GET /api/floor`): a seated table's latest count, before
+/// anything is ordered, so a till that resyncs learns it; none for a table seated without one, a
+/// free table, or one whose guests have left.
+#[test]
+fn a_seated_table_says_how_many_sat_until_it_is_left() {
+    pos_fakes::executor::run_ready(async {
+        let edge = edge_over(FakeStore::default(), None);
+        assert_eq!(edge.seated_guest_count(table(0)), None, "free");
+        edge.seat_table(server(), table(0), Some(2))
+            .await
+            .expect("seats");
+        assert_eq!(edge.seated_guest_count(table(0)), Some(2));
+        edge.count_guests(server(), table(0), 5)
+            .await
+            .expect("counts");
+        assert_eq!(
+            edge.seated_guest_count(table(0)),
+            Some(5),
+            "the latest wins"
+        );
+        edge.seat_table(server(), table(1), None)
+            .await
+            .expect("seats");
+        assert_eq!(
+            edge.seated_guest_count(table(1)),
+            None,
+            "seated without one"
+        );
+    });
+}

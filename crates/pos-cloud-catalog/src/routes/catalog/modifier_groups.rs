@@ -14,6 +14,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
 
 use super::items::parse_item_id_list;
+use super::modifier_group_fields::{link_refusal, negative_price_refusal, tenant_groups};
 use super::requests::{CreateModifierGroupRequest, UpdateModifierGroupRequest};
 use super::{CatalogState, catalog_entropy_unavailable, catalog_error_response};
 use crate::auth::admin::AdminStore;
@@ -84,7 +85,7 @@ where
     request_body(
         content = CreateModifierGroupRequest, description = "`tenant_id`, then `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), \
                        `member_item_ids` (the items it offers) and `attached_item_ids` (the items it \
-                       is offered on)",
+                       is offered on). Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
         content_type = "application/json",
     ),
     responses(
@@ -92,7 +93,8 @@ where
                                       record and the ETag carries its version. Audited"),
         (status = 400, description = "tenant_id or an item id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "modifiers",
@@ -134,16 +136,29 @@ where
     else {
         return catalog_entropy_unavailable();
     };
-    let record = ModifierGroup {
+    let select = (request.min_select, request.max_select);
+    let name = request.name.clone();
+    let link_fields = request.link_fields();
+    let mut record = ModifierGroup::legacy(
         modifier_group_id,
         tenant_id,
-        name: request.name,
-        min_select: request.min_select,
-        max_select: request.max_select,
+        name,
+        select,
         member_item_ids,
         attached_item_ids,
-        status: EntityStatus::Active,
+        EntityStatus::Active,
+    );
+    link_fields.apply(&mut record, None);
+    let groups = match tenant_groups(&state.catalog, &record).await {
+        Ok(groups) => groups,
+        Err(refusal) => return refusal,
     };
+    if let Some(refusal) = link_refusal(&groups, &record) {
+        return refusal;
+    }
+    if let Some(refusal) = negative_price_refusal(&context, None, &record) {
+        return refusal;
+    }
     match state.catalog.create_modifier_group(&record).await {
         Ok(version) => {
             audit_action(
@@ -178,7 +193,7 @@ where
         content = UpdateModifierGroupRequest, description = "`tenant_id`, `status` (`active` or `archived`), and `name`, `min_select` and `max_select` (how many of the group a guest must and may pick), \
                        `member_item_ids` (the items it offers) and `attached_item_ids` (the items it \
                        is offered on), as they should \
-                       now stand",
+                       now stand. Optionally (ADR-0291) `options` (each `menu_item_id`, `price_mode`, `price_amount`, `price_bps`, `preselected`, `max_quantity`, `sort`), `assignments` (each `menu_item_id`, `min_select`, `max_select`, `sort`, `option_overrides`), `pricing_mode`, `split`, `kitchen_only` and `name_translations`; each absent keeps what the group had",
         content_type = "application/json",
     ),
     responses(
@@ -187,9 +202,10 @@ where
         (status = 400, description = "An id is not a ULID, status is not `active` or `archived`, or \
                                       If-Match is absent, malformed, or a wildcard", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no modifier group with that id", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The group changed since you read it: re-read it and try again", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 422, description = "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "modifiers",
@@ -236,16 +252,32 @@ where
     let Some(status) = parse_entity_status(&request.status) else {
         return entity_status_refusal();
     };
-    let record = ModifierGroup {
+    let select = (request.min_select, request.max_select);
+    let name = request.name.clone();
+    let link_fields = request.link_fields();
+    let mut record = ModifierGroup::legacy(
         modifier_group_id,
         tenant_id,
-        name: request.name,
-        min_select: request.min_select,
-        max_select: request.max_select,
+        name,
+        select,
         member_item_ids,
         attached_item_ids,
         status,
+    );
+    let groups = match tenant_groups(&state.catalog, &record).await {
+        Ok(groups) => groups,
+        Err(refusal) => return refusal,
     };
+    let stored = groups
+        .iter()
+        .find(|group| group.modifier_group_id == record.modifier_group_id);
+    link_fields.apply(&mut record, stored);
+    if let Some(refusal) = link_refusal(&groups, &record) {
+        return refusal;
+    }
+    if let Some(refusal) = negative_price_refusal(&context, stored, &record) {
+        return refusal;
+    }
     let expected = match if_match(&headers) {
         Ok(expected) => expected,
         Err(refusal) => return refusal,

@@ -26,6 +26,7 @@ use pos_ports::event_store::EventStore;
 use pos_proto::determinism::ClockSource;
 use pos_proto::time::Timestamp;
 
+use super::allowed_hosts::AllowedHosts;
 use super::dispatch::{DeliveryOutcome, WebhookEndpoint, WebhookTransport, deliver_next};
 use super::ssrf::vet_blocking;
 use super::store::{WebhookEndpointId, WebhookEndpointStore, WebhookStoreError};
@@ -34,7 +35,17 @@ use super::store::{WebhookEndpointId, WebhookEndpointStore, WebhookStoreError};
 /// cannot starve the rest of the fleet — it resumes next tick from its persisted cursor.
 const MAX_PAGES_PER_TICK: u32 = 20;
 
-/// Runs the webhook dispatch loop on `interval` until `shutdown` resolves, taking `now` from `clock`.
+/// How the dispatch loop runs: how often it sweeps, and which hosts it may deliver to.
+#[derive(Debug, Clone)]
+pub struct DispatchSettings {
+    /// The pause between sweeps.
+    pub interval: Duration,
+    /// The deployment's webhook host allow-list (ADR-0287 decision 5); empty admits any host.
+    pub allowed_hosts: AllowedHosts,
+}
+
+/// Runs the webhook dispatch loop on `settings.interval` until `shutdown` resolves, taking `now`
+/// from `clock`.
 ///
 /// A sweep error (the store is unreachable) is logged and retried next tick rather than crashing the
 /// cloud — webhooks falling a tick behind is a far smaller problem than a cloud that will not start.
@@ -44,7 +55,7 @@ pub async fn run<S, W, T, C, H>(
     transport: T,
     clock: C,
     health: H,
-    interval: Duration,
+    settings: DispatchSettings,
     shutdown: impl Future<Output = ()>,
 ) where
     S: EventStore,
@@ -56,7 +67,9 @@ pub async fn run<S, W, T, C, H>(
     let mut live: HashMap<WebhookEndpointId, WebhookEndpoint> = HashMap::new();
     tokio::pin!(shutdown);
     loop {
-        let ok = match sweep(&events, &webhooks, &transport, clock.now(), &mut live).await {
+        let now = clock.now();
+        let hosts = &settings.allowed_hosts;
+        let ok = match sweep(&events, &webhooks, &transport, hosts, now, &mut live).await {
             Ok(()) => true,
             Err(error) => {
                 tracing::error!(%error, "a webhook dispatch sweep failed; will retry next interval");
@@ -65,7 +78,7 @@ pub async fn run<S, W, T, C, H>(
         };
         let detail = crate::health::tick_detail(
             ok,
-            interval.as_secs(),
+            settings.interval.as_secs(),
             serde_json::json!({ "live_endpoints": live.len() }),
         );
         // Best-effort health telemetry: a failure to record must never crash the dispatch loop.
@@ -81,7 +94,7 @@ pub async fn run<S, W, T, C, H>(
                 tracing::info!("webhook dispatch shutting down");
                 return;
             }
-            () = tokio::time::sleep(interval) => {}
+            () = tokio::time::sleep(settings.interval) => {}
         }
     }
 }
@@ -94,6 +107,7 @@ async fn sweep<S, W, T>(
     events: &S,
     webhooks: &W,
     transport: &T,
+    hosts: &AllowedHosts,
     now: Timestamp,
     live: &mut HashMap<WebhookEndpointId, WebhookEndpoint>,
 ) -> Result<(), WebhookStoreError>
@@ -107,6 +121,13 @@ where
     live.retain(|id, _| enabled.iter().any(|endpoint| endpoint.id == *id));
 
     for persisted in enabled {
+        // A host the deployment no longer lists is skipped like an unsafe one (ADR-0287 decision 5),
+        // its cursor untouched, so re-listing it resumes delivery where it stopped.
+        if !hosts.admits(&persisted.url) {
+            tracing::warn!(id = %persisted.id, "skipping a webhook whose host is not in webhook_allowed_hosts");
+            live.remove(&persisted.id);
+            continue;
+        }
         // Re-vet before delivering, so a URL that has since repointed at a forbidden address is not
         // delivered to — the endpoint is skipped this tick, its cursor untouched.
         let vetted = match vet_blocking(&persisted.url).await {
@@ -194,7 +215,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::{WebhookEndpointId, sweep};
+    use super::{AllowedHosts, WebhookEndpointId, sweep};
 
     use pos_contract_tests::fixtures;
     use pos_fakes::FakeStore;
@@ -365,9 +386,16 @@ mod tests {
         let transport = FakeTransport::up();
         let mut live = std::collections::HashMap::new();
 
-        sweep(&events, &webhooks, &transport, now(), &mut live)
-            .await
-            .expect("sweep");
+        sweep(
+            &events,
+            &webhooks,
+            &transport,
+            &AllowedHosts::default(),
+            now(),
+            &mut live,
+        )
+        .await
+        .expect("sweep");
 
         assert_eq!(transport.count(), 1, "the backlog delivered in one page");
         assert!(
@@ -380,9 +408,16 @@ mod tests {
         );
 
         // A second sweep with nothing new is idle: no further delivery.
-        sweep(&events, &webhooks, &transport, now(), &mut live)
-            .await
-            .expect("second sweep");
+        sweep(
+            &events,
+            &webhooks,
+            &transport,
+            &AllowedHosts::default(),
+            now(),
+            &mut live,
+        )
+        .await
+        .expect("second sweep");
         assert_eq!(transport.count(), 1, "caught up, so nothing more is sent");
     }
 
@@ -398,9 +433,16 @@ mod tests {
         let transport = FakeTransport::up();
         let mut live = std::collections::HashMap::new();
 
-        sweep(&events, &webhooks, &transport, now(), &mut live)
-            .await
-            .expect("sweep");
+        sweep(
+            &events,
+            &webhooks,
+            &transport,
+            &AllowedHosts::default(),
+            now(),
+            &mut live,
+        )
+        .await
+        .expect("sweep");
 
         assert_eq!(
             transport.count(),
@@ -412,5 +454,35 @@ mod tests {
             "and its cursor is untouched"
         );
         assert!(!live.contains_key(&id), "it is not held live");
+    }
+
+    #[tokio::test]
+    async fn a_host_outside_the_allow_list_is_skipped_not_delivered() {
+        let events = FakeStore::new();
+        seed(&events, 2).await;
+        let id = WebhookEndpointId::new(Ulid::from_u128(0xE3));
+        let webhooks = FakeWebhooks::with(endpoint(0xE3));
+        let transport = FakeTransport::up();
+        let mut live = std::collections::HashMap::new();
+        let elsewhere = AllowedHosts::new(&["hooks.example.com".to_owned()]).unwrap_or_default();
+
+        sweep(&events, &webhooks, &transport, &elsewhere, now(), &mut live)
+            .await
+            .expect("sweep");
+        assert_eq!(
+            transport.count(),
+            0,
+            "an unlisted host is never delivered to"
+        );
+        assert!(
+            webhooks.cursor_of(id).is_none(),
+            "and its cursor is untouched"
+        );
+
+        let listed = AllowedHosts::new(&["93.184.216.34".to_owned()]).unwrap_or_default();
+        sweep(&events, &webhooks, &transport, &listed, now(), &mut live)
+            .await
+            .expect("sweep");
+        assert_eq!(transport.count(), 1, "listing the host resumes delivery");
     }
 }

@@ -32,12 +32,45 @@ use crate::{
 /// ([ADR-0122](../../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md) §7, finding **F7**):
 /// without them a test would have to seed the tree behind the routes to reach the path it is
 /// testing, which is exactly the shortcut that let the rule be built and never exercised end to end.
-fn catalog_publish_app(
+pub(super) fn catalog_publish_app(
     admin: FakeAdmin,
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
 ) -> axum::Router {
     catalog_publish_app_with(admin, catalog, config_trees, Arc::new(NoopAuditRecorder))
+}
+
+/// [`catalog_publish_app`], where the stores have reported the releases in `releases`.
+pub(super) fn catalog_publish_app_releasing(
+    admin: FakeAdmin,
+    catalog: FakeCatalog,
+    config_trees: FakeConfigTrees,
+    releases: pos_cloud_config::package_pin::InMemoryReleases,
+) -> axum::Router {
+    publish_app(
+        admin,
+        catalog,
+        config_trees,
+        (Arc::new(NoopAuditRecorder), dine_in_rated()),
+        releases,
+    )
+}
+
+/// [`catalog_publish_app_releasing`], with the tenant's tax table `rates` in place of the
+/// dine-in-only one.
+pub(super) fn catalog_publish_app_rated(
+    admin: FakeAdmin,
+    (catalog, config_trees): (FakeCatalog, FakeConfigTrees),
+    rates: FakeTaxRates,
+    releases: pos_cloud_config::package_pin::InMemoryReleases,
+) -> axum::Router {
+    publish_app(
+        admin,
+        catalog,
+        config_trees,
+        (Arc::new(NoopAuditRecorder), rates),
+        releases,
+    )
 }
 
 /// [`catalog_publish_app`], with the publish route recording to `audit`.
@@ -46,6 +79,22 @@ fn catalog_publish_app_with(
     catalog: FakeCatalog,
     config_trees: FakeConfigTrees,
     audit: Arc<dyn AuditRecorder>,
+) -> axum::Router {
+    publish_app(
+        admin,
+        catalog,
+        config_trees,
+        (audit, dine_in_rated()),
+        pos_cloud_config::package_pin::InMemoryReleases::new(),
+    )
+}
+
+fn publish_app(
+    admin: FakeAdmin,
+    catalog: FakeCatalog,
+    config_trees: FakeConfigTrees,
+    (audit, rates): (Arc<dyn AuditRecorder>, FakeTaxRates),
+    releases: pos_cloud_config::package_pin::InMemoryReleases,
 ) -> axum::Router {
     let app = app_all(
         Cloud::new(FakeStore::new()),
@@ -63,7 +112,7 @@ fn catalog_publish_app_with(
             Arc::new(NoopAuditRecorder),
         ))
         .merge(http::config_tax_router(
-            dine_in_rated(),
+            rates,
             config_trees.clone(),
             admin.clone(),
             clock(),
@@ -77,7 +126,7 @@ fn catalog_publish_app_with(
             Arc::new(NoopAuditRecorder),
         ))
         .merge(http::catalog_publish_router(
-            catalog,
+            (catalog, releases),
             InMemoryFeeRules::new(),
             FakeRegistry::default(),
             config_trees,
@@ -109,7 +158,7 @@ fn dine_in_rated() -> FakeTaxRates {
 /// *is* the thing ADR-0122 §7 imposes on whoever sets a shop up: tax table, then locale, then the
 /// menu. A tax table with no rows still counts — the rule is about a store having been told what
 /// its taxes are, and "none" is an answer a tenant may legitimately give.
-async fn publish_menu_prerequisites(
+pub(super) async fn publish_menu_prerequisites(
     router: &axum::Router,
     cookie: &str,
     tenant: &str,
@@ -805,5 +854,107 @@ async fn a_menu_priced_in_another_currency_than_the_store_is_refused_naming_the_
     assert!(
         json_body(effective).await["menu"].is_null(),
         "nothing was written"
+    );
+}
+
+/// A menu whose groups carry option prices goes only to a store whose edge reads them
+/// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+/// decision 12): an older edge would charge each option at its own item's price.
+#[tokio::test]
+async fn a_menu_with_option_prices_waits_for_a_store_whose_edge_reads_them() {
+    let releases = pos_cloud_config::package_pin::InMemoryReleases::new();
+    let router = catalog_publish_app_releasing(
+        provisioned_admin(),
+        FakeCatalog::default(),
+        FakeConfigTrees::default(),
+        releases.clone(),
+    );
+    let cookie = admin_cookie(&router).await;
+    let tenant = ulid_text(1);
+    let store = ulid_text(2);
+    let post = |path: String, body: serde_json::Value| {
+        let router = router.clone();
+        let cookie = cookie.clone();
+        async move {
+            json_body(
+                router
+                    .oneshot(post_with_cookie(&path, &body, &cookie))
+                    .await
+                    .expect("route"),
+            )
+            .await
+        }
+    };
+    let pizza = post("/admin/catalog/items".to_owned(), serde_json::json!({ "tenant_id": tenant, "name": "Margherita", "tax_class_id": ulid_text(7) })).await;
+    let pizza = pizza["menu_item_id"]
+        .as_str()
+        .expect("an item id")
+        .to_owned();
+    let large = post(
+        "/admin/catalog/items".to_owned(),
+        serde_json::json!({ "tenant_id": tenant, "name": "Large", "tax_class_id": ulid_text(7) }),
+    )
+    .await;
+    let large = large["menu_item_id"]
+        .as_str()
+        .expect("an item id")
+        .to_owned();
+    let menu = post(
+        "/admin/catalog/menus".to_owned(),
+        serde_json::json!({ "tenant_id": tenant, "name": "Standard" }),
+    )
+    .await;
+    let menu_id = menu["menu_id"].as_str().expect("a menu id").to_owned();
+    post(
+        format!("/admin/catalog/menus/{menu_id}/placements"),
+        serde_json::json!({
+            "menu_id": menu_id, "menu_item_id": pizza, "tenant_id": tenant, "available": true,
+            "prices": [{ "sales_channel": "SALES_CHANNEL_DINE_IN", "unit_price": { "currency_code": "VND", "amount_minor": 150_000 } }],
+        }),
+    )
+    .await;
+    // "Large" is on no menu: offered at its own 50,000 on the pizza.
+    post(
+        "/admin/catalog/modifier-groups".to_owned(),
+        serde_json::json!({
+            "tenant_id": tenant, "name": "Size", "min_select": 0, "max_select": 1,
+            "options": [{ "menu_item_id": large, "price_mode": "OPTION_PRICE_MODE_FIXED", "price_amount": 50_000 }],
+            "assignments": [{ "menu_item_id": pizza }],
+        }),
+    )
+    .await;
+    publish_menu_prerequisites(&router, &cookie, &tenant, &store).await;
+    let publish = || {
+        router.clone().oneshot(post_with_cookie(
+            "/admin/catalog/publish",
+            &serde_json::json!({ "tenant_id": tenant, "store_id": store, "menu_id": menu_id }),
+            &cookie,
+        ))
+    };
+
+    let refused = publish().await.expect("route publish");
+    assert_eq!(
+        refused.status(),
+        StatusCode::CONFLICT,
+        "a store that never reported waits"
+    );
+
+    let tenant_id = TenantId::new(Ulid::from_u128(1));
+    let store_id = pos_proto::ids::StoreId::new(Ulid::from_u128(2));
+    releases.report(tenant_id, store_id, "0.14.0");
+    let refused = publish().await.expect("route publish");
+    assert_eq!(
+        refused.status(),
+        StatusCode::CONFLICT,
+        "an older release waits"
+    );
+    assert!(json_body(refused).await.to_string().contains("0.15.0"));
+
+    releases.report(tenant_id, store_id, "v0.15.0");
+    let published = publish().await.expect("route publish");
+    assert_eq!(
+        published.status(),
+        StatusCode::OK,
+        "a store that reads them gets the menu"
     );
 }

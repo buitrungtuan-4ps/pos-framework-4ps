@@ -3,40 +3,40 @@
     "max-lines-per-function": 201
   },
   "src/components/StatusBar.tsx": {
-    "max-lines-per-function": 156
+    "max-lines-per-function": 149
   },
   "src/screens/Confirm.tsx": {
-    "max-lines-per-function": 142
+    "max-lines-per-function": 140
   },
   "src/screens/Devices.tsx": {
     "max-lines-per-function": 312
   },
   "src/screens/Kds.tsx": {
-    "max-lines-per-function": 363
+    "max-lines-per-function": 358
   },
   "src/screens/Order.tsx": {
-    "max-lines": 1197,
-    "max-lines-per-function": 1137
+    "max-lines": 1120,
+    "max-lines-per-function": 1052
   },
   "src/screens/Pay.tsx": {
-    "max-lines": 1078,
-    "max-lines-per-function": 999
+    "max-lines": 1060,
+    "max-lines-per-function": 973
   },
   "src/screens/Shift.tsx": {
     "max-lines": 1009,
     "max-lines-per-function": 932
   },
   "src/screens/SignIn.tsx": {
-    "max-lines-per-function": 129
+    "max-lines-per-function": 117
   },
   "src/screens/Takeaway.tsx": {
     "max-lines-per-function": 447
   },
   "src/screens/Today.tsx": {
-    "max-lines-per-function": 163
+    "max-lines-per-function": 139
   },
   "src/state/store.ts": {
-    "max-lines": 1407,
+    "max-lines": 1383,
     "max-lines-per-function": 284
   }
 }

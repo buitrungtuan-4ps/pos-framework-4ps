@@ -66,6 +66,18 @@ static CONSOLE_PACKS: LazyLock<BTreeMap<&'static str, BTreeMap<String, String>>>
             .collect()
     });
 
+/// The two standard roles a tenant gets beside the six built-in ones
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 1): Country Manager and Branch (Area) Manager, each granting at a store what the store
+/// manager grants, named from `people.startingRole.<key>`, at the place after the six. Their
+/// console permissions and default scope are the standard catalogue's
+/// ([`crate::standard_roles`]); a role template carries store permissions only until grants with a
+/// scope land (ADR-0294 decision 2).
+pub const AREA_PRESETS: [(u8, Role, &str); 2] = [
+    (7, Role::Manager, "country_manager"),
+    (8, Role::Manager, "branch_manager"),
+];
+
 /// What seeding a tenant's starting roles did: the ids it wrote, and those it found already there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SeededRoles {
@@ -129,10 +141,14 @@ pub fn starting_role_grants(role: Role) -> (Vec<String>, Vec<String>) {
 /// keep from happening.
 #[must_use]
 pub fn starting_role_name(role: Role, language: Option<&str>) -> String {
-    let key = format!(
-        "people.startingRole.{}",
-        role.as_token().to_ascii_lowercase()
-    );
+    preset_name(&role.as_token().to_ascii_lowercase(), language)
+        .unwrap_or_else(|| role.as_token().to_owned())
+}
+
+/// The name of the preset `people.startingRole.<key>` in `language`, else English, else `None`.
+#[must_use]
+pub fn preset_name(key: &str, language: Option<&str>) -> Option<String> {
+    let key = format!("people.startingRole.{key}");
     let primary = language
         .and_then(|tag| tag.trim().split(['-', '_']).next())
         .map(str::to_ascii_lowercase);
@@ -147,10 +163,10 @@ pub fn starting_role_name(role: Role, language: Option<&str>) -> String {
         .as_deref()
         .and_then(named_in)
         .or_else(|| named_in("en"))
-        .unwrap_or_else(|| role.as_token().to_owned())
 }
 
-/// Writes whichever of `tenant`'s six starting roles it does not have yet, named in `language`.
+/// Writes whichever of `tenant`'s starting roles it does not have yet, named in `language`: the six
+/// built-in ones and the two area presets ([`AREA_PRESETS`]).
 ///
 /// A role is not written when the tenant has it already, by its derived id, or when a role of the
 /// tenant already has its name, trimmed and ignoring case (ADR-0266 decision 3). The same call gives a
@@ -175,13 +191,22 @@ where
         .into_iter()
         .map(|role| name_key(&role.record.name))
         .collect();
-    for (place, role) in (1_u8..).zip(Role::ALL.iter().copied()) {
+    let built_in = (1_u8..)
+        .zip(Role::ALL.iter().copied())
+        .map(|(place, role)| (place, role, starting_role_name(role, language)));
+    let area = AREA_PRESETS.iter().map(|(place, role, key)| {
+        (
+            *place,
+            *role,
+            preset_name(key, language).unwrap_or_else(|| (*key).to_owned()),
+        )
+    });
+    for (place, role, name) in built_in.chain(area) {
         let role_template_id = starting_role_id(tenant, place);
         if people.get(tenant, role_template_id).await?.is_some() {
             seeded.kept.push(role_template_id);
             continue;
         }
-        let name = starting_role_name(role, language);
         if !taken.insert(name_key(&name)) {
             seeded.skipped.push(name);
             continue;

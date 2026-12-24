@@ -26,14 +26,14 @@ use crate::printing::{
 // ---------------------------------------------------------------------
 
 /// The three seams the agent lane needs, in memory, plus the agent's own id.
-struct Lane {
-    queue: Arc<crate::print_queue::InMemoryPrintQueue>,
-    agent: DeviceId,
+pub(super) struct Lane {
+    pub(super) queue: Arc<crate::print_queue::InMemoryPrintQueue>,
+    pub(super) agent: DeviceId,
 }
 
 /// A dispatcher whose printers are reached through an agent bound `heard_from_ms` ago, or that
 /// nobody holds at all when `heard_from_ms` is `None`.
-async fn with_agent_lane(heard_from_ms: Option<i64>) -> (Printers, Arc<Recorder>, Lane) {
+pub(super) async fn with_agent_lane(heard_from_ms: Option<i64>) -> (Printers, Arc<Recorder>, Lane) {
     use crate::print_agent::PrintAgents as _;
 
     let (printers, recorder) = recorder(true);
@@ -62,7 +62,7 @@ async fn with_agent_lane(heard_from_ms: Option<i64>) -> (Printers, Arc<Recorder>
 }
 
 /// What the agent would be handed if it asked right now.
-async fn claimable(lane: &Lane) -> Vec<crate::print_queue::ClaimedJob> {
+pub(super) async fn claimable(lane: &Lane) -> Vec<crate::print_queue::ClaimedJob> {
     use crate::print_queue::PrintQueue as _;
     let now = crate::clock::SystemClock
         .now()

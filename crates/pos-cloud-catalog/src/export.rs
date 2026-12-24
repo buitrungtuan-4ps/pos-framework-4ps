@@ -185,6 +185,7 @@ mod tests {
             image_ref: None,
             status: EntityStatus::Active,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         }
     }
 
@@ -274,6 +275,7 @@ mod tests {
             image_ref: None,
             status: EntityStatus::Active,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         };
         let csv = as_string(items_csv(&[item]).expect("serialise"));
         let mut lines = csv.lines();
@@ -302,6 +304,7 @@ mod tests {
             image_ref: None,
             status: EntityStatus::Archived,
             codes: pos_proto::item_codes::ItemCodes::default(),
+            combo: crate::catalog::ItemCombo::default(),
         };
         let csv = as_string(items_csv(&[item]).expect("serialise"));
         // The comma-bearing field is quoted, so the record still parses as seven columns.

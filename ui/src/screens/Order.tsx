@@ -4,19 +4,23 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/r
 import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
+import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
-import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse, ModifierGroup } from "../api/schemas";
+import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
+import { VoidPanel } from "../components/VoidPanel";
+import { OptionSheet } from "../components/OptionSheet";
+import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
+import { LayoutChildren } from "../components/LayoutChildren";
 import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
   groupsFor,
   holdWalkIn,
-  modifiersSatisfied,
   floorTables,
   linesForTable,
-  modifierNames,
+  lineChoiceRows,
   noteLost,
   openBillFor,
   openBillsFor,
@@ -39,7 +43,9 @@ import {
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
 import { writesPending } from "../state/edge-write";
-import { fireCourse, fireOrder, removeLine, voidLine } from "../state/order-writes";
+import { fireCourse, fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
+import { LineChoices } from "../components/ComboDishes";
+import type { ComboDish } from "../state/combo";
 import { releaseTable, setItemSoldOut } from "../state/floor-writes";
 import { errorMessage } from "../lib/errors";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
@@ -48,6 +54,7 @@ import { useInFlight } from "../lib/in-flight";
 import { createTableScoped, resetPerTable, useKeptTable } from "../state/kept-table";
 import { createTableCheck } from "../state/table-check";
 import { lineWaits } from "../state/flows";
+import { sellingCategories } from "../state/layout-tree";
 import { createMenuSearch } from "../state/menu-search";
 import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
@@ -233,6 +240,8 @@ export function Order() {
   // approver's badge and PIN live here for the length of one refusal and no longer — `closeVoid`
   // clears both, and nothing writes either to storage.
   const [voiding, setVoiding] = createSignal<OrderLine | null>(null);
+  // The dish of a combo line being voided on its own (ADR-0295), or `null` for the whole line.
+  const [voidingDish, setVoidingDish] = createSignal<ComboDish | null>(null);
   const [approverCode, setApproverCode] = createSignal("");
   const [approverPin, setApproverPin] = createSignal("");
 
@@ -276,6 +285,7 @@ export function Order() {
 
   const closeVoid = () => {
     setVoiding(null);
+    setVoidingDish(null);
     setApproverCode("");
     setApproverPin("");
   };
@@ -334,6 +344,13 @@ export function Order() {
   // reason is chosen, which is what makes the reason mandatory rather than a follow-up question.
   const askVoid = (line: OrderLine) => {
     setError(null);
+    setVoidingDish(null);
+    setVoiding(line);
+  };
+  // "Void this dish" on a combo: the same picker, the same manager once fired, one dish.
+  const askVoidDish = (line: OrderLine, dish: ComboDish) => {
+    setError(null);
+    setVoidingDish(dish);
     setVoiding(line);
   };
 
@@ -342,13 +359,15 @@ export function Order() {
   // has recorded the void.
   const voidReason = (line: OrderLine, reasonCodeId: string) =>
     guard(async () => {
-      await voidLine(
-        line.orderLineId,
-        reasonCodeId,
-        needsApproval(line)
-          ? { approver_code: approverCode().trim(), approver_pin: approverPin() }
-          : undefined,
-      );
+      const approval = needsApproval(line)
+        ? { approver_code: approverCode().trim(), approver_pin: approverPin() }
+        : undefined;
+      const dish = voidingDish();
+      if (dish === null) {
+        await voidLine(line.orderLineId, reasonCodeId, approval);
+      } else {
+        await voidComponent(line.orderLineId, dish.index, reasonCodeId, approval);
+      }
       closeVoid();
     });
 
@@ -370,7 +389,8 @@ export function Order() {
   // still finds them — an operator who types a name gets what the price book holds.
   const headlineItems = createMemo(() => {
     const choices = new Set(menuGroups().flatMap((group) => group.member_menu_item_ids));
-    return menuItems().filter((item) => !choices.has(item.menu_item_id));
+    // And an item offered only as an option (`standalone: false`, ADR-0291), which the edge refuses as a line.
+    return menuItems().filter((item) => !choices.has(item.menu_item_id) && item.standalone !== false);
   });
 
   // Layout names the item; the price book prices it; the two meet only at the id (ADR-0066).
@@ -380,12 +400,10 @@ export function Order() {
   // Only categories that still have something to sell. Memoized to prevent re-filtering layout
   // categories on every access/re-render, reducing overall layout grid assembly complexity from
   // O(M * N) to O(M + N) where M is layout buttons count and N is menu items count.
+  // A category may hold children (ADR-0288); one walk per layout and price book says which sell.
+  const selling = createMemo(() => sellingCategories(state.layout, priced));
   const arranged = createMemo(() =>
-    state.layout.filter(
-      (category) =>
-        category.buttons.some(priced) ||
-        category.subcategories.some((subcategory) => subcategory.buttons.some(priced)),
-    ),
+    state.layout.filter((category) => selling().has(category.display_category_id)),
   );
 
   // Which category the grid shows, when the console arranged more than one (F15). A large store's
@@ -414,7 +432,8 @@ export function Order() {
   // which is §6's headline case and the one most taps on this screen are. An item with choices is a
   // different act and is declared as its own task.
   const [choosing, setChoosing] = createSignal<MenuItemResponse | null>(null);
-  const [chosen, setChosen] = createSignal<string[]>([]);
+  const [chosen, setChosen] = createSignal<Choice[]>([]);
+  const optionMenu = createMemo((): MenuView => ({ items: menuItemMap(), groups: menuGroups() }));
 
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim() !== "";
@@ -430,9 +449,9 @@ export function Order() {
     const trimmed = note().trim();
     return trimmed === "" ? undefined : trimmed;
   };
-  const addWithNote = async (item: MenuItemResponse, modifiers: string[]) => {
+  const addWithNote = async (item: MenuItemResponse, choices: Choice[]) => {
     const into = await keyToAddTo(params.id, key(), (path) => navigate(path, { replace: true }));
-    await addItem(into, item, modifiers, pendingNote());
+    await addItem(into, item, choices, pendingNote(), optionMenu());
     setNote("");
   };
 
@@ -445,27 +464,8 @@ export function Order() {
       return;
     }
     setError(null);
-    setChosen([]);
+    setChosen(preselected(item, optionMenu()));
     setChoosing(item);
-  };
-
-  // One choice, toggled. A group at its maximum replaces rather than refuses: on a single-choice
-  // group — every "Size" — tapping another size is obviously a correction, and making the operator
-  // untick the first one would cost a tap to undo a tap.
-  const chooseModifier = (group: ModifierGroup, memberId: string) => {
-    setChosen((current) => {
-      if (current.includes(memberId)) {
-        return current.filter((id) => id !== memberId);
-      }
-      const mine = current.filter((id) => group.member_menu_item_ids.includes(id));
-      if (mine.length >= group.max_select) {
-        const dropped = current.filter((id) => !group.member_menu_item_ids.includes(id));
-        // Keep the choices made *before* the ones in this group, so the order a guest chose in
-        // survives a correction.
-        return [...dropped, ...mine.slice(1), memberId];
-      }
-      return [...current, memberId];
-    });
   };
 
   const closeChoosing = () => {
@@ -501,13 +501,11 @@ export function Order() {
       when={item.sold_out === true}
       fallback={
         <span class="tabular-nums text-ink-muted">
-          {item.available ? formatAmount(item.unit_price) : t("order.unavailable")}
+          {item.available ? formatAmount(item.unit_price) : <UnavailableWords item={item} />}
         </span>
       }
     >
-      <span class="text-sm text-danger" data-outcome="item-sold-out">
-        {t("order.sold_out")}
-      </span>
+      <span class="text-sm text-danger" data-outcome="item-sold-out">{t("order.sold_out")}</span>
     </Show>
   );
 
@@ -745,13 +743,17 @@ export function Order() {
                       server picked 25cm or 30cm — and a server checking an order back to a guest had
                       nothing to check against. Struck through with the line, because a voided
                       line's choices are cancelled with it. */}
-                  <Show when={modifierNames(line).length > 0}>
-                    <span
-                      class="text-sm text-ink-muted"
-                      classList={{ "line-through": voided(line) }}
-                      data-outcome="line-modifiers"
-                    >
-                      {modifierNames(line).join(" · ")}
+                  <Show when={lineChoiceRows(line).length > 0}>
+                    <span class="block" data-outcome="line-modifiers">
+                      <LineChoices
+                        line={line}
+                        item={line.menuItemId === undefined ? undefined : menuItemMap().get(line.menuItemId)}
+                        rows={lineChoiceRows(line)}
+                        struck={voided(line)}
+                        mayVoid={!voided(line) && !provisional(line) && canVoid(line)}
+                        reasonsReady={reasonsFor(VOID_LINE).length > 0}
+                        onVoid={(dish) => askVoidDish(line, dish)}
+                      />
                     </span>
                   </Show>
                   {/* The guest's note, which the kitchen reads on its board and its ticket
@@ -873,60 +875,22 @@ export function Order() {
         </ul>
         <WhyNoReason action={VOID_LINE} id="why-reasons" />
 
-        {/*
-          The reason picker (ADR-0115). Every entry it offers declares `REASON_ACTION_VOID_LINE`, so
-          what a member of staff can cite is what the store published for voiding — the same question
-          the edge asks before it writes the event, which is why the list can never offer a reason
-          that would be refused.
-
-          A fired line adds the manager block above it. The badge and PIN are typed, not tapped, so
-          the void still costs the two taps `docs/ui-ux.md` §6 allows a rare action; the second tap
-          is disabled until both are filled rather than sending a request that can only come back
-          `403`.
-        */}
+        {/* The reason picker (`../components/VoidPanel`): a line's void, or one dish's off a combo. */}
         <Show when={voiding()}>
           {(line) => (
-            <div class="mt-4 rounded-token border border-line bg-surface p-3">
-              <h2 class="font-semibold">{t("order.void_title", { item: line().name })}</h2>
-
-              <Show when={needsApproval(line())}>
-                <p class="mt-1 text-sm text-ink-muted">{t("order.void_manager")}</p>
-                <ApproverFields
-                  id="void-line-approver"
-                  code={approverCode()}
-                  pin={approverPin()}
-                  onCode={setApproverCode}
-                  onPin={setApproverPin}
-                  codeLabel={t("order.approver_code")}
-                  pinLabel={t("order.approver_pin")}
-                />
-              </Show>
-
-              <p class="mt-3 text-sm text-ink-muted">{t("order.void_reason")}</p>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <For each={reasonsFor(VOID_LINE)}>
-                  {(reason) => (
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                      disabled={!readyToVoid(line())}
-                      data-step="voidReason"
-                      onClick={() => void voidReason(line(), reason.reason_code_id)}
-                    >
-                      {reason.display_name}
-                    </button>
-                  )}
-                </For>
-              </div>
-
-              <button
-                type="button"
-                class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-                onClick={() => closeVoid()}
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
+            <VoidPanel
+              title={voidingDish() === null ? t("order.void_title", { item: line().name }) : t("order.combo_dish_void_title", { dish: voidingDish()?.rows[0]?.text ?? "", item: line().name })}
+              hint={voidingDish() === null ? undefined : t("order.combo_dish_void_hint")}
+              needsApproval={needsApproval(line())}
+              approverCode={approverCode()}
+              approverPin={approverPin()}
+              onApproverCode={setApproverCode}
+              onApproverPin={setApproverPin}
+              reasons={reasonsFor(VOID_LINE)}
+              ready={readyToVoid(line())}
+              voidReason={(reason) => void voidReason(line(), reason)}
+              onCancel={closeVoid}
+            />
           )}
         </Show>
 
@@ -970,66 +934,7 @@ export function Order() {
                   <h2 class="font-semibold">
                     {t("order.choose_title", { item: item().display_name })}
                   </h2>
-                  <For each={groupsFor(item(), menuGroups())}>
-                    {(group) => (
-                      <div class="mt-3">
-                        <p class="text-sm text-ink-muted">
-                          {group.min_select >= 1
-                            ? t("order.choose_required", { group: group.display_name })
-                            : t("order.choose_optional", { group: group.display_name })}
-                        </p>
-                        <div class="mt-2 grid grid-cols-2 gap-2">
-                          <For each={group.member_menu_item_ids}>
-                            {(memberId) => (
-                              <Show when={menuItemMap().get(memberId)}>
-                                {(member) => (
-                                  <button
-                                    type="button"
-                                    class="flex min-h-touch items-center justify-between rounded-token border border-line px-3 text-left disabled:opacity-50"
-                                    classList={{
-                                      "bg-primary text-primary-ink": chosen().includes(memberId),
-                                      "bg-surface text-ink": !chosen().includes(memberId),
-                                    }}
-                                    // A choice the kitchen has run out of, or the console withdrew,
-                                    // cannot be made: the edge refuses a line that asks for it. One
-                                    // already chosen stays tappable, so it can still be taken off.
-                                    disabled={!member().available && !chosen().includes(memberId)}
-                                    aria-pressed={chosen().includes(memberId)}
-                                    data-step="chooseModifier"
-                                    onClick={() => chooseModifier(group, memberId)}
-                                  >
-                                    <span classList={{ "line-through": member().sold_out === true }}>
-                                      {member().display_name}
-                                    </span>
-                                    <Show
-                                      when={member().available}
-                                      fallback={
-                                        <span class="text-sm text-ink-muted">
-                                          {member().sold_out === true
-                                            ? t("order.sold_out")
-                                            : t("order.unavailable")}
-                                        </span>
-                                      }
-                                    >
-                                      {/* A modifier is an ordinary item with its own price, which is
-                                          how a large costs more than a small. A free choice says
-                                          nothing rather than saying zero. */}
-                                      <Show when={member().unit_price.amount_minor > 0}>
-                                        <span class="tabular-nums text-ink-muted">
-                                          {"+ "}
-                                          {formatAmount(member().unit_price)}
-                                        </span>
-                                      </Show>
-                                    </Show>
-                                  </button>
-                                )}
-                              </Show>
-                            )}
-                          </For>
-                        </div>
-                      </div>
-                    )}
-                  </For>
+                  <OptionSheet item={item()} choices={chosen()} onChoices={setChosen} menu={optionMenu()} />
                   <Show when={error()}>
                     {(message) => (
                       <p
@@ -1045,11 +950,11 @@ export function Order() {
                   <button
                     type="button"
                     class="mt-4 min-h-money w-full rounded-token bg-primary px-4 font-semibold text-primary-ink disabled:opacity-50"
-                    disabled={!modifiersSatisfied(item(), chosen(), menuGroups())}
+                    disabled={!choicesSatisfied(item(), chosen(), optionMenu())}
                     data-step="confirmItem"
                     onClick={() => void confirmItem(item())}
                   >
-                    {t("order.choose_add")}
+                    {t("order.choose_add_price", { price: formatAmount(unitPriceWith(item(), chosen(), optionMenu())) })}
                   </button>
                   <button
                     type="button"
@@ -1480,6 +1385,7 @@ export function Order() {
                     </div>
                   )}
                 </For>
+                <LayoutChildren of={category.children} selling={selling} button={arrangedButton} />
               </section>
             )}
           </For>

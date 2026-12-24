@@ -102,6 +102,7 @@ impl Start {
     get,
     path = "/ws",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("the live feed of committed events every device follows"))),
     params(
         ("stream_id" = Option<String>, Query, description = "The stream the device's last applied frame is on, to resume after it"),
         ("after_sequence" = Option<String>, Query, description = "The sequence of that frame. Sent with stream_id or not at all"),

@@ -5,11 +5,15 @@
 
 use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
 use pos_proto::ids::StationId;
+use pos_proto::menu::ModifierChoice;
 use pos_proto::quantity::Quantity;
+use pos_proto::text::DisplayName;
 
 use crate::app::{EdgeSession, FiredLine};
 use crate::line_notes::NoteText;
 use crate::paper_labels::PaperLabels;
+use crate::printing::blocks::choice_blocks;
+use crate::printing::guest::choice_portion;
 use crate::printing::language::{item_name, ticket_language};
 
 /// What a kitchen ticket says about a line's guest note
@@ -36,6 +40,12 @@ pub struct TicketLine {
     pub quantity: String,
     /// The chosen modifiers, in the order they were added.
     pub modifiers: Vec<String>,
+    /// The same choices as a tree, each named as the ticket prints it (in the ticket's language, a
+    /// half as "½ Margherita"), indented under the choice it was made for
+    /// ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)).
+    /// Printed in place of `modifiers` when present. A kitchen-only note prints: the ticket is the
+    /// kitchen's.
+    pub choices: Vec<ModifierChoice>,
     /// The guest's note, printed last and emphasised.
     pub note: TicketNote,
 }
@@ -49,28 +59,39 @@ pub struct TicketLine {
 /// of a ticket that is most often about somebody's health.
 #[must_use]
 pub fn ticket_document(reference: &str, line: &TicketLine, labels: &PaperLabels) -> PrintDocument {
-    let mut blocks = vec![
-        PrintBlock::Text {
-            line: reference.to_owned(),
-            style: TextStyle {
-                emphasised: true,
-                double_size: true,
-                centred: false,
-            },
+    let mut blocks = vec![PrintBlock::Text {
+        line: reference.to_owned(),
+        style: TextStyle {
+            emphasised: true,
+            double_size: true,
+            centred: false,
         },
-        PrintBlock::Text {
-            line: format!("{} x {}", line.quantity, line.item),
-            style: TextStyle {
-                emphasised: true,
-                double_size: false,
-                centred: false,
-            },
+    }];
+    blocks.extend(line_blocks(line, labels));
+    blocks.push(PrintBlock::Cut);
+    PrintDocument { blocks }
+}
+
+/// One line as the kitchen's paper prints it: the quantity and item emphasised, its modifiers
+/// indented under it, and its guest note last and emphasised after a `!`. A kitchen ticket and an
+/// order check print a line alike, so a runner reads the dish the cook read.
+pub(super) fn line_blocks(line: &TicketLine, labels: &PaperLabels) -> Vec<PrintBlock> {
+    let mut blocks = vec![PrintBlock::Text {
+        line: format!("{} x {}", line.quantity, line.item),
+        style: TextStyle {
+            emphasised: true,
+            double_size: false,
+            centred: false,
         },
-    ];
-    blocks.extend(line.modifiers.iter().map(|modifier| PrintBlock::Text {
-        line: format!("  + {modifier}"),
-        style: TextStyle::default(),
-    }));
+    }];
+    if line.choices.is_empty() {
+        blocks.extend(line.modifiers.iter().map(|modifier| PrintBlock::Text {
+            line: format!("  + {modifier}"),
+            style: TextStyle::default(),
+        }));
+    } else {
+        blocks.extend(choice_blocks(&line.choices, None));
+    }
     let note = match &line.note {
         TicketNote::None => None,
         TicketNote::Text(note) => Some(note.as_str()),
@@ -86,8 +107,7 @@ pub fn ticket_document(reference: &str, line: &TicketLine, labels: &PaperLabels)
             },
         });
     }
-    blocks.push(PrintBlock::Cut);
-    PrintDocument { blocks }
+    blocks
 }
 
 /// The ticket a fired line prints, with every id resolved against the store's published menu.
@@ -117,12 +137,47 @@ pub fn ticket_line(
             .iter()
             .map(|modifier| item_name(session, *modifier, language))
             .collect(),
+        choices: ticket_choices(session, fired, language),
         note: match note {
             Some(note) => TicketNote::Text(note.as_str().to_owned()),
             None if fired.note_present => TicketNote::Lost,
             None => TicketNote::None,
         },
     }
+}
+
+/// A fired line's choices as its ticket names them: the menu's name in the ticket's language (the
+/// name captured on the line where the menu no longer has the item), a choice of a split group
+/// with its fraction before it. Nothing is left off: a kitchen-only note is the kitchen's to read.
+fn ticket_choices(
+    session: &EdgeSession,
+    fired: &FiredLine,
+    language: Option<&str>,
+) -> Vec<ModifierChoice> {
+    fired
+        .modifier_choices
+        .iter()
+        .map(|choice| {
+            let name = if session.menu_entry(choice.menu_item_id).is_some() {
+                item_name(session, choice.menu_item_id, language)
+            } else {
+                choice.display_name.as_str().to_owned()
+            };
+            let named = match choice_portion(
+                &session.menu,
+                fired.menu_item_id,
+                &fired.modifier_choices,
+                choice,
+            ) {
+                Some(fraction) => format!("{fraction} {name}"),
+                None => name,
+            };
+            ModifierChoice {
+                display_name: DisplayName::new(named),
+                ..choice.clone()
+            }
+        })
+        .collect()
 }
 
 /// The ticket `fired` prints at `printing`, the station whose printer prints it

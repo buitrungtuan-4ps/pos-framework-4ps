@@ -31,6 +31,15 @@ const RULE: &str = "mirrored-files";
 
 /// Each shared file, and the paths in the front ends where its copies used to be.
 const SHARED: &[(&str, &[&str])] = &[
+    // The weekly-window helpers a campaign's schedule, a placement's sale windows and the till's
+    // item tile all show (ADR-0292 decision 3): one copy, so the three say a window alike.
+    (
+        "packages/shared/time/weekly-windows.ts",
+        &[
+            "ui/src/lib/weekly-windows.ts",
+            "dashboard/src/lib/weekly-windows.ts",
+        ],
+    ),
     (
         "packages/shared/styles/tokens.css",
         &[

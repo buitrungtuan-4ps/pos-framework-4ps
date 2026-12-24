@@ -34,6 +34,7 @@ pub(super) fn sold(name: &str, milli: i64, unit: Money, total: Money) -> Receipt
         line_total: total,
         modifier_display_names: Vec::new(),
         modifier_menu_item_ids: Vec::new(),
+        modifier_choices: Vec::new(),
     }
 }
 

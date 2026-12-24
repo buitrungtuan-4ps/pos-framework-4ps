@@ -2,7 +2,10 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! `POST /admin/role-presets`: the role presets a tenant lacks, added as ordinary roles
-//! ([ADR-0266](../../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)).
+//! ([ADR-0266](../../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)),
+//! and `GET /admin/standard-roles`, the standard role set they belong to
+//! ([ADR-0294](../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+//! decision 1).
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -18,6 +21,7 @@ use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::http::{Json, not_found};
 use crate::registry::RegistryStore;
+use crate::standard_roles::STANDARD_ROLES;
 
 /// A `POST /admin/role-presets` body.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -144,4 +148,89 @@ where
         }),
     )
         .into_response()
+}
+
+/// One standard role as `GET /admin/standard-roles` lists it (ADR-0294 decision 1).
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub(super) struct StandardRoleView {
+    /// `STANDARD_ROLE_*`.
+    token: String,
+    /// The translation key of its label, `people.standardRole.<name>`.
+    label_key: String,
+    /// The scope it is granted at unless HQ says otherwise, `GRANT_SCOPE_*`.
+    default_scope: String,
+    /// The console role it is built on, absent for a role that works only at a store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    console_role: Option<String>,
+    /// The key of the starting role template each tenant holds it as (`people.startingRole.<key>`),
+    /// absent for a role that works only in the console.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    preset_key: Option<String>,
+    /// The console permission ids it grants.
+    console_permissions: Vec<String>,
+    /// The store permission ids it grants directly.
+    store_permissions: Vec<String>,
+    /// The store permission ids it grants only with another person's approval (ADR-0158 decision 4).
+    store_permissions_with_approval: Vec<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/admin/standard-roles",
+    extensions(("x-permission" = json!("console.people.read"))),
+    security(("session_cookie" = [])),
+    responses(
+        (status = 200, body = Vec<StandardRoleView>, description = "The ten standard roles, the same in every deployment (ADR-0294): \
+                                      each with its token, label key, default scope, the console \
+                                      role and store preset it is built on, and the permission ids \
+                                      it grants, read from the two catalogues"),
+        (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.people.read", body = crate::openapi_admin::ErrorResponse),
+    ),
+    tag = "people",
+)]
+/// The standard role set, read-only ([`crate::standard_roles`]): what each grants, and what it is
+/// built on, so the console can show HQ the standard set beside the tenant's own roles.
+pub(super) async fn admin_list_standard_roles<Rg, A, C>(
+    State(state): State<RegistryState<Rg, A, C>>,
+    headers: HeaderMap,
+) -> Response
+where
+    Rg: RegistryStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
+    if let Err(denied) = require_permission(
+        &state.admin,
+        &state.clock,
+        &headers,
+        ConsolePermission::ReadPeople,
+    )
+    .await
+    {
+        return denied;
+    }
+    let roles: Vec<StandardRoleView> = STANDARD_ROLES
+        .iter()
+        .map(|role| {
+            let (store_permissions, store_permissions_with_approval) = role.store_permissions();
+            StandardRoleView {
+                token: role.token.to_owned(),
+                label_key: role.label_key.to_owned(),
+                default_scope: role.default_scope.to_owned(),
+                console_role: role.console_role.map(|role| role.as_token().to_owned()),
+                preset_key: role.preset_key.map(str::to_owned),
+                console_permissions: role
+                    .console_permissions()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                store_permissions,
+                store_permissions_with_approval,
+            }
+        })
+        .collect();
+    (StatusCode::OK, Json(roles)).into_response()
 }

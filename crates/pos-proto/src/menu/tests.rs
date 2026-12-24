@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup};
+use super::{MenuBook, MenuCatalog, MenuCourse, MenuEntry, MenuModifierGroup, PriceListCode};
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use crate::money::{CurrencyCode, Money};
@@ -189,6 +189,61 @@ fn a_menu_book_round_trips_through_json() {
 }
 
 #[test]
+fn a_vendor_s_price_list_prices_its_orders_and_anything_else_falls_back_to_the_channel() {
+    // ADR-0300 decision 4: one app's list at base + 20 %, the channel at base + 18 %.
+    let app_a = PriceListCode::parse("APP_A").expect("a code");
+    let app_b = PriceListCode::parse("APP_B").expect("a code");
+    let book = MenuBook::new()
+        .with(
+            SalesChannel::Delivery,
+            MenuCatalog::new().with(priced(177_000)),
+        )
+        .with_price_list(
+            SalesChannel::Delivery,
+            app_a.clone(),
+            MenuCatalog::new().with(priced(180_000)),
+        );
+    let price = |channel, code: Option<&PriceListCode>| {
+        book.catalog_for_price_list(channel, code)
+            .get(item(500))
+            .map(|entry| entry.unit_price)
+    };
+    assert_eq!(
+        price(SalesChannel::Delivery, Some(&app_a)),
+        Some(vnd(180_000))
+    );
+    assert_eq!(
+        price(SalesChannel::Delivery, Some(&app_b)),
+        Some(vnd(177_000)),
+        "a list the book does not carry is the channel's price"
+    );
+    assert_eq!(price(SalesChannel::Delivery, None), Some(vnd(177_000)));
+    assert_eq!(
+        price(SalesChannel::DineIn, Some(&app_a)),
+        None,
+        "a list answers only under its own channel"
+    );
+    let json = serde_json::to_value(&book).expect("serialise");
+    assert_eq!(
+        json.pointer("/price_lists/0/price_list_code")
+            .and_then(serde_json::Value::as_str),
+        Some("APP_A")
+    );
+    let back: MenuBook = serde_json::from_value(json).expect("deserialise");
+    assert_eq!(back, book);
+}
+
+#[test]
+fn a_book_with_no_price_list_leaves_the_field_off_the_wire() {
+    let book = MenuBook::new().with(
+        SalesChannel::Delivery,
+        MenuCatalog::new().with(priced(177_000)),
+    );
+    let json = serde_json::to_value(&book).expect("serialise");
+    assert!(json.get("price_lists").is_none());
+}
+
+#[test]
 fn a_menu_book_without_a_fallback_field_loads() {
     // The fallback is `#[serde(default)]`, so a book that publishes only its channels still
     // applies — the same forward-compatibility the catalog and locale pack follow.
@@ -272,26 +327,22 @@ fn group_id(n: u128) -> ModifierGroupId {
 
 /// A "Size" group: exactly one of two, so required.
 fn size_group() -> MenuModifierGroup {
-    MenuModifierGroup {
-        modifier_group_id: group_id(700),
-        display_name: DisplayName::new("Size"),
-        display_name_translations: BTreeMap::new(),
-        min_select: 1,
-        max_select: 1,
-        member_menu_item_ids: vec![item(801), item(802)],
-    }
+    MenuModifierGroup::new(
+        group_id(700),
+        DisplayName::new("Size"),
+        (1, 1),
+        vec![item(801), item(802)],
+    )
 }
 
 /// Toppings: up to two, none required.
 fn toppings_group() -> MenuModifierGroup {
-    MenuModifierGroup {
-        modifier_group_id: group_id(701),
-        display_name: DisplayName::new("Extra toppings"),
-        display_name_translations: BTreeMap::new(),
-        min_select: 0,
-        max_select: 2,
-        member_menu_item_ids: vec![item(810), item(811), item(812)],
-    }
+    MenuModifierGroup::new(
+        group_id(701),
+        DisplayName::new("Extra toppings"),
+        (0, 2),
+        vec![item(810), item(811), item(812)],
+    )
 }
 
 /// Required is `min_select >= 1` and nothing else — the decision ADR-0127 makes rather than
@@ -300,36 +351,6 @@ fn toppings_group() -> MenuModifierGroup {
 fn required_is_the_minimum_and_not_a_second_flag() {
     assert!(size_group().required(), "one of one is required");
     assert!(!toppings_group().required(), "none of two is optional");
-}
-
-/// The rule counts **this group's** members among the whole selection, so one call per attached
-/// group answers the whole question — and a modifier belonging to no attached group is left for
-/// the caller to refuse separately, because those are two different mistakes.
-#[test]
-fn a_group_counts_only_its_own_members() {
-    let size = size_group();
-    assert!(size.satisfied_by(&[item(801)]), "exactly one size chosen");
-    assert!(
-        !size.satisfied_by(&[]),
-        "no size chosen, and one is required"
-    );
-    assert!(
-        !size.satisfied_by(&[item(801), item(802)]),
-        "two sizes is above the maximum"
-    );
-    // Toppings are not this group's business, so they neither satisfy nor break it.
-    assert!(
-        size.satisfied_by(&[item(801), item(810), item(811)]),
-        "one size plus two toppings still satisfies the size rule"
-    );
-}
-
-#[test]
-fn an_optional_group_is_satisfied_by_nothing_and_broken_by_too_much() {
-    let toppings = toppings_group();
-    assert!(toppings.satisfied_by(&[]));
-    assert!(toppings.satisfied_by(&[item(810), item(811)]));
-    assert!(!toppings.satisfied_by(&[item(810), item(811), item(812)]));
 }
 
 /// Attachment is inverted on the way down: the entry names the groups, so the till asks once
@@ -643,4 +664,73 @@ fn a_book_names_its_menu_and_an_older_book_still_loads() {
         rewritten.get("menu_id").is_none(),
         "absent stays absent: {rewritten}"
     );
+}
+
+/// ADR-0291's fields round-trip, and a book written before them loads with their defaults.
+#[test]
+fn option_links_round_trip_and_an_older_book_loads_with_defaults() {
+    use crate::menu::{GroupPricingMode, MenuModifierAssignment, MenuOption};
+    use crate::wire_enum::Open;
+
+    let mut group = size_group();
+    group.options = vec![MenuOption {
+        menu_item_id: item(802),
+        price: Money::new(CurrencyCode::VND, 50_000),
+        preselected: true,
+        max_quantity: 2,
+    }];
+    group.pricing_mode = Open::from_known(GroupPricingMode::Max);
+    group.split = true;
+    let mut entry = MenuEntry::new(
+        item(800),
+        DisplayName::new("Half and half"),
+        Money::new(CurrencyCode::VND, 0),
+        TaxClassId::new(Ulid::from_u128(1)),
+    );
+    entry.standalone = false;
+    entry.modifier_assignments = vec![MenuModifierAssignment {
+        modifier_group_id: group_id(700),
+        min_select: 2,
+        max_select: 2,
+        option_overrides: Vec::new(),
+        allocation_weights: Vec::new(),
+    }];
+    let catalog = MenuCatalog::new().with(entry).with_modifier_group(group);
+    let json = serde_json::to_string(&catalog).expect("serialise");
+    let back: MenuCatalog = serde_json::from_str(&json).expect("deserialise");
+    assert_eq!(back, catalog);
+    assert!(json.contains("\"pricing_mode\":\"GROUP_PRICING_MODE_MAX\""));
+
+    let older = r#"{"items":[{"menu_item_id":"01J00000000000000000000001","display_name":"Old",
+        "unit_price":{"currency_code":"VND","amount_minor":1},"tax_class_id":"01J00000000000000000000002"}],
+        "modifier_groups":[{"modifier_group_id":"01J00000000000000000000003","display_name":"Size",
+        "min_select":0,"max_select":1,"member_menu_item_ids":[]}]}"#;
+    let loaded: MenuCatalog = serde_json::from_str(older).expect("an older book loads");
+    let entry = loaded.items().first().expect("the entry");
+    assert!(entry.standalone && entry.modifier_assignments.is_empty());
+    let group = loaded.modifier_groups().first().expect("the group");
+    assert!(group.options.is_empty() && !group.split && !group.kitchen_only);
+    assert_eq!(group.pricing_mode.known(), GroupPricingMode::Unspecified);
+}
+
+#[test]
+fn an_entrys_sale_windows_round_trip_and_are_absent_while_empty() {
+    use crate::campaign::PublishedSchedule;
+    let plain = serde_json::to_value(margherita()).expect("serialise");
+    assert!(
+        plain.get("availability").is_none(),
+        "an entry with no windows keeps its bytes"
+    );
+    let mut lunch = margherita();
+    lunch.availability = vec![PublishedSchedule {
+        days: 0b001_1111,
+        start_minute: 11 * 60,
+        end_minute: 14 * 60,
+    }];
+    let text = serde_json::to_string(&lunch).expect("serialise");
+    let back: MenuEntry = serde_json::from_str(&text).expect("deserialise");
+    assert_eq!(back, lunch);
+    // A document from before the field reads as always available.
+    let older: MenuEntry = serde_json::from_value(plain).expect("deserialise");
+    assert!(older.availability.is_empty());
 }

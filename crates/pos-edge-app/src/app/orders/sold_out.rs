@@ -3,12 +3,16 @@
 
 //! Marking a menu item sold out and restoring it, and reading what is sold out.
 
+use pos_core::business_date::{StoreTimeZone, schedule_time};
 use pos_core::decision::Actor;
+use pos_core::menu::sold_at;
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
 use pos_ports::event_store::EventStore;
+use pos_proto::ClockSource;
 use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
 use pos_proto::ids::MenuItemId;
+use pos_proto::menu::MenuEntry;
 
 use crate::app::{AppError, Edge};
 
@@ -59,22 +63,43 @@ impl<S: EventStore> Edge<S> {
         self.lock_projection().sold_out.contains(&menu_item_id)
     }
 
-    /// The first of an item and its chosen modifiers that staff have marked sold out, if any.
+    /// The first of an item and its chosen modifiers that cannot be sold now: marked sold out by
+    /// staff, or outside every window the menu sells it in
+    /// ([ADR-0292](../../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3), if any.
     ///
     /// Every path that adds a line asks this — the table's, the counter's, and a guest's or a
     /// marketplace's order (`crate::order_in`) — and asks it of the modifiers too: a modifier is an
-    /// item, and the extra cheese runs out as surely as the pizza does.
+    /// item, and the extra cheese runs out as surely as the pizza does. Either way the line is
+    /// refused as an 86'd item is.
     #[must_use]
     pub fn first_sold_out(
         &self,
         menu_item_id: MenuItemId,
         modifier_menu_item_ids: &[MenuItemId],
     ) -> Option<MenuItemId> {
+        let session = self.session();
         let projection = self.lock_projection();
         std::iter::once(&menu_item_id)
             .chain(modifier_menu_item_ids)
-            .find(|id| projection.sold_out.contains(id))
+            .find(|id| {
+                projection.sold_out.contains(id)
+                    || session
+                        .menu_entry(**id)
+                        .is_some_and(|entry| self.entry_off_hours(entry, &session.timezone))
+            })
             .copied()
+    }
+
+    /// Whether `entry` is outside every window it is sold in, now, on the store's wall clock in
+    /// `zone`, read through the edge's clock (ADR-0292 decision 3). An entry with no windows never
+    /// is. An instant the zone cannot place, which a valid timestamp never is, does not refuse.
+    #[must_use]
+    pub fn entry_off_hours(&self, entry: &MenuEntry, zone: &StoreTimeZone) -> bool {
+        if entry.availability.is_empty() {
+            return false;
+        }
+        schedule_time(self.clock.now(), zone).is_ok_and(|at| !sold_at(entry, at))
     }
 
     async fn set_item_sold_out(

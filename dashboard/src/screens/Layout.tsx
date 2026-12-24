@@ -91,6 +91,9 @@ export function Layout(props: { embedded?: boolean } = {}) {
   // Display category create/edit.
   const [creatingCategory, setCreatingCategory] = createSignal(false);
   const [newCategoryName, setNewCategoryName] = createSignal("");
+  // The tab a new or edited tab sits inside (ADR-0288); "" is a top-level tab.
+  const [newCategoryParent, setNewCategoryParent] = createSignal("");
+  const [draftParent, setDraftParent] = createSignal("");
   const [editingCategory, setEditingCategory] = createSignal<DisplayCategory | null>(null);
 
   // Display sub-category create/edit.
@@ -378,6 +381,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
 
   const openCreateCategory = () => {
     setNewCategoryName("");
+    setNewCategoryParent("");
     setCreatingCategory(true);
   };
 
@@ -389,7 +393,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
     }
     setBusy(true);
     try {
-      await api.createDisplayCategory(tenantId(), name);
+      await api.createDisplayCategory(tenantId(), name, newCategoryParent() || null);
       toast.ok(t("layout.categoryCreated"));
       setCreatingCategory(false);
       await layout.refetch();
@@ -402,7 +406,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
 
   const applyCategory = async (
     row: DisplayCategory,
-    fields: { name?: string; status?: "active" | "archived" },
+    fields: { name?: string; status?: "active" | "archived"; parentId?: string | null },
   ): Promise<boolean> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
@@ -414,6 +418,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
       await api.updateDisplayCategory(row.display_category_id, tenantId(), {
         name,
         status: fields.status ?? row.status,
+        parentId: fields.parentId !== undefined ? fields.parentId : (row.parent_display_category_id ?? null),
       }, row.etag);
       await layout.refetch();
       return true;
@@ -432,6 +437,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
   const openEditCategory = (row: DisplayCategory) => {
     setEditingCategory(row);
     setDraftName(row.name);
+    setDraftParent(row.parent_display_category_id ?? "");
   };
 
   const saveCategory = async () => {
@@ -439,7 +445,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
     if (!row) {
       return;
     }
-    const ok = await applyCategory(row, { name: draftName() });
+    const ok = await applyCategory(row, { name: draftName(), parentId: draftParent() || null });
     if (ok) {
       toast.ok(t("layout.categorySaved"));
       setEditingCategory(null);
@@ -538,8 +544,20 @@ export function Layout(props: { embedded?: boolean } = {}) {
     }
   };
 
+  // The tabs a tab may sit inside: the live ones other than itself (the cloud refuses a loop or a
+  // fifth level and says why).
+  const parentOptions = (self?: string) =>
+    activeCategories()
+      .filter((row) => row.display_category_id !== self)
+      .map((row) => ({ value: row.display_category_id, label: row.name }));
   const categoryColumns = (): Column<DisplayCategory>[] => [
     { key: "name", header: t("catalog.name"), sortValue: (row) => row.name, cell: (row) => row.name },
+    {
+      key: "parent",
+      header: t("layout.insideTab"),
+      sortValue: (row) => (row.parent_display_category_id ? categoryName(row.parent_display_category_id) : ""),
+      cell: (row) => (row.parent_display_category_id ? categoryName(row.parent_display_category_id) : ""),
+    },
     {
       key: "status",
       header: t("catalog.status"),
@@ -888,12 +906,21 @@ export function Layout(props: { embedded?: boolean } = {}) {
             </>
           }
         >
-          <TextField
-            label={t("layout.categoryName")}
-            value={newCategoryName()}
-            onInput={setNewCategoryName}
-            placeholder={t("layout.categoryNamePlaceholder")}
-          />
+          <div class="flex flex-col gap-4">
+            <TextField
+              label={t("layout.categoryName")}
+              value={newCategoryName()}
+              onInput={setNewCategoryName}
+              placeholder={t("layout.categoryNamePlaceholder")}
+            />
+            <SelectField
+              label={t("layout.insideTab")}
+              value={newCategoryParent()}
+              options={parentOptions()}
+              onChange={setNewCategoryParent}
+              placeholder={t("layout.topLevelTab")}
+            />
+          </div>
         </Drawer>
 
         <Drawer
@@ -912,7 +939,16 @@ export function Layout(props: { embedded?: boolean } = {}) {
             </>
           }
         >
-          <TextField label={t("layout.categoryName")} value={draftName()} onInput={setDraftName} />
+          <div class="flex flex-col gap-4">
+            <TextField label={t("layout.categoryName")} value={draftName()} onInput={setDraftName} />
+            <SelectField
+              label={t("layout.insideTab")}
+              value={draftParent()}
+              options={parentOptions(editingCategory()?.display_category_id)}
+              onChange={setDraftParent}
+              placeholder={t("layout.topLevelTab")}
+            />
+          </div>
         </Drawer>
 
         {/* Sub-category create / edit */}

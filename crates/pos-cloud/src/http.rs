@@ -153,8 +153,8 @@ pub(crate) use admin::{
 use admin::{
     admin_accept_invite, admin_create_api_key, admin_invite_admin, admin_list_admins,
     admin_list_api_keys, admin_list_invites, admin_list_sessions, admin_revoke_api_key,
-    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_set_admin_role,
-    admin_set_admin_status,
+    admin_revoke_invite, admin_revoke_other_sessions, admin_revoke_session, admin_rotate_api_key,
+    admin_set_admin_role, admin_set_admin_status,
 };
 pub(crate) use admitted_devices::__path_admin_admitted_devices;
 use admitted_devices::admin_admitted_devices;
@@ -280,6 +280,7 @@ pub(crate) use settings::{
 pub use settings::{
     CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,
     SwitchStores, package_catch_up, permissions_switch_router, rollback_settings, settings_router,
+    starting_settings,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{
@@ -470,6 +471,8 @@ pub struct CloudApp<S, R, K, C, A, T, W> {
     /// Where a rollback writes back the setting values it restored, so a later settings publish
     /// keeps them (ADR-0246 decision 1). `None` restores the tree alone.
     rollback_settings: Option<Arc<dyn RollbackSettings>>,
+    /// The hosts a webhook may be registered for (ADR-0287 decision 5); empty admits any.
+    webhook_hosts: crate::webhook::AllowedHosts,
 }
 
 impl<S, R, K, C, A, T, W> fmt::Debug for CloudApp<S, R, K, C, A, T, W> {
@@ -511,6 +514,7 @@ where
             audit: Arc::clone(&self.audit),
             qr_switch_since: self.qr_switch_since,
             rollback_settings: self.rollback_settings.clone(),
+            webhook_hosts: self.webhook_hosts.clone(),
         }
     }
 }
@@ -557,6 +561,7 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
             audit: Arc::new(NoopAuditRecorder),
             qr_switch_since: None,
             rollback_settings: None,
+            webhook_hosts: crate::webhook::AllowedHosts::default(),
         }
     }
 
@@ -681,6 +686,13 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
     #[must_use]
     pub const fn with_trusted_proxy_hops(mut self, hops: usize) -> Self {
         self.trusted_proxy_hops = hops;
+        self
+    }
+
+    /// Sets the webhook host allow-list registration is held to (ADR-0287 decision 5).
+    #[must_use]
+    pub fn with_webhook_allowed_hosts(mut self, hosts: crate::webhook::AllowedHosts) -> Self {
+        self.webhook_hosts = hosts;
         self
     }
 
@@ -874,7 +886,7 @@ const DEFAULT_TRUSTED_PROXY_HOPS: usize = 1;
 ///
 /// `X-Real-IP` is deliberately **not** consulted as a fallback: it is a single client-settable value
 /// with no chain to count back along, so honouring it would reopen exactly the hole this closes.
-fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
+pub(crate) fn client_ip(headers: &HeaderMap, trusted_hops: usize) -> Option<&str> {
     let chain = header_str(headers, "x-forwarded-for")?;
     let hops: Vec<&str> = chain.split(',').map(str::trim).collect();
     // Take the leftmost hop this deployment is responsible for: with one trusted proxy that is the

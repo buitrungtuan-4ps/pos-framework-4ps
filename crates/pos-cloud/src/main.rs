@@ -101,6 +101,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let service = startup::routes::with_guest_ordering(service, &deps);
     let service = startup::keys::with_key_status(service, &store, store_lan.clone());
     let guest_host = config.guest_host().map_err(std::io::Error::other)?;
+    // A valid API key used from outside its networks is refused (ADR-0287 decision 3): over every
+    // keyed route, and inside the throttle `served` adds, so a flood is limited before any lookup.
+    let service = service.layer(axum::middleware::from_fn_with_state(
+        pos_cloud::api_key_networks::NetworkGuard::new(
+            store.api_keys(),
+            pos_cloud::clock::SystemClock,
+            config.trusted_proxy_hops,
+        ),
+        pos_cloud::api_key_networks::guard,
+    ));
     let service = startup::routes::served(service, sync_throttle, &cell, guest_host);
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())

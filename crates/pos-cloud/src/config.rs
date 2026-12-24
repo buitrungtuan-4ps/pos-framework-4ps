@@ -332,6 +332,11 @@ pub struct CloudConfig {
     /// ([ADR-0038](../../../docs/adr/0038-webhook-tls-sender.md)).
     #[serde(default = "default_webhook_delivery_timeout_secs")]
     pub webhook_delivery_timeout_secs: u64,
+    /// The only hosts a webhook may be registered for or delivered to, as host names, IP literals
+    /// or `*.example.com` patterns (ADR-0287 decision 5). It narrows the SSRF rules, never widens
+    /// them. Empty, the default: any public host.
+    #[serde(default)]
+    pub webhook_allowed_hosts: Vec<String>,
     /// The secret the cloud signs and verifies table QR tokens with
     /// ([ADR-0057](../../../docs/adr/0057-qr-ordering.md)). **No default**: a guest QR order carries no
     /// API key — the signed token is its only credential — so without a secret the `/v1/qr/orders`
@@ -685,6 +690,7 @@ impl CloudConfig {
             ));
         }
         self.validate_alert_webhook()?;
+        self.webhook_allowed_hosts()?;
         if let Some(email) = &self.alert_email {
             email.validate()?;
         }
@@ -696,6 +702,15 @@ impl CloudConfig {
             federation.validate()?;
         }
         Ok(())
+    }
+
+    /// The webhook host allow-list, checked (ADR-0287 decision 5).
+    ///
+    /// # Errors
+    ///
+    /// A message naming an entry that is not a host name, IP literal or `*.` pattern.
+    pub fn webhook_allowed_hosts(&self) -> Result<crate::webhook::AllowedHosts, String> {
+        crate::webhook::AllowedHosts::new(&self.webhook_allowed_hosts)
     }
 
     /// Which cell this cloud is: the `[cell]` section checked, or the level-0 cell when there is

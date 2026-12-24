@@ -126,7 +126,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"
       }
     },
     "/api/bills/{id}/card": {
@@ -175,7 +176,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the card payment state of a bill being paid at this till"
       },
       "post": {
         "tags": [
@@ -360,7 +362,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/bills/{id}/check/print": {
@@ -1244,7 +1247,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "published field declarations, configuration every screen reads"
       },
       "post": {
         "tags": [
@@ -1350,7 +1354,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "records the store's screens list; a personal value stays masked by its own rule"
       },
       "post": {
         "tags": [
@@ -1453,7 +1458,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one record a screen opens; a personal value stays masked by its own rule"
       }
     },
     "/api/custom-records/{id}/slip": {
@@ -1652,7 +1658,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; and each table's live state. Empty until a floor is published. The ETag tags this body",
+            "description": "`floor`, the published areas and tables; `stations`, the kitchen stations and routing, each station with the threshold its board marks a ticket late after; each table's live state; and, for each seated table, when it sat down (`seated_times`) and its recorded guest count (`guest_counts`). Empty until a floor is published. The ETag tags this body",
             "content": {
               "application/json": {
                 "schema": {
@@ -1675,7 +1681,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published floor plan and each table's live state, which every till draws"
       }
     },
     "/api/gateway/calls": {
@@ -1775,7 +1782,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "which integrations the store has, published configuration"
       }
     },
     "/api/kds/bump": {
@@ -1880,6 +1888,80 @@
           {
             "till_session": []
           }
+        ],
+        "x-any-signed-in-person": "the published till layout"
+      }
+    },
+    "/api/lines/{id}/components/void": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "`POST /api/lines/{id}/components/void` — void one component of a combo, its share taken off\nthe line (ADR-0295 decision 9).",
+        "operationId": "void_combo_component",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The combo line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`component_index`, then what a line void takes: `reason_code_id` and, where the void needs a manager, `approver_code` and `approver_pin`, which are never logged",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidComponentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The combo line, repriced without the component; the last component voids the line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired"
+          },
+          "403": {
+            "description": "Nobody is signed in, or the needed manager approval was missing or refused"
+          },
+          "404": {
+            "description": "The edge holds no such line"
+          },
+          "409": {
+            "description": "Refused: `COMBO_COMPONENT_VOID_REFUSED` (not a combo, no such component, or the rule is to void the whole combo), a reason that is not a void reason, or what voiding the line would refuse"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": [
+          "sales.line.add",
+          "sales.line.void_fired"
         ]
       }
     },
@@ -2262,7 +2344,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published locale and currency"
       }
     },
     "/api/menu": {
@@ -2323,7 +2406,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published menu every till sells from"
       }
     },
     "/api/menu/{id}/restore": {
@@ -2525,7 +2609,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "guest orders waiting for staff, which every till on the floor shows"
       }
     },
     "/api/orders/kitchen": {
@@ -2561,7 +2646,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the kitchen board's tickets"
       }
     },
     "/api/orders/live": {
@@ -2597,7 +2683,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open orders a till or a kitchen board rebuilds from"
       }
     },
     "/api/orders/open": {
@@ -2638,7 +2725,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the counter's list of orders to collect"
       }
     },
     "/api/orders/{id}/bill": {
@@ -2745,7 +2833,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/orders/{id}/check/print": {
@@ -3084,7 +3173,7 @@
           }
         ],
         "requestBody": {
-          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
+          "description": "What the guest chose: `menu_item_id` and `quantity` (in thousandths), with optional `modifier_menu_item_ids`, `modifier_choices`, `seat`, `course_id` and `note`. No price: the edge prices the line at the order's channel",
           "content": {
             "application/json": {
               "schema": {
@@ -3181,7 +3270,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "a delivery order's recipient, masked by its own rule (ADR-0215)"
       },
       "post": {
         "tags": [
@@ -3465,7 +3555,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published package the till runs"
       }
     },
     "/api/pair": {
@@ -3621,7 +3712,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the store's paired devices, which a till lists to pick a printer or a drawer"
       }
     },
     "/api/pair/revoke": {
@@ -3695,7 +3787,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "this device's own pairing"
       }
     },
     "/api/print/agent": {
@@ -3869,7 +3962,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print queue the print agent drains"
       }
     },
     "/api/print/jobs/{job_id}/ack": {
@@ -3911,7 +4005,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the print agent confirms a job it printed"
       }
     },
     "/api/printers": {
@@ -3946,7 +4041,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published printers a till routes to"
       }
     },
     "/api/printers/{id}/test": {
@@ -4042,7 +4138,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published reason codes a refusal or void offers"
       }
     },
     "/api/reports/takings": {
@@ -4111,7 +4208,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the scale reading a till weighs with"
       }
     },
     "/api/session": {
@@ -4140,7 +4238,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "who is signed in on this device"
       }
     },
     "/api/session/kiosk": {
@@ -4175,7 +4274,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "a kiosk signs in as itself, gated by the device's pairing"
       }
     },
     "/api/session/sign-in": {
@@ -4218,7 +4318,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing in, gated by the badge code and PIN"
       }
     },
     "/api/session/sign-out": {
@@ -4240,7 +4341,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "signing out of one's own session"
       }
     },
     "/api/shifts": {
@@ -4275,7 +4377,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the shift list the drawer screens read; moves under reports.takings.view (ADR-0294 decision 3)"
       },
       "post": {
         "tags": [
@@ -4375,7 +4478,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open shift a till takes cash on; its totals move under reports.takings.view (ADR-0294 decision 3)"
       }
     },
     "/api/shifts/{id}/close": {
@@ -5080,7 +5184,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the sync state every till shows in its status bar"
       }
     },
     "/api/tables/{id}": {
@@ -5126,7 +5231,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "one table's state, which every till draws"
       }
     },
     "/api/tables/{id}/bill": {
@@ -5231,7 +5337,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the check a server shows the guest before paying"
       }
     },
     "/api/tables/{id}/check/print": {
@@ -5426,7 +5533,7 @@
           }
         ],
         "requestBody": {
-          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
+          "description": "The line as the till captured it from the menu it holds: `menu_item_id`, `display_name`, `quantity` (in thousandths), `unit_price`, `line_total`, `tax_class_id` and `tax_rate`, with optional `seat`, `course_id`, `modifier_menu_item_ids`, `modifier_choices` and `note`. The edge prices the line from its own menu and tax table (ADR-0290): the amounts, name and rate sent are not trusted, except an open-price item's typed `unit_price` within its bounds",
           "content": {
             "application/json": {
               "schema": {
@@ -5703,7 +5810,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the open bar tabs a till lists"
       }
     },
     "/api/tabs/{id}/label": {
@@ -5816,7 +5924,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the published wording overrides"
       }
     },
     "/healthz": {
@@ -5900,7 +6009,8 @@
           {
             "till_session": []
           }
-        ]
+        ],
+        "x-any-signed-in-person": "the live feed of committed events every device follows"
       }
     }
   },
@@ -5985,6 +6095,41 @@
         "type": "string",
         "description": "A `AreaId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "AssignmentResponse": {
+        "type": "object",
+        "description": "One item's own rule for one of its groups (ADR-0291 decision 4).",
+        "required": [
+          "modifier_group_id",
+          "min_select",
+          "max_select",
+          "option_overrides"
+        ],
+        "properties": {
+          "max_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most choices on this item.",
+            "minimum": 0
+          },
+          "min_select": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The fewest choices on this item.",
+            "minimum": 0
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group."
+          },
+          "option_overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "Options priced or preselected differently on this item, in place of the group's."
+          }
+        }
       },
       "BatchCloseRequest": {
         "type": "object",
@@ -6151,6 +6296,13 @@
           "receipt_print": {
             "type": "string",
             "description": "What came of that print: `PRINTED`, `NO_PRINTER`, `PRINTER_UNAVAILABLE`, `UNPRINTABLE_TEXT`,\nor absent when the settle asked for no receipt (ADR-0100). Until this field existed the till\nrendered \"Printing receipt…\" over a store with no printer wired at all."
+          },
+          "receipt_prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptPaper"
+            },
+            "description": "Each paper the settle printed, where the store's print bindings print more than the one\nreceipt ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)):\nthe binding, which copy of it, and what came of it. The first is the original, which\n`receipt_print` reports. Absent when the settle printed the one receipt, as before."
           },
           "state": {
             "type": "string",
@@ -6388,6 +6540,13 @@
             },
             "description": "Buttons placed directly under the category — a flat category has only these."
           },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "description": "The categories below this one, to any depth the cloud allows (ADR-0288). Left off when there\nare none. A sub-category the cloud mirrored from a child for older tills is not repeated in\n`subcategories`."
+          },
           "display_category_id": {
             "$ref": "#/components/schemas/DisplayCategoryId"
           },
@@ -6613,6 +6772,34 @@
           }
         }
       },
+      "ChoiceRequest": {
+        "type": "object",
+        "description": "One option a device chose on a line (ADR-0291 decision 10). The edge prices and names it from\nits own menu.",
+        "required": [
+          "menu_item_id"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "parent_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The index, in the same list, of the earlier choice it is chosen for; absent for the line's\nown item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it is chosen for; 1 when absent.",
+            "minimum": 0
+          }
+        }
+      },
       "ClaimStatus": {
         "oneOf": [
           {
@@ -6801,6 +6988,40 @@
           },
           "reason_code_id": {
             "$ref": "#/components/schemas/ReasonCodeId"
+          }
+        }
+      },
+      "ComponentShareResponse": {
+        "type": "object",
+        "description": "One dish of a combo line and its share of the line's total now (ADR-0295).",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "extras_amount",
+          "allocated_amount"
+        ],
+        "properties": {
+          "allocated_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Its share of the line's total now, extras included."
+          },
+          "extras_amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What its own options charge, for the whole line, inside `allocated_amount`."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The dish's item."
+          },
+          "modifier_group_id": {
+            "type": "string",
+            "description": "The slot it was chosen in. Omitted for a choice recorded without its group."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it, per one combo.",
+            "minimum": 0
           }
         }
       },
@@ -7527,12 +7748,25 @@
           "floor",
           "stations",
           "table_states",
-          "seated_times"
+          "seated_times",
+          "guest_counts"
         ],
         "properties": {
           "floor": {
             "$ref": "#/components/schemas/FloorPlan",
             "description": "The areas and their tables."
+          },
+          "guest_counts": {
+            "type": "object",
+            "description": "How many guests sit at each seated table, keyed by table id, for the seated tables whose\ncount was recorded ([`Edge::seated_guest_count`]).\n\nThe live read lists orders with lines, so a till that reloads or resyncs over a table seated\na minute ago with nothing ordered would otherwise never learn its count. A table in\n`seated_times` and absent here was seated without a count.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "seated_times": {
             "type": "object",
@@ -7914,6 +8148,13 @@
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
           },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree, each under the item or the option it is chosen for\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Optional: a device that sends none, or does not know the field, adds a line\nfrom `modifier_menu_item_ids` exactly as before. With choices, `modifier_menu_item_ids` may\nbe left empty, or must list the same items."
+          },
           "modifier_menu_item_ids": {
             "type": "array",
             "items": {
@@ -7963,6 +8204,10 @@
           "state"
         ],
         "properties": {
+          "order_check_print": {
+            "type": "string",
+            "description": "What came of its order's order check, the one slip per order the fire printed for the pass\nwhere the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent\nwhere none was printed, which is every store with no such binding."
+          },
           "order_id": {
             "type": "string"
           },
@@ -8015,6 +8260,7 @@
         "description": "One line of an open order, with everything a screen needs to draw it and act on it.",
         "required": [
           "order_line_id",
+          "menu_item_id",
           "display_name",
           "quantity",
           "line_total",
@@ -8027,6 +8273,13 @@
           "bumped": {
             "type": "boolean",
             "description": "Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired\nonce it is made, and this is what stops a kitchen display re-showing a ticket it has bumped."
+          },
+          "component_shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComponentShareResponse"
+            },
+            "description": "For a combo, each dish still on the line with its share of the line's total now\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)),\nin the order `POST /api/lines/{id}/components/void` counts `component_index` in. A voided\ndish leaves the list as it leaves `modifier_choices`, so the index of a dish listed here is\nthe one to send. The shares sum to `line_total`. Omitted for every other line, and on a line\nan older edge recorded before combos."
           },
           "course_id": {
             "type": "string",
@@ -8042,6 +8295,17 @@
           "line_total": {
             "$ref": "#/components/schemas/Money",
             "description": "The extended total captured when the line was added — the figure the guest was quoted."
+          },
+          "menu_item_id": {
+            "type": "string",
+            "description": "The item it sells. What a device that reloaded reads where it would have read the add's\nevent: whether the line is a combo, and so whether one of its dishes can be voided (ADR-0295)."
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "The options as a tree, each under the item or the option it was chosen for (`parent_index`),\nwith its group, quantity, published price and the name it had when the line was added\n([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Omitted when empty: a line sent with the flat list only, or recorded before."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -8263,9 +8527,18 @@
           "modifier_group_ids",
           "available",
           "sold_out",
-          "sold_by_weight"
+          "sold_by_weight",
+          "standalone",
+          "modifier_assignments"
         ],
         "properties": {
+          "availability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedSchedule"
+            },
+            "description": "The weekly windows it is sold in, in the store's local time\n([ADR-0292](../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)\ndecision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes that may\nwrap past midnight. Absent means always. Outside every window `available` is `false` and the\nedge refuses a line for it as `ITEM_NOT_SELLABLE`."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether the item can be sold right now. An item present but 86'd is shown and refused, not\nhidden, so staff can see why it cannot be ordered."
@@ -8277,6 +8550,10 @@
             },
             "description": "The barcodes a till indexes to resolve a scan without asking the edge\n([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)\ndecision 2). Absent where the item has none; the edge still prices the line."
           },
+          "combo_component_void": {
+            "type": "string",
+            "description": "For a combo, the rule for voiding one of its dishes, resolved: the combo's own\n`combo_component_void`, else the store's `locale.combo_component_void`, as a\n`COMBO_COMPONENT_VOID_*` token that is never `UNSPECIFIED` (ADR-0295 decision 9). A till\noffers \"void this dish\" only under `COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT`.\nAbsent on every item that is not a combo."
+          },
           "course_id": {
             "$ref": "#/components/schemas/CourseId",
             "description": "The course this item goes out on, or absent for an item on none (ADR-0130).\n\nAn id, not a name: the courses are listed once on the response below, for the reason the\nmodifier groups are. The till reads it to group an order into starters, mains and desserts,\nand to know which lines a fire-by-course will send."
@@ -8285,9 +8562,20 @@
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show the guest, already in the store's display language."
           },
+          "kind": {
+            "type": "string",
+            "description": "What kind of item it is, an `ITEM_KIND_*` token: `ITEM_KIND_COMBO` for a combo, whose\ngroups are its slots\n([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).\nAbsent for a standard item, and from an edge older than the field."
+          },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId",
             "description": "The item's identifier, which a line names."
+          },
+          "modifier_assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignmentResponse"
+            },
+            "description": "This item's own rules for its groups (ADR-0291 decision 4): its minimum and maximum, and the\noptions it prices or preselects differently. A group not listed keeps its own rule."
           },
           "modifier_group_ids": {
             "type": "array",
@@ -8311,6 +8599,10 @@
           "sold_out": {
             "type": "boolean",
             "description": "Whether staff marked it sold out at this store, which `available` already accounts for.\nCarried apart so a till can offer to restore it: an item the console published as\nunavailable is not the till's to bring back."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "Whether it sells as a line of its own. `false` for an item offered only as an option, which\nthe edge refuses as a line (`ITEM_NOT_SELLABLE`), so the till keeps it off the grid."
           },
           "tax_class_id": {
             "$ref": "#/components/schemas/TaxClassId",
@@ -8543,6 +8835,46 @@
           }
         }
       },
+      "ModifierChoice": {
+        "type": "object",
+        "description": "One option chosen on a line, as the line was priced (ADR-0291 decision 10).\n\n`parent_index` places it: absent, it was chosen for the line's own item (\"Large\" on a pizza);\npresent, for the earlier choice at that index (\"no ice\" on the Coke of a combo). Its quantity is\nper one of what it was chosen for. A parent always comes before its children, so a reader builds\nthe tree in one pass.\n\nThe line's `modifier_menu_item_ids` still lists every choice, once per unit it is chosen for one\nof the line's item, so a reader that knows only the flat list fires and prints as before. The\nline leaves the list of choices off the wire while it is empty, which is every line a device sent\nwithout choices and every line before the field, so their bytes stay the same.\n\nWhat the guest is charged is still the line's `unit_price`: a group's pricing mode may charge\nless than the sum of its options (`MAX`, `AVERAGE_ROUND_UP`), so `unit_price` here is the option's\nown published price, for the receipt and for reporting, never a second total.",
+        "required": [
+          "menu_item_id",
+          "quantity",
+          "unit_price",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "The option's name when the line was priced (ADR-0144)."
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item."
+          },
+          "modifier_group_id": {
+            "$ref": "#/components/schemas/ModifierGroupId",
+            "description": "The group it was chosen from, on the item or option it was chosen for. Absent for a modifier\nof an item with no groups, which is accepted as before groups existed."
+          },
+          "parent_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The index, in the same list, of the choice it was chosen for. Absent for the line's own item.",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many, per one of what it was chosen for, at least one.",
+            "minimum": 0
+          },
+          "unit_price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price of one, as the option was published on this item and channel."
+          }
+        }
+      },
       "ModifierGroupId": {
         "type": "string",
         "description": "A `ModifierGroupId`: a ULID, 26 Crockford base-32 characters",
@@ -8556,12 +8888,20 @@
           "display_name",
           "min_select",
           "max_select",
-          "member_menu_item_ids"
+          "member_menu_item_ids",
+          "options",
+          "pricing_mode",
+          "split",
+          "kitchen_only"
         ],
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName",
             "description": "The name to show, already in the store's display language — the same resolution the item's\nown name gets ([ADR-0074](../../../../docs/adr/0074-localization-and-tax.md))."
+          },
+          "kitchen_only": {
+            "type": "boolean",
+            "description": "Preset notes, printed for the kitchen and not on the guest receipt."
           },
           "max_select": {
             "type": "integer",
@@ -8585,6 +8925,21 @@
           "modifier_group_id": {
             "$ref": "#/components/schemas/ModifierGroupId",
             "description": "The group's identifier, which an item above names."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionResponse"
+            },
+            "description": "The options with what belongs to each link, in display order, each priced for this channel\nalready ([ADR-0291](../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)\ndecision 10). Empty for a group authored before options, whose members price as their items."
+          },
+          "pricing_mode": {
+            "type": "string",
+            "description": "How the chosen options add up: a `GROUP_PRICING_MODE_*` token (`SUM`, `MAX`,\n`AVERAGE_ROUND_UP`); `UNSPECIFIED` reads as `SUM`."
+          },
+          "split": {
+            "type": "boolean",
+            "description": "Each choice is 1/N of one item (half-and-half): the ticket prints \"½\"."
           }
         }
       },
@@ -9032,6 +9387,36 @@
           }
         }
       },
+      "OptionResponse": {
+        "type": "object",
+        "description": "One option of a group, priced for the channel the menu was read for (ADR-0291).",
+        "required": [
+          "menu_item_id",
+          "price",
+          "preselected",
+          "max_quantity"
+        ],
+        "properties": {
+          "max_quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of it one line may take.",
+            "minimum": 0
+          },
+          "menu_item_id": {
+            "$ref": "#/components/schemas/MenuItemId",
+            "description": "The option's item, named in `items` above."
+          },
+          "preselected": {
+            "type": "boolean",
+            "description": "Chosen before anyone taps."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What one of it adds, before the group's pricing mode."
+          }
+        }
+      },
       "OrderId": {
         "type": "string",
         "description": "A `OrderId`: a ULID, 26 Crockford base-32 characters",
@@ -9062,6 +9447,13 @@
           },
           "menu_item_id": {
             "$ref": "#/components/schemas/MenuItemId"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRequest"
+            },
+            "description": "The options chosen as a tree (ADR-0291 decision 10), as a table's line takes them."
           },
           "modifier_menu_item_ids": {
             "type": "array",
@@ -9663,6 +10055,35 @@
         ],
         "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] and a [`PropertyKind::Field`] are\nall text."
       },
+      "PublishedSchedule": {
+        "type": "object",
+        "description": "A weekly schedule window. Wire mirror of `pos_core::campaign::Schedule`; the window is half-open\nand may wrap past midnight (`start_minute > end_minute`).",
+        "required": [
+          "days",
+          "start_minute",
+          "end_minute"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The weekday bitmask, `Monday` = bit 0 — the same 7-bit mask\n`pos_core::campaign::WeekdaySet` uses (bits above Sunday are ignored).",
+            "minimum": 0
+          },
+          "end_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first excluded minute of the day, 0–1439.",
+            "minimum": 0
+          },
+          "start_minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The first included minute of the day, 0–1439.",
+            "minimum": 0
+          }
+        }
+      },
       "Quantity": {
         "type": "object",
         "description": "A quantity, counted in thousandths of a unit.\n\nThe wire form is the integer count of thousandths, so 1.5 is `1500`. Naming it\n`milli` rather than `value` keeps the scale visible at every use site.",
@@ -9778,6 +10199,30 @@
             "items": {
               "$ref": "#/components/schemas/ReasonCodeResponse"
             }
+          }
+        }
+      },
+      "ReceiptPaper": {
+        "type": "object",
+        "description": "One paper of a settle's receipt, as the store's print bindings planned it (ADR-0297).",
+        "required": [
+          "copy",
+          "print"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "description": "The binding it came from; absent for the receipt the store always printed."
+          },
+          "copy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which copy of that binding, counted from 1.",
+            "minimum": 0
+          },
+          "print": {
+            "type": "string",
+            "description": "What came of it, as `receipt_print` says it."
           }
         }
       },
@@ -11481,6 +11926,38 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "VoidComponentRequest": {
+        "type": "object",
+        "required": [
+          "component_index",
+          "reason_code_id"
+        ],
+        "properties": {
+          "approver_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's badge code, when one is needed."
+          },
+          "approver_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approving manager's PIN. Never logged and never stored."
+          },
+          "component_index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which component, counted from 0 in the order the line's `component_shares` list them.",
+            "minimum": 0
+          },
+          "reason_code_id": {
+            "$ref": "#/components/schemas/ReasonCodeId"
           }
         }
       },

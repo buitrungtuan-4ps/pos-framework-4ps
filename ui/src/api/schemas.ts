@@ -98,6 +98,7 @@ export type ReprintResponse = Schemas["ReprintResponse"];
 export type TableResponse = Schemas["TableResponse"];
 export type TransferResponse = Schemas["TransferResponse"];
 export type LiveLine = Schemas["LiveLineResponse"];
+export type ComponentShareResponse = Schemas["ComponentShareResponse"];
 export type LiveOrder = Schemas["LiveOrderResponse"];
 export type MenuResponse = Schemas["MenuResponse"];
 export type FeeLine = Schemas["CheckFeeLine"];
@@ -128,6 +129,7 @@ export type BindResponse = Schemas["AgentResponse"];
 // A void, a fee waive and a settle as the till sends them: the approver is present only where the
 // act needs one, and the edge decides which. A line's void and a bill's take the same body.
 export type VoidRequest = Schemas["VoidLineRequest"] & Schemas["VoidBillRequest"];
+export type VoidComponentRequest = Schemas["VoidComponentRequest"];
 export type WaiveFeeRequest = Schemas["WaiveFeeRequest"];
 export type SettleRequest = Schemas["SettleRequest"];
 // The manager who authorises an act that needs a second person (§11.4): sent with the request and

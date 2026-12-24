@@ -6,7 +6,9 @@
 
 use pos_core::capability::Capability;
 use pos_core::decision::{Actor, DecisionCtx};
-use pos_core::menu::{RequestedLine, reprice_line};
+use pos_core::menu::{
+    RequestedChoice, RequestedLine, expand_choices, flat_list_agrees, reprice_line,
+};
 use pos_core::permission::Permission;
 use pos_core::weighing::check_source;
 use pos_ports::event_store::EventStore;
@@ -14,6 +16,7 @@ use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, TableId};
 use pos_proto::menu::MenuCatalog;
+use pos_proto::menu::ModifierChoice;
 use pos_proto::text::DisplayName;
 use pos_proto::weighing::WeightSource;
 use pos_proto::wire_enum::Open;
@@ -27,47 +30,6 @@ impl<S: EventStore> Edge<S> {
     #[must_use]
     pub fn line_state(&self, order_line_id: OrderLineId) -> Option<OrderLineState> {
         self.lock_projection().line(order_line_id).map(|r| r.state)
-    }
-
-    /// Whether a line's chosen modifiers satisfy every group its item attaches (ADR-0127).
-    ///
-    /// Two different mistakes, checked separately because they send an operator to two different
-    /// places: a **group's rule broken** (no size chosen on a pizza that needs one, three toppings
-    /// where two is the maximum), and a **modifier that belongs to no attached group** — a device
-    /// sending an arbitrary item id as a modifier, which would otherwise be charged for and made.
-    ///
-    /// A store that has published no groups reaches the empty loop and the empty difference, so
-    /// every line on it costs one lookup that finds nothing. That is the common case today and it
-    /// stays free.
-    fn check_modifiers(menu: &MenuCatalog, draft: &LineDraft) -> Result<(), AppError> {
-        let groups = menu.groups_for(draft.menu_item_id);
-        // **An item that attaches no group is unconfigured, not empty-handed.** `add_line` has
-        // accepted `modifier_menu_item_ids` since long before groups existed, and every store is
-        // publishing none today — so enforcing "a modifier must be offered by a group" here would
-        // refuse lines that work now, on every store, until the console got round to attaching one.
-        // The edge checks what has been published and nothing else; the pos-edge suite caught this
-        // by failing `a_fired_line_consumes_its_modifier_recipe_as_well_as_the_base`, which prices
-        // a modifier on a catalogue with no groups in it at all.
-        if groups.is_empty() {
-            return Ok(());
-        }
-        for group in &groups {
-            if !group.satisfied_by(&draft.modifier_menu_item_ids) {
-                return Err(AppError::ModifierSelectionInvalid);
-            }
-        }
-        // Once an item *does* attach groups, every modifier on it must come from one of them.
-        // Without this a line could name any item id at all — a device's typo, or worse — and the
-        // kitchen would be told to add it and the guest charged for it.
-        let offered = |chosen: &MenuItemId| {
-            groups
-                .iter()
-                .any(|group| group.member_menu_item_ids.contains(chosen))
-        };
-        if !draft.modifier_menu_item_ids.iter().all(offered) {
-            return Err(AppError::ModifierSelectionInvalid);
-        }
-        Ok(())
     }
 
     /// The names `menu` gives a line's modifiers, index-aligned with `ids`
@@ -142,6 +104,36 @@ impl<S: EventStore> Edge<S> {
         draft: LineDraft,
         note: Option<NoteText>,
     ) -> Result<LineView, AppError> {
+        self.add_chosen_line(actor, table_id, draft, &[], note)
+            .await
+    }
+
+    /// [`Self::add_noted_line`], with the options asked for as a tree, each under the item or the
+    /// option it is chosen for
+    /// ([ADR-0291](../../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10).
+    ///
+    /// With `choices`, the draft's flat `modifier_menu_item_ids` may be empty, or must list the same
+    /// items as the choices expand to; the line records that expansion, and the choices with their
+    /// groups, prices and names. Each item and option is held to its own groups. With none, the line
+    /// is added exactly as [`Self::add_noted_line`] adds it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add_line`]; [`AppError::ModifierSelectionInvalid`] also for choices that cannot
+    /// stand or that disagree with the flat list.
+    pub async fn add_chosen_line(
+        &self,
+        actor: Actor,
+        table_id: TableId,
+        mut draft: LineDraft,
+        choices: &[RequestedChoice],
+        note: Option<NoteText>,
+    ) -> Result<LineView, AppError> {
+        if !choices.is_empty() {
+            draft.modifier_menu_item_ids =
+                Self::expanded_choices(&draft.modifier_menu_item_ids, choices)?;
+        }
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::AddLine)?;
         if draft.seat.is_some() {
@@ -161,9 +153,18 @@ impl<S: EventStore> Edge<S> {
         if let Some(entry) = session.menu.get(draft.menu_item_id) {
             check_source(entry.codes.sold_by_weight(), None).map_err(AppError::Weighing)?;
         }
-        Self::check_modifiers(&session.menu, &draft)?;
+        // Choices are checked as they are priced, each item and option against its own groups.
+        if choices.is_empty() {
+            pos_core::menu::check_modifier_selection(
+                &session.menu,
+                draft.menu_item_id,
+                &draft.modifier_menu_item_ids,
+            )
+            .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
+        }
         // The edge prices the line from the session's book, whatever the device sent (ADR-0290).
-        let draft = super::open_price::priced_table_line(&session, draft)?;
+        let (draft, modifier_choices) =
+            super::open_price::priced_table_line(&session, draft, choices)?;
         // The device sends the modifiers' ids, never their names, so the names come from the
         // session's book (ADR-0144).
         let modifier_display_names =
@@ -183,8 +184,22 @@ impl<S: EventStore> Edge<S> {
         if billed {
             return Err(AppError::BillAlreadyOpen);
         }
-        self.append_line(&ctx, order_id, draft, modifier_display_names, note, None)
+        let names = (modifier_display_names, modifier_choices);
+        self.append_line(&ctx, order_id, draft, names, note, None)
             .await
+    }
+
+    /// The flat list `choices` expand to, once it agrees with the one the device sent, if any.
+    fn expanded_choices(
+        sent: &[MenuItemId],
+        choices: &[RequestedChoice],
+    ) -> Result<Vec<MenuItemId>, AppError> {
+        let expanded =
+            expand_choices(choices).map_err(|_refused| AppError::ModifierSelectionInvalid)?;
+        if !flat_list_agrees(sent, &expanded) {
+            return Err(AppError::ModifierSelectionInvalid);
+        }
+        Ok(expanded)
     }
 
     /// Adds a line to an order by its id, **priced by the edge** at the order's own channel
@@ -226,6 +241,28 @@ impl<S: EventStore> Edge<S> {
         choice: OrderLineChoice,
         note: Option<NoteText>,
     ) -> Result<LineView, AppError> {
+        self.add_chosen_line_to_order(actor, order_id, choice, &[], note)
+            .await
+    }
+
+    /// [`Self::add_noted_line_to_order`], with the options asked for as a tree (ADR-0291 decision
+    /// 10), as [`Self::add_chosen_line`] is for a table.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add_chosen_line`] and [`Self::add_line_to_order`].
+    pub async fn add_chosen_line_to_order(
+        &self,
+        actor: Actor,
+        order_id: OrderId,
+        mut choice: OrderLineChoice,
+        choices: &[RequestedChoice],
+        note: Option<NoteText>,
+    ) -> Result<LineView, AppError> {
+        if !choices.is_empty() {
+            choice.modifier_menu_item_ids =
+                Self::expanded_choices(&choice.modifier_menu_item_ids, choices)?;
+        }
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::AddLine)?;
         if choice.seat.is_some() {
@@ -238,12 +275,13 @@ impl<S: EventStore> Edge<S> {
             return Err(AppError::ItemNotSellable);
         }
         let session = self.session();
-        let (origin, bill, refused) = {
+        let (origin, bill, refused, vendor_id) = {
             let projection = self.lock_projection();
             (
                 projection.order_origin(order_id),
                 projection.bill_for_order(order_id),
                 projection.staff_decision(order_id) == Some(StaffDecision::Rejected),
+                projection.vendor(order_id),
             )
         };
         let origin = origin.ok_or(AppError::UnknownOrder)?;
@@ -256,8 +294,9 @@ impl<S: EventStore> Edge<S> {
         self.check_flow_guard("sales.line.add", order_id)?;
         let channel = origin.channel.unwrap_or(session.sales_channel);
         // The order's own channel's price book, not the store's: a takeaway order is priced at
-        // takeaway prices, as it is taxed at the takeaway rate.
-        let menu = session.menu_for(channel);
+        // takeaway prices, as it is taxed at the takeaway rate; a vendor's order at its price
+        // list's, as it came in (ADR-0300 decision 4).
+        let menu = session.menu_for_order(channel, vendor_id);
         let requested = RequestedLine {
             menu_item_id: choice.menu_item_id,
             quantity: choice.quantity,
@@ -265,6 +304,7 @@ impl<S: EventStore> Edge<S> {
             quoted_unit_price: None,
             typed_unit_price: choice.typed_unit_price,
             weight_source: choice.weight_source,
+            modifier_choices: choices.to_vec(),
         };
         let priced = reprice_line(menu, &session.tax_rates, channel, &requested)
             .map_err(AppError::from_reprice)?;
@@ -281,8 +321,16 @@ impl<S: EventStore> Edge<S> {
             modifier_menu_item_ids: priced.modifier_menu_item_ids,
             note_present: choice.note_present,
         };
-        Self::check_modifiers(menu, &draft)?;
-        let names = priced.modifier_display_names;
+        // Choices were checked as they were priced (`reprice_line`).
+        if choices.is_empty() {
+            pos_core::menu::check_modifier_selection(
+                menu,
+                draft.menu_item_id,
+                &draft.modifier_menu_item_ids,
+            )
+            .map_err(|_refused| AppError::ModifierSelectionInvalid)?;
+        }
+        let names = (priced.modifier_display_names, priced.modifier_choices);
         self.append_line(&ctx, order_id, draft, names, note, choice.weight_source)
             .await
     }
@@ -290,8 +338,9 @@ impl<S: EventStore> Edge<S> {
     /// Records a line on an order and folds it into the projection: the shared tail of the table
     /// path and the order path.
     ///
-    /// `modifier_display_names` is the caller's, because each path priced the line against its own
-    /// book: the device's copy of the session's menu, or the edge's repricing (ADR-0144).
+    /// `names` — the modifiers' names and the choices as a tree — are the caller's, because each
+    /// path priced the line against its own book: the device's copy of the session's menu, or the
+    /// edge's repricing (ADR-0144, ADR-0291 decision 10).
     ///
     /// A note is held before the write and forgotten if the write fails, so a device that reads the
     /// live orders the moment the frame reaches it finds the note already there (ADR-0157).
@@ -300,15 +349,16 @@ impl<S: EventStore> Edge<S> {
         ctx: &DecisionCtx,
         order_id: OrderId,
         draft: LineDraft,
-        modifier_display_names: Vec<DisplayName>,
+        names: (Vec<DisplayName>, Vec<ModifierChoice>),
         note: Option<NoteText>,
         weight_source: Option<WeightSource>,
     ) -> Result<LineView, AppError> {
+        let (modifier_display_names, modifier_choices) = names;
         let order_line_id = OrderLineId::new(self.next_ulid());
         // A device that still sends only the flag keeps working; a note implies it.
         let note_present = draft.note_present || note.is_some();
 
-        let payload = SalesOrderLineAdded {
+        let mut payload = SalesOrderLineAdded {
             order_id,
             order_line_id,
             menu_item_id: draft.menu_item_id,
@@ -324,7 +374,22 @@ impl<S: EventStore> Edge<S> {
             modifier_display_names,
             note_present,
             weight_source: weight_source.map(Open::from),
+            modifier_choices,
+            combo_tax_mode: Open::default(),
+            component_shares: Vec::new(),
+            tax_parts: Vec::new(),
         };
+        // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
+        let session = self.session();
+        let (channel, vendor_id) = {
+            let projection = self.lock_projection();
+            let channel = projection
+                .order_origin(order_id)
+                .and_then(|origin| origin.channel)
+                .unwrap_or(session.sales_channel);
+            (channel, projection.vendor(order_id))
+        };
+        super::combo::record_combo(&session, channel, vendor_id, &mut payload)?;
         let (envelope, mut message) = self.prepare(ctx, &payload)?;
         if let Some(note) = note {
             attach_note(&mut message, &note);

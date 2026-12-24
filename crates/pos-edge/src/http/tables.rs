@@ -336,6 +336,7 @@ impl From<TransferView> for TransferResponse {
     get,
     path = "/api/tables/{id}",
     security(("till_session" = [])),
+    extensions(("x-any-signed-in-person" = json!("one table's state, which every till draws"))),
     params(
         ("id" = String, Path, description = "The table's id, a ULID"),
     ),

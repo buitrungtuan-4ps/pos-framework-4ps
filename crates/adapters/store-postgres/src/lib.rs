@@ -44,6 +44,7 @@ mod fleet;
 mod floor;
 mod gateway_calls;
 mod gateway_endpoints;
+mod grants;
 mod integration_runs;
 mod inventory;
 mod liveness_devices;
@@ -51,7 +52,7 @@ mod liveness_disk;
 mod liveness_store_lan;
 mod liveness_wake;
 mod media;
-mod migrations_late;
+mod migrations;
 mod operational;
 mod order_queue;
 mod ota;
@@ -84,14 +85,17 @@ pub use admin::{
 };
 pub use alerts::{AlertRow, PostgresAlerts};
 pub use anchors::{AnchorRow, ConflictRow, ListedConflict, PostgresAnchors};
-pub use apikeys::{ApiKeyRow, ApiKeySummaryRow, DeviceCredentialRow, PostgresApiKeys};
+pub use apikeys::{
+    ApiKeyRow, ApiKeySummaryRow, DeviceCredentialRow, NewApiKeyRow, PostgresApiKeys,
+};
 pub use archives::{ExpiredArchiveRow, PostgresArchives, StoreArchiveRow};
 pub use audit::{AuditLogRow, AuditOrder, PostgresAudit};
 pub use campaigns::{CampaignRow, PostgresCampaigns};
 pub use catalog::{
-    CatalogCourseRow, CatalogItemRow, CatalogLayoutButtonRow, CatalogMenuRow,
-    CatalogMenuSectionRow, CatalogModifierGroupRow, CatalogPlacementRow, CatalogTaxClassRow,
-    CatalogTaxonomyRow, ItemOrder, PostgresCatalog,
+    CatalogCourseRow, CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogItemRow,
+    CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
+    CatalogModifierGroupWrite, CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow,
+    CatalogTaxonomyRow, ComboColumns, ItemOrder, PostgresCatalog,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
@@ -117,6 +121,7 @@ pub use floor::{
 };
 pub use gateway_calls::{GatewayCallRow, PostgresGatewayCalls};
 pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
+pub use grants::GrantRow;
 pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
 pub use liveness_store_lan::StoreLanDeviceRow;

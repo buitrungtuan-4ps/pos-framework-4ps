@@ -160,6 +160,16 @@ fn parse_release(text: &str) -> Option<ReleaseVersion> {
     ReleaseVersion::parse(text.trim().trim_start_matches('v'))
 }
 
+/// Whether a store that last reported `installed` runs at least `needed`. A store that never
+/// reported, or reported something that is not a release, does not.
+#[must_use]
+pub fn release_at_least(installed: Option<&str>, needed: &str) -> bool {
+    match (installed.and_then(parse_release), parse_release(needed)) {
+        (Some(installed), Some(needed)) => installed >= needed,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use pos_proto::ids::{PackageId, PackageVersionId};

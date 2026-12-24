@@ -67,7 +67,7 @@ fmt → clippy -D warnings → unit tests (core: no database, no network)
 | `ui`, `replay-build`, `replay-shard` | `ui/`, `packages/shared/` or Rust. `replay-build` builds the UI and `examples/minimal-edge` once; three `replay-shard` jobs each run a third of the flows against it (`--shard=k/3`); `replay`, the required check, always runs and passes only when they did, or none had anything to run |
 | `dashboard` | `dashboard/`, `packages/shared/`, Rust or `deploy/` |
 | `console-replay` | `dashboard/`, `packages/shared/` or Rust |
-| `perf-gate` | `ui/`, `packages/shared/` or Rust. Builds the production till and a release `minimal-edge` and runs `ui/perf/gate.mjs`, the till's 10 ms tap budget at a 2x CPU throttle ([ADR-0208](adr/0208-a-tap-is-measured-to-its-frame-ready-and-gated-per-pull-request.md)). It blocks a pull request whose act is over budget |
+| `perf-gate` | `ui/`, `packages/shared/` or Rust. Builds the production till and a release `minimal-edge` and runs `ui/perf/gate.mjs`, the till's 10 ms tap budget at a 2x CPU throttle ([ADR-0208](adr/0208-a-tap-is-measured-to-its-frame-ready-and-gated-per-pull-request.md)), as two jobs at once, `perf-gate (http)` and `perf-gate (https)`, each measuring one transport on its own runner (`POS_PERF_TRANSPORT`). It blocks a pull request whose act is over budget on either |
 
 `crates/pos-proto`, `pos-core`, `pos-ports`, `Cargo.lock`, the root `Cargo.toml`, the toolchain and lint configs, `.cargo/`, `.config/`, `.github/`, `xtask/` and `tools/` count as all of Rust, and a file no rule names counts as everything. A push to `main` runs everything. A job skipped this way reports success to a required check. Every job is written to run anyway if `changes` itself fails, so a broken classifier runs more, never less. Run `cargo xtask affected --classes --crates` locally to see what a branch would run.
 
@@ -166,6 +166,11 @@ CI enforces the mechanical part: a pull request that changes `crates/**`, `ui/**
 | Hardware | manual, by matrix | — | Printer models, payment terminals, sudden power loss |
 
 Only the last layer needs a human. **Property-based tests target the data-correctness laws** in [pos-spec.md](pos-spec.md) §14 — business date, line snapshots, split rounding, exclusive settlement — because those are the invariants where a subtle break costs money.
+
+**Debug builds optimise the password hasher.** `Cargo.toml` builds `argon2` and `blake2` at
+`opt-level = 3` in the dev and test profiles. Every sign-in hashes or verifies with production
+Argon2id parameters, and unoptimised that dominated any test that signs someone in: the cloud's
+in-process suite went from 270 s to 9 s on four cores. Results and parameters do not change.
 
 There is deliberately **no repository-wide coverage gate**: percentage targets are easy to game, especially by generated tests. The real safety net is contract tests plus the simulator. The single exception, enabled once more than three people work here, is that `pos-core` coverage must not decrease.
 

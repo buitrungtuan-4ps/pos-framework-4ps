@@ -27,13 +27,69 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::campaign::PublishedSchedule;
 use crate::enums::SalesChannel;
 use crate::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use crate::item_codes::ItemCodes;
+use crate::locale::{ComboComponentVoid, ComboTaxMode};
 use crate::money::Money;
 use crate::text::DisplayName;
 use crate::ulid::Ulid;
-use crate::wire_enum::Open;
+use crate::wire_enum;
+use crate::wire_enum::{Open, is_absent};
+
+wire_enum! {
+    /// What an item is ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 6). `Unspecified` is a standard item, which every item was before.
+    ItemKind, prefix = "ITEM_KIND";
+    /// A combo: its groups are its slots, its price is the combo price, and its line's price is
+    /// split over the chosen components by standalone price
+    /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
+    Combo = "COMBO",
+}
+
+wire_enum! {
+    /// How an option in a group is priced
+    /// ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 3). `Unspecified` reads as [`Inherit`](Self::Inherit), or as [`Free`](Self::Free)
+    /// under a combo.
+    OptionPriceMode, prefix = "OPTION_PRICE_MODE";
+    /// The option's master item's price on the channel.
+    Inherit = "INHERIT",
+    /// Its own amount.
+    Fixed = "FIXED",
+    /// The master item's price plus an amount, which may be negative.
+    ItemPlusAmount = "ITEM_PLUS_AMOUNT",
+    /// The master item's price plus a share of it, in basis points.
+    ItemPlusPercent = "ITEM_PLUS_PERCENT",
+    /// Nothing.
+    Free = "FREE",
+}
+
+wire_enum! {
+    /// How a channel's price is derived from its base channel's
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 1). `Unspecified` reads as [`None`](Self::None).
+    PriceAdjustMode, prefix = "PRICE_ADJUST_MODE";
+    /// The base price itself.
+    None = "NONE",
+    /// The base price plus an amount, which may be negative.
+    PlusAmount = "PLUS_AMOUNT",
+    /// The base price plus a share of it, in basis points.
+    PlusPercent = "PLUS_PERCENT",
+}
+
+wire_enum! {
+    /// How a group's choices add up to the line's price (ADR-0291 decision 7). `Unspecified` reads
+    /// as [`Sum`](Self::Sum).
+    GroupPricingMode, prefix = "GROUP_PRICING_MODE";
+    /// Every choice's price, added.
+    Sum = "SUM",
+    /// The dearest choice's price: a half-and-half pizza at its dearer half.
+    Max = "MAX",
+    /// The mean of the choices' prices, rounded up to the minor unit.
+    AverageRoundUp = "AVERAGE_ROUND_UP",
+}
 
 /// One sellable item in the store's catalog: what it is called, what it costs, and how it is taxed.
 ///
@@ -102,6 +158,120 @@ pub struct MenuEntry {
     /// Its `barcodes`, `plu` and `open_price`; absent when it has none (ADR-0222).
     #[serde(default, skip_serializing_if = "ItemCodes::is_empty")]
     pub codes: ItemCodes,
+    /// Whether the item may be sold as a line of its own. `false` for an item the catalog carries
+    /// only because a group offers it as an option at its own price, with no price of its own on
+    /// this channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+    /// decision 10). Absent means `true`, as every entry was before.
+    #[serde(default = "available_by_default", skip_serializing_if = "is_true")]
+    pub standalone: bool,
+    /// This item's own rules for the groups it attaches, where they differ from the group's, in
+    /// the order [`modifier_group_ids`](Self::modifier_group_ids) names them (ADR-0291 decision 4).
+    /// Empty for an item whose groups all apply as authored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifier_assignments: Vec<MenuModifierAssignment>,
+    /// The weekly windows the item is sold in, in the store's local time
+    /// ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+    /// decision 3): a weekday mask (Monday = bit 0) and a half-open span of local minutes, which
+    /// may wrap past midnight. Empty means always; outside every window the edge refuses a line as
+    /// it refuses an 86'd item. Left out of the document while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub availability: Vec<PublishedSchedule>,
+    /// Whether the item is a combo (ADR-0291 decision 6). Left out of the document for a standard
+    /// item.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub kind: Open<ItemKind>,
+    /// This combo's own tax mode, above the store's `locale.combo_tax_mode` (ADR-0295 decision
+    /// 3). Absent (`UNSPECIFIED`) for no override and on every item that is not a combo.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_tax_mode: Open<ComboTaxMode>,
+    /// This combo's own rule for voiding one component, above the store's
+    /// `locale.combo_component_void` (ADR-0295 decision 9). Absent for no override.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub combo_component_void: Open<ComboComponentVoid>,
+}
+
+/// Whether a flag holds its default `true`, so it is left out of the document.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// Whether a flag holds its default `false`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One option of a group as a store reads it: the item and what this link sets, its price already
+/// resolved for the channel ([ADR-0291](../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)
+/// decision 10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuOption {
+    /// The item offered.
+    pub menu_item_id: MenuItemId,
+    /// What choosing one adds, before the group's pricing mode.
+    pub price: Money,
+    /// Chosen before anyone taps.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preselected: bool,
+    /// How many of it one line may take. Absent means one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub max_quantity: u16,
+}
+
+/// The default [`MenuOption::max_quantity`].
+const fn one() -> u16 {
+    1
+}
+
+/// Whether a quantity holds its default of one.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+const fn is_one(value: &u16) -> bool {
+    *value == 1
+}
+
+/// One item's own rule for a group it attaches (ADR-0291 decision 4): the counts it requires, and
+/// the options whose price or preselection differ on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuModifierAssignment {
+    /// The group.
+    pub modifier_group_id: ModifierGroupId,
+    /// The fewest choices on this item.
+    pub min_select: u16,
+    /// The most choices on this item.
+    pub max_select: u16,
+    /// Options as they stand on this item, replacing the group's option of the same item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub option_overrides: Vec<MenuOption>,
+    /// On a combo's slot, what one of each option weighs when the combo's price is split
+    /// (ADR-0295 decision 4): its item's standalone price on this channel, or its authored
+    /// `allocation_price`. The edge multiplies it by the quantity chosen. Empty on any other item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allocation_weights: Vec<MenuAllocationWeight>,
+}
+
+/// What one option of a combo's slot weighs when the combo's price is split (ADR-0295 decision 4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct MenuAllocationWeight {
+    /// The option's item.
+    pub menu_item_id: MenuItemId,
+    /// One of it, in the channel's currency; above zero.
+    pub allocation_weight: Money,
 }
 
 /// The default for [`MenuEntry::available`] when a document omits it: an item on the menu is for sale.
@@ -128,6 +298,12 @@ impl MenuEntry {
             course_id: None,
             available: true,
             codes: ItemCodes::default(),
+            standalone: true,
+            modifier_assignments: Vec::new(),
+            availability: Vec::new(),
+            kind: Open::default(),
+            combo_tax_mode: Open::default(),
+            combo_component_void: Open::default(),
         }
     }
 
@@ -273,9 +449,44 @@ pub struct MenuModifierGroup {
     /// recipe (ADR-0066 entity 4), which is why a fired line consumes the base recipe plus one per
     /// modifier (`docs/pos-spec.md` §8) rather than needing a second kind of thing.
     pub member_menu_item_ids: Vec<MenuItemId>,
+    /// The options with their resolved prices, in display order (ADR-0291 decision 10). Empty for a
+    /// group authored before options, whose members are priced as their own items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<MenuOption>,
+    /// How the choices add up; absent reads as `SUM` (ADR-0291 decision 7).
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub pricing_mode: Open<GroupPricingMode>,
+    /// Each choice is 1/N of one item: half-and-half.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split: bool,
+    /// Preset notes: printed for the kitchen, not the guest (ADR-0291 decision 8).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kitchen_only: bool,
 }
 
 impl MenuModifierGroup {
+    /// A group with a rule and members and none of ADR-0291's link data.
+    #[must_use]
+    pub fn new(
+        modifier_group_id: ModifierGroupId,
+        display_name: DisplayName,
+        (min_select, max_select): (u16, u16),
+        member_menu_item_ids: Vec<MenuItemId>,
+    ) -> Self {
+        Self {
+            modifier_group_id,
+            display_name,
+            display_name_translations: BTreeMap::new(),
+            min_select,
+            max_select,
+            member_menu_item_ids,
+            options: Vec::new(),
+            pricing_mode: Open::from_known(GroupPricingMode::Unspecified),
+            split: false,
+            kitchen_only: false,
+        }
+    }
+
     /// Whether a guest must choose from this group — `min_select >= 1`, and nothing else.
     #[must_use]
     pub const fn required(&self) -> bool {
@@ -288,21 +499,6 @@ impl MenuModifierGroup {
         self.display_name_translations
             .get(locale)
             .unwrap_or(&self.display_name)
-    }
-
-    /// Whether `chosen` satisfies this group's rule, counting only members of it.
-    ///
-    /// The count is of *this group's* members among the whole selection, so one call per attached
-    /// group answers the whole question and a modifier belonging to no attached group is left for
-    /// the caller to refuse separately — two different mistakes, two different refusals.
-    #[must_use]
-    pub fn satisfied_by(&self, chosen: &[MenuItemId]) -> bool {
-        let count = chosen
-            .iter()
-            .filter(|id| self.member_menu_item_ids.contains(id))
-            .count();
-        let count = u16::try_from(count).unwrap_or(u16::MAX);
-        count >= self.min_select && count <= self.max_select
     }
 }
 
@@ -551,6 +747,12 @@ pub struct MenuBook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, nullable = false))]
     menu_id: Option<Ulid>,
+    /// Each price list's catalog
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 3), at most [`MAX_PRICE_LISTS`]. Omitted while empty, so a book with none
+    /// round-trips byte-identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    price_lists: Vec<PriceListCatalog>,
 }
 
 impl MenuBook {
@@ -562,6 +764,7 @@ impl MenuBook {
             channels: Vec::new(),
             fallback: MenuCatalog::new(),
             menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -572,6 +775,7 @@ impl MenuBook {
             channels,
             fallback: MenuCatalog::new(),
             menu_id: None,
+            price_lists: Vec::new(),
         }
     }
 
@@ -632,12 +836,72 @@ impl MenuBook {
             .map_or(&self.fallback, |row| &row.catalog)
     }
 
+    /// Adds a price list's catalog under `sales_channel` (ADR-0300 decision 3).
+    #[must_use]
+    pub fn with_price_list(
+        mut self,
+        sales_channel: SalesChannel,
+        price_list_code: PriceListCode,
+        catalog: MenuCatalog,
+    ) -> Self {
+        self.price_lists.push(PriceListCatalog {
+            sales_channel: Open::from_known(sales_channel),
+            price_list_code,
+            catalog,
+        });
+        self
+    }
+
+    /// Every price list's catalog.
+    #[must_use]
+    pub fn price_lists(&self) -> &[PriceListCatalog] {
+        &self.price_lists
+    }
+
+    /// The price list catalog for `price_list_code` under `sales_channel`, if the book carries one.
+    #[must_use]
+    pub fn price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: &PriceListCode,
+    ) -> Option<&MenuCatalog> {
+        self.price_lists
+            .iter()
+            .find(|row| {
+                !row.sales_channel.is_unrecognised()
+                    && row.sales_channel.known() == sales_channel
+                    && row.price_list_code == *price_list_code
+            })
+            .map(|row| &row.catalog)
+    }
+
+    /// The catalog an order on `sales_channel` from a vendor that names `price_list_code` is
+    /// priced from (ADR-0300 decision 4): the list's catalog when the book carries it, otherwise
+    /// the channel's, as [`catalog_for`](Self::catalog_for) answers.
+    #[must_use]
+    pub fn catalog_for_price_list(
+        &self,
+        sales_channel: SalesChannel,
+        price_list_code: Option<&PriceListCode>,
+    ) -> &MenuCatalog {
+        price_list_code
+            .and_then(|code| self.price_list(sales_channel, code))
+            .unwrap_or_else(|| self.catalog_for(sales_channel))
+    }
+
     /// Whether the book prices nothing at all — no channel row and an empty fallback.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.channels.is_empty() && self.fallback.is_empty()
     }
 }
+
+mod choice;
+pub use choice::ModifierChoice;
+mod combo;
+pub use combo::{ComboComponentShare, LineTaxPart};
+mod price_list;
+pub use price_list::{MAX_PRICE_LIST_CODE_LEN, MAX_PRICE_LISTS, PriceListCatalog, PriceListCode};
 
 #[cfg(test)]
 mod tests;

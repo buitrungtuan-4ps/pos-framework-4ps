@@ -691,16 +691,15 @@ mod tests {
         let base = EdgeSession::bootstrap();
         assert!(base.layout.is_empty(), "the bootstrap lays nothing out");
 
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Pizza"),
-            buttons: vec![DisplayButton {
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Pizza"),
+            vec![DisplayButton {
                 menu_item_id: item(),
                 label: DisplayName::new("Margherita"),
                 position: None,
             }],
-            subcategories: Vec::new(),
-        });
+        ));
         let book = LayoutBook::new().with(base.sales_channel, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });
@@ -721,12 +720,11 @@ mod tests {
         use pos_proto::ids::DisplayCategoryId;
 
         let base = EdgeSession::bootstrap(); // DineIn
-        let plan = DisplayPlan::new().with(DisplayCategory {
-            display_category_id: DisplayCategoryId::new(Ulid::from_u128(3)),
-            name: DisplayName::new("Grab"),
-            buttons: Vec::new(),
-            subcategories: Vec::new(),
-        });
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            DisplayCategoryId::new(Ulid::from_u128(3)),
+            DisplayName::new("Grab"),
+            Vec::new(),
+        ));
         let book = LayoutBook::new().with(SalesChannel::Delivery, plan);
         let document =
             serde_json::json!({ "layout": serde_json::to_value(&book).expect("serialize") });
@@ -2433,15 +2431,16 @@ mod tests {
                 .with_modifier_groups(vec![group_id]),
             )
             .with_modifier_group(MenuModifierGroup {
-                modifier_group_id: group_id,
-                display_name: DisplayName::new("Size"),
                 display_name_translations: std::collections::BTreeMap::from([(
                     "vi".to_owned(),
                     DisplayName::new("Cỡ"),
                 )]),
-                min_select: 1,
-                max_select: 1,
-                member_menu_item_ids: vec![MenuItemId::new(Ulid::from_u128(801))],
+                ..MenuModifierGroup::new(
+                    group_id,
+                    DisplayName::new("Size"),
+                    (1, 1),
+                    vec![MenuItemId::new(Ulid::from_u128(801))],
+                )
             });
         let book = MenuBook::new().with(base.sales_channel, catalog);
         let document = serde_json::json!({

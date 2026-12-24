@@ -34,12 +34,17 @@ function captionsOf(
       known.push(folded);
     }
   };
-  for (const category of layout) {
-    category.buttons.forEach(record);
-    for (const subcategory of category.subcategories) {
-      subcategory.buttons.forEach(record);
+  const walk = (categories: readonly LayoutCategory[]) => {
+    for (const category of categories) {
+      category.buttons.forEach(record);
+      for (const subcategory of category.subcategories) {
+        subcategory.buttons.forEach(record);
+      }
+      // A child category (ADR-0288); the edge caps the depth, so the walk is bounded.
+      walk(category.children ?? []);
     }
-  }
+  };
+  walk(layout);
   return byItem;
 }
 

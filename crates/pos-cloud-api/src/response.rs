@@ -79,6 +79,18 @@ pub fn api_error(status: ErrorStatus, message: impl Into<String>) -> Response {
         .into_response()
 }
 
+/// The `403` a person gets for lacking a permission, naming it and its label's translation key
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 4): `PERMISSION_DENIED`, the message as before, `missing_permission` and
+/// `missing_permission_label_key`. The console shows the label, never the raw id alone.
+#[must_use]
+pub fn permission_denied(permission_id: &str) -> Response {
+    let status = ErrorStatus::PermissionDenied;
+    let body = ErrorResponse::new(status, "insufficient permissions")
+        .with_missing_permission(permission_id);
+    (http_status(status), Json(body)).into_response()
+}
+
 /// The same envelope, naming **which** field was wrong and why
 /// (`docs/naming-and-api.md` §4).
 ///

@@ -379,6 +379,11 @@ pub struct Edge<S> {
     /// the law, which holds whatever the store's `weighing.manual_entry` says, even a value set
     /// before the store's country was known. Set once at start by [`Edge::forbid_manual_weight`].
     manual_weight_forbidden: std::sync::atomic::AtomicBool,
+    /// Whether this binary's country requires a receipt's modifier rows, and if so whether it also
+    /// forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
+    /// decision 1): `None` where it does not require them. Set once at start by
+    /// [`Edge::require_modifier_rows`].
+    modifier_rows_law: RwLock<Option<bool>>,
 }
 
 /// What [`Edge::open_inbound_order`] opened, and the one acceptance fact the caller must not work
@@ -434,7 +439,6 @@ pub struct IntakeIntent<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use super::{Edge, EdgeSession, LineDraft, StoreIdentity};
@@ -481,17 +485,12 @@ mod tests {
     /// to an inbound channel until the cloud publishes one — so a test that wants a name has to
     /// publish one, exactly as a store does.
     pub(in crate::app) fn edge_with_menu() -> Edge<FakeStore> {
-        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry {
-            menu_item_id: MenuItemId::new(Ulid::from_u128(500)),
-            display_name: DisplayName::new("Margherita"),
-            display_name_translations: BTreeMap::new(),
-            unit_price: vnd(150_000),
-            tax_class_id: EdgeSession::standard_tax_class(),
-            modifier_group_ids: Vec::new(),
-            course_id: None,
-            available: true,
-            codes: pos_proto::item_codes::ItemCodes::default(),
-        });
+        let menu = MenuCatalog::new().with(pos_proto::menu::MenuEntry::new(
+            MenuItemId::new(Ulid::from_u128(500)),
+            DisplayName::new("Margherita"),
+            vnd(150_000),
+            EdgeSession::standard_tax_class(),
+        ));
         Edge::new(
             FakeStore::default(),
             identity(),
@@ -531,6 +530,7 @@ mod tests {
             modifier_menu_item_ids: Vec::new(),
             modifier_display_names: Vec::new(),
             repriced: false,
+            modifier_choices: Vec::new(),
         }
     }
 

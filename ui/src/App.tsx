@@ -5,6 +5,7 @@ import { ApiError, api, deviceToken } from "./api/client";
 import { MINIMUM_EDGE_VERSION, edgeIsBehind, edgeVersion } from "./api/edgeVersion";
 import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
+import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
@@ -31,7 +32,7 @@ import { Records } from "./screens/Records";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain } from "./state/engine";
+import { prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
@@ -113,7 +114,9 @@ function Shell(props: ParentProps) {
         <LeaseAhead />
         <VersionDrift />
         <StoreDataBanner />
-        <main class="flex-1 overflow-y-auto">
+        {/* `data-store` says whether the store's load has finished, for a replay to wait on before
+            typing: the screen drawn before the load starts is replaced while it runs. */}
+        <main class="flex-1 overflow-y-auto" data-store={storeLoaded() ? "loaded" : "loading"}>
           <StoreGate>{props.children}</StoreGate>
         </main>
       </div>
@@ -251,6 +254,8 @@ export function App() {
 
   onMount(() => {
     link.start();
+    // A device that pairs connects its link at once (`./api/live`).
+    whenPaired(() => link.reconnectNow());
     // A store server provisioned for a cloud must be activated once before it can sync (ADR-0050,
     // ADR-0086); until then the operator belongs on `/setup`. Activation is checked ahead of pairing
     // because it is the box's own standing, not this device's — but it never blocks trading: a store
@@ -267,7 +272,10 @@ export function App() {
       })
       .catch(() => routeDevice());
   });
-  onCleanup(() => link.stop());
+  onCleanup(() => {
+    whenPaired(null);
+    link.stop();
+  });
 
   return (
     <Router root={Shell}>
