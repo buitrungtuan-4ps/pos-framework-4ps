@@ -90,6 +90,7 @@ import type {
   VoidSettledResponse,
   CorrectionRequestBody,
   CorrectionRequestResponse,
+  VoidComponentRequest,
   VoidRequest,
   WaitingResponse,
   WaiveFeeRequest,
@@ -455,6 +456,10 @@ export const api = {
   removeLine: (lineId: string) => request<LineResponse>("POST", `/api/lines/${lineId}/remove`),
   voidLine: (lineId: string, request_: VoidRequest) =>
     request<LineResponse>("POST", `/api/lines/${lineId}/void`, request_),
+  // Void one dish of a combo (ADR-0295 decision 9): `component_index` counts the line's
+  // `component_shares` as the live read lists them, and the reason and approver are a line void's.
+  voidComponent: (lineId: string, request_: VoidComponentRequest) =>
+    request<LineResponse>("POST", `/api/lines/${lineId}/components/void`, request_),
 
   // Void a bill before it settles. Always needs a manager: a bill is money whether or not the
   // kitchen started. A settled one is refused with a 409 — reversing that is a refund.

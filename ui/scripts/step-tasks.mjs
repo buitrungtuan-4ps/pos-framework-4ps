@@ -322,7 +322,7 @@ export const TASKS = [
     note: "Two taps: the void control on the line, and the reason, which is mandatory (ADR-0115). Not the removal above, because the act is not the same one — §5 puts a fired line behind `VoidFiredLine` and a verified PIN — and this is where that shows: the manager's badge and PIN are *typed*, and typing is not a tap, exactly as the shift float is not one. The claim being pinned here is that requiring a second person costs the flow no extra tap.",
     steps: [
       { route: "/table/:id", action: "askVoid" },
-      { route: "/table/:id", action: "voidReason" },
+      { route: "/table/:id", part: "components/VoidPanel.tsx", action: "voidReason" },
     ],
     outcome: { route: "/table/:id", mark: "line-voided" },
     unreplayable:
