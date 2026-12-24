@@ -517,6 +517,10 @@ impl CatalogStore for PostgresCatalog {
             tenant_id: rule.tenant_id.to_string(),
             menu_id: rule.menu_id.to_string(),
             sales_channel: rule.sales_channel.as_wire().to_owned(),
+            price_list_code: rule
+                .price_list_code
+                .as_ref()
+                .map_or_else(String::new, |code| code.as_str().to_owned()),
             base_sales_channel: rule.base_sales_channel.as_wire().to_owned(),
             adjust_mode: rule.adjust_mode.as_wire().to_owned(),
             amount: rule.amount,
@@ -532,10 +536,16 @@ impl CatalogStore for PostgresCatalog {
         tenant_id: TenantId,
         menu_id: MenuId,
         sales_channel: &str,
+        price_list_code: Option<&pos_proto::menu::PriceListCode>,
     ) -> Result<bool, CatalogStoreError> {
-        self.remove_price_rule(&tenant_id.to_string(), &menu_id.to_string(), sales_channel)
-            .await
-            .map_err(|error| CatalogStoreError::new(error.to_string()))
+        self.remove_price_rule(
+            &tenant_id.to_string(),
+            &menu_id.to_string(),
+            sales_channel,
+            price_list_code.map_or("", pos_proto::menu::PriceListCode::as_str),
+        )
+        .await
+        .map_err(|error| CatalogStoreError::new(error.to_string()))
     }
 
     async fn create_course(&self, course: &Course) -> Result<Version, CatalogStoreError> {

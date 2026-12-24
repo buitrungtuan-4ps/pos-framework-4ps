@@ -31,6 +31,7 @@ use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{
     CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, ModifierGroupId,
 };
+use pos_proto::menu::MAX_PRICE_LISTS;
 use pos_proto::money::Money;
 use pos_proto::text::DisplayName;
 use pos_proto::wire_enum::WireEnum;
@@ -94,6 +95,11 @@ pub enum CompileError {
         /// The derived channel's wire token.
         sales_channel: String,
     },
+    /// The menu chain's rules name more price lists than one book carries
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+    /// decision 3).
+    #[error("the menu names {0} price lists; a menu carries at most {MAX_PRICE_LISTS}")]
+    TooManyPriceLists(usize),
     /// An option of a combo's slot has neither a standalone price on the channel nor an
     /// authored `allocation_price`, so the combo's price cannot be split
     /// ([ADR-0295](../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)
@@ -330,8 +336,8 @@ pub fn compile_menu_with_rules(
         .collect();
 
     let chain = menu_chain(&menu_by_id, root)?;
-    let resolved = resolve_placements(&chain, placements);
-    let derived = price_rules::with_derived_prices(&chain, &resolved, rules)?;
+    let typed = resolve_placements(&chain, placements);
+    let derived = price_rules::with_derived_prices(&chain, &typed, rules)?;
     let resolved: BTreeMap<MenuItemId, &MenuPlacement> = derived
         .iter()
         .map(|(id, placement)| (*id, placement))
@@ -345,7 +351,21 @@ pub fn compile_menu_with_rules(
         item_by_id: &item_by_id,
         course_by_id: &course_by_id,
     };
-    Ok(menu_book(by_channel, &context)?.with_menu_id(root.as_ulid()))
+    let mut book = menu_book(by_channel, &context)?.with_menu_id(root.as_ulid());
+    // Each price list's catalog is its channel's, compiled the same way from the list's prices
+    // (ADR-0300 decision 3).
+    for (channel, code, placements) in
+        price_rules::price_list_placements(&chain, &typed, &derived, rules)?
+    {
+        let placements = placements
+            .iter()
+            .map(|(id, placement)| (*id, placement))
+            .collect();
+        let entries = entries_by_channel(&placements, &item_by_id, &groups_by_item, &course_by_id)?;
+        let catalog = menu_book(entries, &context)?.catalog_for(channel).clone();
+        book = book.with_price_list(channel, code, catalog);
+    }
+    Ok(book)
 }
 
 /// Item -> the active groups pinned to it, each keyed by its place on the item, and the active

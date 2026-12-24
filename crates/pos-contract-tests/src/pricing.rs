@@ -131,6 +131,11 @@ const fn on_sale() -> bool {
 pub struct PriceRuleRow {
     /// The channel it derives.
     pub sales_channel: String,
+    /// The price list it prices under the channel
+    /// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md));
+    /// the channel's own rule when absent.
+    #[serde(default)]
+    pub price_list_code: Option<String>,
     /// The channel it derives from.
     pub base_sales_channel: String,
     /// A `PRICE_ADJUST_MODE_*` token.
@@ -187,6 +192,9 @@ pub struct Case {
     pub name: String,
     /// A `SALES_CHANNEL_*` token.
     pub sales_channel: String,
+    /// The price list a vendor's order names (ADR-0300); the channel's prices when absent.
+    #[serde(default)]
+    pub price_list_code: Option<String>,
     /// The line's item key.
     pub item: String,
     /// Whole units.

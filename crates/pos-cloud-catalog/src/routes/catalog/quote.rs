@@ -19,7 +19,7 @@ use pos_core::menu::{RepriceError, RequestedChoice, RequestedLine};
 use pos_proto::determinism::ClockSource;
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{MenuItemId, StoreId, TenantId};
-use pos_proto::menu::ModifierChoice;
+use pos_proto::menu::{ModifierChoice, PriceListCode};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -28,6 +28,7 @@ use pos_proto::wire_enum::Open;
 use pos_proto::{ErrorStatus, WireEnum};
 use serde::{Deserialize, Serialize};
 
+use super::price_rules::read_price_list;
 use super::publish::menu_nodes;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
@@ -92,6 +93,11 @@ struct QuoteLineRequest {
     #[serde(default)]
     #[schema(value_type = Option<SalesChannel>, nullable = false)]
     sales_channel: Option<Open<SalesChannel>>,
+    /// The price list a vendor's order names (ADR-0300): the line is priced from the list's
+    /// catalog, or the channel's when the menu carries no such list. Absent for the channel's.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    price_list_code: Option<String>,
     menu_item_id: String,
     /// Whole units, 1 to 999; 1 when absent.
     #[serde(default = "one_unit")]
@@ -175,7 +181,8 @@ impl LineQuoteView {
     request_body(
         content = QuoteLineRequest, description = "The tenant, the store whose tax table applies, the menu to compile (with \
                        the menus it inherits from), the sales channel (dine-in when absent), the \
-                       item, a quantity of 1 to 999 (1 when absent), and the options as a tree: \
+                       price list a vendor's order names (`price_list_code`, ADR-0300; the \
+                       channel's prices when absent or not on the menu), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: \
                        each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of \
                        the earlier choice it is chosen for",
         content_type = "application/json",
@@ -244,7 +251,7 @@ where
         Err(refusal) => return refusal,
     };
     let facts = facts_on_tree(loaded.state.as_ref(), &nodes);
-    match quote_line(&facts, read.channel, &read.line) {
+    match quote_line(&facts, read.channel, read.price_list.as_ref(), &read.line) {
         Ok(quote) => (
             StatusCode::OK,
             Json(LineQuoteView::of(read.channel, request.quantity, quote)),
@@ -260,6 +267,7 @@ struct QuoteRequest {
     store_id: StoreId,
     menu_id: MenuId,
     channel: SalesChannel,
+    price_list: Option<PriceListCode>,
     line: RequestedLine,
 }
 
@@ -277,6 +285,7 @@ fn read_quote_request(request: &QuoteLineRequest) -> Result<QuoteRequest, Respon
         ("menu_item_id", &request.menu_item_id),
     ])?;
     let channel = read_channel(request.sales_channel.as_ref())?;
+    let price_list = read_price_list("price_list_code", request.price_list_code.as_deref())?;
     let out_of_range = || {
         FieldRefusal::new(
             "a quoted line has from 1 to 999 units",
@@ -308,6 +317,7 @@ fn read_quote_request(request: &QuoteLineRequest) -> Result<QuoteRequest, Respon
         store_id: StoreId::new(store_id),
         menu_id: MenuId::new(menu_id),
         channel,
+        price_list,
         line: RequestedLine {
             menu_item_id: MenuItemId::new(menu_item_id),
             quantity,

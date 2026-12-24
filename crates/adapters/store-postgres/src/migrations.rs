@@ -315,4 +315,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0119_catalog_placement_availability"),
     // Combos: an item kind, its tax and void overrides, and an option's allocation price ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)).
     migration!("0120_catalog_combos"),
+    // A channel price rule may name a price list ([ADR-0300](../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)).
+    migration!("0121_catalog_price_list_rules"),
 ];
