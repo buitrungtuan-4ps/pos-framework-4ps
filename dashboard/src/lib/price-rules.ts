@@ -1,4 +1,5 @@
-// Channel price rules ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)):
+// Channel price rules ([ADR-0292](../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)),
+// and a delivery app's own price list under a channel ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)):
 // what the Channel prices screen needs that is not drawing.
 //
 // - **The form a rule is edited in**, and the `PUT` body it saves as: only the figure its mode
@@ -34,9 +35,14 @@ export const ADJUST_MODE_LABEL: Readonly<Record<AdjustMode, MessageKey>> = {
 /** The largest share a rule may add or take, in basis points (the route's ±100 000). */
 export const MAX_RULE_BPS = 100_000;
 
+/** A price list's code: 1 to 32 of A–Z, 0–9 and _, starting with a letter (ADR-0300). */
+export const PRICE_LIST_CODE = /^[A-Z][A-Z0-9_]{0,31}$/;
+
 /** A rule as the form holds it. */
 export interface RuleDraft {
   readonly channel: string;
+  /** The price list it prices under the channel; `""` for the channel's own prices. */
+  readonly priceList: string;
   readonly base: string;
   readonly mode: AdjustMode;
   /** Minor units, signed, for `PLUS_AMOUNT`. */
@@ -52,15 +58,21 @@ export function adjustModeOf(token: string | null | undefined): AdjustMode {
   return (ADJUST_MODES as readonly string[]).includes(token ?? "") ? (token as AdjustMode) : "PRICE_ADJUST_MODE_NONE";
 }
 
-/** A new rule for `channel` following `base` at the same price. */
-export function newRuleDraft(channel: string, base: string): RuleDraft {
-  return { channel, base, mode: "PRICE_ADJUST_MODE_NONE", amount: null, bps: null, step: 0 };
+/** A new rule for `channel` (or `priceList` under it) following `base` at the same price. */
+export function newRuleDraft(channel: string, base: string, priceList = ""): RuleDraft {
+  return { channel, priceList, base, mode: "PRICE_ADJUST_MODE_NONE", amount: null, bps: null, step: 0 };
+}
+
+/** Whether `rule` has `draft`'s key: the channel and the price list. */
+export function sameKey(rule: MenuPriceRule, draft: Pick<RuleDraft, "channel" | "priceList">): boolean {
+  return rule.sales_channel === draft.channel && (rule.price_list_code ?? "") === draft.priceList;
 }
 
 /** A stored rule as the form holds it. */
 export function draftFromRule(rule: MenuPriceRule): RuleDraft {
   return {
     channel: rule.sales_channel,
+    priceList: rule.price_list_code ?? "",
     base: rule.base_sales_channel,
     mode: adjustModeOf(rule.adjust_mode),
     amount: rule.amount ?? null,
@@ -72,6 +84,7 @@ export function draftFromRule(rule: MenuPriceRule): RuleDraft {
 /** The `PUT` body for a draft: only the figure its mode takes. */
 export function bodyFromDraft(draft: RuleDraft): PriceRuleBody {
   return {
+    ...(draft.priceList === "" ? {} : { price_list_code: draft.priceList }),
     base_sales_channel: draft.base,
     adjust_mode: draft.mode,
     ...(draft.mode === "PRICE_ADJUST_MODE_PLUS_AMOUNT" ? { amount: draft.amount ?? 0 } : {}),
@@ -82,6 +95,7 @@ export function bodyFromDraft(draft: RuleDraft): PriceRuleBody {
 
 /** Why a draft cannot be saved, or `null`. The cloud's `422` is the final word. */
 export type RuleGap =
+  | "priceRules.gap.priceList"
   | "priceRules.gap.sameChannel"
   | "priceRules.gap.baseDerived"
   | "priceRules.gap.channelIsBase"
@@ -90,14 +104,18 @@ export type RuleGap =
 
 /** The first thing in `draft` the cloud would refuse, given the menu's other rules. */
 export function ruleGap(draft: RuleDraft, others: readonly MenuPriceRule[]): RuleGap | null {
-  const rest = others.filter((rule) => rule.sales_channel !== draft.channel);
+  const rest = others.filter((rule) => !sameKey(rule, draft));
+  if (draft.priceList !== "" && !PRICE_LIST_CODE.test(draft.priceList)) {
+    return "priceRules.gap.priceList";
+  }
   if (draft.channel === draft.base) {
     return "priceRules.gap.sameChannel";
   }
-  if (rest.some((rule) => rule.sales_channel === draft.base)) {
+  // Only a channel's own rule derives a channel; a price list's rule derives none (ADR-0300).
+  if (rest.some((rule) => (rule.price_list_code ?? "") === "" && rule.sales_channel === draft.base)) {
     return "priceRules.gap.baseDerived";
   }
-  if (rest.some((rule) => rule.base_sales_channel === draft.channel)) {
+  if (draft.priceList === "" && rest.some((rule) => rule.base_sales_channel === draft.channel)) {
     return "priceRules.gap.channelIsBase";
   }
   if (draft.mode === "PRICE_ADJUST_MODE_PLUS_AMOUNT" && (draft.amount === null || !Number.isSafeInteger(draft.amount))) {
@@ -122,8 +140,11 @@ export interface PreviewRow {
   readonly base: Money | null;
   /** What the channel charges under the draft, as POS Cloud priced it; `null` before it has, or none. */
   readonly result: Money | null;
-  /** Why: a typed price on the channel wins, the rule derived it, no base sells nothing, or a refusal. */
-  readonly source: "derived" | "typed" | "noBase" | "refused" | "pending";
+  /**
+   * Why: a typed price on the channel wins, the rule derived it, no base sells nothing, a price
+   * list with no base keeps the channel's price, or a refusal.
+   */
+  readonly source: "derived" | "typed" | "noBase" | "channel" | "refused" | "pending";
   /** The refusal's reason, for `refused`. */
   readonly reason?: string;
 }
@@ -154,6 +175,9 @@ export function previewRows(
     }
     if (result === null) {
       return { ...row, result, source: "noBase" };
+    }
+    if (draft.priceList !== "") {
+      return { ...row, result, source: base === null ? "channel" : "derived" };
     }
     return { ...row, result, source: typedOn(placement, draft.channel) === null ? "derived" : "typed" };
   });

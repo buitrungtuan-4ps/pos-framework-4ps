@@ -1,4 +1,5 @@
-// Channel prices (ADR-0292): a channel's prices follow a base channel's. The derivation cases are
+// Channel prices (ADR-0292): a channel's prices follow a base channel's, and a delivery app's price
+// list under a channel follows a base the same way (ADR-0300). The derivation cases are
 // `pos_core::menu::derive_channel_price`'s own, so the preview and the compiler cannot disagree on
 // arithmetic without one of these failing.
 
@@ -122,6 +123,7 @@ describe("a rule's form", () => {
     });
     expect(draftFromRule(stored(DELIVERY, DINE_IN))).toEqual({
       channel: DELIVERY,
+      priceList: "",
       base: DINE_IN,
       mode: "PRICE_ADJUST_MODE_PLUS_PERCENT",
       amount: null,
@@ -142,6 +144,36 @@ describe("a rule's form", () => {
     expect(ruleGap(newRuleDraft("SALES_CHANNEL_QR", DINE_IN), others)).toBeNull();
     // Editing the delivery rule itself is not a conflict with its own stored row.
     expect(ruleGap(newRuleDraft(DELIVERY, DINE_IN), others)).toBeNull();
+  });
+
+  it("names a price list's rule by its code and holds it to the same typed base (ADR-0300)", () => {
+    const listed = { ...stored(DELIVERY, DINE_IN), price_list_code: "APP_A" } as MenuPriceRule;
+    expect(draftFromRule(listed).priceList).toBe("APP_A");
+    expect(bodyFromDraft(newRuleDraft(DELIVERY, DINE_IN, "APP_A"))).toEqual({
+      price_list_code: "APP_A",
+      base_sales_channel: DINE_IN,
+      adjust_mode: "PRICE_ADJUST_MODE_NONE",
+      rounding_step: 0,
+    });
+    const others = [stored(DELIVERY, DINE_IN), listed];
+    expect(ruleGap(newRuleDraft(DELIVERY, DINE_IN, "app a"), others)).toBe("priceRules.gap.priceList");
+    expect(ruleGap(newRuleDraft("SALES_CHANNEL_QR", DELIVERY, "APP_B"), others)).toBe("priceRules.gap.baseDerived");
+    // A list's rule derives no channel: dine-in may still be its base, and the list sits beside delivery's.
+    expect(ruleGap(newRuleDraft(DELIVERY, DINE_IN, "APP_B"), others)).toBeNull();
+    expect(ruleGap(newRuleDraft("SALES_CHANNEL_TAKEAWAY", "SALES_CHANNEL_QR"), [listed])).toBeNull();
+    const view = {
+      sales_channel: DELIVERY,
+      items: [
+        { menu_item_id: "A", base_unit_price: vnd(180_000), line: {}, options: [] },
+        { menu_item_id: "B", base_unit_price: vnd(99_000), line: {}, options: [] },
+      ],
+    } as never;
+    const rows = previewRows(
+      [placement("A", { [DINE_IN]: 150_000 }), placement("B", { [DELIVERY]: 99_000 })],
+      newRuleDraft(DELIVERY, DINE_IN, "APP_A"),
+      view,
+    );
+    expect(rows.map((row) => row.source)).toEqual(["derived", "channel"]);
   });
 
   it("reads a percentage as signed basis points", () => {
@@ -214,5 +246,51 @@ describe("the Channel prices tab", () => {
       { base_sales_channel: DINE_IN, adjust_mode: "PRICE_ADJUST_MODE_PLUS_PERCENT", bps: 1_800, rounding_step: 1_000 },
     ]);
     expect(await screen.findByText(/Saved: Dine-in \+ 18 %, rounded to 1,000/)).toBeDefined();
+  });
+
+  it("lists a price list's rule by its code, writes one with its code, and removes it on its own", async () => {
+    listPriceRules.mockResolvedValue([
+      stored(DELIVERY, DINE_IN),
+      { ...stored(DELIVERY, DINE_IN), price_list_code: "APP_A", bps: 2_000 } as MenuPriceRule,
+    ]);
+    deletePriceRule.mockResolvedValue(undefined);
+    render(() => <PriceRules />);
+    const listed = await waitFor(() => {
+      const found = document.querySelector(`[data-rule="${DELIVERY}/APP_A"]`);
+      if (found === null) throw new Error(document.body.textContent ?? "");
+      return found as HTMLElement;
+    });
+    expect(listed.textContent).toContain("Delivery for APP_A");
+    expect(listed.textContent).toContain("Dine-in + 20 %");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add a channel rule" }));
+    fireEvent.input(screen.getByLabelText(/^Price list/), { target: { value: "app_b" } });
+    fireEvent.change(screen.getByLabelText(/^Channel/), { target: { value: DELIVERY } });
+    await waitFor(() =>
+      expect(quoteDrafts.mock.calls.at(-1)?.[0]).toMatchObject({
+        price_list_code: "APP_B",
+        draft_price_rule: { rule: { price_list_code: "APP_B" } },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(putPriceRule).toHaveBeenCalled());
+    expect(putPriceRule.mock.calls[0]?.slice(1, 3)).toEqual(["M", DELIVERY]);
+    expect(putPriceRule.mock.calls[0]?.[3]).toMatchObject({ price_list_code: "APP_B" });
+
+    await waitFor(() => expect(listPriceRules).toHaveBeenCalledTimes(2));
+    const fresh = await waitFor(() => {
+      const found = document.querySelector(`[data-rule="${DELIVERY}/APP_A"]`);
+      if (found === null) throw new Error("the list is read again");
+      return found as HTMLElement;
+    });
+    const removeButtons = fresh.querySelectorAll("button");
+    const remove = removeButtons[removeButtons.length - 1] as HTMLButtonElement;
+    await waitFor(() => expect(remove.disabled).toBe(false));
+    fireEvent.click(remove);
+    await waitFor(() => expect(document.body.textContent).toContain("Remove the rule for Delivery for APP_A?"));
+    const confirms = screen.getAllByRole("button", { name: "Remove rule" });
+    fireEvent.click(confirms[confirms.length - 1] as HTMLElement);
+    await waitFor(() => expect(deletePriceRule).toHaveBeenCalled());
+    expect(deletePriceRule.mock.calls[0]?.slice(1)).toEqual(["M", DELIVERY, "APP_A"]);
   });
 });
