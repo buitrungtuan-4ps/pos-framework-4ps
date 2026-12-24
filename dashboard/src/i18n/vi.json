@@ -3718,6 +3718,7 @@
   "integrations.publish": "Áp dụng tích hợp",
   "integrations.publishNeedsStore": "Hãy chọn cửa hàng trước.",
   "integrations.published": "Đã áp dụng: {connections} kết nối và {vendors} app giao hàng.",
+  "integrations.unknownPriceLists": "Đã áp dụng, nhưng thực đơn của cửa hàng chưa có bảng giá {codes}: đơn của các app đó tính theo giá giao hàng cho đến khi có quy tắc hoặc giá riêng cho bảng giá này.",
   "provider.field.price_source": "Tính giá đơn giao hàng theo",
   "provider.field.price_source.VENDOR_PRICE_SOURCE_APP": "Giá trên app (khách đã trả)",
   "provider.field.price_source.VENDOR_PRICE_SOURCE_MENU": "Thực đơn giao hàng của cửa hàng",

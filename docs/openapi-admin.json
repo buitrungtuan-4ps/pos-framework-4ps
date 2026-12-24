@@ -8820,7 +8820,7 @@
         },
         "responses": {
           "200": {
-            "description": "Published. The body names the config version and how many connections the store now has",
+            "description": "Published. The body names the config version and how many connections the store now has, and each delivery connection naming a price list the store's menu does not carry (`unknown_price_lists`, ADR-0302), whose orders are priced at the channel's prices",
             "content": {
               "application/json": {
                 "schema": {
@@ -35769,6 +35769,13 @@
             "description": "How many connections the store's node now names.",
             "minimum": 0
           },
+          "unknown_price_lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnknownPriceList"
+            },
+            "description": "Each delivery connection naming a price list the store's published menu does not carry\n(ADR-0302 decision 5): its orders are priced at the channel's prices. Left out while none."
+          },
           "vendors": {
             "type": "integer",
             "description": "How many delivery vendors the store's `vendors` node now names (ADR-0215 decision 5).",
@@ -42761,6 +42768,24 @@
         "type": "string",
         "description": "A ULID: 26 Crockford base-32 characters, ordered by the time it was minted",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "UnknownPriceList": {
+        "type": "object",
+        "description": "One delivery connection naming a price list the store's menu does not carry.",
+        "required": [
+          "connection_id",
+          "price_list_code"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "description": "The connection, which is the vendor's id on the store (ADR-0215 decision 1)."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The code it names."
+          }
+        }
       },
       "UpdateAdminRoleRequest": {
         "type": "object",
