@@ -901,6 +901,7 @@ pub use choice::ModifierChoice;
 mod combo;
 pub use combo::{ComboComponentShare, LineTaxPart};
 mod price_list;
+pub(crate) use price_list::lenient_price_list_code;
 pub use price_list::{MAX_PRICE_LIST_CODE_LEN, MAX_PRICE_LISTS, PriceListCatalog, PriceListCode};
 
 #[cfg(test)]

@@ -14,7 +14,11 @@
 //! A case that names a price list is a vendor's order
 //! ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
 //! decision 4): it is sent through the store's order intake from a vendor whose entry in the
-//! `vendors` node names that list, priced at the store's menu, and read from the same event.
+//! `vendors` node names that list, priced at the store's menu, and read from the same event; then
+//! the till adds the same line to that order, which is priced from the same list. Each line records
+//! the list that priced it
+//! ([ADR-0302](../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+//! decision 4).
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -26,14 +30,14 @@ use http_body_util::BodyExt;
 use pos_contract_tests::pricing::{self, Case, Outcome, PricingFixture, Side, bps_of};
 use pos_edge::pairing::Minter;
 use pos_edge::{
-    Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, Pairing, Sessions,
-    StaffAuth, StaffRoster, StoreIdentity, SystemClock,
+    Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, OrderLineChoice,
+    Pairing, Sessions, StaffAuth, StaffRoster, StoreIdentity, SystemClock,
 };
 use pos_fakes::FakeStore;
 use pos_ports::event_store::{EventQuery, EventStore};
 use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
 use pos_proto::ClockSource;
-use pos_proto::ids::{DeviceId, EmployeeId, StoreId, TableId, VendorId};
+use pos_proto::ids::{DeviceId, EmployeeId, OrderId, StoreId, TableId, VendorId};
 use pos_proto::menu::PriceListCode;
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -172,6 +176,76 @@ async fn last_priced(store: &FakeStore) -> Outcome {
             line["tax_rate"]["denominator"].as_i64().unwrap_or(0),
         )
         .unwrap_or(u32::MAX),
+    }
+}
+
+/// The price list the newest `sales.order_line.added` records it was priced from (ADR-0302).
+async fn last_price_list(store: &FakeStore) -> Option<String> {
+    let query = EventQuery::first(store_id(), NonZeroU32::new(4_096).expect("non-zero"));
+    let logged = store.read(&query).await.expect("read the log");
+    logged
+        .iter()
+        .rev()
+        .find(|envelope| envelope.event_type.as_str() == "sales.order_line.added")
+        .and_then(|envelope| {
+            let line: Value = serde_json::from_str(envelope.data.as_json()).expect("json");
+            line["price_list_code"].as_str().map(str::to_owned)
+        })
+}
+
+/// The newest line, as an outcome, checked to record `carried`, the list that priced it (ADR-0302
+/// decision 4), and, for a line the till added, to be priced as `taken`, the order's own line.
+async fn check_line(
+    store: &FakeStore,
+    side: &str,
+    name: &str,
+    carried: Option<&PriceListCode>,
+    taken: Option<&Outcome>,
+    wrong: &mut Vec<String>,
+) -> Outcome {
+    let recorded = last_price_list(store).await;
+    if recorded.as_deref() != carried.map(PriceListCode::as_str) {
+        wrong.push(format!(
+            "{side}, {name}: recorded list {recorded:?}, want {carried:?}"
+        ));
+    }
+    let priced = last_priced(store).await;
+    if let Some(taken) = taken.filter(|taken| **taken != priced) {
+        wrong.push(format!("{side}, {name}: got {priced:?}, want {taken:?}"));
+    }
+    priced
+}
+
+/// A line the till adds to the vendor's order, the same as `line`, is priced, and records its list,
+/// as the order's own line is (ADR-0302 decision 4).
+async fn check_till_add(
+    edge: &Edge<FakeStore>,
+    store: &FakeStore,
+    name: &str,
+    (order_id, line): (OrderId, &InboundOrderLine),
+    carried: Option<&PriceListCode>,
+    taken: &Outcome,
+    wrong: &mut Vec<String>,
+) {
+    let actor = pos_core::Actor {
+        employee_id: EmployeeId::new(Ulid::from_u128(11)),
+        device_id: DeviceId::new(Ulid::from_u128(20)),
+    };
+    let choice = OrderLineChoice {
+        menu_item_id: line.menu_item_id,
+        quantity: line.quantity,
+        modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
+        seat: None,
+        course_id: None,
+        note_present: false,
+        typed_unit_price: None,
+        weight_source: None,
+    };
+    match edge.add_line_to_order(actor, order_id, choice).await {
+        Ok(_) => {
+            check_line(store, "till add", name, carried, Some(taken), wrong).await;
+        }
+        Err(error) => wrong.push(format!("till add, {name}: {error}")),
     }
 }
 
@@ -374,7 +448,23 @@ async fn every_price_list_case_is_priced_by_the_store_s_order_intake() {
             placed_at: pos_contract_tests::fixtures::instant(),
         };
         let taken = match intake.submit(&order).await {
-            Ok(_) => last_priced(&store).await,
+            Ok(accepted) => {
+                // The line names the list that priced it, and none when the book lacks the list
+                // and the channel's prices did (ADR-0302 decision 4).
+                let carried = vendor
+                    .price_list_code
+                    .as_ref()
+                    .filter(|code| pricing::book().price_list(case.channel(), code).is_some());
+                let taken =
+                    check_line(&store, "intake", &case.name, carried, None, &mut wrong).await;
+                let line = &order.lines[0];
+                let ordered = (accepted.order_id, line);
+                check_till_add(
+                    &edge, &store, &case.name, ordered, carried, &taken, &mut wrong,
+                )
+                .await;
+                taken
+            }
             Err(error) => Outcome::Refused(format!("{error}")),
         };
         let expected = case.expected(Side::Edge);

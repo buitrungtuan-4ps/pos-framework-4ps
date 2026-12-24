@@ -26,7 +26,7 @@ use pos_proto::ids::{
 use pos_proto::integrations::PublishedIntegrations;
 use pos_proto::kitchen_release::KitchenRelease;
 use pos_proto::locale::{NumberFormat, TaxRate, TaxRateTable, TaxRounding};
-use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry};
+use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry, PriceListCode};
 use pos_proto::money::CurrencyCode;
 use pos_proto::printing::PublishedPrinting;
 use pos_proto::qr::PublishedQr;
@@ -222,19 +222,38 @@ impl EdgeSession {
 
     /// The catalogue an order on `channel` from `vendor_id` is priced from
     /// ([ADR-0300](../../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
-    /// decision 4): the price list the vendor's entry in the `vendors` node names, when the book
-    /// carries it under `channel`; otherwise [`menu_for`](Self::menu_for), the channel's own, as
-    /// for every order no vendor sent.
+    /// decision 4): the first half of [`pricing_for_order`](Self::pricing_for_order).
     #[must_use]
     pub fn menu_for_order(
         &self,
         channel: SalesChannel,
         vendor_id: Option<VendorId>,
     ) -> &MenuCatalog {
+        self.pricing_for_order(channel, vendor_id).0
+    }
+
+    /// The catalogue an order on `channel` from `vendor_id` is priced from, and the price list it
+    /// is, decided once so a line records the list that priced it
+    /// ([ADR-0302](../../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+    /// decision 4): the list the vendor's entry in the `vendors` node names, when it is well formed
+    /// and the book carries it under `channel`; otherwise [`menu_for`](Self::menu_for), the
+    /// channel's own, with no list, as for every order no vendor sent. A malformed code names no
+    /// list the cloud could have compiled, so it prices nothing.
+    #[must_use]
+    pub fn pricing_for_order(
+        &self,
+        channel: SalesChannel,
+        vendor_id: Option<VendorId>,
+    ) -> (&MenuCatalog, Option<&PriceListCode>) {
         self.vendors
             .price_list(vendor_id)
-            .and_then(|code| self.menu_book.price_list(channel, code))
-            .unwrap_or_else(|| self.menu_for(channel))
+            .filter(|code| code.is_valid())
+            .and_then(|code| {
+                self.menu_book
+                    .price_list(channel, code)
+                    .map(|menu| (menu, Some(code)))
+            })
+            .unwrap_or_else(|| (self.menu_for(channel), None))
     }
 
     /// The published entry for `menu_item_id` on any channel: the store's own channel first, then
