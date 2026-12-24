@@ -25589,7 +25589,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID; level is not one of the four; If-Match is absent or malformed; or a value needs a recorded confirmation first (ADR-0169)",
+            "description": "tenant_id or store_id is not a ULID; level is not one of the four; If-Match is absent or malformed; a setting the layer adds or changes has a value the register refuses, with the reason PUT /admin/settings gives (INVALID_VALUE, OUT_OF_RANGE, PRINT_TEMPLATE_NOT_AVAILABLE and the rest); or a value needs a recorded confirmation first (ADR-0169)",
             "content": {
               "application/json": {
                 "schema": {

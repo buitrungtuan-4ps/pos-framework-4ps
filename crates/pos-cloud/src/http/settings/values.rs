@@ -471,12 +471,48 @@ pub(in crate::http) fn missing_own_permission_for_layer(
         })
 }
 
+/// The refusal a whole authored config layer `after` earns for a register setting it changes from
+/// `before`, the layer it replaces, with a value the setting does not take, if any.
+///
+/// The settings route holds every value to the register before it is stored
+/// ([`crate::settings::validate`]) and a wording text to its catalogue; a layer written whole is
+/// held to the same rules for each setting it adds or changes, so a value the edge would refuse to
+/// read, keeping its last node, is never published. A setting the layer carries unchanged or
+/// removes is no write of a value, and is not checked again. The checks that read the tenant's
+/// grid, its stores or its other values stay the settings route's.
+pub(in crate::http) fn layer_value_refusal(
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+) -> Option<crate::settings::SettingRefusal> {
+    register().into_iter().find_map(|setting| {
+        let read = |layer: &serde_json::Value| {
+            layer
+                .get(setting.node)
+                .and_then(|node| node.get(setting.field))
+                .cloned()
+        };
+        let value = read(after)?;
+        if read(before).as_ref() == Some(&value) {
+            return None;
+        }
+        let setting_key = setting.key();
+        if let Err(refusal) = setting.check(&value) {
+            return Some(crate::settings::SettingRefusal::ValueNotAllowed {
+                allowed: setting.takes(),
+                setting_key,
+                refusal,
+            });
+        }
+        pos_cloud_config::wording_check::refusal(&setting_key, &value).map(Into::into)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use pos_proto::settings::OWN_PERMISSIONS;
     use serde_json::json;
 
-    use super::{missing_own_permission, missing_own_permission_for_layer};
+    use super::{layer_value_refusal, missing_own_permission, missing_own_permission_for_layer};
     use crate::auth::admin::AdminRole;
     use crate::auth::console_rbac::ConsolePermission;
 
@@ -554,6 +590,40 @@ mod tests {
         );
         assert_eq!(
             missing_own_permission_for_layer(AdminRole::Ops, &empty, &json!({ "locale": {} })),
+            None
+        );
+    }
+
+    #[test]
+    fn a_layer_is_held_to_the_register_for_each_setting_it_changes() {
+        let empty = json!({});
+        // A kind this release prints no named template on, and a binding of no known shape, are
+        // refused as the settings route refuses them.
+        let receipt_kind = json!({ "receipt": { "document_templates": [{
+            "template_id": "receipt_big",
+            "document_kind": "PRINT_DOCUMENT_KIND_RECEIPT",
+            "footer_keys": ["receipt.footer.thanks"]
+        }] } });
+        let not_a_binding =
+            json!({ "receipt": { "print_bindings": [{ "binding_id": "Bad Id" }] } });
+        for layer in [&receipt_kind, &not_a_binding] {
+            assert!(
+                layer_value_refusal(&empty, layer).is_some(),
+                "{layer} is refused"
+            );
+        }
+        // A sound value, a value carried unchanged, a removed one and a key the register does not
+        // hold are not refused.
+        let kitchen = json!({ "receipt": { "document_templates": [{
+            "template_id": "kitchen_big",
+            "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+            "footer_keys": ["receipt.footer.thanks"]
+        }] } });
+        assert_eq!(layer_value_refusal(&empty, &kitchen), None);
+        assert_eq!(layer_value_refusal(&receipt_kind, &receipt_kind), None);
+        assert_eq!(layer_value_refusal(&receipt_kind, &empty), None);
+        assert_eq!(
+            layer_value_refusal(&empty, &json!({ "receipt": { "no_such_field": 1 } })),
             None
         );
     }

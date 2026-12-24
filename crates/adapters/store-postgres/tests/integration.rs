@@ -538,6 +538,13 @@ fn rls_isolates_rollup_rows_by_tenant() {
 mod pooled_transactions;
 
 // ---------------------------------------------------------------------------
+// The one-statement batch append: a key repeated inside a batch, and outbox order.
+// ---------------------------------------------------------------------------
+
+#[path = "integration/batched_append.rs"]
+mod batched_append;
+
+// ---------------------------------------------------------------------------
 // The super-admin credential and session store (ADR-0034).
 // ---------------------------------------------------------------------------
 
