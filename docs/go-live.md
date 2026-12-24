@@ -71,10 +71,14 @@ Follow [`deploy-runbook.md`](deploy-runbook.md) start to finish. Three points in
    working one right up until a restore, and a stale certificate export surfaces weeks later, at
    expiry.
 
-## Phase 2 — Open the event bus
+## Phase 2 — Open the event bus (only for the NATS transport)
 
 The store's events are what every rollup, revenue report, X/Z aggregation and reconciliation is
-downstream of. A store can sell without this; the business cannot see anything it sold.
+downstream of. A store activated with a code sends them to the cloud **over HTTPS**, with its device
+credential, and needs nothing from this phase
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)). Skip to Phase 3
+unless your stores are given a `POS_EDGE_NATS_URL`. Step 12 still applies on the ACME modes:
+`bootstrap.sh` publishes `4222` once a certificate is exported, whether or not a store uses it.
 
 10. **Understand that the port opens by itself, or not at all.** `bootstrap.sh` publishes `4222` with
     TLS when a certificate exists in `deploy/secrets/tls/`, and binds it to loopback otherwise. On

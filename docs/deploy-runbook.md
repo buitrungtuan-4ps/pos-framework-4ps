@@ -335,8 +335,11 @@ curl -X POST https://<your DOMAIN>/admin/setup \
 
 ## 6. The store event bus
 
-Stores publish their committed events to NATS JetStream, and the cloud's rollups, revenue reports,
-X/Z aggregation and reconciliation all read what arrives there
+**Optional.** A store activated with a code publishes its committed events to the cloud over HTTPS
+with its device credential, and the rollups, revenue reports, X/Z aggregation and reconciliation read
+them from there ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)):
+no broker port and no token to hand out. This section is for a fleet whose stores are given a
+`POS_EDGE_NATS_URL`, which publish to NATS JetStream instead
 ([ADR-0089](adr/0089-edge-event-bus-transport.md)). The broker's client port is **published only
 when a certificate exists** — `bootstrap.sh` decides that, not a runbook step:
 
