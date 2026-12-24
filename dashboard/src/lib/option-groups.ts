@@ -510,3 +510,75 @@ export function modifierGroupBody(tenantId: string, fields: GroupWriteFields): R
     ...optionLinkBody(fields),
   };
 }
+
+/**
+ * The permission an option price that takes money off needs, beside `console.catalog.manage`
+ * ([ADR-0301](../../../docs/adr/0301-an-option-price-that-takes-money-off-needs-its-own-permission.md)).
+ */
+export const NEGATIVE_OPTION_PRICE_PERMISSION = "console.catalog.negative_option_price";
+
+/** Whether `pricing` takes money off: item + a negative amount, or item + a negative percent. */
+export function takesMoneyOff(pricing: PricingDraft): boolean {
+  switch (pricing.mode) {
+    case "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT":
+      return (pricing.amount ?? 0) < 0;
+    case "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT":
+      return (pricing.bps ?? 0) < 0;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Each figure of `draft` that takes money off, keyed by where it is and what it is, as the cloud
+ * compares them: on an option, or on one item's override of it. An override with no mode of its
+ * own sends no figure (`fieldsFromDraft`), so only one with its own mode counts.
+ */
+function negativeFigures(draft: GroupDraft): Set<string> {
+  const figures = new Set<string>();
+  const figure = (pricing: PricingDraft) => `${pricing.mode}:${pricing.amount ?? ""}:${pricing.bps ?? ""}`;
+  for (const option of draft.options) {
+    if (takesMoneyOff(option)) {
+      figures.add(`option:${option.menuItemId}:${figure(option)}`);
+    }
+  }
+  for (const assignment of draft.assignments) {
+    for (const over of assignment.overrides) {
+      const pricing = over.mode === null ? null : { mode: over.mode, amount: over.amount, bps: over.bps };
+      if (pricing !== null && takesMoneyOff(pricing)) {
+        figures.add(`override:${assignment.menuItemId}:${over.menuItemId}:${figure(pricing)}`);
+      }
+    }
+  }
+  return figures;
+}
+
+/**
+ * Whether saving `draft` over `stored` (`null` for a new group) adds or changes a price that takes
+ * money off. One stored and kept as it is does not; the cloud's answer is final.
+ */
+export function setsNegativePrice(draft: GroupDraft, stored: GroupDraft | null): boolean {
+  const kept = stored === null ? new Set<string>() : negativeFigures(stored);
+  return [...negativeFigures(draft)].some((figure) => !kept.has(figure));
+}
+
+/** Whether `stored` (`null` for a new group) takes money off on this option, or on this item's override of it. */
+export function storedNegative(
+  stored: GroupDraft | null,
+  optionId: string,
+  assignmentId: string | null = null,
+): boolean {
+  if (stored === null) {
+    return false;
+  }
+  if (assignmentId === null) {
+    const option = stored.options.find((row) => row.menuItemId === optionId);
+    return option !== undefined && takesMoneyOff(option);
+  }
+  const over = stored.assignments
+    .find((row) => row.menuItemId === assignmentId)
+    ?.overrides.find((row) => row.menuItemId === optionId);
+  return (
+    over !== undefined && over.mode !== null && takesMoneyOff({ mode: over.mode, amount: over.amount, bps: over.bps })
+  );
+}

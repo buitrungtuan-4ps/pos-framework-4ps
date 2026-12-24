@@ -144,6 +144,18 @@ console_permissions! {
         roles: [Owner, Admin],
         description: "Author catalog items, menus, and layout",
     },
+    /// Set an option price that takes money off its line: a negative `ITEM_PLUS_AMOUNT` amount or
+    /// `ITEM_PLUS_PERCENT` share, on an option or one item's override
+    /// ([ADR-0301](../../../../docs/adr/0301-an-option-price-that-takes-money-off-needs-its-own-permission.md)).
+    ///
+    /// Checked beside `ManageCatalog` by a modifier-group write that adds or changes such a figure;
+    /// a figure already stored, and an edit that keeps, removes or raises it, need only
+    /// `ManageCatalog`. Owner/Admin by default, so HQ can grant it apart once roles carry grants.
+    SetNegativeOptionPrice {
+        id: "console.catalog.negative_option_price",
+        roles: [Owner, Admin],
+        description: "Set an option price that takes money off its line",
+    },
     /// Edit the translation grid.
     ManageTranslations {
         id: "console.translations.manage",
@@ -353,6 +365,7 @@ mod tests {
             ConsolePermission::ManageOrgs,
             ConsolePermission::ManageStores,
             ConsolePermission::ManageCatalog,
+            ConsolePermission::SetNegativeOptionPrice,
             ConsolePermission::ManageTranslations,
             ConsolePermission::ManagePeople,
             ConsolePermission::ReadPeople,
