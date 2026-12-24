@@ -101,3 +101,96 @@ fn an_option_with_no_weight_refuses_the_publish_naming_everything() {
         assert!(message.contains(&named), "{message} names {named}");
     }
 }
+
+/// The Coca in combo A's "Drink" slot at the item's price minus `amount`, on the combo only or on
+/// the group.
+fn coca_minus(amount: i64, on_combo: bool) -> (Vec<CatalogItem>, Vec<ModifierGroup>) {
+    let (items, mut groups) = combo_menu(Some(50_000));
+    if let Some(drink) = groups.get_mut(1) {
+        let mode = Open::from_known(OptionPriceMode::ItemPlusAmount);
+        if on_combo {
+            drink.assignments = vec![crate::catalog::GroupAssignment {
+                option_overrides: vec![crate::catalog::OptionOverride {
+                    menu_item_id: item_id(701),
+                    price_mode: Some(mode),
+                    price_amount: Some(-amount),
+                    price_bps: None,
+                    preselected: None,
+                }],
+                ..crate::catalog::GroupAssignment::plain(item_id(800), 0)
+            }];
+        } else if let Some(coca) = drink.options.first_mut() {
+            coca.price_mode = mode;
+            coca.price_amount = Some(-amount);
+        }
+    }
+    (items, groups)
+}
+
+fn placements_with_coca(coca: i64) -> Vec<crate::catalog::MenuPlacement> {
+    let mut placed = placements();
+    placed.push(placement(
+        10,
+        701,
+        vec![price(SalesChannel::DineIn, coca)],
+        true,
+    ));
+    placed
+}
+
+#[test]
+fn a_slot_option_priced_below_zero_refuses_the_publish_naming_the_combo_slot_and_option() {
+    let menus = [super::menu(10, None)];
+    for on_combo in [false, true] {
+        let (items, groups) = coca_minus(10_000, on_combo);
+        let refused = compile_menu(
+            &items,
+            &menus,
+            &placements_with_coca(0),
+            &groups,
+            &[],
+            menu_id(10),
+        )
+        .expect_err("a Coca at −10,000 in the combo");
+        let message = refused.to_string();
+        assert!(message.contains("below zero"), "{message}");
+        for named in [
+            item_id(800).to_string(),
+            modifier_group_id(911).to_string(),
+            item_id(701).to_string(),
+            "DINE_IN".to_owned(),
+        ] {
+            assert!(message.contains(&named), "{message} names {named}");
+        }
+    }
+}
+
+#[test]
+fn a_slot_option_that_takes_money_off_but_stays_at_zero_or_more_compiles() {
+    // The Coca sells at 25,000; minus 10,000 is 15,000 in the slot, which the split can take off.
+    let (items, groups) = coca_minus(10_000, true);
+    let menus = [super::menu(10, None)];
+    let book = compile_menu(
+        &items,
+        &menus,
+        &placements_with_coca(25_000),
+        &groups,
+        &[],
+        menu_id(10),
+    )
+    .expect("compile");
+    let combo = book
+        .catalog_for(SalesChannel::DineIn)
+        .get(item_id(800))
+        .expect("the combo");
+    let drink = combo
+        .modifier_assignments
+        .iter()
+        .find(|slot| slot.modifier_group_id == modifier_group_id(911))
+        .expect("the drink slot");
+    let coca = drink
+        .option_overrides
+        .first()
+        .expect("the Coca's own price");
+    assert_eq!(coca.price, vnd(15_000));
+}

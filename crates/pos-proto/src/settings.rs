@@ -30,6 +30,7 @@ mod einvoice_nodes;
 mod kitchen_nodes;
 mod legal_nodes;
 mod nodes;
+mod print_nodes;
 mod recipient_nodes;
 mod store_lan_nodes;
 mod wording_nodes;
@@ -114,6 +115,9 @@ wire_enum! {
     Wording = "WORDING",
     /// A list of distinct language tags, up to a maximum (ADR-0273).
     LanguageList = "LANGUAGE_LIST",
+    /// The `receipt` node's print bindings, as [`crate::receipt::check_print_bindings`] takes them
+    /// (ADR-0297).
+    PrintBindings = "PRINT_BINDINGS",
 }
 
 wire_enum! {
@@ -206,6 +210,10 @@ pub enum SettingShape {
         /// The most the list holds.
         max: usize,
     },
+    /// A list of print bindings, as [`crate::receipt::check_print_bindings`] takes them
+    /// (ADR-0297 decision 3). Its default is the empty list, which prints every document as before,
+    /// and a new store is given that.
+    PrintBindings,
 }
 
 /// Why a value is not one a setting takes.
@@ -242,6 +250,23 @@ pub enum ValueRefusal {
     /// [`Self::OutOfRange`].
     #[error("it is not wording a store can show")]
     NotWording,
+    /// A print-bindings value is not a list of sound bindings
+    /// ([`crate::receipt::BindingRefusal::NotABinding`]). One over its limits is
+    /// [`Self::OutOfRange`].
+    #[error("it is not a list of print bindings")]
+    NotPrintBindings,
+    /// A print binding pairs an event with a document the table does not, or sends a document where
+    /// it may not print ([`crate::receipt::BindingRefusal::NotPrintable`]).
+    #[error("it binds a document to an event or a printer it may not print at")]
+    NotPrintable,
+    /// A print binding prints none of a document another setting switches off
+    /// ([`crate::receipt::BindingRefusal::SwitchedElsewhere`]).
+    #[error("another setting switches that document off")]
+    SwitchedElsewhere,
+    /// A print binding names a template, and named templates do not exist yet
+    /// ([`crate::receipt::BindingRefusal::NamesATemplate`]).
+    #[error("it names a print template, which this release does not have")]
+    NamesATemplate,
 }
 
 /// One setting: a field on a published node.
@@ -285,7 +310,26 @@ pub struct Confirm {
     pub notice: &'static str,
 }
 
+/// The settings whose write needs a console permission beyond `console.config.publish`, which the
+/// settings routes already ask for, by key
+/// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
+/// decision 3). Each id is a permission of the console's catalogue, which the cloud holds this table
+/// against.
+pub const OWN_PERMISSIONS: &[(&str, &str)] =
+    &[("receipt.print_bindings", "console.print_bindings.manage")];
+
 impl Setting {
+    /// The console permission a write of this setting needs beyond `console.config.publish`, or
+    /// `None` when that is all it needs ([`OWN_PERMISSIONS`]).
+    #[must_use]
+    pub fn own_permission(&self) -> Option<&'static str> {
+        let key = self.key();
+        OWN_PERMISSIONS
+            .iter()
+            .find(|(setting, _)| *setting == key)
+            .map(|(_, permission)| *permission)
+    }
+
     /// The setting's key, `node.field`, which names it in the register and in the console.
     #[must_use]
     pub fn key(&self) -> String {
@@ -306,6 +350,7 @@ impl Setting {
             SettingShape::SaleSources => SettingKind::SaleSources,
             SettingShape::Wording => SettingKind::Wording,
             SettingShape::LanguageList { .. } => SettingKind::LanguageList,
+            SettingShape::PrintBindings => SettingKind::PrintBindings,
         }
     }
 
@@ -319,7 +364,8 @@ impl Setting {
             SettingShape::Ulid => serde_json::Value::Null,
             SettingShape::UlidList { .. }
             | SettingShape::SaleSources
-            | SettingShape::LanguageList { .. } => serde_json::Value::Array(Vec::new()),
+            | SettingShape::LanguageList { .. }
+            | SettingShape::PrintBindings => serde_json::Value::Array(Vec::new()),
             SettingShape::ReceiptTemplates | SettingShape::Wording => {
                 serde_json::Value::Object(serde_json::Map::new())
             }
@@ -344,7 +390,8 @@ impl Setting {
             | SettingShape::OrderTypes
             | SettingShape::SaleSources
             | SettingShape::Wording
-            | SettingShape::LanguageList { .. } => None,
+            | SettingShape::LanguageList { .. }
+            | SettingShape::PrintBindings => None,
         }
     }
 
@@ -409,6 +456,9 @@ impl Setting {
             SettingShape::LanguageList { max } => {
                 crate::wording::check_languages(value, *max).map_err(wording_refusal)
             }
+            SettingShape::PrintBindings => crate::receipt::check_print_bindings(value)
+                .map(|_| ())
+                .map_err(binding_refusal),
         }
     }
 
@@ -437,11 +487,27 @@ impl Setting {
             SettingShape::LanguageList { max } => {
                 format!("at most {max} distinct language tags, each 2 or 3 lowercase letters")
             }
+            SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
         }
     }
 }
 
 /// A wording refusal as a setting's.
+const fn binding_refusal(refusal: crate::receipt::BindingRefusal) -> ValueRefusal {
+    match refusal {
+        crate::receipt::BindingRefusal::NotABinding => ValueRefusal::NotPrintBindings,
+        crate::receipt::BindingRefusal::NotPrintable => ValueRefusal::NotPrintable,
+        crate::receipt::BindingRefusal::SwitchedElsewhere => ValueRefusal::SwitchedElsewhere,
+        crate::receipt::BindingRefusal::NamesATemplate => ValueRefusal::NamesATemplate,
+        crate::receipt::BindingRefusal::OverLimit => ValueRefusal::OutOfRange,
+    }
+}
+
+const PRINT_BINDINGS_TAKE: &str = "at most 64 print bindings, each a `binding_id`, the event \
+     whose commit prints it, a `PRINT_DOCUMENT_KIND_*` the event may print, a `PRINT_TARGET_*` that \
+     kind may print at (a station's id for `_STATION`, a printer's for `_PRINTER`), 0 to 5 copies \
+     and at most 16 sales channels, in at most 16 KiB";
+
 const fn wording_refusal(refusal: crate::wording::WordingRefusal) -> ValueRefusal {
     match refusal {
         crate::wording::WordingRefusal::NotWording => ValueRefusal::NotWording,
@@ -523,6 +589,7 @@ pub fn register() -> Vec<Setting> {
         nodes::printing_settings(),
         nodes::receipt_template_settings(),
         legal_nodes::receipt_modifier_rows_settings(),
+        print_nodes::print_binding_settings(),
         nodes::qr_settings(),
         kitchen_nodes::kitchen_release_settings(),
         nodes::locale_settings(),
@@ -614,6 +681,9 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
             SettingShape::Wording => {
                 lines.push(format!("{key}\tmax={}", crate::wording::MAX_TEXTS));
             }
+            SettingShape::PrintBindings => {
+                lines.push(format!("{key}\tmax={}", crate::receipt::BINDINGS_MAX));
+            }
         }
         lines.push(format!(
             "{key}\tdefault={}",
@@ -628,6 +698,9 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
         if let Some(confirm) = setting.confirm {
             lines.push(format!("{key}\tconfirm={}", confirm.value));
         }
+        if let Some(permission) = setting.own_permission() {
+            lines.push(format!("{key}\tpermission={permission}"));
+        }
         lines.push(format!("{key}\tsince={}", setting.since));
     }
     lines.sort();
@@ -641,7 +714,9 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
          # since, a whole number's min, max and unit lines, and an identifier list's max line may\n\
          # change. ADR-0160 decision 9.\n\
          # A REMOVED confirm line fails CI too: it is a value written only with a recorded\n\
-         # confirmation, and dropping that takes an ADR. ADR-0169.\n",
+         # confirmation, and dropping that takes an ADR. ADR-0169.\n\
+         # A permission line names the console permission a write needs beyond\n\
+         # console.config.publish. ADR-0294 decision 3, ADR-0297.\n",
     );
     for line in lines {
         out.push_str(&line);
@@ -713,6 +788,7 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::SaleSources => SALE_SOURCES_TAKE.to_owned(),
             SettingShape::Wording => WORDING_TAKE.to_owned(),
             SettingShape::LanguageList { max } => format!("up to {max} distinct language tags"),
+            SettingShape::PrintBindings => PRINT_BINDINGS_TAKE.to_owned(),
         };
         let values = match setting.confirm {
             Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
