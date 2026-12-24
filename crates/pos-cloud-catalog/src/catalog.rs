@@ -33,7 +33,7 @@ use pos_proto::ids::{
     CourseId, DisplayCategoryId, DisplaySubcategoryId, MenuItemId, TaxClassId, TenantId,
 };
 use pos_proto::item_codes::ItemCodes;
-use pos_proto::menu::GroupPricingMode;
+use pos_proto::menu::{GroupPricingMode, PriceListCode};
 use pos_proto::money::Money;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -823,18 +823,19 @@ pub trait CatalogStore {
         tenant_id: TenantId,
     ) -> impl Future<Output = Result<Vec<MenuPriceRule>, CatalogStoreError>> + Send;
 
-    /// Sets the rule for `(menu, channel)`, replacing any it had.
+    /// Sets the rule for `(menu, channel, price list)`, replacing any it had.
     fn put_price_rule(
         &self,
         rule: &MenuPriceRule,
     ) -> impl Future<Output = Result<(), CatalogStoreError>> + Send;
 
-    /// Removes the rule for `(menu, channel)`; whether there was one.
+    /// Removes the rule for `(menu, channel, price list)`; whether there was one.
     fn delete_price_rule(
         &self,
         tenant_id: TenantId,
         menu_id: MenuId,
         sales_channel: &str,
+        price_list_code: Option<&PriceListCode>,
     ) -> impl Future<Output = Result<bool, CatalogStoreError>> + Send;
 
     /// Inserts a menu.

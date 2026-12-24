@@ -24,6 +24,7 @@ use pos_core::menu::{RequestedChoice, RequestedLine, offered_option};
 use pos_proto::determinism::ClockSource;
 use pos_proto::enums::SalesChannel;
 use pos_proto::ids::{MenuItemId, ModifierGroupId, StoreId, TenantId};
+use pos_proto::menu::PriceListCode;
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::wire_enum::Open;
@@ -33,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use super::catalog_entropy_unavailable;
 use super::items::parse_item_id_list;
 use super::modifier_group_fields::link_refusal;
-use super::price_rules::{PutPriceRuleRequest, channel, rule_violations};
+use super::price_rules::{PutPriceRuleRequest, channel, read_price_list, rule_violations};
 use super::publish::MenuInputs;
 use super::quote::{QuoteState, quote_refusal, read_channel, refusal_reason};
 use super::requests::CreateModifierGroupRequest;
@@ -65,6 +66,11 @@ pub(super) struct QuoteDraftsRequest {
     #[serde(default)]
     #[schema(value_type = Option<SalesChannel>, nullable = false)]
     sales_channel: Option<Open<SalesChannel>>,
+    /// The price list to price the items on under the channel (ADR-0300); the channel's prices
+    /// when absent or not on the menu.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    price_list_code: Option<String>,
     /// The items to price, 1 to 200.
     menu_item_ids: Vec<String>,
     /// An option group as the editor would save it, in place of the stored one.
@@ -261,16 +267,10 @@ where
             Err(refusal) => return refusal,
         },
     };
-    if let Some(draft) = &request.draft_price_rule {
-        match draft_rule(&inputs, read.tenant_id, read.menu_id, draft) {
-            Ok(rule) => {
-                inputs.rules.retain(|held| {
-                    held.menu_id != rule.menu_id || held.sales_channel != rule.sales_channel
-                });
-                inputs.rules.push(rule);
-            }
-            Err(refusal) => return refusal,
-        }
+    if let Some(draft) = &request.draft_price_rule
+        && let Err(refusal) = put_draft_rule(&mut inputs, &read, draft)
+    {
+        return refusal;
     }
     let lines = read
         .menu_item_ids
@@ -304,7 +304,14 @@ where
     let items = read
         .menu_item_ids
         .iter()
-        .map(|item| item_preview(&facts, read.channel, *item, &option_ids))
+        .map(|item| {
+            item_preview(
+                &facts,
+                (read.channel, read.price_list.as_ref()),
+                *item,
+                &option_ids,
+            )
+        })
         .collect();
     (
         StatusCode::OK,
@@ -322,6 +329,7 @@ struct DraftsRequest {
     store_id: StoreId,
     menu_id: MenuId,
     channel: SalesChannel,
+    price_list: Option<PriceListCode>,
     menu_item_ids: Vec<MenuItemId>,
 }
 
@@ -336,6 +344,7 @@ fn read_drafts_request(request: &QuoteDraftsRequest) -> Result<DraftsRequest, Re
         ("menu_id", &request.menu_id),
     ])?;
     let channel = read_channel(request.sales_channel.as_ref())?;
+    let price_list = read_price_list("price_list_code", request.price_list_code.as_deref())?;
     if request.menu_item_ids.is_empty() || request.menu_item_ids.len() > MOST_PREVIEW_ITEMS {
         return Err(FieldRefusal::new(
             "a preview prices from 1 to 200 items",
@@ -352,6 +361,7 @@ fn read_drafts_request(request: &QuoteDraftsRequest) -> Result<DraftsRequest, Re
         store_id: StoreId::new(store_id),
         menu_id: MenuId::new(menu_id),
         channel,
+        price_list,
         menu_item_ids,
     })
 }
@@ -452,10 +462,15 @@ fn draft_rule(
             "draft_price_rule.sales_channel and base_sales_channel must be SALES_CHANNEL_* tokens",
         ));
     };
+    let price_list_code = read_price_list(
+        "draft_price_rule.rule.price_list_code",
+        draft.rule.price_list_code.as_deref(),
+    )?;
     let rule = MenuPriceRule {
         tenant_id,
         menu_id,
         sales_channel: derived,
+        price_list_code,
         base_sales_channel: base,
         adjust_mode: Open::parse(&draft.rule.adjust_mode),
         amount: draft.rule.amount,
@@ -469,14 +484,33 @@ fn draft_rule(
     Ok(rule)
 }
 
+/// `draft` checked and put in the place of the stored rule with its key.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it is the refusal the caller returns"
+)]
+fn put_draft_rule(
+    inputs: &mut MenuInputs,
+    read: &DraftsRequest,
+    draft: &DraftPriceRule,
+) -> Result<(), Response> {
+    let rule = draft_rule(inputs, read.tenant_id, read.menu_id, draft)?;
+    inputs.rules.retain(|held| !held.same_key(&rule));
+    inputs.rules.push(rule);
+    Ok(())
+}
+
 /// One of `item` as a line, with no options and with each of `option_ids` alone.
 fn item_preview(
     facts: &StoreFacts,
-    channel: SalesChannel,
+    (channel, price_list): (SalesChannel, Option<&PriceListCode>),
     item: MenuItemId,
     option_ids: &[MenuItemId],
 ) -> ItemPreviewView {
-    let catalog = facts.menu.as_ref().map(|menu| menu.catalog_for(channel));
+    let catalog = facts
+        .menu
+        .as_ref()
+        .map(|menu| menu.catalog_for_price_list(channel, price_list));
     let line = |modifier_choices: Vec<RequestedChoice>| RequestedLine {
         menu_item_id: item,
         quantity: Quantity::ONE,
@@ -497,6 +531,7 @@ fn item_preview(
                     LinePreviewView::of(quote_line(
                         facts,
                         channel,
+                        price_list,
                         &line(vec![RequestedChoice {
                             menu_item_id: *option,
                             quantity: 1,
@@ -514,7 +549,7 @@ fn item_preview(
         base_unit_price: catalog
             .and_then(|catalog| catalog.get(item))
             .map(|entry| entry.unit_price),
-        line: LinePreviewView::of(quote_line(facts, channel, &line(Vec::new()))),
+        line: LinePreviewView::of(quote_line(facts, channel, price_list, &line(Vec::new()))),
         options,
     }
 }

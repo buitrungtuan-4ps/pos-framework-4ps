@@ -217,6 +217,11 @@ async fn every_shared_case_is_priced_by_the_edge_s_line_routes_as_the_table_says
     let mut wrong = Vec::new();
     let mut at_tables = 0_usize;
     for (n, case) in (0_u128..).zip(&table.cases) {
+        // A price list is picked by a vendor's order (ADR-0300 decision 4), which no line route
+        // makes: the intake half of the contract prices those cases.
+        if case.price_list_code.is_some() {
+            continue;
+        }
         let expected = case.expected(Side::Edge);
 
         // A counter order on the case's channel.

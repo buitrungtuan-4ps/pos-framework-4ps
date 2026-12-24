@@ -5747,7 +5747,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, `base_sales_channel`, `adjust_mode` and its `amount` or `bps`, and `rounding_step`",
+          "description": "`tenant_id`, the `price_list_code` it prices under the channel (absent for the channel's own prices, ADR-0300), `base_sales_channel`, `adjust_mode` and its `amount` or `bps`, and `rounding_step`",
           "content": {
             "application/json": {
               "schema": {
@@ -5759,7 +5759,7 @@
         },
         "responses": {
           "200": {
-            "description": "Set, replacing any rule the channel had on this menu. A price typed on a placement for the channel still wins. Audited",
+            "description": "Set, replacing any rule the channel (or the price list under it) had on this menu. A price typed on a placement for the channel still wins. Audited",
             "content": {
               "application/json": {
                 "schema": {
@@ -5769,7 +5769,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID or a channel is not a sales channel",
+            "description": "An id is not a ULID, a channel is not a sales channel, or the price list's code is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -5869,14 +5869,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "price_list_code",
+            "in": "query",
+            "description": "The price list whose rule goes (ADR-0300); absent for the channel's own rule",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "Removed: the channel sells only what is typed for it again. Audited"
+            "description": "Removed: the channel sells only what is typed for it again, or the price list sells at the channel's prices. Audited"
           },
           "400": {
-            "description": "An id is not a ULID",
+            "description": "An id is not a ULID or the price list's code is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6651,7 +6660,7 @@
         "description": "A read: it compiles the menu as a publish would ([`menu_nodes`]), puts it in the place of the\nstore's `menu` node, and prices the line with [`quote_line`], which calls `pos_core`'s\n`reprice_line`. It writes and publishes nothing. Prices are T2, so it stands behind the\npermission a menu's placements are read with.",
         "operationId": "admin_quote_line",
         "requestBody": {
-          "description": "The tenant, the store whose tax table applies, the menu to compile (with the menus it inherits from), the sales channel (dine-in when absent), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of the earlier choice it is chosen for",
+          "description": "The tenant, the store whose tax table applies, the menu to compile (with the menus it inherits from), the sales channel (dine-in when absent), the price list a vendor's order names (`price_list_code`, ADR-0300; the channel's prices when absent or not on the menu), the item, a quantity of 1 to 999 (1 when absent), and the options as a tree: each `menu_item_id`, `quantity` (1 when absent) and the `parent_index` of the earlier choice it is chosen for",
           "content": {
             "application/json": {
               "schema": {
@@ -36788,6 +36797,10 @@
             "$ref": "#/components/schemas/MenuId",
             "description": "The menu it applies on."
           },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list it prices under the channel\n([ADR-0300](../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)\ndecision 2); absent for the channel's own prices."
+          },
           "rounding_step": {
             "type": "integer",
             "format": "int64",
@@ -39412,6 +39425,10 @@
             "format": "int32",
             "description": "Basis points, for `PLUS_PERCENT`, within ±100 000."
           },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list the rule prices under the channel (ADR-0300): 1–32 of `A–Z`, `0–9` and `_`,\nstarting with a letter. Absent for the channel's own prices."
+          },
           "rounding_step": {
             "type": "integer",
             "format": "int64",
@@ -39584,6 +39601,10 @@
             },
             "description": "The items to price, 1 to 200."
           },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list to price the items on under the channel (ADR-0300); the channel's prices\nwhen absent or not on the menu."
+          },
           "sales_channel": {
             "$ref": "#/components/schemas/SalesChannel",
             "description": "A `SALES_CHANNEL_*` token; dine-in when absent."
@@ -39620,6 +39641,10 @@
               "$ref": "#/components/schemas/QuoteChoiceRequest"
             },
             "description": "The options chosen, each under the line's item or an earlier choice (ADR-0291 decision 10)."
+          },
+          "price_list_code": {
+            "type": "string",
+            "description": "The price list a vendor's order names (ADR-0300): the line is priced from the list's\ncatalog, or the channel's when the menu carries no such list. Absent for the channel's."
           },
           "quantity": {
             "type": "integer",

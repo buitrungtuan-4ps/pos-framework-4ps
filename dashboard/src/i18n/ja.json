@@ -3693,6 +3693,7 @@
   "reports.deliveryCommission": "手数料",
   "reports.deliveryNet": "入金予定額（純額）",
   "provider.field.commission_bps": "このアプリの手数料（ベーシスポイント、100 = 1%）。照合専用で、伝票は総額のままです",
+  "provider.field.price_list": "このアプリの注文に使う価格表（APP_A などのコード）。空欄ならデリバリー価格",
   "channels.readFailed": "この店舗のこの設定を読み取れなかったため、ここには表示されず、このカードから適用できません。このページの他の設定には影響しません。再読み込みしてもう一度お試しください。",
   "channels.vendorsFromIntegrations": "この店舗のデリバリーアプリは連携画面で設定されているため、ここから業者ポリシーを適用できません: 適用すると置き換えてしまいます。",
   "nav.activity": "店舗のアクティビティ",

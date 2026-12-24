@@ -8,7 +8,8 @@
 //!
 //! An older edge ignores a group's `options`, so it would charge each option at its own item's
 //! price, and an entry's `availability` (ADR-0292 decision 3), so it would sell an item outside its
-//! windows; a store that has not reported a release that reads them keeps its last menu instead.
+//! windows, and a book's `price_lists` (ADR-0300), so it would charge a vendor's order the channel's
+//! price; a store that has not reported a release that reads them keeps its last menu instead.
 
 use axum::response::Response;
 use pos_cloud_api::response::api_error;
@@ -22,7 +23,7 @@ pub const OPTION_LINKS_MIN_EDGE_RELEASE: &str = "0.15.0";
 
 /// The keys a compiled book carries only when it uses option links: each is left out of the
 /// document at its default.
-const OPTION_LINK_KEYS: [&str; 11] = [
+const OPTION_LINK_KEYS: [&str; 12] = [
     "options",
     "pricing_mode",
     "split",
@@ -38,6 +39,9 @@ const OPTION_LINK_KEYS: [&str; 11] = [
     "combo_tax_mode",
     "combo_component_void",
     "allocation_weights",
+    // A price list's catalog (ADR-0300 decision 7): an older edge would charge a vendor's order
+    // the channel's price.
+    "price_lists",
 ];
 
 /// Whether the compiled `menu` node uses any option link.
@@ -125,6 +129,14 @@ mod tests {
         assert!(
             uses_option_links(&combo),
             "an older edge would not split a combo"
+        );
+        let listed = serde_json::json!({ "channels": [], "price_lists": [
+            { "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+              "catalog": { "items": [] } }
+        ] });
+        assert!(
+            uses_option_links(&listed),
+            "an older edge would charge the channel's price"
         );
     }
 }

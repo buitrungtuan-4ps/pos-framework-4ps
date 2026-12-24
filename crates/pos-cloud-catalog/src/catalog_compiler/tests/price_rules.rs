@@ -11,7 +11,7 @@ use super::{item, item_id, menu, menu_id, placement, price, tenant, vnd};
 use crate::catalog::MenuPriceRule;
 use crate::catalog_compiler::{CompileError, compile_menu_with_rules};
 
-fn rule(
+pub(super) fn rule(
     on_menu: u128,
     channel: SalesChannel,
     mode: PriceAdjustMode,
@@ -23,6 +23,7 @@ fn rule(
         tenant_id: tenant(),
         menu_id: menu_id(on_menu),
         sales_channel: Open::from_known(channel),
+        price_list_code: None,
         base_sales_channel: Open::from_known(SalesChannel::DineIn),
         adjust_mode: Open::from_known(mode),
         amount,

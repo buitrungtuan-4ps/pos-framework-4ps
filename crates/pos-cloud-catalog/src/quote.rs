@@ -14,6 +14,7 @@
 
 use pos_core::menu::{PricedLine, RepriceError, RequestedLine, reprice_line};
 use pos_proto::enums::SalesChannel;
+use pos_proto::menu::PriceListCode;
 use pos_proto::money::Money;
 
 use crate::fees::{SampleBillError, StoreFacts};
@@ -30,7 +31,10 @@ pub struct LineQuote {
     pub priced: PricedLine,
 }
 
-/// Prices `line` on `channel` at a store holding `facts`.
+/// Prices `line` on `channel` at a store holding `facts`, from `price_list`'s catalog when the
+/// book carries one, as the store prices a vendor's order that names it
+/// ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+/// decision 4), and from the channel's otherwise.
 ///
 /// # Errors
 ///
@@ -41,6 +45,7 @@ pub struct LineQuote {
 pub fn quote_line(
     facts: &StoreFacts,
     channel: SalesChannel,
+    price_list: Option<&PriceListCode>,
     line: &RequestedLine,
 ) -> Result<LineQuote, SampleBillError> {
     let rates = facts
@@ -51,7 +56,7 @@ pub fn quote_line(
         .menu
         .as_ref()
         .ok_or(SampleBillError::NotPublished("menu"))?;
-    let catalog = menu.catalog_for(channel);
+    let catalog = menu.catalog_for_price_list(channel, price_list);
     let priced = reprice_line(catalog, rates, channel, line).map_err(SampleBillError::Line)?;
     let entry =
         catalog

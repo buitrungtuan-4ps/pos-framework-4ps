@@ -11,6 +11,169 @@
             "modifier_group_ids": [],
             "tax_class_id": "00000000000000000000000007",
             "unit_price": {
+              "amount_minor": 71000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "codes": {
+              "open_price": {
+                "maximum": {
+                  "amount_minor": 90000,
+                  "currency_code": "VND"
+                },
+                "minimum": {
+                  "amount_minor": 10000,
+                  "currency_code": "VND"
+                }
+              }
+            },
+            "display_name": "Sourdough",
+            "menu_item_id": "00000000000000000000000039",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 59000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Cheese crust",
+            "menu_item_id": "00000000000000000000000037",
+            "modifier_group_ids": [],
+            "standalone": false,
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Garden salad",
+            "menu_item_id": "0000000000000000000000003A",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000008",
+            "unit_price": {
+              "amount_minor": 94000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Iced tea",
+            "menu_item_id": "00000000000000000000000038",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 46000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Large",
+            "menu_item_id": "00000000000000000000000036",
+            "modifier_group_ids": [
+              "0000000000000000000000009E"
+            ],
+            "standalone": false,
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Margherita",
+            "menu_item_id": "00000000000000000000000035",
+            "modifier_group_ids": [
+              "0000000000000000000000009D",
+              "0000000000000000000000009F"
+            ],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 177000,
+              "currency_code": "VND"
+            }
+          }
+        ],
+        "modifier_groups": [
+          {
+            "display_name": "Crust",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000037"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009E",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000037",
+                "price": {
+                  "amount_minor": 30000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          },
+          {
+            "display_name": "Drink",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000038"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009F",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000038",
+                "price": {
+                  "amount_minor": 46000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          },
+          {
+            "display_name": "Size",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000036"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009D",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000036",
+                "price": {
+                  "amount_minor": 50000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "sales_channel": "SALES_CHANNEL_DELIVERY"
+    },
+    {
+      "catalog": {
+        "courses": [],
+        "items": [
+          {
+            "available": false,
+            "display_name": "Soup of the day",
+            "menu_item_id": "0000000000000000000000003B",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
               "amount_minor": 60000,
               "currency_code": "VND"
             }
@@ -332,5 +495,171 @@
     "items": [],
     "modifier_groups": []
   },
-  "menu_id": "00000000000000000000000068"
+  "menu_id": "00000000000000000000000068",
+  "price_lists": [
+    {
+      "catalog": {
+        "courses": [],
+        "items": [
+          {
+            "available": false,
+            "display_name": "Soup of the day",
+            "menu_item_id": "0000000000000000000000003B",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 72000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "codes": {
+              "open_price": {
+                "maximum": {
+                  "amount_minor": 90000,
+                  "currency_code": "VND"
+                },
+                "minimum": {
+                  "amount_minor": 10000,
+                  "currency_code": "VND"
+                }
+              }
+            },
+            "display_name": "Sourdough",
+            "menu_item_id": "00000000000000000000000039",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 60000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Cheese crust",
+            "menu_item_id": "00000000000000000000000037",
+            "modifier_group_ids": [],
+            "standalone": false,
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Garden salad",
+            "menu_item_id": "0000000000000000000000003A",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000008",
+            "unit_price": {
+              "amount_minor": 96000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Iced tea",
+            "menu_item_id": "00000000000000000000000038",
+            "modifier_group_ids": [],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 47000,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Large",
+            "menu_item_id": "00000000000000000000000036",
+            "modifier_group_ids": [
+              "0000000000000000000000009E"
+            ],
+            "standalone": false,
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 0,
+              "currency_code": "VND"
+            }
+          },
+          {
+            "available": true,
+            "display_name": "Margherita",
+            "menu_item_id": "00000000000000000000000035",
+            "modifier_group_ids": [
+              "0000000000000000000000009D",
+              "0000000000000000000000009F"
+            ],
+            "tax_class_id": "00000000000000000000000007",
+            "unit_price": {
+              "amount_minor": 180000,
+              "currency_code": "VND"
+            }
+          }
+        ],
+        "modifier_groups": [
+          {
+            "display_name": "Crust",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000037"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009E",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000037",
+                "price": {
+                  "amount_minor": 30000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          },
+          {
+            "display_name": "Drink",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000038"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009F",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000038",
+                "price": {
+                  "amount_minor": 47000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          },
+          {
+            "display_name": "Size",
+            "display_name_translations": {},
+            "max_select": 1,
+            "member_menu_item_ids": [
+              "00000000000000000000000036"
+            ],
+            "min_select": 0,
+            "modifier_group_id": "0000000000000000000000009D",
+            "options": [
+              {
+                "menu_item_id": "00000000000000000000000036",
+                "price": {
+                  "amount_minor": 50000,
+                  "currency_code": "VND"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "price_list_code": "APP_A",
+      "sales_channel": "SALES_CHANNEL_DELIVERY"
+    }
+  ]
 }

@@ -592,18 +592,18 @@ impl CatalogStore for FakeCatalog {
             .cloned()
             .collect();
         rules.sort_by(|a, b| {
-            (a.menu_id, a.sales_channel.as_wire()).cmp(&(b.menu_id, b.sales_channel.as_wire()))
+            (a.menu_id, a.sales_channel.as_wire(), &a.price_list_code).cmp(&(
+                b.menu_id,
+                b.sales_channel.as_wire(),
+                &b.price_list_code,
+            ))
         });
         Ok(rules)
     }
 
     async fn put_price_rule(&self, rule: &MenuPriceRule) -> Result<(), CatalogStoreError> {
         let mut rules = self.price_rules.lock().expect("lock");
-        rules.retain(|held| {
-            !(held.tenant_id == rule.tenant_id
-                && held.menu_id == rule.menu_id
-                && held.sales_channel == rule.sales_channel)
-        });
+        rules.retain(|held| !held.same_key(rule));
         rules.push(rule.clone());
         Ok(())
     }
@@ -613,13 +613,15 @@ impl CatalogStore for FakeCatalog {
         tenant_id: TenantId,
         menu_id: MenuId,
         sales_channel: &str,
+        price_list_code: Option<&pos_proto::menu::PriceListCode>,
     ) -> Result<bool, CatalogStoreError> {
         let mut rules = self.price_rules.lock().expect("lock");
         let before = rules.len();
         rules.retain(|held| {
             !(held.tenant_id == tenant_id
                 && held.menu_id == menu_id
-                && held.sales_channel.as_wire() == sales_channel)
+                && held.sales_channel.as_wire() == sales_channel
+                && held.price_list_code.as_ref() == price_list_code)
         });
         Ok(rules.len() != before)
     }
