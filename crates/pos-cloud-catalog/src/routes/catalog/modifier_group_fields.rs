@@ -8,11 +8,16 @@
 use std::collections::BTreeMap;
 
 use axum::response::Response;
+
 use pos_cloud_api::refusal::unprocessable_violations;
+use pos_cloud_api::response::permission_denied;
 use pos_proto::menu::GroupPricingMode;
 use pos_proto::wire_enum::Open;
 
 use super::catalog_error_response;
+use crate::auth::admin::AdminContext;
+use crate::auth::console_rbac::{ConsolePermission, role_grants};
+use crate::catalog::negative_price::sets_negative_price;
 use crate::catalog::option_rules::{nesting_violation, option_violations};
 use crate::catalog::{CatalogStore, GroupAssignment, GroupOption, ModifierGroup};
 
@@ -130,4 +135,103 @@ pub(super) fn link_refusal(groups: &[ModifierGroup], record: &ModifierGroup) -> 
     let mut violations = option_violations(record);
     violations.extend(nesting_violation(groups, record));
     (!violations.is_empty()).then(|| unprocessable_violations(&violations))
+}
+
+/// The `403` naming `console.catalog.negative_option_price` when storing `record` over `stored` would
+/// add or change an option price that takes money off and the acting admin's role lacks it, or `None`
+/// ([ADR-0301](../../../../../docs/adr/0301-an-option-price-that-takes-money-off-needs-its-own-permission.md)).
+/// A figure already stored and kept as it is needs only the route's own permission.
+pub(super) fn negative_price_refusal(
+    context: &AdminContext,
+    stored: Option<&ModifierGroup>,
+    record: &ModifierGroup,
+) -> Option<Response> {
+    let permission = ConsolePermission::SetNegativeOptionPrice;
+    (sets_negative_price(stored, record) && !role_grants(context.admin.role, permission))
+        .then(|| permission_denied(permission.meta().id))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use pos_proto::ids::{MenuItemId, ModifierGroupId, TenantId};
+    use pos_proto::menu::OptionPriceMode;
+    use pos_proto::ulid::Ulid;
+    use pos_proto::wire_enum::Open;
+
+    use super::negative_price_refusal;
+    use crate::auth::admin::{AdminContext, AdminRole, AdminStatus, AdminUser};
+    use crate::catalog::{GroupOption, ModifierGroup};
+    use crate::registry::EntityStatus;
+
+    fn acting(role: AdminRole) -> AdminContext {
+        AdminContext {
+            admin: AdminUser {
+                id: "admin-1".to_owned(),
+                email: "someone@example.test".to_owned(),
+                name: "N".to_owned(),
+                role,
+                status: AdminStatus::Active,
+            },
+        }
+    }
+
+    /// A group whose one option, "No cheese", is the item's price plus `amount`.
+    fn no_cheese(amount: i64) -> ModifierGroup {
+        let mut group = ModifierGroup::legacy(
+            ModifierGroupId::new(Ulid::from_u128(9)),
+            TenantId::new(Ulid::from_u128(1)),
+            "Cheese".to_owned(),
+            (0, 1),
+            Vec::new(),
+            Vec::new(),
+            EntityStatus::Active,
+        );
+        let mut option = GroupOption::inherit(MenuItemId::new(Ulid::from_u128(601)), 0);
+        option.price_mode = Open::from_known(OptionPriceMode::ItemPlusAmount);
+        option.price_amount = Some(amount);
+        group.options = vec![option];
+        group
+    }
+
+    #[tokio::test]
+    async fn a_role_without_the_permission_is_refused_naming_it() {
+        let Some(refused) =
+            negative_price_refusal(&acting(AdminRole::Ops), None, &no_cheese(-10_000))
+        else {
+            panic!("a price that takes money off needs the permission");
+        };
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(refused.into_body(), 4096)
+            .await
+            .map(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes));
+        let Ok(Ok(body)) = body else {
+            panic!("a JSON refusal");
+        };
+        assert_eq!(body["error"]["status"], "PERMISSION_DENIED");
+        assert_eq!(
+            body["error"]["missing_permission"],
+            "console.catalog.negative_option_price"
+        );
+        assert_eq!(
+            body["error"]["missing_permission_label_key"],
+            "permission.console.catalog.negative_option_price"
+        );
+    }
+
+    #[test]
+    fn owner_and_admin_may_and_a_kept_figure_needs_nothing() {
+        let stored = no_cheese(-10_000);
+        for role in [AdminRole::Owner, AdminRole::Admin] {
+            assert!(negative_price_refusal(&acting(role), None, &stored).is_none());
+        }
+        // A legacy figure kept as it is, under a new name, needs only the route's permission.
+        let mut renamed = stored.clone();
+        renamed.name = "Cheese choices".to_owned();
+        assert!(negative_price_refusal(&acting(AdminRole::Ops), Some(&stored), &renamed).is_none());
+        assert!(
+            negative_price_refusal(&acting(AdminRole::Ops), Some(&stored), &no_cheese(-5_000))
+                .is_some()
+        );
+    }
 }

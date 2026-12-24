@@ -11,6 +11,9 @@
 // - **Items** each keep the group's rule or set their own minimum and maximum ("required on the
 //   pizza, optional on the pasta"), and may price or preselect any option differently.
 //
+// A price that takes money off (item + a negative amount or percent) needs its own permission
+// (ADR-0301). Without it a stored one is shown read-only, and one typed anew says why Save will stop.
+//
 // The form holds a draft (`lib/option-groups.ts`); the screen saves it. Nothing here writes.
 
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -26,7 +29,7 @@ import {
 } from "../../components/ui";
 import { ReorderList } from "../../components/kit";
 import { type DraftsQuoteView, type OptionPreviewView, refusalReasonWords } from "../../api/quote";
-import { t } from "../../i18n";
+import { t, tFromServer } from "../../i18n";
 import { formatMinor } from "../../lib/format";
 import { exponentFor, formatAmount, parseAmount } from "../../state/money";
 import {
@@ -41,6 +44,7 @@ import {
   type GroupPricingMode,
   MAX_OPTION_QUANTITY,
   moveRow,
+  NEGATIVE_OPTION_PRICE_PERMISSION,
   newAssignment,
   newOption,
   OPTION_PRICE_MODE_LABEL,
@@ -52,6 +56,8 @@ import {
   priceFigure,
   type PricingDraft,
   signedAmount,
+  storedNegative,
+  takesMoneyOff,
 } from "../../lib/option-groups";
 
 /** An item as the editor names it. */
@@ -73,7 +79,28 @@ export interface OptionGroupEditorProps {
    * (`POST /admin/catalog/quote/drafts`); `null` while there is none to show.
    */
   readonly preview: DraftsQuoteView | null;
+  /**
+   * Whether the acting admin may set a price that takes money off (ADR-0301), and the group as
+   * stored (`null` for a new one), which such a price is kept from.
+   */
+  readonly moneyOff: { readonly may: boolean; readonly stored: GroupDraft | null };
 }
+
+/** How a row's figure stands for an admin who may not take money off: as stored, typed anew, or free. */
+interface MoneyOffGuard {
+  /** A stored price that takes money off: shown, not edited. */
+  readonly locked: boolean;
+  /** A price that takes money off typed anew: Save will stop, and the field says why. */
+  readonly refused: boolean;
+}
+
+const permissionLabel = () => tFromServer(`permission.${NEGATIVE_OPTION_PRICE_PERMISSION}`, NEGATIVE_OPTION_PRICE_PERMISSION);
+
+/** The guard for `pricing` at a place `storedHere` says the stored group takes money off at. */
+const guardFor = (may: boolean, storedHere: boolean, pricing: PricingDraft): MoneyOffGuard => ({
+  locked: !may && storedHere,
+  refused: !may && !storedHere && takesMoneyOff(pricing),
+});
 
 /** What one option comes to on one item, as POS Cloud priced it, or nothing before it has. */
 function PriceResult(props: { quoted: OptionPreviewView | undefined; itemName: string }) {
@@ -144,13 +171,24 @@ function PriceFigure(props: {
   pricing: PricingDraft;
   currency: string;
   setOptionAmount: (pricing: PricingDraft) => void;
+  guard: MoneyOffGuard;
 }) {
   const signedText = (amount: number | null) =>
     amount === null
       ? ""
       : `${amount < 0 ? "-" : ""}${formatMinor(Math.abs(amount), exponentFor(props.currency))}`;
   return (
-    <>
+    <Show
+      when={!props.guard.locked}
+      fallback={
+        <p class="text-sm text-ink" data-locked="negative-price">
+          {priceFigure(props.pricing.mode) === "percent"
+            ? `${percentFromBps(props.pricing.bps ?? 0)} %`
+            : `${signedText(props.pricing.amount)} ${props.currency}`}
+          <span class="block text-ink-muted">{t("optionGroups.negativeLocked", { permission: permissionLabel() })}</span>
+        </p>
+      }
+    >
       <Show when={props.pricing.mode === "OPTION_PRICE_MODE_FIXED"}>
         <MoneyField
           label={t("optionGroups.price")}
@@ -178,7 +216,12 @@ function PriceFigure(props: {
           emit={(bps) => props.setOptionAmount({ ...props.pricing, bps })}
         />
       </Show>
-    </>
+      <Show when={props.guard.refused}>
+        <p class="text-sm text-danger" role="alert" data-refused="negative-price">
+          {t("optionGroups.negativeRefused", { permission: permissionLabel() })}
+        </p>
+      </Show>
+    </Show>
   );
 }
 
@@ -188,6 +231,8 @@ function ModePicker(props: {
   label: string;
   /** Offered first on an override: keep the option's own pricing. */
   keepLabel?: string;
+  /** A stored price that takes money off, for an admin who may not change it. */
+  disabled?: boolean;
   setOptionMode: (mode: OptionPriceMode | null) => void;
 }) {
   const choice = (selected: boolean) =>
@@ -202,6 +247,7 @@ function ModePicker(props: {
             type="button"
             role="radio"
             aria-checked={props.mode === null}
+            disabled={props.disabled}
             class={choice(props.mode === null)}
             onClick={() => props.setOptionMode(null)}
           >
@@ -215,6 +261,7 @@ function ModePicker(props: {
             type="button"
             role="radio"
             aria-checked={props.mode === mode}
+            disabled={props.disabled}
             class={choice(props.mode === mode)}
             data-step="setOptionMode"
             data-step-value={mode}
@@ -290,6 +337,7 @@ function OptionRow(props: {
   quoted: OptionPreviewView | undefined;
   quotedOn: string;
   currency: string;
+  guard: MoneyOffGuard;
   update: (patch: Partial<OptionDraft>) => void;
   remove: () => void;
 }) {
@@ -302,6 +350,7 @@ function OptionRow(props: {
       <ModePicker
         label={t("optionGroups.priceMode")}
         mode={props.option.mode}
+        disabled={props.guard.locked}
         setOptionMode={(mode) =>
           props.update({ mode: mode ?? "OPTION_PRICE_MODE_INHERIT", amount: null, bps: null })
         }
@@ -309,6 +358,7 @@ function OptionRow(props: {
       <PriceFigure
         pricing={props.option}
         currency={props.currency}
+        guard={props.guard}
         setOptionAmount={(pricing) => props.update({ amount: pricing.amount, bps: pricing.bps })}
       />
       <div class="flex flex-wrap items-end gap-4">
@@ -340,6 +390,7 @@ function OverrideRow(props: {
   quoted: OptionPreviewView | undefined;
   itemName: string;
   currency: string;
+  guard: MoneyOffGuard;
   update: (patch: Partial<OverrideDraft>) => void;
 }) {
   return (
@@ -352,6 +403,7 @@ function OverrideRow(props: {
         label={t("optionGroups.priceMode")}
         mode={props.over.mode}
         keepLabel={t("optionGroups.keepOption")}
+        disabled={props.guard.locked}
         setOptionMode={(mode) => props.update({ mode, amount: null, bps: null })}
       />
       <Show when={props.over.mode}>
@@ -359,6 +411,7 @@ function OverrideRow(props: {
           <PriceFigure
             pricing={{ mode: mode(), amount: props.over.amount, bps: props.over.bps }}
             currency={props.currency}
+            guard={props.guard}
             setOptionAmount={(pricing) => props.update({ amount: pricing.amount, bps: pricing.bps })}
           />
         )}
@@ -384,6 +437,7 @@ function AssignmentRow(props: {
   nameOf: (id: string) => string;
   quotedOption: (itemId: string, optionId: string) => OptionPreviewView | undefined;
   currency: string;
+  guardOf: (optionId: string, pricing: PricingDraft | null) => MoneyOffGuard;
   update: (assignment: AssignmentDraft) => void;
   remove: () => void;
 }) {
@@ -429,6 +483,13 @@ function AssignmentRow(props: {
                   quoted={props.quotedOption(props.assignment.menuItemId, option.menuItemId)}
                   itemName={props.nameOf(props.assignment.menuItemId)}
                   currency={props.currency}
+                  guard={(() => {
+                    const over = overrideOf(props.assignment, option.menuItemId);
+                    return props.guardOf(
+                      option.menuItemId,
+                      over.mode === null ? null : { mode: over.mode, amount: over.amount, bps: over.bps },
+                    );
+                  })()}
                   update={(patch) => props.update(withOverride(props.assignment, option.menuItemId, patch))}
                 />
               )}
@@ -463,6 +524,12 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
   const set = (patch: Partial<GroupDraft>) => props.onChange({ ...props.draft, ...patch });
   const options = () => props.draft.options;
   const assignments = () => props.draft.assignments;
+  const optionGuard = (option: OptionDraft) =>
+    guardFor(props.moneyOff.may, storedNegative(props.moneyOff.stored, option.menuItemId), option);
+  const overrideGuard = (assignmentId: string) => (optionId: string, pricing: PricingDraft | null) =>
+    pricing === null
+      ? { locked: false, refused: false }
+      : guardFor(props.moneyOff.may, storedNegative(props.moneyOff.stored, optionId, assignmentId), pricing);
 
   return (
     <div class="flex flex-col gap-5">
@@ -487,6 +554,7 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
                   quoted={quotedOption(firstItem(), id)}
                   quotedOn={nameOf()(firstItem())}
                   currency={props.currency}
+                  guard={optionGuard(option())}
                   update={(patch) => set({ options: replaceRow(options(), id, patch) })}
                   remove={() => set({ options: options().filter((row) => row.menuItemId !== id) })}
                 />
@@ -517,6 +585,7 @@ export function OptionGroupEditor(props: OptionGroupEditorProps) {
                   nameOf={nameOf()}
                   quotedOption={quotedOption}
                   currency={props.currency}
+                  guardOf={overrideGuard(id)}
                   update={(next) => set({ assignments: replaceRow(assignments(), id, next) })}
                   remove={() => set({ assignments: assignments().filter((row) => row.menuItemId !== id) })}
                 />
