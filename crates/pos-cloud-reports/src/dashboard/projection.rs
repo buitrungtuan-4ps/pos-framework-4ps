@@ -185,7 +185,8 @@ pub struct ProjectReport {
 /// [`dashboard`] reads back for that tenant.
 ///
 /// Idempotent: a second pass with no new events folds nothing and leaves the rollup unchanged,
-/// because the cursor only moves forward and the store returns only events after it.
+/// because the cursor only moves forward and the store returns only events after it. Such a pass
+/// does not write the rollup back at all.
 ///
 /// # Errors
 ///
@@ -238,7 +239,13 @@ where
         }
     }
 
-    rollups.save(tenant, store_id, &state).await?;
+    // A pass that folded nothing leaves the blob exactly as it was loaded, so it is not written
+    // back. Every store is projected every interval, and between sales that is most of them: the
+    // write would rewrite the whole jsonb blob (it grows with the store's trading days) for no
+    // change, which at a fleet's scale was the projector's largest cost after the load itself.
+    if folded > 0 {
+        rollups.save(tenant, store_id, &state).await?;
+    }
     Ok(ProjectReport { folded })
 }
 
@@ -544,6 +551,63 @@ mod tests {
                 .insert((tenant, store_id), rollups.clone());
             Ok(())
         }
+    }
+
+    /// A rollup store that counts its writes, over [`FakeRollups`].
+    #[derive(Default)]
+    struct CountedRollups {
+        inner: FakeRollups,
+        saves: Mutex<u32>,
+    }
+
+    impl RollupStore for CountedRollups {
+        async fn load(
+            &self,
+            tenant: TenantId,
+            store_id: StoreId,
+        ) -> Result<StoredRollups, RollupError> {
+            self.inner.load(tenant, store_id).await
+        }
+
+        async fn save(
+            &self,
+            tenant: TenantId,
+            store_id: StoreId,
+            rollups: &StoredRollups,
+        ) -> Result<(), RollupError> {
+            *self.saves.lock().expect("lock") += 1;
+            self.inner.save(tenant, store_id, rollups).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pass_that_folds_nothing_does_not_write_the_rollup_back() {
+        let events = FakeStore::new();
+        let rollups = CountedRollups::default();
+        // A store with nothing in its log yet: nothing folded, nothing written.
+        let empty = project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project an empty log");
+        assert_eq!(empty.folded, 0);
+        assert_eq!(*rollups.saves.lock().expect("lock"), 0);
+
+        append(&events, &dated(1, 3, 2026, 3, 15)).await;
+        project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project");
+        let idle = project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project again with nothing new");
+        assert_eq!(idle.folded, 0);
+        assert_eq!(
+            *rollups.saves.lock().expect("lock"),
+            1,
+            "only the pass that folded events wrote the rollup"
+        );
+        let days = dashboard(&rollups, tenant(), store_id(), &RollupWindow::default())
+            .await
+            .expect("dashboard");
+        assert_eq!(days.len(), 1, "and what it wrote is still there");
     }
 
     #[tokio::test]

@@ -261,3 +261,61 @@ async fn a_named_kitchen_template_reaches_every_store_and_a_binding_may_name_it(
         );
     }
 }
+
+/// A store's authored layer is held to the register for each setting it adds or changes, as
+/// `PUT /admin/settings` holds a value: a named template on a kind this release prints none on, and
+/// a binding of no known shape, are refused with the settings route's reason and store nothing, so
+/// the edge is never sent a `receipt` node it would refuse to read.
+#[tokio::test]
+async fn an_authored_layer_is_held_to_the_register_as_the_settings_route_is() {
+    let (router, config_trees, admin) = settings_app_with_admin();
+    let owner = role_session_cookie(&admin, AdminRole::Admin, "admin-token").await;
+    let [store_id, _, _] = settings_stores();
+    let uri = format!(
+        "/admin/stores/{}/config/store?tenant_id={}",
+        store_id.as_ulid(),
+        tenant().as_ulid()
+    );
+    let receipt_kind = json!({ "receipt": { "document_templates": [{
+        "template_id": "receipt_big",
+        "document_kind": "PRINT_DOCUMENT_KIND_RECEIPT",
+        "footer_keys": ["receipt.footer.thanks"]
+    }] } });
+    let not_a_binding = json!({ "receipt": { "print_bindings": [{ "binding_id": "Not An Id" }] } });
+    for (layer, reason) in [
+        (&receipt_kind, "PRINT_TEMPLATE_NOT_AVAILABLE"),
+        (&not_a_binding, "INVALID_VALUE"),
+    ] {
+        let answer = router
+            .clone()
+            .oneshot(put_with_etag(&uri, layer, &owner, "*"))
+            .await
+            .expect("route the layer");
+        assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{layer}");
+        let body = json_body(answer).await;
+        assert!(body.to_string().contains(reason), "{reason}: {body}");
+    }
+    assert!(
+        config_trees
+            .load(tenant(), store_id)
+            .await
+            .expect("load")
+            .is_none(),
+        "nothing is stored"
+    );
+
+    let kitchen = json!({ "receipt": { "document_templates": [{
+        "template_id": "kitchen_big",
+        "document_kind": TICKET,
+        "footer_keys": ["receipt.footer.thanks"]
+    }] } });
+    let answer = router
+        .oneshot(put_with_etag(&uri, &kitchen, &owner, "*"))
+        .await
+        .expect("route the layer");
+    assert_eq!(
+        answer.status(),
+        StatusCode::OK,
+        "a sound layer is published"
+    );
+}
