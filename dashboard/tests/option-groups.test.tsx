@@ -27,6 +27,7 @@ import {
   newOption,
   optionLinkBody,
   percentFromBps,
+  setsNegativePrice,
   signedAmount,
   withOverride,
 } from "../src/lib/option-groups";
@@ -220,7 +221,11 @@ describe("the option-group editor", () => {
     ],
   } as never;
 
-  function mount(initial: GroupDraft, preview: unknown = null) {
+  function mount(
+    initial: GroupDraft,
+    preview: unknown = null,
+    moneyOff: { may: boolean; stored: GroupDraft | null } = { may: true, stored: null },
+  ) {
     const [draft, setDraft] = createSignal(initial);
     render(() => (
       <OptionGroupEditor
@@ -233,6 +238,7 @@ describe("the option-group editor", () => {
         ]}
         preview={preview as never}
         currency="VND"
+        moneyOff={moneyOff}
       />
     ));
     return draft;
@@ -278,6 +284,7 @@ describe("the option-group editor", () => {
         ]}
         preview={preview() as never}
         currency="VND"
+        moneyOff={{ may: true, stored: null }}
       />
     ));
     const shown = () => document.querySelector('[data-option-row="L"] [data-preview="option-price"]')?.textContent;
@@ -327,6 +334,48 @@ describe("the option-group editor", () => {
     expect(document.querySelector('[data-assignment-row="P"]')?.textContent).toContain("Required: pick 1 to 2");
     expect(document.querySelector('[data-assignment-row="M"]')?.textContent).toContain("Optional: pick up to 2");
   });
+  describe("a price that takes money off (ADR-0301)", () => {
+    // "No cheese" (N) at the item's price minus 10,000, on the pizza (P).
+    const noCheese = (amount: number): GroupDraft => ({
+      ...newGroupDraft(),
+      name: "Cheese",
+      options: [{ ...newOption("N"), mode: "OPTION_PRICE_MODE_ITEM_PLUS_AMOUNT", amount }],
+      assignments: [{ menuItemId: "P", minSelect: null, maxSelect: null, sort: 0, overrides: [] }],
+    });
+
+    it("is set when added or changed, and not when kept, removed or raised", () => {
+      expect(setsNegativePrice(noCheese(-10_000), null)).toBe(true);
+      expect(setsNegativePrice(noCheese(-5_000), noCheese(-10_000))).toBe(true);
+      expect(setsNegativePrice({ ...noCheese(-10_000), name: "Cheese choices" }, noCheese(-10_000))).toBe(false);
+      expect(setsNegativePrice(noCheese(5_000), noCheese(-10_000))).toBe(false);
+      expect(setsNegativePrice({ ...noCheese(-10_000), options: [] }, noCheese(-10_000))).toBe(false);
+      const onPizza = withOverride(noCheese(0).assignments[0]!, "N", {
+        mode: "OPTION_PRICE_MODE_ITEM_PLUS_PERCENT",
+        bps: -1_000,
+      });
+      expect(setsNegativePrice({ ...noCheese(0), assignments: [onPizza] }, noCheese(0))).toBe(true);
+    });
+
+    it("is read-only when stored, for an admin who may not set one", () => {
+      mount(noCheese(-10_000), null, { may: false, stored: noCheese(-10_000) });
+      const row = document.querySelector('[data-option-row="N"]') as HTMLElement;
+      expect(row.querySelector('[data-locked="negative-price"]')?.textContent).toMatch(
+        /-10,000 VND.*Only someone with “Set an option price that takes money off” can change it/,
+      );
+      expect(screen.queryByLabelText(/^Amount added/)).toBeNull();
+      expect((row.querySelector('[data-step-value="OPTION_PRICE_MODE_FREE"]') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("says why when typed anew, and an admin who may sees neither", () => {
+      mount(noCheese(-10_000), null, { may: false, stored: null });
+      expect(document.querySelector('[data-refused="negative-price"]')?.textContent).toBe(
+        "A price that takes money off needs its own permission. You need: Set an option price that takes money off. Ask someone who holds it.",
+      );
+      cleanup();
+      mount(noCheese(-10_000), null, { may: true, stored: noCheese(-10_000) });
+      expect(document.querySelector("[data-locked], [data-refused]")).toBeNull();
+    });
+  });
 });
 
 describe("the order of groups on an item", () => {
@@ -356,4 +405,5 @@ describe("the order of groups on an item", () => {
       ["G2", 2, '"G2"'],
     ]);
   });
+
 });

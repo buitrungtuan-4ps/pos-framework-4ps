@@ -17,7 +17,7 @@
 // uses [`reasonWords`] with its own table, the same lookup.
 
 import { ApiError } from "../api/client";
-import { t, type MessageKey } from "../i18n";
+import { t, tFromServer, type MessageKey } from "../i18n";
 
 /** The sentence for each AIP-193 status token the cloud sends. */
 const STATUS_WORDS: Readonly<Record<string, MessageKey>> = {
@@ -91,6 +91,10 @@ export function apiWords(caught: unknown): ApiWords {
   if (caught.worded === true) {
     return { primary: caught.message, detail: null };
   }
+  // A refusal that names the missing permission says which, by its label (ADR-0294 decision 4).
+  if (caught.canonical === "PERMISSION_DENIED" && typeof caught.missingPermission === "string") {
+    return { primary: youNeed(caught.missingPermission), detail: null };
+  }
   // A stale save is "someone else saved first" whatever token carried it (ADR-0094's `412`).
   const token = caught.status === 412 ? "VERSION_MISMATCH" : caught.canonical;
   const statusKey = typeof token === "string" ? STATUS_WORDS[token] : undefined;
@@ -99,4 +103,9 @@ export function apiWords(caught: unknown): ApiWords {
     return { primary: caught.message, detail: null };
   }
   return { primary, detail: caught.message === "" || caught.message === primary ? null : caught.message };
+}
+
+/** "You need: <label>. Ask someone who holds it." for a permission id, its label in the operator's language. */
+export function youNeed(permissionId: string): string {
+  return t("errors.youNeed", { permission: tFromServer(`permission.${permissionId}`, permissionId) });
 }

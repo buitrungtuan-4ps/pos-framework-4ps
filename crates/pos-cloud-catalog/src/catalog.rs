@@ -396,6 +396,7 @@ mod display;
 pub use display::{DisplayCategory, DisplaySubcategory};
 mod options;
 pub use options::{GroupAssignment, GroupOption, OptionOverride};
+pub mod negative_price;
 pub mod option_rules;
 mod price_rules;
 pub use price_rules::MenuPriceRule;
