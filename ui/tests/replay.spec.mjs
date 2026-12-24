@@ -925,6 +925,8 @@ test("a spent pairing code says where the next one comes from", async ({ page, b
     const other = await browser.newPage();
     try {
       await other.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+      // The code field is named by the hint above it, so a screen reader says what to type there.
+      await expect(other.getByRole("textbox", { name: /six-digit code|sáu chữ số/ })).toHaveValue(edge.pairingCode);
       await other.locator("#pair-submit").click();
       const refusal = other.getByRole("alert");
       await expect(refusal).toBeVisible();
