@@ -1122,6 +1122,7 @@ async fn a_placement_create_refuses_a_pair_already_on_the_menu_and_a_reprice_nee
         }],
         available: true,
         availability: Vec::new(),
+        list_prices: Vec::new(),
     };
     let first = match store
         .create_placement(&placement(150_000))

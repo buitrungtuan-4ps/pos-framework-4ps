@@ -344,6 +344,11 @@ pub struct MenuPlacement {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schema(nullable = false)]
     pub availability: Vec<PublishedSchedule>,
+    /// The item's prices typed for price lists (ADR-0302 decision 1), each the per-item override
+    /// on its (channel, list); empty for none, when the list's rule or the channel's price applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(nullable = false)]
+    pub list_prices: Vec<ListPrice>,
 }
 
 /// The most availability windows one placement carries: two a day for a week, an explicit bound.
@@ -396,8 +401,10 @@ mod display;
 pub use display::{DisplayCategory, DisplaySubcategory};
 mod options;
 pub use options::{GroupAssignment, GroupOption, OptionOverride};
+mod list_prices;
 pub mod negative_price;
 pub mod option_rules;
+pub use list_prices::{ListPrice, list_price_violations};
 mod price_rules;
 pub use price_rules::MenuPriceRule;
 
