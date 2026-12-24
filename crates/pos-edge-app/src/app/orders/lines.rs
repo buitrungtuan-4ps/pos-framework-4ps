@@ -275,12 +275,13 @@ impl<S: EventStore> Edge<S> {
             return Err(AppError::ItemNotSellable);
         }
         let session = self.session();
-        let (origin, bill, refused) = {
+        let (origin, bill, refused, vendor_id) = {
             let projection = self.lock_projection();
             (
                 projection.order_origin(order_id),
                 projection.bill_for_order(order_id),
                 projection.staff_decision(order_id) == Some(StaffDecision::Rejected),
+                projection.vendor(order_id),
             )
         };
         let origin = origin.ok_or(AppError::UnknownOrder)?;
@@ -293,8 +294,9 @@ impl<S: EventStore> Edge<S> {
         self.check_flow_guard("sales.line.add", order_id)?;
         let channel = origin.channel.unwrap_or(session.sales_channel);
         // The order's own channel's price book, not the store's: a takeaway order is priced at
-        // takeaway prices, as it is taxed at the takeaway rate.
-        let menu = session.menu_for(channel);
+        // takeaway prices, as it is taxed at the takeaway rate; a vendor's order at its price
+        // list's, as it came in (ADR-0300 decision 4).
+        let menu = session.menu_for_order(channel, vendor_id);
         let requested = RequestedLine {
             menu_item_id: choice.menu_item_id,
             quantity: choice.quantity,
@@ -379,12 +381,15 @@ impl<S: EventStore> Edge<S> {
         };
         // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
         let session = self.session();
-        let channel = self
-            .lock_projection()
-            .order_origin(order_id)
-            .and_then(|origin| origin.channel)
-            .unwrap_or(session.sales_channel);
-        super::combo::record_combo(&session, channel, &mut payload)?;
+        let (channel, vendor_id) = {
+            let projection = self.lock_projection();
+            let channel = projection
+                .order_origin(order_id)
+                .and_then(|origin| origin.channel)
+                .unwrap_or(session.sales_channel);
+            (channel, projection.vendor(order_id))
+        };
+        super::combo::record_combo(&session, channel, vendor_id, &mut payload)?;
         let (envelope, mut message) = self.prepare(ctx, &payload)?;
         if let Some(note) = note {
             attach_note(&mut message, &note);
