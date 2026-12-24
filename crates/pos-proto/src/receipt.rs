@@ -31,10 +31,16 @@ use crate::wire_enum;
 use crate::wire_enum::{Open, WireEnum};
 
 mod bindings;
+mod document_templates;
 
 pub use bindings::{
     BINDING_CHANNELS_MAX, BINDING_ID_MAX, BINDINGS_BYTES_MAX, BINDINGS_MAX, BindingRefusal,
     COPIES_MAX, PrintBinding, PrintDocumentKind, PrintTarget, check_print_bindings, targets_for,
+};
+pub use document_templates::{
+    DOCUMENT_TEMPLATES_BYTES_MAX, DOCUMENT_TEMPLATES_MAX, DocumentTemplate,
+    DocumentTemplateRefusal, TEMPLATE_ID_MAX, TEMPLATED_KINDS, check_document_templates,
+    is_template_id,
 };
 
 /// The most translation keys a template prints above the legal body, and the most below it.
@@ -235,6 +241,10 @@ pub struct PublishedReceipt {
     /// empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub print_bindings: Vec<PrintBinding>,
+    /// The named templates a binding may point at, `receipt.document_templates` (ADR-0297
+    /// decision 2). Left off the wire while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub document_templates: Vec<DocumentTemplate>,
 }
 
 impl PublishedReceipt {
@@ -251,6 +261,19 @@ impl PublishedReceipt {
                 ReceiptModifierRows::Required
             }
         }
+    }
+
+    /// The named template `template_id` of `kind`, or `None` when the store holds no template of
+    /// that id for that kind, which prints the kind as before.
+    #[must_use]
+    pub fn document_template(
+        &self,
+        template_id: &str,
+        kind: PrintDocumentKind,
+    ) -> Option<&DocumentTemplate> {
+        self.document_templates
+            .iter()
+            .find(|named| named.template_id == template_id && named.document_kind.known() == kind)
     }
 
     /// The template an order on `channel` prints with, or `None` to print as before.

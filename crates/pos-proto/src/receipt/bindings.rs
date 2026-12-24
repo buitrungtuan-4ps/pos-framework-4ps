@@ -163,8 +163,10 @@ pub struct PrintBinding {
     pub when: String,
     /// What it prints.
     pub document_kind: Open<PrintDocumentKind>,
-    /// A named template of the document's kind (ADR-0297 decision 2). Absent: the template the
-    /// store prints that kind with today. Refused while named templates do not exist.
+    /// A named template of the document's kind, from `receipt.document_templates` (ADR-0297
+    /// decision 2). Absent, or naming none the store holds for that kind: the template the store
+    /// prints that kind with today. Refused for a kind this release prints no named template on
+    /// ([`super::TEMPLATED_KINDS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub template_id: Option<String>,
@@ -217,7 +219,7 @@ pub enum BindingRefusal {
     /// It prints none of a document another setting switches off.
     #[error("another setting switches that document off")]
     SwitchedElsewhere,
-    /// It names a template, and named templates do not exist yet.
+    /// It names a template for a document kind this release prints no named template on.
     #[error("it names a template")]
     NamesATemplate,
     /// It breaks a limit: too many bindings, copies or channels, or more than
@@ -245,7 +247,8 @@ const BINDING_FIELDS: &[&str] = &[
 /// `binding_id`. Each pairs a known event with a known document kind the table allows, at a target
 /// that kind may print at, naming a `station_id` exactly for `PRINT_TARGET_STATION` and a
 /// `device_id` exactly for `PRINT_TARGET_PRINTER`, with 0 to [`COPIES_MAX`] copies (at least one
-/// where another setting switches the document off), no template, and at most
+/// where another setting switches the document off), a well-formed `template_id` only for a kind in
+/// [`super::TEMPLATED_KINDS`], and at most
 /// [`BINDING_CHANNELS_MAX`] distinct known channels.
 ///
 /// # Errors
@@ -294,8 +297,13 @@ fn check_binding(binding: &PrintBinding) -> Result<(), BindingRefusal> {
     let event = binding.event().ok_or(BindingRefusal::NotABinding)?;
     let kind = known(&binding.document_kind)?;
     let target = known(&binding.target)?;
-    if binding.template_id.is_some() {
-        return Err(BindingRefusal::NamesATemplate);
+    if let Some(template_id) = &binding.template_id {
+        if !super::TEMPLATED_KINDS.contains(&kind) {
+            return Err(BindingRefusal::NamesATemplate);
+        }
+        if !super::is_template_id(template_id) {
+            return Err(BindingRefusal::NotABinding);
+        }
     }
     if binding.copies > COPIES_MAX || binding.channels.len() > BINDING_CHANNELS_MAX {
         return Err(BindingRefusal::OverLimit);
@@ -329,7 +337,7 @@ fn known<E: WireEnum>(token: &Open<E>) -> Result<E, BindingRefusal> {
 }
 
 /// Whether `id` is 1 to [`BINDING_ID_MAX`] lowercase ASCII letters, digits and underscores.
-fn is_binding_id(id: &str) -> bool {
+pub(super) fn is_binding_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= BINDING_ID_MAX
         && id

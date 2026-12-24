@@ -1,5 +1,5 @@
 {
-  "about": "ADR-0292 decision 4 and ADR-0300: one table of pricing cases fed to the edge's line routes and to the cloud's quote. Fake catalog, VND minor units. book.json is what the cloud compiles from this catalog; regenerate it with POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud --test cloud pricing_contract.",
+  "about": "ADR-0292 decision 4, ADR-0300 and ADR-0302: one table of pricing cases fed to the edge's line routes and to the cloud's quote. Fake catalog, VND minor units. book.json is what the cloud compiles from this catalog; regenerate it with POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud --test cloud pricing_contract.",
   "currency_code": "VND",
   "tax_rates": [
     { "tax_class": 7, "sales_channel": "SALES_CHANNEL_DINE_IN", "bps": 1000 },
@@ -18,14 +18,19 @@
     { "key": "bread", "id": 105, "name": "Sourdough", "tax_class": 7, "open_price": [10000, 90000] },
     { "key": "salad", "id": 106, "name": "Garden salad", "tax_class": 8 },
     { "key": "soup", "id": 107, "name": "Soup of the day", "tax_class": 7 },
-    { "key": "cake", "id": 108, "name": "Cheesecake", "tax_class": 7 }
+    { "key": "cake", "id": 108, "name": "Cheesecake", "tax_class": 7 },
+    { "key": "cola", "id": 109, "name": "Cola", "tax_class": 7 }
   ],
   "placements": [
     { "item": "pizza", "prices": { "SALES_CHANNEL_DINE_IN": 150000 } },
     { "item": "tea", "prices": { "SALES_CHANNEL_DINE_IN": 39000, "SALES_CHANNEL_TAKEAWAY": 35000 } },
     { "item": "bread", "prices": { "SALES_CHANNEL_DINE_IN": 50000 } },
     { "item": "salad", "prices": { "SALES_CHANNEL_DINE_IN": 80000 } },
-    { "item": "soup", "prices": { "SALES_CHANNEL_DINE_IN": 60000 }, "available": false }
+    { "item": "soup", "prices": { "SALES_CHANNEL_DINE_IN": 60000 }, "available": false },
+    {
+      "item": "cola", "prices": { "SALES_CHANNEL_DINE_IN": 30000 },
+      "list_prices": { "SALES_CHANNEL_DELIVERY": { "APP_A": 33000 } }
+    }
   ],
   "price_rules": [
     {
@@ -184,6 +189,17 @@
       "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_Z",
       "item": "pizza", "quantity": 1,
       "expect": { "unit_price": 177000, "line_total": 177000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0302: a price typed on an app's list wins over the list's rule",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "price_list_code": "APP_A",
+      "item": "cola", "quantity": 2,
+      "expect": { "unit_price": 33000, "line_total": 66000, "tax_bps": 800 }
+    },
+    {
+      "name": "ADR-0302: the same item off the list is the delivery price",
+      "sales_channel": "SALES_CHANNEL_DELIVERY", "item": "cola", "quantity": 1,
+      "expect": { "unit_price": 35000, "line_total": 35000, "tax_bps": 800 }
     }
   ]
 }

@@ -25,8 +25,9 @@ use pos_cloud_config::route::{registry_error_response, store_group_error_respons
 /// The update `PATCH /admin/roles/{role_id}` writes, and the stores it publishes to at once, from
 /// the request and the role as stored, read once before the write and `404` if there is none.
 ///
-/// The stored role answers two things. A request that leaves `permissions_with_approval` out keeps
-/// what the role grants with approval ([`granted_with_approval`]). And an update that archives the
+/// The stored role answers three things. A request that leaves `permissions_with_approval` out keeps
+/// what the role grants with approval ([`granted_with_approval`]). One that leaves
+/// `discount_ceilings` out keeps the role's list, written back as read. And an update that archives the
 /// role reaches every store an assignment granting it reaches, through a group or the tenant as
 /// well — read before the write, for the reason [`admin_update_employee`] gives — while one that
 /// leaves it active, or finds it archived already, reaches none (`None`).
@@ -51,11 +52,13 @@ where
         request.permissions_with_approval.as_deref(),
         &stored.permissions_with_approval,
     )?;
-    let discount_ceilings = request
-        .discount_ceilings
-        .as_deref()
-        .map(read_ceilings)
-        .transpose()?;
+    // Absent keeps the stored list (ADR-0303 decision 5). It is written back as read, as
+    // `permissions_with_approval` is, so `role.update` records the list the role holds after it;
+    // the `If-Match` version refuses the write if the role changed since this read.
+    let discount_ceilings = match request.discount_ceilings.as_deref() {
+        Some(entries) => read_ceilings(entries)?,
+        None => stored.discount_ceilings.clone(),
+    };
     let reached = if status == EntityStatus::Archived && stored.status != EntityStatus::Archived {
         let assignments =
             AssignmentStore::list_for_role(&state.people, tenant_id, role_template_id)
@@ -73,7 +76,7 @@ where
         permissions: request.permissions.clone(),
         permissions_with_approval,
         discount_ceiling_minor: request.discount_ceiling_minor,
-        discount_ceilings,
+        discount_ceilings: Some(discount_ceilings),
         status,
     };
     Ok((update, reached))

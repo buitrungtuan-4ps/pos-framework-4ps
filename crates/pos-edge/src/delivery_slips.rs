@@ -180,6 +180,7 @@ where
     S: EventStore,
 {
     let session = edge.session();
+    let grid = edge.label_grid();
     let mut outcomes = Vec::new();
     let sent = edge.sent_lines(order_id);
     for view in &sent {
@@ -196,6 +197,7 @@ where
             fired,
             note: note.as_ref(),
             channel: edge.order_sales_channel(view.order_id),
+            grid: &grid,
         };
         let outcome = printers.print_planned_tickets(&session, &ticket).await;
         outcomes.push(outcome);

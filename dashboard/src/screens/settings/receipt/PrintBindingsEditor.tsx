@@ -1,7 +1,9 @@
 // The editor for `receipt.print_bindings` (ADR-0297), which the settings screen draws for a setting
 // of that kind: one row per binding, naming the act and document, where it prints and how many
 // copies. A named station or printer is the chosen store's own, so those two targets are offered
-// only when the scope is one store, from that store's stations and approved printers. Writing
+// only when the scope is one store, from that store's stations and approved printers. A kitchen
+// ticket's binding may name a named template, offered from those written at any scope; the cloud
+// checks that every store the write reaches holds it (ADR-0297 decision 2). Writing
 // needs `console.print_bindings.manage`; without it the rows are shown read-only with what is
 // missing. Nothing here is personal data.
 
@@ -26,6 +28,7 @@ import {
   withPair,
   withTarget,
 } from "../../../lib/print-bindings";
+import { TEMPLATED_KINDS, templateIdsFor } from "../../../lib/document-templates";
 
 /** The permission a write needs beyond `console.config.publish` (ADR-0297 decision 6). */
 export const PRINT_BINDINGS_PERMISSION = "console.print_bindings.manage";
@@ -83,6 +86,15 @@ export function PrintBindingsEditor(props: {
     () => (props.storeId === null ? null : [props.tenantId, props.storeId] as const),
     ([tenant, store]) => storePlaces(tenant, store),
   );
+  const [written] = createResource(() => props.tenantId, (tenant) => api.listSettingValues(tenant));
+  const templateOptions = (kind: string) => [
+    { value: "", label: t("settings.printBindings.noTemplate") },
+    ...templateIdsFor(written.error ? [] : (written() ?? []), kind).map((id) => ({ value: id, label: id })),
+  ];
+  const withTemplate = (binding: PrintBinding, id: string): PrintBinding => {
+    const { template_id: _old, ...rest } = binding;
+    return id === "" ? rest : { ...rest, template_id: id };
+  };
   const disabled = () => props.disabled || !mayBind();
   const write = (next: readonly PrintBinding[]) => props.onChange(toValue(next));
   const set = (index: number, binding: PrintBinding) =>
@@ -127,6 +139,11 @@ export function PrintBindingsEditor(props: {
               <SelectField label={t("settings.printBindings.printer")} value={binding().device_id ?? ""}
                 options={places()?.printers ?? []} placeholder={t("settings.printBindings.choose")} disabled={disabled()}
                 onChange={(device_id) => set(index, { ...binding(), device_id })} />
+            </Show>
+            <Show when={TEMPLATED_KINDS.includes(binding().document_kind)}>
+              <SelectField label={t("settings.printBindings.template")} value={binding().template_id ?? ""}
+                options={templateOptions(binding().document_kind)} disabled={disabled()}
+                onChange={(id) => set(index, withTemplate(binding(), id))} />
             </Show>
             <NumberField label={t("settings.printBindings.copies")} value={binding().copies} min={0} max={COPIES_MAX}
               step={1} disabled={disabled()} onChange={(copies) => set(index, { ...binding(), copies: copies ?? 0 })} />

@@ -348,7 +348,8 @@ fn assert_well_formed(setting: &Setting) {
         | SettingShape::OrderTypes
         | SettingShape::SaleSources
         | SettingShape::Wording
-        | SettingShape::PrintBindings => {}
+        | SettingShape::PrintBindings
+        | SettingShape::DocumentTemplates => {}
         SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
             assert!(*max > 0, "{key} holds nothing");
         }
@@ -523,6 +524,14 @@ fn samples(setting: &Setting) -> Vec<Value> {
                 { "binding_id": "bill_check_at_bar", "when": "billing.check.printed",
                   "document_kind": "PRINT_DOCUMENT_KIND_PRE_BILL",
                   "target": "PRINT_TARGET_PRINTER", "device_id": V1, "copies": 1 }
+            ]),
+        ],
+        SettingShape::DocumentTemplates => vec![
+            json!([]),
+            json!([
+                { "template_id": "kitchen_big",
+                  "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+                  "header_keys": ["ticket.header.allergens"] }
             ]),
         ],
         SettingShape::SaleSources => vec![
@@ -738,6 +747,7 @@ fn read_back_receipt(field: &str, document: Value) -> Option<Value> {
         "templates" => serde_json::to_value(receipt.templates.unwrap_or_default()).ok(),
         "modifier_rows" => Some(json!(receipt.modifier_rows().as_wire())),
         "print_bindings" => serde_json::to_value(receipt.print_bindings).ok(),
+        "document_templates" => serde_json::to_value(receipt.document_templates).ok(),
         _ => None,
     }
 }
@@ -835,6 +845,14 @@ fn every_own_permission_names_a_setting_and_a_console_permission() {
     assert_eq!(
         bindings.own_permission(),
         Some("console.print_bindings.manage")
+    );
+    let named = register()
+        .into_iter()
+        .find(|setting| setting.key() == "receipt.document_templates")
+        .expect("in the register");
+    assert_eq!(
+        named.own_permission(),
+        Some("console.print_templates.manage")
     );
     let templates = register()
         .into_iter()

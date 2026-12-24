@@ -1081,3 +1081,63 @@ async fn publishing_integrations_sends_a_store_the_vendors_it_takes() {
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(json_body(refused).await.to_string().contains(&incomplete));
 }
+
+/// ADR-0302 decision 5: a delivery connection naming a price list the store's menu does not carry
+/// is published, and the answer names it, since its orders will be priced at the channel's prices.
+#[tokio::test]
+async fn an_integrations_publish_names_a_price_list_the_store_s_menu_does_not_carry() {
+    use pos_cloud::connections::{Connection, ScopeLevel};
+
+    let vendor = Ulid::from_u128(0x0EE3).to_string();
+    let listed = Connection {
+        connection_id: vendor.clone(),
+        provider_id: "delivery.demo".to_owned(),
+        scope_level: ScopeLevel::Store,
+        scope_id: Some(store_id().to_string()),
+        display_name: "Sandbox delivery".to_owned(),
+        enabled: true,
+        settings: BTreeMap::from([
+            (
+                "staff_confirm".to_owned(),
+                pos_providers::SettingValue::Flag(false),
+            ),
+            (
+                "prep_minutes".to_owned(),
+                pos_providers::SettingValue::Number(20),
+            ),
+            (
+                "price_list".to_owned(),
+                pos_providers::SettingValue::Text("APP_Z".to_owned()),
+            ),
+        ]),
+        sealed_secrets: BTreeMap::new(),
+        processing_country: None,
+    };
+    let (router, _) = seeded_publish_over(
+        provisioned_admin(),
+        Arc::new(NoopAuditRecorder),
+        true,
+        vec![listed],
+    );
+    let cookie = admin_cookie(&router).await;
+    let published = router
+        .oneshot(put_with_cookie(
+            "/admin/config/integrations",
+            &serde_json::json!({
+                "tenant_id": tenant().as_ulid().to_string(),
+                "store_id": store_id().as_ulid().to_string(),
+            }),
+            &cookie,
+        ))
+        .await
+        .expect("route the publish");
+    assert_eq!(
+        published.status(),
+        StatusCode::OK,
+        "a warning, not a refusal"
+    );
+    assert_eq!(
+        json_body(published).await["unknown_price_lists"],
+        serde_json::json!([{ "connection_id": vendor, "price_list_code": "APP_Z" }])
+    );
+}

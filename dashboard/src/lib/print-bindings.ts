@@ -23,6 +23,8 @@ export type PrintBinding = {
   readonly copies: number;
   readonly station_id?: string;
   readonly device_id?: string;
+  /** A named template of its kind (ADR-0297 decision 2); only a kitchen ticket's takes one. */
+  readonly template_id?: string;
   readonly [field: string]: unknown;
 };
 
@@ -85,10 +87,12 @@ export function newBinding(taken: readonly PrintBinding[]): PrintBinding {
   };
 }
 
-/** `binding` with its pair changed, keeping its target where the new pair takes it. */
+/** `binding` with its pair changed, keeping its target where the new pair takes it, and its
+ * template only while the document stays the same. */
 export function withPair(binding: PrintBinding, key: string): PrintBinding {
   const [when = "", kind = ""] = key.split("|");
-  const moved = { ...binding, when, document_kind: kind };
+  const { template_id: _template, ...rest } = binding;
+  const moved = { ...(kind === binding.document_kind ? binding : rest), when, document_kind: kind };
   return targetsOf(moved).includes(binding.target) ? moved : withTarget(moved, targetsOf(moved)[0] ?? "");
 }
 

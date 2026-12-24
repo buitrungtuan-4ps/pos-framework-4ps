@@ -10,7 +10,8 @@
 //! plan, so a store with no binding prints exactly as before. A pair that printed nothing before
 //! bindings existed, such as a fire's order check, plans nothing until a binding names it. A binding
 //! with a token this release does not know is skipped, as is one its pair's table entry does not
-//! take.
+//! take. A binding's named template (decision 2) travels with its print, for the document to look up
+//! in the store's `receipt.document_templates`.
 
 use pos_proto::enums::SalesChannel;
 use pos_proto::events::EventType;
@@ -33,11 +34,14 @@ pub enum PlannedTarget {
     Printer(DeviceId),
 }
 
-/// One print of the plan: where, how many copies, and the binding it comes from.
+/// One print of the plan: where, how many copies, with which named template, and the binding it
+/// comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedPrint {
     /// The binding, or `None` for today's print.
     pub binding_id: Option<String>,
+    /// The named template the binding prints with, or `None` for the kind's own.
+    pub template_id: Option<String>,
     /// Where it prints.
     pub target: PlannedTarget,
     /// How many copies; 0 prints none.
@@ -50,6 +54,7 @@ impl PlannedPrint {
     pub const fn default_print() -> Self {
         Self {
             binding_id: None,
+            template_id: None,
             target: PlannedTarget::Default,
             copies: 1,
         }
@@ -145,6 +150,7 @@ fn planned(binding: &PrintBinding, allowed: &[PrintTarget]) -> Option<PlannedPri
     };
     Some(PlannedPrint {
         binding_id: Some(binding.binding_id.clone()),
+        template_id: binding.template_id.clone(),
         target,
         copies: binding.copies.min(pos_proto::receipt::COPIES_MAX),
     })
