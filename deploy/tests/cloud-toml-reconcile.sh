@@ -574,7 +574,11 @@ else
   pass "$name"
 fi
 name="I3 the comments keep their words"
-if grep -q '^# `stream` must be the same name' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then pass "$name"; else fail "$name"; fi
+if grep -q '^# `stream` must be the same name' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
+  pass "$name"
+else
+  fail "$name"; grep -n -e 'must be the same name' -e 'as plaintext' "$first/deploy/secrets/cloud.toml" 2>&1 | head -5 | sed 's/^/      /' >&2
+fi
 name="I4 every non-comment line of cloud.toml is TOML-shaped"
 stray="$(grep -v -e '^#' -e '^[[:space:]]*$' -e '^[a-z_]* = ' -e '^\[[a-z_]*\]$' "$first/deploy/secrets/cloud.toml" 2>/dev/null || true)"
 if [ -s "$first/deploy/secrets/cloud.toml" ] && [ -z "$stray" ]; then
