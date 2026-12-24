@@ -226,6 +226,35 @@ fn a_combo_records_its_shares_and_the_bill_taxes_each_at_its_class() {
 }
 
 #[test]
+fn the_live_read_carries_each_dish_and_its_share_in_the_order_a_void_counts() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default(), ComboTaxMode::Unspecified);
+        edge.seat_table(server(), table(), None)
+            .await
+            .expect("seats");
+        edge.add_chosen_line(server(), table(), a_combo(), &choices(), None)
+            .await
+            .expect("sold");
+        let orders = edge.live_orders();
+        let combo = orders
+            .first()
+            .and_then(|order| order.lines.first())
+            .expect("the line");
+        let shares: Vec<_> = combo
+            .component_shares
+            .iter()
+            .map(|share| (share.menu_item_id, share.allocated_amount.amount_minor))
+            .collect();
+        assert_eq!(shares, vec![(item(500), 50_000), (item(701), 25_000)]);
+        assert_eq!(
+            combo.menu_item_id,
+            item(800),
+            "a reloaded till knows the line's item"
+        );
+    });
+}
+
+#[test]
 fn a_combo_taxed_at_its_own_rate_is_one_part_and_still_records_its_shares() {
     run_ready(async {
         let store = FakeStore::default();
@@ -337,6 +366,13 @@ fn a_component_is_refused_by_default_and_repriced_off_where_the_combo_says() {
                 1,
                 "the Coca is not made or printed"
             );
+            // The screens read the dish left, with its share, at the index a next void sends.
+            let shares: Vec<_> = combo
+                .component_shares
+                .iter()
+                .map(|share| (share.menu_item_id, share.allocated_amount.amount_minor))
+                .collect();
+            assert_eq!(shares, vec![(item(500), 50_000)]);
             let totals = edge.bill_totals(bill.bill_id).expect("totals");
             assert_eq!(totals.subtotal, vnd(50_000));
             let bases: Vec<_> = totals
