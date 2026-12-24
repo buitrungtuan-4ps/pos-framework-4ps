@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::app::{EdgeSession, FiredLine};
 use crate::line_notes::NoteText;
-use crate::paper_labels::{ENGLISH, VIETNAMESE};
+use crate::paper_labels::{ENGLISH, JAPANESE, VIETNAMESE};
 use crate::printing::tests::agents::{claimable, with_agent_lane};
 use crate::printing::tests::store_id;
 use crate::printing::tests::tickets::{a_kitchen, cheese, fired_at, grill, herbs, oven};
@@ -111,6 +111,22 @@ fn an_order_with_no_table_leads_with_its_reference_in_english() {
     assert_eq!(
         layout(&document),
         "CB.|ORDER CHECK\n.B2|#K2Q9XZ\n~feed 1\n.B.|[Grill]\n.B.|1 x Phô mai\n~cut"
+    );
+}
+
+#[test]
+fn a_japanese_order_check_is_headed_in_japanese() {
+    let session = a_kitchen(
+        Some("ja"),
+        ReceiptLanguage::Display,
+        ReceiptLanguage::Display,
+    );
+    let (fired, _) = a_fire();
+    let stations = order_check_stations(&session, &[(&fired[1], None)], Some("ja"));
+    let document = order_check_document("K2Q9XZ", Some("T4"), &stations, &JAPANESE);
+    assert_eq!(
+        layout(&document),
+        "CB.|注文確認\n.B2|T4\n.B.|#K2Q9XZ\n~feed 1\n.B.|[Grill]\n.B.|1 x Phô mai\n~cut"
     );
 }
 
