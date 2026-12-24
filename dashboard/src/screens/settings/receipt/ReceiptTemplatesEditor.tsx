@@ -45,7 +45,7 @@ const PART_LABEL = {
 } as const;
 
 /** The keys of the tenant's grid that have English text. */
-async function englishKeys(tenantId: string): Promise<ReadonlySet<string>> {
+export async function englishKeys(tenantId: string): Promise<ReadonlySet<string>> {
   const { value } = await api.getTranslations(tenantId);
   return new Set(
     Object.entries(value)
@@ -78,7 +78,7 @@ function faultText(fault: TemplateFault): string {
  * One template's header or footer lines: a field per key, a way to remove one, and one to add. Rows
  * are kept by position, so a field being typed in is not redrawn under the operator's cursor.
  */
-function KeyLines(props: {
+export function KeyLines(props: {
   part: "header_keys" | "footer_keys";
   template: ReceiptTemplate;
   suggestions: readonly { readonly value: string }[];
