@@ -1133,3 +1133,69 @@ async fn publishing_permissions_writes_the_config_node_without_pii_in_the_audit(
         "no role id in the audit trail (ADR-0213 decision 5)"
     );
 }
+
+/// A role names the standard role it was seeded as, read from its id: the list and the single read
+/// both carry `standard_role`, and a role HQ created, like the HQ preset, carries null.
+#[tokio::test]
+async fn a_role_names_the_standard_role_it_was_seeded_as_and_a_made_one_names_none() {
+    let admin = provisioned_admin();
+    let people = FakePeople::default();
+    pos_cloud::starting_roles::seed_starting_roles(&people, tenant(), Some("en"))
+        .await
+        .expect("seed the starting roles");
+    let router = people_app_with_audit(admin, people, Arc::new(NoopAuditRecorder));
+    let cookie = admin_cookie(&router).await;
+    let tenant_ulid = tenant().as_ulid().to_string();
+
+    let made = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/roles",
+            &serde_json::json!({ "tenant_id": tenant_ulid, "name": "Host", "permissions": [] }),
+            &cookie,
+        ))
+        .await
+        .expect("route create role");
+    assert_eq!(made.status(), StatusCode::CREATED);
+
+    let listed = router
+        .clone()
+        .oneshot(get_with_cookie(
+            &format!("/admin/roles?tenant_id={tenant_ulid}"),
+            &cookie,
+        ))
+        .await
+        .expect("route list roles");
+    assert_eq!(listed.status(), StatusCode::OK);
+    let listed = json_body(listed).await;
+    let by_name = |name: &str| {
+        listed
+            .as_array()
+            .and_then(|roles| roles.iter().find(|role| role["name"] == name))
+            .map_or_else(
+                || panic!("{name} is listed: {listed}"),
+                |role| role["standard_role"].clone(),
+            )
+    };
+    assert_eq!(by_name("Store manager"), "STANDARD_ROLE_STORE_MANAGER");
+    assert_eq!(by_name("Cook"), "STANDARD_ROLE_KITCHEN");
+    assert_eq!(by_name("Branch manager"), "STANDARD_ROLE_BRANCH_MANAGER");
+    assert_eq!(by_name("HQ"), serde_json::Value::Null);
+    assert_eq!(by_name("Host"), serde_json::Value::Null);
+
+    let place = 4; // the cashier, fourth of pos-core's built-in roles
+    let cashier = pos_cloud::starting_roles::starting_role_id(tenant(), place);
+    let read = router
+        .clone()
+        .oneshot(get_with_cookie(
+            &format!("/admin/roles/{}?tenant_id={tenant_ulid}", cashier.as_ulid()),
+            &cookie,
+        ))
+        .await
+        .expect("route read role");
+    assert_eq!(read.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(read).await["standard_role"],
+        "STANDARD_ROLE_STORE_CASHIER"
+    );
+}

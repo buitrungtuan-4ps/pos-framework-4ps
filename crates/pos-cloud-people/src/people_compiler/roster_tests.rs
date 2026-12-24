@@ -76,6 +76,7 @@ fn roles() -> Vec<RoleTemplate> {
         } else {
             EntityStatus::Active
         },
+        standard_role: None,
     };
     vec![
         role(
