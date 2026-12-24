@@ -156,6 +156,22 @@ test.describe("guest page", () => {
     expect(orders[0].lines).toEqual([{ menu_item_id: SET, quantity_milli: 1000, modifier_menu_item_ids: [SALAD] }]);
   });
 
+  test("an order the store refuses for a dish it has run out of does not say the restaurant is closed", async ({ page }) => {
+    await serve(page, []);
+    // Registered last, so it answers the send: the store refused the order as `FAILED_PRECONDITION`.
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) =>
+      route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByRole("alert")).toHaveText(/cannot be made right now, or the restaurant has just closed/);
+    await expect(page.getByText("The restaurant is closed right now.")).toHaveCount(0);
+    // The order stays, so the guest can change it.
+    await expect(page.getByText("1 × Demo Pizza A")).toBeVisible();
+  });
+
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
     await serve(page, [], (language) => ({ language, languages: ["en", "vi"], items: [], modifier_groups: [] }));
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
