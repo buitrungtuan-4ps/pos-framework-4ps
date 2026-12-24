@@ -9,6 +9,7 @@ import { Show } from "solid-js";
 import type { PermissionInfo, RoleTemplate } from "../api/schemas";
 import { type MessageKey, t } from "../i18n";
 import { grantsOf } from "../lib/role-grants";
+import { ceilingLabel } from "./RoleCeiling";
 import type { Column } from "./kit";
 import { technicalColumn } from "./technical-column";
 import { StatusBadge } from "./ui";
@@ -66,8 +67,15 @@ export function groupsGranted(role: RoleTemplate, catalogue: readonly Permission
   return groups.map(groupName);
 }
 
-/** The role table's columns: name with its standard badge, the groups it grants, status, and its id on request. */
-export function roleColumns(catalogue: () => readonly PermissionInfo[]): Column<RoleTemplate>[] {
+/**
+ * The role table's columns: name with its standard badge, the groups it grants, its discount
+ * ceiling as money in the top-bar store's `currency` (minor units while that is unknown), status,
+ * and its id on request.
+ */
+export function roleColumns(
+  catalogue: () => readonly PermissionInfo[],
+  currency: () => string | null,
+): Column<RoleTemplate>[] {
   return [
     {
       key: "name",
@@ -95,6 +103,12 @@ export function roleColumns(catalogue: () => readonly PermissionInfo[]): Column<
           </Show>
         </span>
       ),
+    },
+    {
+      key: "ceiling",
+      header: t("people.roleCeiling"),
+      sortValue: (row) => row.discount_ceiling_minor ?? -1,
+      cell: (row) => <span class="text-ink-muted">{ceilingLabel(row.discount_ceiling_minor, currency())}</span>,
     },
     {
       key: "status",
