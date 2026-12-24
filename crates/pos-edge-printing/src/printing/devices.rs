@@ -176,7 +176,7 @@ fn printer_for_station(devices: &PublishedDevices, station: StationId) -> Option
 /// A kind this build does not know is **not** a printer here. `Open` retained the token so the node
 /// survived (ADR-0100), and retaining it is not the same as addressing it: sending ESC/POS to a
 /// device whose type we cannot name is how a label printer ends up spitting a receipt.
-fn is_printer(device: &PublishedDevice) -> bool {
+pub(super) fn is_printer(device: &PublishedDevice) -> bool {
     device.kind.known() == DeviceKind::Printer
 }
 

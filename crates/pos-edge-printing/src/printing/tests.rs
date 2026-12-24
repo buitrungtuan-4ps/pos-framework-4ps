@@ -30,6 +30,7 @@ mod fonts;
 mod jobs;
 mod language;
 mod layout;
+mod plan;
 mod receipts;
 mod reports;
 mod template;
