@@ -87,7 +87,11 @@ pub(super) struct PutSettingRequest {
                                       tenant-scope value names another tenant, a wording text \
                                       names a key its catalogue lacks, drops or adds an argument \
                                       or overrides a fixed key (UNKNOWN_MESSAGE_KEY, \
-                                      ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), or the setting is \
+                                      ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), a print binding \
+                                      names a station or printer above a store's scope, one the \
+                                      store does not publish, or a station's printer for guest \
+                                      paper (PRINT_TARGET_NEEDS_STORE_SCOPE, PRINT_TARGET_UNKNOWN, \
+                                      PRINT_TARGET_NOT_ALLOWED), or the setting is \
                                       written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, \
                                       permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
@@ -226,6 +230,14 @@ where
         tenant_id,
         &layout.reached_by(scope, scope_id),
         (setting_key, value),
+    )
+    .await?;
+    // A binding's station or printer is the store's own (ADR-0297 decisions 3 and 5).
+    super::print_bindings::store_refusal(
+        &state.config_trees,
+        tenant_id,
+        (setting_key, scope, scope_id),
+        value,
     )
     .await?;
     let held = state
