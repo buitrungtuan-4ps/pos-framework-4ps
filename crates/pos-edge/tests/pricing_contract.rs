@@ -10,6 +10,11 @@
 //!
 //! A table's line carries the device's copy of the amounts; they are sent as 1₫ here, so a case
 //! passes only if the edge prices the line itself (ADR-0290).
+//!
+//! A case that names a price list is a vendor's order
+//! ([ADR-0300](../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)
+//! decision 4): it is sent through the store's order intake from a vendor whose entry in the
+//! `vendors` node names that list, priced at the store's menu, and read from the same event.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -21,15 +26,19 @@ use http_body_util::BodyExt;
 use pos_contract_tests::pricing::{self, Case, Outcome, PricingFixture, Side, bps_of};
 use pos_edge::pairing::Minter;
 use pos_edge::{
-    Edge, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, Pairing, Sessions, StaffAuth,
-    StaffRoster, StoreIdentity, SystemClock,
+    Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, Pairing, Sessions,
+    StaffAuth, StaffRoster, StoreIdentity, SystemClock,
 };
 use pos_fakes::FakeStore;
 use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
 use pos_proto::ClockSource;
-use pos_proto::ids::{EmployeeId, StoreId, TableId};
+use pos_proto::ids::{DeviceId, EmployeeId, StoreId, TableId, VendorId};
+use pos_proto::menu::PriceListCode;
 use pos_proto::quantity::Quantity;
+use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
+use pos_proto::vendors::{PublishedVendor, PublishedVendors, VendorPriceSource};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -218,7 +227,7 @@ async fn every_shared_case_is_priced_by_the_edge_s_line_routes_as_the_table_says
     let mut at_tables = 0_usize;
     for (n, case) in (0_u128..).zip(&table.cases) {
         // A price list is picked by a vendor's order (ADR-0300 decision 4), which no line route
-        // makes: the intake half of the contract prices those cases.
+        // makes: `every_price_list_case_is_priced_by_the_store_s_order_intake` prices those.
         if case.price_list_code.is_some() {
             continue;
         }
@@ -285,4 +294,97 @@ async fn every_shared_case_is_priced_by_the_edge_s_line_routes_as_the_table_says
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(at_tables > 0, "the dine-in cases reach a table's route");
+}
+
+/// A vendor whose entry names `code`, priced at the store's menu so the line is the list's price.
+fn vendor_naming(n: u128, code: &str) -> PublishedVendor {
+    PublishedVendor {
+        vendor_id: VendorId::new(Ulid::from_u128(n)),
+        display_name: DisplayName::new("Sandbox delivery"),
+        staff_confirm: false,
+        prep_minutes: 20,
+        kitchen_release: pos_proto::Open::default(),
+        price_source: pos_proto::Open::from_known(VendorPriceSource::Menu),
+        price_difference_bps: 0,
+        payment: pos_proto::Open::default(),
+        commission_bps: 0,
+        price_list_code: PriceListCode::parse(code),
+    }
+}
+
+#[tokio::test]
+async fn every_price_list_case_is_priced_by_the_store_s_order_intake() {
+    let table = pricing::fixture();
+    let cases: Vec<&Case> = table
+        .cases
+        .iter()
+        .filter(|case| case.price_list_code.is_some())
+        .collect();
+    let vendors: Vec<PublishedVendor> = (1_u128..)
+        .zip(&cases)
+        .map(|(n, case)| vendor_naming(0xBEE0 + n, case.price_list_code.as_deref().unwrap_or("")))
+        .collect();
+    let mut session = EdgeSession::bootstrap()
+        .with_menu_book(pricing::book())
+        .with_tax_rates(table.tax_rate_table());
+    session.vendors = PublishedVendors::new(vendors.clone());
+    let store = FakeStore::default();
+    let edge = Arc::new(
+        Edge::new(
+            store.clone(),
+            StoreIdentity::for_store(store_id()),
+            session,
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed"),
+    );
+    let intake = EdgeOrderIn::new(
+        Arc::clone(&edge),
+        InMemoryQueueNumbers::new(),
+        DeviceId::new(Ulid::from_u128(20)),
+    );
+    let mut wrong = Vec::new();
+    for (case, vendor) in cases.iter().zip(&vendors) {
+        assert!(
+            case.choices
+                .iter()
+                .all(|choice| choice.parent_index.is_none() && choice.quantity == 1),
+            "{}: an intake line names its options flat",
+            case.name
+        );
+        let order = InboundOrder {
+            external_reference: ExternalReference::parse(&format!("{}:A1", vendor.vendor_id))
+                .expect("a reference"),
+            sales_channel: pos_proto::Open::from_known(case.channel()),
+            store_id: store_id(),
+            table_id: None,
+            subject_id: None,
+            vendor_id: Some(vendor.vendor_id),
+            lines: vec![InboundOrderLine {
+                menu_item_id: table.item_id(&case.item),
+                quantity: Quantity::from_whole(case.quantity).expect("a whole quantity"),
+                modifier_menu_item_ids: case
+                    .choices
+                    .iter()
+                    .map(|choice| table.item_id(&choice.item))
+                    .collect(),
+                quoted_unit_price: None,
+                note: None,
+            }],
+            placed_at: pos_contract_tests::fixtures::instant(),
+        };
+        let taken = match intake.submit(&order).await {
+            Ok(_) => last_priced(&store).await,
+            Err(error) => Outcome::Refused(format!("{error}")),
+        };
+        let expected = case.expected(Side::Edge);
+        if taken != expected {
+            wrong.push(format!(
+                "intake, {}: got {taken:?}, want {expected:?}",
+                case.name
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(!cases.is_empty(), "the table carries price list cases");
 }
