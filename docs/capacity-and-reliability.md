@@ -77,6 +77,8 @@ At peak, latency does not change — every tier stays far below the point where 
 | 1,000 stores receiving a new configuration version | 1,000 messages instantly, each store applies in under a second |
 | OTA ring of 500 stores downloading a 50 MB artifact | 25 GB total — must be batched, which the ring mechanism already does |
 
+**Cloud ingest, measured (not modelled).** The cloud's `EventStore::append` writes a whole batch in one statement: the rows go in as parallel arrays, unnested in batch order, so a batch costs a fixed handful of database round trips instead of four per event (`store-postgres`, `store.rs`). The edge publishes every 5 s, so a batch carries what a store sold in that time: about 17 events per store at a fleet peak of 3,500 events/s over 1,000 stores. Against a local PostgreSQL 16, with the 16-connection pool, envelopes captured from the template-by-country matrix (about 760 bytes each) and batches of 16 spread over 1,000 store ids, on a shared 4-vCPU container: the loop that wrote one row at a time topped out at about 2,700 events/s (batch p99 177 ms) and could not hold 3,500 events/s. One statement a batch holds 3,500 events/s at batch p50 22 ms and p99 61 ms, and 7,000 events/s at p99 59 ms. With nothing pacing it, it reaches about 11,500 events/s. A batch of one event costs the same either way. PostgreSQL writes about 2.5 KB of WAL and 2.1 KB of table and index per event, of which about 1 KB is the onward `event_outbox` copy. Network latency between the cloud and its database is not in these figures; it adds about two round trips per batch.
+
 ## 5. Failure and recovery matrix
 
 | Failure | Blast radius | Detection | Fallback | Recovery | Data loss |
