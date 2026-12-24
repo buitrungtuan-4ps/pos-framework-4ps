@@ -440,6 +440,11 @@ pub struct IntakeIntent<'a> {
     /// ([ADR-0302](../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
     /// decision 4); `None` for the channel's own prices.
     pub price_list_code: Option<&'a pos_proto::menu::PriceListCode>,
+    /// The session snapshot the caller priced the lines on. The order is decided on it — whether
+    /// it waits for staff or joins a table, and how each combo line splits — so a config pull
+    /// between pricing and opening cannot record a split that is not the price's (ADR-0302
+    /// decision 4). `None` decides on the edge's current session.
+    pub priced_on: Option<&'a EdgeSession>,
 }
 
 #[cfg(test)]
