@@ -2026,6 +2026,7 @@
   "people.roleCeilingInvalid": "Trần giảm giá phải là số nguyên không âm theo đơn vị nhỏ nhất, hoặc để trống.",
   "people.roleCeilingPlaceholder": "để trống nếu không đặt",
   "people.roleCreated": "Đã tạo vai trò.",
+  "people.roleFromStandard": "Chuẩn: {role}",
   "people.roleName": "Tên vai trò",
   "people.roleNamePlaceholder": "ví dụ: Thu ngân",
   "people.roleNameRequired": "Cần nhập tên vai trò.",

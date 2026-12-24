@@ -265,6 +265,7 @@ mod tests {
             permissions_with_approval: with_approval.iter().map(|id| (*id).to_owned()).collect(),
             discount_ceiling_minor: None,
             status: EntityStatus::Active,
+            standard_role: None,
         }
     }
 
