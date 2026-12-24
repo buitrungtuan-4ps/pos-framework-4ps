@@ -4,19 +4,33 @@
 //! `receipt.print_bindings` through `PUT /admin/settings`
 //! ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
 //! decision 3): a sound value reaches every store on its `receipt` node, and each refusal names its
-//! reason. Fake identifiers only.
+//! reason. The named templates are not written around their own permission through a store's
+//! authored layer (ADR-0294 decision 3). Fake identifiers only.
 
 use axum::http::StatusCode;
+use pos_cloud::auth::admin::AdminRole;
+use pos_cloud::config_tree::ConfigTreeStore;
 use tower::ServiceExt;
 
 use serde_json::{Value, json};
 
 use crate::{
-    admin_cookie, json_body, put_number, put_with_cookie, settings_app, settings_stores,
-    tenant_layer_node,
+    FakeAdmin, FakeConfigTrees, admin_cookie, json_body, put_number, put_with_cookie,
+    put_with_etag, role_session_cookie, settings_app, settings_app_with_packages, settings_stores,
+    tenant, tenant_layer_node,
 };
 
 const KEY: &str = "receipt.print_bindings";
+
+/// The settings app with its admin store, so a test can sign in a person of any role.
+pub(crate) fn settings_app_with_admin() -> (axum::Router, FakeConfigTrees, FakeAdmin) {
+    let (router, config_trees, _, admin) = settings_app_with_packages(
+        std::sync::Arc::new(pos_cloud::audit::NoopAuditRecorder),
+        pos_cloud_config::packages::InMemoryPackages::new(),
+        pos_cloud_config::package_pin::InMemoryReleases::new(),
+    );
+    (router, config_trees, admin)
+}
 
 /// Writes `value` at the tenant, and answers the status and the body.
 async fn write(router: &axum::Router, cookie: &str, value: &Value) -> (StatusCode, Value) {
@@ -136,4 +150,55 @@ async fn a_named_station_is_written_at_its_store_and_must_be_the_stores() {
     assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
     let body = json_body(answer).await;
     assert!(body.to_string().contains("PRINT_TARGET_UNKNOWN"), "{body}");
+}
+
+/// ADR-0294 decision 3: a store's authored layer is no way around a setting's own permission. Ops
+/// holds `console.config.publish` but not `console.print_templates.manage`, so a layer carrying
+/// named templates is refused by name and stores nothing, while a layer that leaves them alone is
+/// published.
+#[tokio::test]
+async fn an_authored_layer_cannot_write_named_templates_without_their_permission() {
+    let (router, config_trees, admin) = settings_app_with_admin();
+    let ops = role_session_cookie(&admin, AdminRole::Ops, "ops-token").await;
+    let [store_id, _, _] = settings_stores();
+    let uri = format!(
+        "/admin/stores/{}/config/store?tenant_id={}",
+        store_id.as_ulid(),
+        tenant().as_ulid()
+    );
+    let layer = json!({ "receipt": { "document_templates": [{
+        "template_id": "kitchen_big",
+        "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+        "footer_keys": ["receipt.footer.thanks"]
+    }] } });
+    let answer = router
+        .clone()
+        .oneshot(put_with_etag(&uri, &layer, &ops, "*"))
+        .await
+        .expect("route the layer");
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+    let body = json_body(answer).await;
+    assert_eq!(body["error"]["status"], "PERMISSION_DENIED", "{body}");
+    assert_eq!(
+        body["error"]["missing_permission"], "console.print_templates.manage",
+        "{body}"
+    );
+    assert!(
+        config_trees
+            .load(tenant(), store_id)
+            .await
+            .expect("load")
+            .is_none(),
+        "nothing is stored"
+    );
+
+    let answer = router
+        .oneshot(put_with_etag(&uri, &json!({}), &ops, "*"))
+        .await
+        .expect("route the layer");
+    assert_eq!(
+        answer.status(),
+        StatusCode::OK,
+        "a layer without them is Ops' to write"
+    );
 }

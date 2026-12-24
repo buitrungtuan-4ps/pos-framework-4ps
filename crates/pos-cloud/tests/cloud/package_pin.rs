@@ -59,7 +59,7 @@ async fn packages() -> InMemoryPackages {
 }
 
 async fn app() -> (axum::Router, FakeConfigTrees, String) {
-    let (router, config_trees, _) = settings_app_with_packages(
+    let (router, config_trees, _, _) = settings_app_with_packages(
         Arc::new(NoopAuditRecorder),
         packages().await,
         InMemoryReleases::new(),
