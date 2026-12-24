@@ -440,40 +440,30 @@ mod channel_prices {
         }
     }
 
-    /// The newest line in `log`.
-    fn last_line(log: &FakeStore) -> SalesOrderLineAdded {
+    /// The unit price of the newest line in `log`.
+    fn last_unit_price(log: &FakeStore) -> i64 {
         let query = EventQuery::first(store(), NonZeroU32::new(200).expect("a positive limit"));
         let events = run_ready(log.read(&query)).expect("read the log");
-        events
+        let added: SalesOrderLineAdded = events
             .iter()
             .rev()
             .find(|envelope| envelope.event_type.as_str() == "sales.order_line.added")
             .expect("a line")
             .data
             .decode()
-            .expect("decodes")
-    }
-
-    /// The unit price of the newest line in `log`.
-    fn last_unit_price(log: &FakeStore) -> i64 {
-        last_line(log).unit_price.amount_minor
-    }
-
-    /// The price list the newest line in `log` records it was priced from (ADR-0302 decision 4).
-    fn last_price_list(log: &FakeStore) -> Option<PriceListCode> {
-        last_line(log).price_list_code
+            .expect("decodes");
+        added.unit_price.amount_minor
     }
 
     /// ADR-0300 decision 4: a vendor's order is priced from the list its entry names, a line the
     /// till adds to it too, and the app's quote is held to the list's price; a vendor naming a list
-    /// the book does not carry, or none, is charged the delivery price. Each line records the list
-    /// that priced it, or none (ADR-0302 decision 4).
+    /// the book does not carry, or none, is charged the delivery price.
     #[test]
     fn a_vendor_s_order_is_priced_from_its_price_list() {
         let code = PriceListCode::parse("APP_A").expect("a code");
         let book = MenuBook::new()
             .with(SalesChannel::Delivery, catalog_at(135_000))
-            .with_price_list(SalesChannel::Delivery, code.clone(), catalog_at(140_000));
+            .with_price_list(SalesChannel::Delivery, code, catalog_at(140_000));
         let mut session = seeded_session().with_menu_book(book);
         session.vendors = PublishedVendors::new(vec![
             vendor(0xA1, Some("APP_A")),
@@ -506,11 +496,6 @@ mod channel_prices {
 
         let listed = from(0xA1, "CN1:1", Some(140_000));
         assert_eq!(last_unit_price(&log), 140_000);
-        assert_eq!(
-            last_price_list(&log),
-            Some(code.clone()),
-            "the line names its list"
-        );
         assert!(!listed.repriced, "the app quoted the list's price");
         let actor = Actor {
             employee_id: EmployeeId::new(Ulid::from_u128(10)),
@@ -536,7 +521,6 @@ mod channel_prices {
             140_000,
             "a line the till adds is priced from the vendor's list too"
         );
-        assert_eq!(last_price_list(&log), Some(code.clone()));
 
         let quoted_delivery = from(0xA1, "CN1:2", Some(135_000));
         assert!(
@@ -548,11 +532,6 @@ mod channel_prices {
             last_unit_price(&log),
             135_000,
             "a list the book does not carry"
-        );
-        assert_eq!(
-            last_price_list(&log),
-            None,
-            "the channel's prices priced it"
         );
         from(0xA3, "CN3:1", None);
         assert_eq!(

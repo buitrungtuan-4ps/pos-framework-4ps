@@ -378,7 +378,6 @@ impl<S: EventStore> Edge<S> {
             combo_tax_mode: Open::default(),
             component_shares: Vec::new(),
             tax_parts: Vec::new(),
-            price_list_code: None,
         };
         // The order's own channel's book, as the line was priced (ADR-0290, ADR-0146).
         let session = self.session();
@@ -391,8 +390,6 @@ impl<S: EventStore> Edge<S> {
             (channel, projection.vendor(order_id))
         };
         super::combo::record_combo(&session, channel, vendor_id, &mut payload)?;
-        // The list the line was priced from, as `menu_for_order` chose it (ADR-0302 decision 4).
-        payload.price_list_code = session.price_list_for_order(channel, vendor_id).cloned();
         let (envelope, mut message) = self.prepare(ctx, &payload)?;
         if let Some(note) = note {
             attach_note(&mut message, &note);

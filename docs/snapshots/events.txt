@@ -323,7 +323,6 @@ sales.order_line.added	field=modifier_menu_item_ids
 sales.order_line.added	field=note_present
 sales.order_line.added	field=order_id
 sales.order_line.added	field=order_line_id
-sales.order_line.added	field=price_list_code
 sales.order_line.added	field=quantity
 sales.order_line.added	field=seat
 sales.order_line.added	field=tax_class_id

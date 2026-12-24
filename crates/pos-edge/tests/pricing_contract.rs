@@ -175,20 +175,6 @@ async fn last_priced(store: &FakeStore) -> Outcome {
     }
 }
 
-/// The price list the newest `sales.order_line.added` records it was priced from (ADR-0302).
-async fn last_price_list(store: &FakeStore) -> Option<String> {
-    let query = EventQuery::first(store_id(), NonZeroU32::new(4_096).expect("non-zero"));
-    let logged = store.read(&query).await.expect("read the log");
-    logged
-        .iter()
-        .rev()
-        .find(|envelope| envelope.event_type.as_str() == "sales.order_line.added")
-        .and_then(|envelope| {
-            let line: Value = serde_json::from_str(envelope.data.as_json()).expect("json");
-            line["price_list_code"].as_str().map(str::to_owned)
-        })
-}
-
 /// What a line route answered, as an outcome.
 async fn outcome_of(
     store: &FakeStore,
@@ -388,22 +374,7 @@ async fn every_price_list_case_is_priced_by_the_store_s_order_intake() {
             placed_at: pos_contract_tests::fixtures::instant(),
         };
         let taken = match intake.submit(&order).await {
-            Ok(_) => {
-                // The line names the list that priced it, and none when the book lacks the list
-                // and the channel's prices did (ADR-0302 decision 4).
-                let carried = vendor
-                    .price_list_code
-                    .as_ref()
-                    .filter(|code| pricing::book().price_list(case.channel(), code).is_some());
-                let recorded = last_price_list(&store).await;
-                if recorded.as_deref() != carried.map(PriceListCode::as_str) {
-                    wrong.push(format!(
-                        "intake, {}: recorded list {recorded:?}, want {carried:?}",
-                        case.name
-                    ));
-                }
-                last_priced(&store).await
-            }
+            Ok(_) => last_priced(&store).await,
             Err(error) => Outcome::Refused(format!("{error}")),
         };
         let expected = case.expected(Side::Edge);
