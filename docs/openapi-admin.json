@@ -5829,7 +5829,7 @@
             }
           },
           "422": {
-            "description": "The base is the channel itself or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative",
+            "description": "The base is the channel itself (allowed for a price list's rule, ADR-0302) or derived itself, the channel is another rule's base, the amount fields do not fit the mode, or the step is negative",
             "content": {
               "application/json": {
                 "schema": {

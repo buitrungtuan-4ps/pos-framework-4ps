@@ -161,6 +161,9 @@ describe("a rule's form", () => {
     // A list's rule derives no channel: dine-in may still be its base, and the list sits beside delivery's.
     expect(ruleGap(newRuleDraft(DELIVERY, DINE_IN, "APP_B"), others)).toBeNull();
     expect(ruleGap(newRuleDraft("SALES_CHANNEL_TAKEAWAY", "SALES_CHANNEL_QR"), [listed])).toBeNull();
+    // A list's rule may start from its own channel's typed price (ADR-0302), unless a rule derives it.
+    expect(ruleGap(newRuleDraft(DELIVERY, DELIVERY, "APP_B"), [listed])).toBeNull();
+    expect(ruleGap(newRuleDraft(DELIVERY, DELIVERY, "APP_B"), others)).toBe("priceRules.gap.baseDerived");
     const view = {
       sales_channel: DELIVERY,
       items: [
