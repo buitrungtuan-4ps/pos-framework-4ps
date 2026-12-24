@@ -174,15 +174,32 @@ export function formatMoney(money: Money, exponent: number): string {
 }
 
 /**
+ * Whether `whole`, the part of a typed figure before its decimal mark, uses the grouping mark only
+ * between groups of three digits after a first group of one to three: `1,049` and `1049` are, `25,50`
+ * and `1,0000` are not.
+ */
+function wellGrouped(whole: string, group: string): boolean {
+  const groups = whole.split(group);
+  if (groups.length === 1) {
+    return true;
+  }
+  const [first = "", ...others] = groups;
+  return /^\d{1,3}$/.test(first) && others.every((part) => /^\d{3}$/.test(part));
+}
+
+/**
  * A figure an operator typed, in minor units, or `null` when it is not one the console can send.
  *
  * The inverse of `formatMinor`, and the direction that matters more: a wrong exponent when *reading*
  * merely looks wrong, while a wrong exponent when *writing* authors a different price.
  *
- * Whitespace and the locale's grouping mark are noise and are dropped — an operator who pastes back
- * the `150,000` the field drew means 150000. What is left must be digits and at most one decimal
- * mark; anything else is refused rather than salvaged, because salvaging a price is how `2,615`
- * becomes a price nobody typed.
+ * Whitespace is noise and is dropped, and so is the locale's grouping mark where it groups — an
+ * operator who pastes back the `150,000` the field drew means 150000. A grouping mark is accepted
+ * only between real groups of three digits in the whole part (`1,049`, `1.234.567`), never in the
+ * fraction: in Vietnamese the mark is `.`, so `25.50` typed into a rupee box is not two thousand five
+ * hundred and fifty rupees but a figure this cannot read, and is refused. What is left must be digits
+ * and at most one decimal mark; anything else is refused rather than salvaged, because salvaging a
+ * price is how `2,615` becomes a price nobody typed.
  *
  * More decimals than the currency has is refused for the same reason. Rounding `261.456` to `261.46`
  * would be a silent decision about somebody's menu.
@@ -191,7 +208,15 @@ export function parseMoney(text: string, exponent: number): number | null {
   const { group, decimal } = separators();
   // `split`/`join` rather than a regex: the separators are literal characters handed over by `Intl`,
   // and compiling them into a pattern would need escaping in exchange for nothing.
-  const bare = text.replace(/\s/g, "").split(group).join("");
+  const compact = text.replace(/\s/g, "");
+  // Where the whole part ends: at the locale's decimal mark, or at a `.` where `.` is not the group.
+  const decimalAt = compact.includes(decimal) || group === "." ? compact.indexOf(decimal) : compact.indexOf(".");
+  const whole = decimalAt < 0 ? compact : compact.slice(0, decimalAt);
+  const rest = decimalAt < 0 ? "" : compact.slice(decimalAt);
+  if (!wellGrouped(whole, group) || rest.includes(group)) {
+    return null;
+  }
+  const bare = whole.split(group).join("") + rest;
   const [major = "", fraction = "", ...extra] = bare.split(decimal).join(".").split(".");
   if (extra.length > 0 || !/^\d*$/.test(major) || !/^\d*$/.test(fraction)) {
     return null;

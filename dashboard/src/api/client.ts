@@ -1019,25 +1019,25 @@ export const api = {
     tenantId: string,
     name: string,
     grants: { permissions: string[]; permissionsWithApproval: string[] },
-    discountCeilingMinor: number | null,
+    ceilings: Pick<RoleTemplate, "discount_ceilings" | "discount_ceiling_minor">,
   ) =>
     requestJson<CreatedId>("POST", "/admin/roles", {
       tenant_id: tenantId,
       name,
       permissions: grants.permissions,
       permissions_with_approval: grants.permissionsWithApproval,
-      discount_ceiling_minor: discountCeilingMinor,
+      ...ceilings,
     }),
   // Archiving publishes to every store where someone holds the role, and answers how each went;
-  // any other update answers `204`, read as `null` (ADR-0158 decision 7).
+  // any other update answers `204`, read as `null` (ADR-0158 decision 7). Without `discount_ceilings`
+  // the role keeps its ceilings per currency (ADR-0303).
   updateRole: (
     id: string,
     tenantId: string,
-    fields: {
+    fields: Pick<RoleTemplate, "discount_ceiling_minor"> & Partial<Pick<RoleTemplate, "discount_ceilings">> & {
       name: string;
       permissions: string[];
       permissionsWithApproval: string[];
-      discountCeilingMinor: number | null;
       status: EntityStatus;
     },
     etag: ETag,
@@ -1047,7 +1047,8 @@ export const api = {
       name: fields.name,
       permissions: fields.permissions,
       permissions_with_approval: fields.permissionsWithApproval,
-      discount_ceiling_minor: fields.discountCeilingMinor,
+      discount_ceiling_minor: fields.discount_ceiling_minor,
+      discount_ceilings: fields.discount_ceilings,
       status: fields.status,
     }),
 

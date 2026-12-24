@@ -41,6 +41,7 @@ const CASHIER = {
   permissions: [],
   permissions_with_approval: [],
   discount_ceiling_minor: null,
+  discount_ceilings: [],
   status: "active",
   etag: "r1",
 };
