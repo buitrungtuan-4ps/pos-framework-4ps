@@ -8204,6 +8204,10 @@
           "state"
         ],
         "properties": {
+          "order_check_print": {
+            "type": "string",
+            "description": "What came of its order's order check, the one slip per order the fire printed for the pass\nwhere the store's print bindings ask for one (ADR-0297), as `ticket_print` says it. Absent\nwhere none was printed, which is every store with no such binding."
+          },
           "order_id": {
             "type": "string"
           },

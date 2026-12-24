@@ -9,15 +9,27 @@
 //! food is all up. The slip names the order and its table, then lists each fired line under the
 //! station that makes it, exactly as that station's ticket prints it. It carries no price and no
 //! buyer: it is the kitchen's paper, not the guest's.
+//!
+//! No store printed one before bindings existed, so it prints only where a binding of
+//! `sales.order_line.fired` and `PRINT_DOCUMENT_KIND_ORDER_CHECK` asks: at the till's printer, at a
+//! named station (failing over once to its backup), or at a named printer.
 
-use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
-use pos_proto::ids::StationId;
+use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
+use pos_proto::devices::PublishedDevice;
+use pos_proto::enums::SalesChannel;
+use pos_proto::events::EventType;
+use pos_proto::ids::{EventId, StationId, StoreId};
+use pos_proto::receipt::PrintDocumentKind;
 
 use crate::app::{EdgeSession, FiredLine};
 use crate::line_notes::NoteText;
 use crate::paper_labels::PaperLabels;
+use crate::printing::devices::{TillPrinting, guest_printer, is_printer, station_printer};
 use crate::printing::documents::centred;
+use crate::printing::language::ticket_language;
+use crate::printing::plan::{PlannedTarget, plan};
 use crate::printing::tickets::{TicketLine, line_blocks, ticket_line};
+use crate::printing::{PrintOutcome, Printers};
 
 /// One station's part of an order check: its name and the lines of the fire it makes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,4 +107,102 @@ pub fn order_check_stations(
         ));
     }
     grouped.into_iter().map(|(_, station)| station).collect()
+}
+
+/// One order's lines of one fire, as its order check prints them.
+#[derive(Debug)]
+pub struct FiredOrder<'a> {
+    /// The store.
+    pub store_id: StoreId,
+    /// The fire's first line's id: the base of every copy's job id, so a retry prints each once.
+    pub job_id: EventId,
+    /// The order's short reference, as its kitchen tickets print it.
+    pub reference: &'a str,
+    /// The table's label, for an order that sits at one.
+    pub table: Option<&'a str>,
+    /// The fired lines, in the order they were fired, each with the guest note the edge holds.
+    pub lines: &'a [(&'a FiredLine, Option<&'a NoteText>)],
+    /// The order's channel, which a binding may be limited to.
+    pub channel: SalesChannel,
+}
+
+impl Printers {
+    /// Prints `order`'s order check as the store's bindings plan `sales.order_line.fired` ×
+    /// `PRINT_DOCUMENT_KIND_ORDER_CHECK`. `None` when the plan prints none, which is every store
+    /// with no such binding; otherwise the first outcome that is not printed or queued, or else the
+    /// first.
+    pub async fn print_planned_order_check(
+        &self,
+        session: &EdgeSession,
+        till: &TillPrinting,
+        order: &FiredOrder<'_>,
+    ) -> Option<PrintOutcome> {
+        let planned = plan(
+            &session.receipt.print_bindings,
+            EventType::SalesOrderLineFired,
+            PrintDocumentKind::OrderCheck,
+            order.channel,
+        );
+        let mut outcomes = Vec::new();
+        for print in planned.iter().filter(|print| print.copies > 0) {
+            let (printing, device) = match check_printer(session, till, &print.target) {
+                Ok(found) => found,
+                Err(outcome) => {
+                    outcomes.push(outcome);
+                    continue;
+                }
+            };
+            let language = match printing {
+                Some(station) => ticket_language(session, station),
+                None => session.display_language.clone(),
+            };
+            let labels = PaperLabels::for_store(language.as_deref(), self.can_rasterise());
+            let stations = order_check_stations(session, order.lines, language.as_deref());
+            for copy in 1..=print.copies {
+                let job = PrintJob {
+                    job_id: print.job_id(order.job_id, copy),
+                    store_id: order.store_id,
+                    station_id: printing,
+                    document: order_check_document(order.reference, order.table, &stations, labels),
+                };
+                outcomes.push(self.dispatch(session, device, job).await);
+            }
+        }
+        let first = outcomes.first().copied()?;
+        Some(
+            outcomes
+                .into_iter()
+                .find(|outcome| {
+                    !matches!(outcome, PrintOutcome::Printed | PrintOutcome::QueuedToAgent)
+                })
+                .unwrap_or(first),
+        )
+    }
+}
+
+/// The printer a planned order check goes to, and the station it serves, if any.
+fn check_printer<'a>(
+    session: &'a EdgeSession,
+    till: &TillPrinting,
+    target: &PlannedTarget,
+) -> Result<(Option<StationId>, &'a PublishedDevice), PrintOutcome> {
+    match target {
+        PlannedTarget::Default | PlannedTarget::Till => {
+            guest_printer(&session.devices, till).map(|device| (None, device))
+        }
+        PlannedTarget::Station(station) => {
+            station_printer(&session.devices, &session.stations, *station)
+                .map(|(printing, device)| (Some(printing), device))
+                .ok_or(PrintOutcome::NoPrinter)
+        }
+        PlannedTarget::Printer(device_id) => session
+            .devices
+            .devices()
+            .iter()
+            .find(|device| device.device_id == *device_id && is_printer(device))
+            .map(|device| (device.station_id, device))
+            .ok_or(PrintOutcome::NoPrinter),
+        // The order check's table takes no line's station; the plan skipped a binding naming one.
+        PlannedTarget::LineStation => Err(PrintOutcome::NoPrinter),
+    }
 }

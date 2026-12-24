@@ -169,7 +169,8 @@ where
 /// ([ADR-0247](../../../docs/adr/0247-a-guest-or-vendor-order-reaches-the-kitchen-as-the-store-chooses.md)),
 /// whose lines no person's send printed, so a kitchen with printers and no screen sees it. After the
 /// order's commit, as for any send; each ticket's job id is its line's, so a second call prints
-/// nothing new. What came of each print, in line order.
+/// nothing new. Then the order's one order check, where the store's print bindings ask for one
+/// (ADR-0297), at the store's printer for a till-bound one. What came of each ticket, in line order.
 pub async fn print_sent_tickets<S>(
     printers: &Printers,
     edge: &Edge<S>,
@@ -180,7 +181,8 @@ where
 {
     let session = edge.session();
     let mut outcomes = Vec::new();
-    for view in edge.sent_lines(order_id) {
+    let sent = edge.sent_lines(order_id);
+    for view in &sent {
         let Some(fired) = view.fired.as_ref() else {
             continue;
         };
@@ -198,5 +200,7 @@ where
         let outcome = printers.print_planned_tickets(&session, &ticket).await;
         outcomes.push(outcome);
     }
+    let _checks =
+        crate::http::lines::order_checks::print_order_checks(printers, edge, None, &sent).await;
     outcomes
 }

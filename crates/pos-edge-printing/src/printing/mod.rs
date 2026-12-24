@@ -105,7 +105,7 @@ pub use documents::{
     receipt_document, shift_report_document, test_page_document, void_slip_document,
 };
 pub use language::{SecondLanguage, receipt_language, ticket_language};
-pub use order_check::{OrderCheckStation, order_check_document, order_check_stations};
+pub use order_check::{FiredOrder, OrderCheckStation, order_check_document, order_check_stations};
 pub use plan::{PlannedPrint, PlannedTarget, plan};
 pub use planned::{FiredTicket, PlannedOutcome, SettledReceipt};
 pub use record_slip::record_slip_document;
