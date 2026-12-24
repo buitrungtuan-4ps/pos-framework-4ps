@@ -7,8 +7,10 @@
 //!
 //! Today's print is the implicit binding of its pair. The store's `receipt.print_bindings` that
 //! name the pair and cover the order's channel replace it; when none does, today's print is the
-//! plan, so a store with no binding prints exactly as before. A binding with a token this release
-//! does not know is skipped, as is one its pair's table entry does not take.
+//! plan, so a store with no binding prints exactly as before. A pair that printed nothing before
+//! bindings existed, such as a fire's order check, plans nothing until a binding names it. A binding
+//! with a token this release does not know is skipped, as is one its pair's table entry does not
+//! take.
 
 use pos_proto::enums::SalesChannel;
 use pos_proto::events::EventType;
@@ -105,11 +107,27 @@ pub fn plan(
         .filter_map(|binding| planned(binding, allowed))
         .collect();
     if bound.is_empty() {
-        vec![PlannedPrint::default_print()]
+        default_plan(event, kind)
     } else {
         bound
     }
 }
+
+/// What `event` printed of `kind` before bindings existed: one copy where it always printed, or
+/// nothing for a document that is new with bindings.
+fn default_plan(event: EventType, kind: PrintDocumentKind) -> Vec<PlannedPrint> {
+    if PRINTS_NOTHING_BY_DEFAULT.contains(&(event, kind)) {
+        Vec::new()
+    } else {
+        vec![PlannedPrint::default_print()]
+    }
+}
+
+/// The pairs no store printed before bindings existed, so a store with no binding still prints none.
+const PRINTS_NOTHING_BY_DEFAULT: &[(EventType, PrintDocumentKind)] = &[(
+    EventType::SalesOrderLineFired,
+    PrintDocumentKind::OrderCheck,
+)];
 
 /// `binding` as a planned print, or `None` for a target this release or its pair does not take.
 fn planned(binding: &PrintBinding, allowed: &[PrintTarget]) -> Option<PlannedPrint> {

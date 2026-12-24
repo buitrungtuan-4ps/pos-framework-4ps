@@ -59,24 +59,31 @@ pub struct TicketLine {
 /// of a ticket that is most often about somebody's health.
 #[must_use]
 pub fn ticket_document(reference: &str, line: &TicketLine, labels: &PaperLabels) -> PrintDocument {
-    let mut blocks = vec![
-        PrintBlock::Text {
-            line: reference.to_owned(),
-            style: TextStyle {
-                emphasised: true,
-                double_size: true,
-                centred: false,
-            },
+    let mut blocks = vec![PrintBlock::Text {
+        line: reference.to_owned(),
+        style: TextStyle {
+            emphasised: true,
+            double_size: true,
+            centred: false,
         },
-        PrintBlock::Text {
-            line: format!("{} x {}", line.quantity, line.item),
-            style: TextStyle {
-                emphasised: true,
-                double_size: false,
-                centred: false,
-            },
+    }];
+    blocks.extend(line_blocks(line, labels));
+    blocks.push(PrintBlock::Cut);
+    PrintDocument { blocks }
+}
+
+/// One line as the kitchen's paper prints it: the quantity and item emphasised, its modifiers
+/// indented under it, and its guest note last and emphasised after a `!`. A kitchen ticket and an
+/// order check print a line alike, so a runner reads the dish the cook read.
+pub(super) fn line_blocks(line: &TicketLine, labels: &PaperLabels) -> Vec<PrintBlock> {
+    let mut blocks = vec![PrintBlock::Text {
+        line: format!("{} x {}", line.quantity, line.item),
+        style: TextStyle {
+            emphasised: true,
+            double_size: false,
+            centred: false,
         },
-    ];
+    }];
     if line.choices.is_empty() {
         blocks.extend(line.modifiers.iter().map(|modifier| PrintBlock::Text {
             line: format!("  + {modifier}"),
@@ -100,8 +107,7 @@ pub fn ticket_document(reference: &str, line: &TicketLine, labels: &PaperLabels)
             },
         });
     }
-    blocks.push(PrintBlock::Cut);
-    PrintDocument { blocks }
+    blocks
 }
 
 /// The ticket a fired line prints, with every id resolved against the store's published menu.

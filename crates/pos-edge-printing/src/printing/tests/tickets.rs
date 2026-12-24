@@ -170,7 +170,7 @@ pub(super) fn oven() -> StationId {
 }
 
 /// The grill, which has no printer and fails over to the oven.
-fn grill() -> StationId {
+pub(super) fn grill() -> StationId {
     station(2)
 }
 
@@ -178,10 +178,10 @@ fn grill() -> StationId {
 fn pork() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(11))
 }
-fn herbs() -> MenuItemId {
+pub(super) fn herbs() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(12))
 }
-fn cheese() -> MenuItemId {
+pub(super) fn cheese() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(13))
 }
 
