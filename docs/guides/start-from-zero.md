@@ -72,14 +72,10 @@ server — CI ships it over SSH and the box mints its own secrets ([ADR-0044](..
    admin break-glass needs.
 4. **Actions → deploy → Run workflow** (leave `reset_admin` off), approve it. In ~15 minutes the stack
    is up. The run log prints a **one-time super-admin setup token** — copy it.
-5. Enrol yourself:
-   ```bash
-   curl -X POST https://<your DOMAIN>/admin/setup \
-     -H 'content-type: application/json' \
-     -d '{"setup_token":"<token from the log>","password":"<a strong 12+ char passphrase>"}'
-   ```
-   The response returns an `otpauth://…` URI once — add it to an authenticator app. Sign in at
-   `https://<your DOMAIN>/admin/login`. Done.
+5. Enrol yourself: open `https://<your DOMAIN>/setup`, paste the token, choose a passphrase of 12 or
+   more characters. The page shows an `otpauth://…` URI once — add it to an authenticator app. Sign
+   in at `https://<your DOMAIN>/login`. Done. (The page posts to `/admin/setup`; the
+   [deploy runbook](../deploy-runbook.md) has the `curl` form.)
 
 The full list of secrets (including the with-a-domain and backup options), rollback, and the
 break-glass are in the **[deploy runbook](../deploy-runbook.md)** — the single source of truth for
@@ -87,10 +83,22 @@ deployment.
 
 ### Running the cloud locally instead
 
-You usually do **not** run the cloud on your laptop — it is meant to be deployed. If you need to for
-development, it wants PostgreSQL/NATS/Garage (start them with
-`docker compose -f deploy/compose.yml up -d postgres nats garage`) and a config file named by
-`POS_CLOUD_CONFIG`; then `just run-cloud`. The deploy runbook covers the config.
+You usually do **not** run the cloud on your laptop — it is meant to be deployed. For development it
+needs one PostgreSQL and nothing else; NATS and object storage are optional, and the cloud's start-up
+log names each feature that is off without them:
+
+```bash
+docker run -d --name pos-dev-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=pos \
+  -e POSTGRES_PASSWORD=pos -e POSTGRES_DB=poscloud postgres:16.4-bookworm
+just run-cloud
+```
+
+With `POS_CLOUD_CONFIG` unset, `just run-cloud` writes a development config once, with fresh secrets,
+to `target/dev-cloud/cloud.toml`, and prints the setup token for `http://127.0.0.1:8080/setup`. Set
+`POS_DEV_DATABASE_URL` (libpq keyword form) before the first run to use another database, or
+`POS_CLOUD_CONFIG` to use a config of your own. The console is a placeholder page until the dashboard
+is built (`cd dashboard && pnpm install && pnpm build`). If the log says `the cloud database is
+unavailable`, PostgreSQL is not running yet, or the database in `database_url` does not exist.
 
 ---
 
