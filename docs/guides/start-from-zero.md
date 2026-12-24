@@ -72,14 +72,10 @@ server — CI ships it over SSH and the box mints its own secrets ([ADR-0044](..
    admin break-glass needs.
 4. **Actions → deploy → Run workflow** (leave `reset_admin` off), approve it. In ~15 minutes the stack
    is up. The run log prints a **one-time super-admin setup token** — copy it.
-5. Enrol yourself:
-   ```bash
-   curl -X POST https://<your DOMAIN>/admin/setup \
-     -H 'content-type: application/json' \
-     -d '{"setup_token":"<token from the log>","password":"<a strong 12+ char passphrase>"}'
-   ```
-   The response returns an `otpauth://…` URI once — add it to an authenticator app. Sign in at
-   `https://<your DOMAIN>/admin/login`. Done.
+5. Enrol yourself: open `https://<your DOMAIN>/setup`, paste the token, choose a passphrase of 12 or
+   more characters. The page shows an `otpauth://…` URI once — add it to an authenticator app. Sign
+   in at `https://<your DOMAIN>/login`. Done. (The page posts to `/admin/setup`; the
+   [deploy runbook](../deploy-runbook.md) has the `curl` form.)
 
 The full list of secrets (including the with-a-domain and backup options), rollback, and the
 break-glass are in the **[deploy runbook](../deploy-runbook.md)** — the single source of truth for
