@@ -51,6 +51,8 @@ Mobile data      MB/day per store ≈ bills_per_day × 0.003 + 2–5
 Backup storage   GB ≈ stores × 0.03–0.08
 ```
 
+**Ingest prepares its two statements once per connection.** The cloud appends a store's events with two inserts each, the event and its outbox row (`crates/adapters/store-postgres/src/store.rs`). A SQL string handed to `tokio-postgres` is prepared on every call, a round trip before the one that runs it, so each event cost four round trips; the two statements now come from the pooled connection's statement cache, and each event costs two. Measured over five interleaved runs of 20 batches of 200 events against a local PostgreSQL 16 on a shared 4-vCPU container: 2,441–3,389 events/s per connection before and 4,926–10,194 after. Loopback has almost no round-trip time, so the gain on a network between the cloud and its database is larger.
+
 ## 3. Latency
 
 | Path | Cost |

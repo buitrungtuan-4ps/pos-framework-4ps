@@ -504,6 +504,25 @@ impl EventStore for PostgresStore {
             ));
         }
 
+        // Prepared once per pooled connection and reused from deadpool's statement cache. A string
+        // handed to `execute` is prepared again on every call, a round trip of its own, so an
+        // ingest batch paid four round trips an event rather than two (docs/capacity-and-reliability.md).
+        let client = tx.client()?;
+        let insert_event = client
+            .prepare_cached(
+                "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
+                 VALUES (to_date($1, 'YYYY-MM-DD'), $2, $3, $4, $5::text::json) \
+                 ON CONFLICT (business_date, event_id) DO NOTHING",
+            )
+            .await
+            .map_err(unavailable)?;
+        let insert_outbox = client
+            .prepare_cached(
+                "INSERT INTO event_outbox (store_id, envelope) VALUES ($1, $2::text::json)",
+            )
+            .await
+            .map_err(unavailable)?;
+
         let mut outcome = AppendOutcome::default();
         for event in events {
             // Serialised to text and stored in a `json` column, which keeps the exact bytes. The
@@ -520,12 +539,9 @@ impl EventStore for PostgresStore {
 
             // Idempotent by (business_date, event_id) — which is event_id in practice, since a replay
             // carries the same business_date. The stored copy wins; the incoming one is discarded.
-            let inserted = tx
-                .client()?
+            let inserted = client
                 .execute(
-                    "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-                     VALUES (to_date($1, 'YYYY-MM-DD'), $2, $3, $4, $5::text::json) \
-                     ON CONFLICT (business_date, event_id) DO NOTHING",
+                    &insert_event,
                     &[&business_date, &event_id, &tenant_id, &store_id, &envelope],
                 )
                 .await
@@ -533,11 +549,8 @@ impl EventStore for PostgresStore {
 
             if inserted == 1 {
                 outcome.appended = outcome.appended.saturating_add(1);
-                tx.client()?
-                    .execute(
-                        "INSERT INTO event_outbox (store_id, envelope) VALUES ($1, $2::text::json)",
-                        &[&store_id, &envelope],
-                    )
+                client
+                    .execute(&insert_outbox, &[&store_id, &envelope])
                     .await
                     .map_err(unavailable)?;
             } else {
