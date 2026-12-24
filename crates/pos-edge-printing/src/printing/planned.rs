@@ -59,8 +59,7 @@ impl Printers {
         );
         let mut outcomes = Vec::new();
         for print in &planned {
-            let Some((printing, device)) =
-                self.ticket_printer(session, ticket.fired, &print.target)
+            let Some((printing, device)) = ticket_printer(session, ticket.fired, &print.target)
             else {
                 tracing::info!(target: LOG_TARGET, "no printer for a planned kitchen ticket; the kitchen display still has the order");
                 outcomes.push(PrintOutcome::NoPrinter);
@@ -91,29 +90,28 @@ impl Printers {
             .or_else(|| outcomes.first().copied())
             .unwrap_or(PrintOutcome::NoPrinter)
     }
+}
 
-    /// The printer a planned ticket goes to, and the station whose cooks read it.
-    fn ticket_printer<'a>(
-        &self,
-        session: &'a EdgeSession,
-        fired: &FiredLine,
-        target: &PlannedTarget,
-    ) -> Option<(StationId, &'a PublishedDevice)> {
-        match target {
-            PlannedTarget::Default | PlannedTarget::LineStation => {
-                station_printer(&session.devices, &session.stations, fired.station_id)
-            }
-            PlannedTarget::Station(station) => {
-                station_printer(&session.devices, &session.stations, *station)
-            }
-            PlannedTarget::Printer(device_id) => session
-                .devices
-                .devices()
-                .iter()
-                .find(|device| device.device_id == *device_id && is_printer(device))
-                .map(|device| (device.station_id.unwrap_or(fired.station_id), device)),
-            // A kitchen ticket's table takes no till; a binding naming one was skipped by the plan.
-            PlannedTarget::Till => None,
+/// The printer a planned ticket goes to, and the station whose cooks read it.
+fn ticket_printer<'a>(
+    session: &'a EdgeSession,
+    fired: &FiredLine,
+    target: &PlannedTarget,
+) -> Option<(StationId, &'a PublishedDevice)> {
+    match target {
+        PlannedTarget::Default | PlannedTarget::LineStation => {
+            station_printer(&session.devices, &session.stations, fired.station_id)
         }
+        PlannedTarget::Station(station) => {
+            station_printer(&session.devices, &session.stations, *station)
+        }
+        PlannedTarget::Printer(device_id) => session
+            .devices
+            .devices()
+            .iter()
+            .find(|device| device.device_id == *device_id && is_printer(device))
+            .map(|device| (device.station_id.unwrap_or(fired.station_id), device)),
+        // A kitchen ticket's table takes no till; a binding naming one was skipped by the plan.
+        PlannedTarget::Till => None,
     }
 }
