@@ -39,6 +39,15 @@ export function exponentFor(currencyCode: string): number {
   return exponents()[currencyCode] ?? FALLBACK_EXPONENT[currencyCode] ?? 0;
 }
 
+/**
+ * Every currency the platform knows, sorted: those the country list named once it has loaded, the
+ * compiled-in fallback's before that.
+ */
+export function knownCurrencies(): string[] {
+  const fetched = Object.keys(exponents());
+  return (fetched.length > 0 ? fetched : Object.keys(FALLBACK_EXPONENT)).sort();
+}
+
 /** A `Money` value read as money, with its currency code — the formatter every screen calls. */
 export function formatAmount(money: Money): string {
   return formatMoney(money, exponentFor(money.currency_code));

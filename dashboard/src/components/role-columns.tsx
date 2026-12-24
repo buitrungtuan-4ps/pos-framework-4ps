@@ -9,7 +9,7 @@ import { Show } from "solid-js";
 import type { PermissionInfo, RoleTemplate } from "../api/schemas";
 import { type MessageKey, t } from "../i18n";
 import { grantsOf } from "../lib/role-grants";
-import { ceilingLabel } from "./RoleCeiling";
+import { ceilingLabel, ceilingSortValue } from "./RoleCeiling";
 import type { Column } from "./kit";
 import { technicalColumn } from "./technical-column";
 import { StatusBadge } from "./ui";
@@ -69,8 +69,8 @@ export function groupsGranted(role: RoleTemplate, catalogue: readonly Permission
 
 /**
  * The role table's columns: name with its standard badge, the groups it grants, its discount
- * ceiling as money in the top-bar store's `currency` (minor units while that is unknown), status,
- * and its id on request.
+ * ceilings, each as money in its own currency and sorted by what the top-bar store's `currency`
+ * reads (ADR-0303), status, and its id on request.
  */
 export function roleColumns(
   catalogue: () => readonly PermissionInfo[],
@@ -107,8 +107,8 @@ export function roleColumns(
     {
       key: "ceiling",
       header: t("people.roleCeiling"),
-      sortValue: (row) => row.discount_ceiling_minor ?? -1,
-      cell: (row) => <span class="text-ink-muted">{ceilingLabel(row.discount_ceiling_minor, currency())}</span>,
+      sortValue: (row) => ceilingSortValue(row, currency()),
+      cell: (row) => <span class="text-ink-muted">{ceilingLabel(row)}</span>,
     },
     {
       key: "status",
