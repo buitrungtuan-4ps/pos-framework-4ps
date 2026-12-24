@@ -435,6 +435,11 @@ pub struct IntakeIntent<'a> {
     /// That person's record as the cloud kept it, written to the store's subject store in the
     /// order's own transaction; never in an event or a log.
     pub recipient: Option<&'a pos_ports::subject_store::SubjectRecord>,
+    /// The price list the lines were priced from, as the caller's snapshot decided it with
+    /// [`EdgeSession::pricing_for_order`], which each line's `sales.order_line.added` records
+    /// ([ADR-0302](../../../../docs/adr/0302-a-sale-line-records-the-price-list-that-priced-it-and-a-list-may-type-an-items-price.md)
+    /// decision 4); `None` for the channel's own prices.
+    pub price_list_code: Option<&'a pos_proto::menu::PriceListCode>,
 }
 
 #[cfg(test)]

@@ -30,6 +30,7 @@ use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName};
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{DeviceId, OrderId};
+use pos_proto::menu::PriceListCode;
 use pos_proto::money::Money;
 use pos_proto::time::BusinessDate;
 use pos_proto::vendors::VendorPriceSource;
@@ -124,7 +125,9 @@ where
             .and_then(|vendor_id| session.vendors.get(vendor_id));
         // A vendor's order is priced from the price list its entry names, else the channel's
         // (ADR-0300 decision 4); its price source applies on top, below.
-        let menu = session.menu_for_order(channel, order.vendor_id);
+        // The list is decided here, on the snapshot that prices the lines, and each line records it
+        // (ADR-0302 decision 4).
+        let (menu, price_list_code) = session.pricing_for_order(channel, order.vendor_id);
         for line in &order.lines {
             let requested = RequestedLine {
                 menu_item_id: line.menu_item_id,
@@ -182,6 +185,7 @@ where
             lines: priced_lines,
             total,
             repriced,
+            price_list_code: price_list_code.cloned(),
         })
     }
 
@@ -223,6 +227,7 @@ where
             subject_id: order.subject_id,
             // Kept only with the subject the order names: a record without one has nowhere to go.
             recipient: recipient.filter(|_| order.subject_id.is_some()),
+            price_list_code: priced.price_list_code.as_ref(),
         };
         self.edge
             .open_inbound_order(
@@ -376,6 +381,8 @@ struct PricedOrder {
     lines: Vec<(PricedLine, Option<NoteText>)>,
     total: Money,
     repriced: bool,
+    /// The price list the lines were priced from; `None` for the channel's own prices.
+    price_list_code: Option<PriceListCode>,
 }
 
 /// Refuses an order with no lines, or one addressed to another store.
