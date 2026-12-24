@@ -41,6 +41,7 @@ use pos_proto::wire_enum::Open;
 
 use crate::app::EdgeSession;
 
+mod combo;
 mod package;
 pub use package::custom_data_labels;
 
@@ -395,18 +396,23 @@ pub fn staffed() -> bool {
         .is_ok_and(|profile| profile.eq_ignore_ascii_case("unstaffed"))
 }
 
-/// The demo store's price book: [`demo_catalog`] for the dining room and every other channel, and,
-/// where `takeaway_apart`, a takeaway book of its own whose garden salad is 79,000₫ rather than
-/// 89,000₫.
+/// The demo store's price book: [`demo_catalog`] and the lunch set of [`combo`] for the dining room
+/// and every other channel, and, where `takeaway_apart`, a takeaway book of its own whose garden
+/// salad is 79,000₫ rather than 89,000₫.
 fn demo_menu(takeaway_apart: bool) -> MenuBook {
     let book = MenuBook::new()
         .with(
             SalesChannel::DineIn,
-            with_options(with_weighed(demo_catalog(89_000))),
+            with_options(with_weighed(combo::with_lunch_set(demo_catalog(89_000)))),
         )
-        .with_fallback(with_options(with_weighed(demo_catalog(89_000))));
+        .with_fallback(with_options(with_weighed(combo::with_lunch_set(
+            demo_catalog(89_000),
+        ))));
     if takeaway_apart {
-        book.with(SalesChannel::Takeaway, demo_catalog(79_000))
+        book.with(
+            SalesChannel::Takeaway,
+            combo::with_lunch_set(demo_catalog(79_000)),
+        )
     } else {
         book
     }
@@ -610,8 +616,8 @@ fn demo_catalog(salad: i64) -> MenuCatalog {
 }
 
 /// The demo store's configuration document: a `permissions` node with one employee, and a `menu`
-/// node with four products, the three modifiers they are made of, and the two groups that offer
-/// them.
+/// node with five products, the three modifiers they are made of and the two groups that offer
+/// them, and a lunch set whose four dishes are offered in its two slots.
 ///
 /// `None` if the PIN could not be hashed — the OS entropy source being unavailable is the only way
 /// that happens, and a fixture that answered with a roster nobody can sign into would be worse than
