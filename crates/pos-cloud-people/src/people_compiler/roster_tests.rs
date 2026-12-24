@@ -71,6 +71,7 @@ fn roles() -> Vec<RoleTemplate> {
         permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
         permissions_with_approval: approval.iter().map(|p| (*p).to_owned()).collect(),
         discount_ceiling_minor: ceiling,
+        discount_ceilings: Vec::new(),
         status: if id == 13 {
             EntityStatus::Archived
         } else {

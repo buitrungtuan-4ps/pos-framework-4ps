@@ -130,7 +130,9 @@ pub use media::{MediaAssetRow, PostgresMedia};
 pub use order_queue::{OrderQueueRow, PendingOrderRow, PostgresOrderQueue, PostgresStoreDirectory};
 pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;
-pub use people::{AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow};
+pub use people::{
+    AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
+};
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};

@@ -319,6 +319,7 @@ mod tests {
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             permissions_with_approval: Vec::new(),
             discount_ceiling_minor,
+            discount_ceilings: Vec::new(),
             status: EntityStatus::Active,
         }
     }

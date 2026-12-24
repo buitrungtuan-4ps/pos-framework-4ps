@@ -219,6 +219,7 @@ where
             permissions,
             permissions_with_approval,
             discount_ceiling_minor: None,
+            discount_ceilings: Vec::new(),
         };
         people.create(&template).await?;
         seeded.created.push(role_template_id);

@@ -26,6 +26,7 @@ function role(permissions: string[], withApproval: string[] = []): RoleTemplate 
     permissions,
     permissions_with_approval: withApproval,
     discount_ceiling_minor: null,
+    discount_ceilings: [],
     status: "active",
     etag: "1",
   };
