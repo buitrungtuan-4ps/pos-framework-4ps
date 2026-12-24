@@ -14,7 +14,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
 
 use super::items::parse_item_id_list;
-use super::modifier_group_fields::{link_refusal, tenant_groups};
+use super::modifier_group_fields::{link_refusal, negative_price_refusal, tenant_groups};
 use super::requests::{CreateModifierGroupRequest, UpdateModifierGroupRequest};
 use super::{CatalogState, catalog_entropy_unavailable, catalog_error_response};
 use crate::auth::admin::AdminStore;
@@ -93,7 +93,7 @@ where
                                       record and the ETag carries its version. Audited"),
         (status = 400, description = "tenant_id or an item id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 422, description = "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The catalog store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
@@ -156,6 +156,9 @@ where
     if let Some(refusal) = link_refusal(&groups, &record) {
         return refusal;
     }
+    if let Some(refusal) = negative_price_refusal(&context, None, &record) {
+        return refusal;
+    }
     match state.catalog.create_modifier_group(&record).await {
         Ok(version) => {
             audit_action(
@@ -199,7 +202,7 @@ where
         (status = 400, description = "An id is not a ULID, status is not `active` or `archived`, or \
                                       If-Match is absent, malformed, or a wildcard", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The role lacks console.catalog.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no modifier group with that id", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The group changed since you read it: re-read it and try again", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 422, description = "An option's price fields do not fit its price mode, an option or item is listed twice, a quantity is outside 1–99, an item's minimum is above its maximum, an override names no option, or options would loop or nest more than three items deep (ADR-0291)", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -270,6 +273,9 @@ where
         .find(|group| group.modifier_group_id == record.modifier_group_id);
     link_fields.apply(&mut record, stored);
     if let Some(refusal) = link_refusal(&groups, &record) {
+        return refusal;
+    }
+    if let Some(refusal) = negative_price_refusal(&context, stored, &record) {
         return refusal;
     }
     let expected = match if_match(&headers) {

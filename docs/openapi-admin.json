@@ -6376,7 +6376,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.catalog.manage",
+            "description": "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which",
             "content": {
               "application/json": {
                 "schema": {
@@ -6484,7 +6484,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.catalog.manage",
+            "description": "The role lacks console.catalog.manage, or the write adds or changes an option price that takes money off (a negative ITEM_PLUS_AMOUNT amount or ITEM_PLUS_PERCENT share) and the role lacks console.catalog.negative_option_price (ADR-0301); `missing_permission` names which",
             "content": {
               "application/json": {
                 "schema": {

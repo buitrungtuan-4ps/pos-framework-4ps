@@ -4,6 +4,7 @@
 **Date** 2026-12-23 · Extends [ADR-0127](0127-modifier-groups-reach-the-edge.md),
 [ADR-0066](0066-cloud-catalog.md) entities 4–5, [ADR-0144](0144-a-line-records-the-names-of-its-modifiers.md) ·
 Relates to [ADR-0288](0288-a-display-category-may-have-a-parent.md), [ADR-0292](0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)
+**Amended by** [ADR-0301](0301-an-option-price-that-takes-money-off-needs-its-own-permission.md) — a negative option price needs `console.catalog.negative_option_price`
 
 ## Context
 

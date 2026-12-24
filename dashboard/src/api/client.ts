@@ -47,6 +47,7 @@ import type {
   Voucher,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
+import { errorDetails, missingPermissionOf } from "./error-body";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
 import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
@@ -174,12 +175,15 @@ export class ApiError extends Error {
    */
   readonly worded: boolean;
 
+  /** The permission a `PERMISSION_DENIED` names as missing (ADR-0294 decision 4); else `null`. */
+  readonly missingPermission: string | null;
   constructor(
     status: number,
     message: string,
     canonical: string | null = null,
     details: readonly ApiErrorDetail[] = [],
     worded = false,
+    missingPermission: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -187,6 +191,7 @@ export class ApiError extends Error {
     this.canonical = canonical;
     this.details = details;
     this.worded = worded;
+    this.missingPermission = missingPermission;
   }
 
   /** No session, or it expired — the shell sends the operator back to the login screen. */
@@ -235,7 +240,7 @@ async function failure(response: Response): Promise<ApiError> {
   if (trimmed.startsWith("{")) {
     try {
       const body = JSON.parse(trimmed) as {
-        error?: { status?: unknown; message?: unknown; details?: unknown };
+        error?: { status?: unknown; message?: unknown; details?: unknown; missing_permission?: unknown };
       };
       const envelope = body.error;
       if (envelope && typeof envelope.message === "string" && envelope.message !== "") {
@@ -244,6 +249,8 @@ async function failure(response: Response): Promise<ApiError> {
           envelope.message,
           typeof envelope.status === "string" ? envelope.status : null,
           errorDetails(envelope.details),
+          false,
+          missingPermissionOf(envelope.missing_permission),
         );
       }
     } catch {
@@ -251,22 +258,6 @@ async function failure(response: Response): Promise<ApiError> {
     }
   }
   return new ApiError(response.status, trimmed || response.statusText);
-}
-
-// Reads the envelope's `details` array, keeping only entries that carry both halves. Tolerant by
-// design: this is an *error* path, and losing a server's message to a strict parse of a field we do
-// not even need would replace useful information with none, at the worst possible moment.
-function errorDetails(raw: unknown): ApiErrorDetail[] {
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  return raw.flatMap((entry) => {
-    if (entry === null || typeof entry !== "object") {
-      return [];
-    }
-    const { field, reason } = entry as Partial<ApiErrorDetail>;
-    return typeof field === "string" && typeof reason === "string" ? [{ field, reason }] : [];
-  });
 }
 
 export async function requestJson<T, M extends AdminMethod = AdminMethod>(
