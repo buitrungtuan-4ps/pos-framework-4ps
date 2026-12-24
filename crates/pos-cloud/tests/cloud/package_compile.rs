@@ -67,7 +67,7 @@ async fn app() -> App {
             .expect("publish");
     }
     let releases = InMemoryReleases::new();
-    let (router, config_trees, _) =
+    let (router, config_trees, _, _) =
         settings_app_with_packages(Arc::new(NoopAuditRecorder), packages, releases.clone());
     let cookie = admin_cookie(&router).await;
     App {

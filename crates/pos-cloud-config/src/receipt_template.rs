@@ -11,15 +11,25 @@
 //!   states it (`pos_country::CountryModule::receipt_required_sections`). A cell serves one
 //!   country (ADR-0011), so the countries compiled into the cloud are the countries of the stores a
 //!   value can reach.
+//!
+//! A `receipt.document_templates` value's keys are held to the same grid
+//! ([ADR-0297](../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
+//! decision 2).
 
 use pos_proto::WireEnum;
 use pos_proto::locale::CountryCode;
-use pos_proto::receipt::{ReceiptModifierRows, ReceiptSection, ReceiptTemplate, check_templates};
+use pos_proto::receipt::{
+    ReceiptModifierRows, ReceiptSection, ReceiptTemplate, check_document_templates, check_templates,
+};
+use pos_proto::text::TranslationKey;
 
 use crate::settings::{ResolvedSetting, SettingRefusal};
 
 /// The key of the setting these checks are for.
 pub const TEMPLATES_KEY: &str = "receipt.templates";
+
+/// The key of the named templates a print binding points at (ADR-0297 decision 2).
+pub const DOCUMENT_TEMPLATES_KEY: &str = "receipt.document_templates";
 
 /// The setting that edits the countries' required sections
 /// ([ADR-0298](../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
@@ -88,15 +98,11 @@ pub fn refusal(
         .iter()
         .chain(templates.channels.values())
         .collect();
-    for template in &every {
-        for key in template.header_keys.iter().chain(&template.footer_keys) {
-            if !has_fallback(key.as_str()) {
-                return Some(SettingRefusal::UnknownTranslationKey {
-                    setting_key: TEMPLATES_KEY.to_owned(),
-                    translation_key: key.as_str().to_owned(),
-                });
-            }
-        }
+    let keys = every
+        .iter()
+        .flat_map(|template| template.header_keys.iter().chain(&template.footer_keys));
+    if let Some(refused) = unknown_key(TEMPLATES_KEY, keys, &has_fallback) {
+        return Some(refused);
     }
     for template in &every {
         for section in template.sections.turned_off() {
@@ -115,13 +121,45 @@ pub fn refusal(
     None
 }
 
+/// The first refusal a `receipt.document_templates` value earns, or `None`: every header and
+/// footer key is in the tenant's grid with an `en` value, as `has_fallback` answers. A value the
+/// register refuses earns `None` here, as for [`refusal`].
+#[must_use]
+pub fn document_templates_refusal(
+    value: &serde_json::Value,
+    has_fallback: impl Fn(&str) -> bool,
+) -> Option<SettingRefusal> {
+    let named = check_document_templates(value).ok()?;
+    unknown_key(
+        DOCUMENT_TEMPLATES_KEY,
+        named
+            .iter()
+            .flat_map(|named| named.header_keys.iter().chain(&named.footer_keys)),
+        has_fallback,
+    )
+}
+
+/// The refusal naming the first of `keys` the grid has no `en` value for, written to
+/// `setting_key`.
+fn unknown_key<'a>(
+    setting_key: &str,
+    mut keys: impl Iterator<Item = &'a TranslationKey>,
+    has_fallback: impl Fn(&str) -> bool,
+) -> Option<SettingRefusal> {
+    keys.find(|key| !has_fallback(key.as_str()))
+        .map(|key| SettingRefusal::UnknownTranslationKey {
+            setting_key: setting_key.to_owned(),
+            translation_key: key.as_str().to_owned(),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use pos_proto::locale::CountryCode;
     use pos_proto::receipt::ReceiptSection;
     use serde_json::json;
 
-    use super::{TEMPLATES_KEY, refusal};
+    use super::{DOCUMENT_TEMPLATES_KEY, TEMPLATES_KEY, document_templates_refusal, refusal};
     use crate::settings::SettingRefusal;
 
     fn grid(key: &str) -> bool {
@@ -161,6 +199,27 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    /// ADR-0297 decision 2: a named template's keys are held to the same grid.
+    #[test]
+    fn a_named_templates_key_without_an_english_value_is_refused() {
+        let named = |key: &str| {
+            json!([{ "template_id": "kitchen_big",
+                     "document_kind": "PRINT_DOCUMENT_KIND_KITCHEN_TICKET",
+                     "footer_keys": [key] }])
+        };
+        assert_eq!(
+            document_templates_refusal(&named("receipt.footer.thanks"), grid),
+            None
+        );
+        assert_eq!(
+            document_templates_refusal(&named("receipt.header.missing"), grid),
+            Some(SettingRefusal::UnknownTranslationKey {
+                setting_key: DOCUMENT_TEMPLATES_KEY.to_owned(),
+                translation_key: "receipt.header.missing".to_owned(),
+            })
+        );
     }
 
     /// ADR-0298 decision 1: the modifiers are waived only where every place a write reaches

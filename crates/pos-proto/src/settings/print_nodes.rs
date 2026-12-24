@@ -4,7 +4,8 @@
 //! The register's entry for the print bindings
 //! ([ADR-0297](../../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
 //! decision 3): which committed event prints which document, where, and how many times. Its
-//! default is no binding, which prints every document as before.
+//! default is no binding, which prints every document as before. Beside it, the named templates a
+//! binding may point at (decision 2).
 
 use crate::receipt::PublishedReceipt;
 
@@ -31,5 +32,25 @@ pub(super) fn print_binding_settings() -> Vec<Setting> {
                   prints as before. Turning the receipt on settle or the shift report off stays \
                   with `printing.receipt_printed_on_settle` and `shift.close_report`. Written \
                   only by someone holding `console.print_bindings.manage`.",
+    }]
+}
+
+/// `receipt.document_templates` (ADR-0297 decision 2).
+pub(super) fn document_template_settings() -> Vec<Setting> {
+    vec![Setting {
+        node: PublishedReceipt::NODE,
+        field: "document_templates",
+        shape: SettingShape::DocumentTemplates,
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: None,
+        summary: "Named templates a print binding can point at by `template_id`: each names \
+                      the `PRINT_DOCUMENT_KIND_*` it is for and what prints above and below that \
+                      document's body, as translation keys of the tenant's grid, every one with an \
+                      `en` value. This release prints named templates on kitchen tickets only, with \
+                      at most 4 header and 4 footer keys. A binding that names no template, or one \
+                      the store does not hold for its kind, prints as before; a store with none \
+                      prints as before. Written only by someone holding \
+                      `console.print_templates.manage`.",
     }]
 }

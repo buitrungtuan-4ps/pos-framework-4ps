@@ -191,6 +191,8 @@ export function TextField(
      * (`scripts/step-tasks.mjs`). Forwarded to the `<input>`, as {@link MoneyField} forwards its own.
      */
     "data-step"?: string;
+    /** Shown but not editable, for someone who may read the value and not change it. */
+    disabled?: boolean;
   } & Pick<JSX.InputHTMLAttributes<HTMLInputElement>, "type" | "placeholder" | "autocomplete">,
 ) {
   const hintId = createUniqueId();
@@ -200,10 +202,11 @@ export function TextField(
       <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       <input
         data-step={props["data-step"]}
-        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink"
+        class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         type={props.type ?? "text"}
         placeholder={props.placeholder}
         autocomplete={props.autocomplete}
+        disabled={props.disabled}
         list={props.suggestions ? listId : undefined}
         aria-describedby={props.hint ? hintId : undefined}
         value={props.value}

@@ -563,6 +563,7 @@ where
     let session = edge.session();
     let reference = crate::printing::short_reference(&view.order_id.to_string());
     let note = edge.line_note(view.order_line_id);
+    let grid = edge.label_grid();
     // As the store's print bindings plan it (ADR-0297); with none, the one ticket it always was.
     let ticket = crate::printing::FiredTicket {
         store_id: edge.store_id(),
@@ -574,6 +575,7 @@ where
         fired,
         note: note.as_ref(),
         channel: edge.order_sales_channel(view.order_id),
+        grid: &grid,
     };
     printers.print_planned_tickets(&session, &ticket).await
 }

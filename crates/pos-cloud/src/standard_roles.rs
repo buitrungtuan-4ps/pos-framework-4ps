@@ -161,8 +161,12 @@ mod tests {
 
     use pos_core::permission::Role;
 
+    use pos_proto::ids::TenantId;
+    use pos_proto::ulid::Ulid;
+
     use super::STANDARD_ROLES;
-    use crate::starting_roles::{AREA_PRESETS, preset_name};
+    use crate::people::seeded_standard_role;
+    use crate::starting_roles::{AREA_PRESETS, preset_name, starting_role_id};
 
     #[test]
     fn the_set_is_the_ten_the_adr_lists_with_distinct_tokens_and_scopes_it_knows() {
@@ -212,6 +216,39 @@ mod tests {
                     preset_name(key, Some(language)).is_some(),
                     "{key} is named in {language}"
                 );
+            }
+        }
+    }
+
+    /// The people crate reads a role's standard role from its id; its table is this set's seeding.
+    #[test]
+    fn a_seeded_preset_reads_back_as_the_standard_role_built_on_it() {
+        let tenant = TenantId::new(Ulid::from_u128(0x0190_0000_0000_0000_0000_0000_0000_0B00));
+        let place_of = |key: &str| {
+            (1_u8..)
+                .zip(Role::ALL.iter())
+                .find(|(_, role)| role.as_token().eq_ignore_ascii_case(key))
+                .map(|(place, _)| place)
+                .or_else(|| {
+                    AREA_PRESETS
+                        .iter()
+                        .find(|(_, _, area)| *area == key)
+                        .map(|p| p.0)
+                })
+        };
+        let mut named = BTreeSet::new();
+        for role in STANDARD_ROLES {
+            if let Some(key) = role.preset_key {
+                let place = place_of(key).expect("seeded");
+                let id = starting_role_id(tenant, place);
+                assert_eq!(seeded_standard_role(tenant, id), Some(role.token), "{key}");
+                named.insert(place);
+            }
+        }
+        for place in 1..=8 {
+            if !named.contains(&place) {
+                let id = starting_role_id(tenant, place);
+                assert_eq!(seeded_standard_role(tenant, id), None, "place {place}");
             }
         }
     }
