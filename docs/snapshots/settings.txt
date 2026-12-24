@@ -7,6 +7,8 @@
 # change. ADR-0160 decision 9.
 # A REMOVED confirm line fails CI too: it is a value written only with a recorded
 # confirmation, and dropping that takes an ADR. ADR-0169.
+# A permission line names the console permission a write needs beyond
+# console.config.publish. ADR-0294 decision 3, ADR-0297.
 backup.interval_hours
 backup.interval_hours	default=24
 backup.interval_hours	kind=SETTING_KIND_INT
@@ -454,6 +456,16 @@ receipt.modifier_rows	scope=SETTING_SCOPE_TENANT
 receipt.modifier_rows	since=0.14.1
 receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_OPTIONAL
 receipt.modifier_rows	value=RECEIPT_MODIFIER_ROWS_REQUIRED
+receipt.print_bindings
+receipt.print_bindings	default=[]
+receipt.print_bindings	kind=SETTING_KIND_PRINT_BINDINGS
+receipt.print_bindings	max=64
+receipt.print_bindings	permission=console.print_bindings.manage
+receipt.print_bindings	scope=SETTING_SCOPE_BRAND
+receipt.print_bindings	scope=SETTING_SCOPE_STORE
+receipt.print_bindings	scope=SETTING_SCOPE_STORE_GROUP
+receipt.print_bindings	scope=SETTING_SCOPE_TENANT
+receipt.print_bindings	since=0.14.1
 receipt.templates
 receipt.templates	default={}
 receipt.templates	kind=SETTING_KIND_RECEIPT_TEMPLATES

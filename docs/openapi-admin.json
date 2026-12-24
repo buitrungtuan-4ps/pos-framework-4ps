@@ -22964,7 +22964,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish",
+            "description": "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -23087,7 +23087,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish",
+            "description": "The role lacks console.config.publish, or the permission the setting's catalogue entry names beyond it (receipt.print_bindings: console.print_bindings.manage); PERMISSION_DENIED names the one missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -41268,7 +41268,8 @@
           "SETTING_KIND_ORDER_TYPES",
           "SETTING_KIND_SALE_SOURCES",
           "SETTING_KIND_WORDING",
-          "SETTING_KIND_LANGUAGE_LIST"
+          "SETTING_KIND_LANGUAGE_LIST",
+          "SETTING_KIND_PRINT_BINDINGS"
         ]
       },
       "SettingPublishOutcome": {

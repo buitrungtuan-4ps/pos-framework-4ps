@@ -4004,6 +4004,8 @@
   "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "Trừ phần của món khỏi combo",
   "settings.item.receipt.modifier_rows.title": "Dòng tùy chọn trên hóa đơn",
   "settings.item.receipt.modifier_rows.help": "Mẫu hóa đơn có được bỏ các tùy chọn in dưới mỗi món hay không, ở nơi quốc gia của cửa hàng yêu cầu chúng. Bắt buộc: vẫn in như trước. Không bắt buộc: mẫu cũng được tắt chúng ở đó. Nơi quốc gia không yêu cầu, mẫu được tắt chúng với cả hai lựa chọn.",
+  "settings.item.receipt.print_bindings.title": "Gán lệnh in",
+  "settings.item.receipt.print_bindings.help": "Thao tác nào in giấy tờ nào, ở máy in nào và in mấy bản: ví dụ hai phiếu bếp cho mỗi món, hoặc phiếu tạm tính in thêm ở máy in quầy bar. Một lệnh gán thay cho những gì thao tác đó đang in cho giấy tờ ấy; mọi thứ khác in như trước. Giấy tờ của khách không bao giờ in ở trạm bếp, còn hóa đơn khi thanh toán và báo cáo ca được bật tắt bằng cài đặt riêng. Cần quyền quản lý gán lệnh in.",
   "settings.value.RECEIPT_MODIFIER_ROWS_REQUIRED": "Bắt buộc",
   "settings.value.RECEIPT_MODIFIER_ROWS_OPTIONAL": "Không bắt buộc",
   "settings.item.einvoice.combo_rows.title": "Dòng combo trên hóa đơn điện tử",

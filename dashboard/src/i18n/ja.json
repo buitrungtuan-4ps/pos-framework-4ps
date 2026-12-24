@@ -4004,6 +4004,8 @@
   "settings.value.COMBO_COMPONENT_VOID_REPRICE_WITHOUT_COMPONENT": "その品の分をセットから差し引く",
   "settings.item.receipt.modifier_rows.title": "レシートのオプション行",
   "settings.item.receipt.modifier_rows.help": "店舗の国が求める場合に、レシートテンプレートで各品の下に印字されるオプションを省けるかどうか。必須：これまでどおり印字します。任意：その場合もテンプレートで省けます。国が求めない場合は、どちらでもテンプレートで省けます。",
+  "settings.item.receipt.print_bindings.title": "印刷の割り当て",
+  "settings.item.receipt.print_bindings.help": "どの操作でどの伝票を、どのプリンターで、何枚印刷するか。例: 料理ごとにキッチン伝票を2枚、または仮伝票をバーのプリンターにも印刷。割り当てはその操作がその伝票について今印刷している内容に置き換わり、それ以外はこれまでどおり印刷されます。お客様向けの伝票はキッチンのステーションでは印刷されず、会計時のレシートとシフトレポートはそれぞれの設定でオフにします。印刷の割り当てを管理する権限が必要です。",
   "settings.value.RECEIPT_MODIFIER_ROWS_REQUIRED": "必須",
   "settings.value.RECEIPT_MODIFIER_ROWS_OPTIONAL": "任意",
   "settings.item.einvoice.combo_rows.title": "電子インボイスのセット行",
