@@ -2,7 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! Display categories, each with its optional parent
-//! ([ADR-0288](../../../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
+//! ([ADR-0288](../../../../../docs/adr/0288-a-display-category-may-have-a-parent.md)) and its order
+//! among its siblings ([ADR-0312](../../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)).
 
 use pos_ports::PortError;
 
@@ -21,19 +22,21 @@ impl PostgresCatalog {
         tenant_id: &str,
         name: &str,
         parent_display_category_id: Option<&str>,
+        sort: i32,
     ) -> Result<String, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_one(
                 "INSERT INTO catalog_display_categories \
-                 (display_category_id, tenant_id, name, parent_display_category_id) \
-                 VALUES ($1, $2, $3, $4) \
+                 (display_category_id, tenant_id, name, parent_display_category_id, sort) \
+                 VALUES ($1, $2, $3, $4, $5) \
                  RETURNING xmin::text",
                 &[
                     &display_category_id,
                     &tenant_id,
                     &name,
                     &parent_display_category_id,
+                    &sort,
                 ],
             )
             .await
@@ -54,7 +57,7 @@ impl PostgresCatalog {
         let rows = connection
             .query(
                 "SELECT display_category_id, tenant_id, name, status, xmin::text, \
-                 parent_display_category_id \
+                 parent_display_category_id, sort \
                  FROM catalog_display_categories \
                  WHERE tenant_id = $1 ORDER BY created_at DESC",
                 &[&tenant_id],
@@ -69,12 +72,14 @@ impl PostgresCatalog {
                 parent_id: row.get(5),
                 name: row.get(2),
                 status: row.get(3),
+                sort: row.get(6),
                 version: row.get(4),
             })
             .collect())
     }
 
-    /// Renames a display category and sets its status. Applies only if the row is still at `expected`.
+    /// Renames a display category and sets its parent, order and status. Applies only if the row is
+    /// still at `expected`.
     ///
     /// # Errors
     ///
@@ -85,6 +90,7 @@ impl PostgresCatalog {
         display_category_id: &str,
         name: &str,
         parent_display_category_id: Option<&str>,
+        sort: i32,
         status: &str,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
@@ -92,7 +98,7 @@ impl PostgresCatalog {
         let updated = connection
             .query_opt(
                 "UPDATE catalog_display_categories SET name = $3, status = $4, \
-                 parent_display_category_id = $6, updated_at = now() \
+                 parent_display_category_id = $6, sort = $7, updated_at = now() \
                  WHERE tenant_id = $1 AND display_category_id = $2 \
                  AND xmin::text = $5 RETURNING xmin::text",
                 &[
@@ -102,6 +108,7 @@ impl PostgresCatalog {
                     &status,
                     &expected,
                     &parent_display_category_id,
+                    &sort,
                 ],
             )
             .await

@@ -2996,7 +2996,7 @@
           }
         ],
         "requestBody": {
-          "description": "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
+          "description": "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand, and optionally its `sort` among its siblings (absent keeps the stored order)",
           "content": {
             "application/json": {
               "schema": {
@@ -31028,6 +31028,7 @@
           "tenant_id",
           "name",
           "parent_display_category_id",
+          "sort",
           "status"
         ],
         "properties": {
@@ -31049,6 +31050,11 @@
                 "type": "null"
               }
             ]
+          },
+          "sort": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it sits among its siblings, ascending; `0` until somebody orders them. Siblings with\nthe same value keep the order their buttons give them\n([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)\ndecision 1)."
           },
           "status": {
             "$ref": "#/components/schemas/EntityStatus",
@@ -32256,6 +32262,14 @@
               "null"
             ],
             "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
+          },
+          "sort": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Where it sits among its siblings, ascending (ADR-0312 decision 1). Absent is `0` on a\ncreate, and keeps the stored order on an update."
           },
           "tenant_id": {
             "type": "string"
@@ -42979,6 +42993,14 @@
             ],
             "description": "The display category this one sits under; absent for a top-level one (ADR-0288)."
           },
+          "sort": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Where it sits among its siblings, ascending (ADR-0312 decision 1). Absent is `0` on a\ncreate, and keeps the stored order on an update."
+          },
           "status": {
             "type": "string"
           },
@@ -43885,6 +43907,7 @@
               "tenant_id",
               "name",
               "parent_display_category_id",
+              "sort",
               "status"
             ],
             "properties": {
@@ -43906,6 +43929,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "sort": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Where it sits among its siblings, ascending; `0` until somebody orders them. Siblings with\nthe same value keep the order their buttons give them\n([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)\ndecision 1)."
               },
               "status": {
                 "$ref": "#/components/schemas/EntityStatus",
