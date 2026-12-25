@@ -113,6 +113,20 @@ pub trait EventStoreHarness: Send + Sync {
     /// stamped, not a chain of its own — `store-postgres` answers `None` and is held to keeping
     /// that answer rather than inventing a head.
     fn chains(&self) -> bool;
+
+    /// Whether this store keeps an outbox of events still to be sent onward
+    /// ([ADR-0307](../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
+    ///
+    /// **Required, with no default**, for the reason [`chains`](Self::chains) is: a store that
+    /// publishes onward must not escape the outbox cases by saying nothing.
+    ///
+    /// Checked in both directions. A harness that says `true` runs the outbox cases as written, and
+    /// an empty outbox fails them. One that says `false` must show an empty outbox after committed
+    /// appends, and fails if its store hands out a single record.
+    ///
+    /// `false` is the cloud's answer. Events end there, so nothing waits to be sent anywhere, and
+    /// `store-postgres` writes no outbox row.
+    fn keeps_outbox(&self) -> bool;
 }
 
 /// Supplies a fresh [`ConfigStore`].
