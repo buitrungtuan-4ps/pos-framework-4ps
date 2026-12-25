@@ -1,6 +1,6 @@
 # ADR-0201 — The till runs on every device class, through one shell
 
-**Status** Accepted · **Owner** @maintainers-architecture · **Date** 2026-11-03 · Extends
+**Status** Accepted; decision 3 amended by [ADR-0321](0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) · **Owner** @maintainers-architecture · **Date** 2026-11-03 · Extends
 [ADR-0147](0147-pos-station-is-a-tauri-shell-over-the-edge.md) (to Android, iOS and kiosk
 behaviour) · Relates to [ADR-0111](0111-a-second-origin-may-address-the-edge.md),
 [ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md),
