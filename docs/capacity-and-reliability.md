@@ -163,7 +163,7 @@ A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309
 
 | Runs on one node at a time (leased) | Runs on every node |
 |---|---|
-| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `archive_retention` (with archives), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
+| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
 
 A new periodic job goes in one of these two columns in the pull request that adds it.
 
@@ -184,7 +184,7 @@ Selling never waits on any of these: stores trade without the cloud.
 
 **What the connection needs.** The lease connection must reach PostgreSQL directly, or through a pooler in session mode; a transaction-mode pooler would hand a lock to whichever client used the connection next. The cell ships no pooler. Each node holds one extra connection.
 
-**Measured.** Two `pos-cloud` binaries started at the same moment over one PostgreSQL 16 (`crates/pos-cloud/tests/boot.rs`, `[job_lease]` 1 s / 2 s) boot without racing on the migration, run each of the eight default jobs exactly once between them, and when the leading process is killed with `SIGKILL` the other runs every job within the test's 30-second limit. The lease rules themselves (no two copies at once when a session is ended or goes silent) are tested against an in-memory server in `crates/pos-cloud/src/job_lease/tests.rs` and against PostgreSQL in `crates/pos-cloud/tests/job_lease_store_postgres.rs` and `crates/adapters/store-postgres/tests/integration/job_leases.rs`.
+**Measured.** Two `pos-cloud` binaries started at the same moment over one PostgreSQL 16 (`crates/pos-cloud/tests/boot.rs`, `[job_lease]` 1 s / 2 s) boot without racing on the migration, run each of the default jobs exactly once between them, and when the leading process is killed with `SIGKILL` the other runs every job within the test's 30-second limit. The lease rules themselves (no two copies at once when a session is ended or goes silent) are tested against an in-memory server in `crates/pos-cloud/src/job_lease/tests.rs` and against PostgreSQL in `crates/pos-cloud/tests/job_lease_store_postgres.rs` and `crates/adapters/store-postgres/tests/integration/job_leases.rs`.
 
 ## 11. Configuration polls and publishes at fleet scale (measured)
 
