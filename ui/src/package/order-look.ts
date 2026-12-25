@@ -54,6 +54,11 @@ export function menuColumns(node: ScreenNode): number | undefined {
     : undefined;
 }
 
+/** Whether the favourites row is drawn: unless the node switches it off (ADR-0312 decision 3). */
+export function showsFavourites(node: ScreenNode): boolean {
+  return property(node, "favourites") !== false;
+}
+
 /** How large a tile is: the node's `tile_size`, else `regular`, which is what every tile was. */
 export function tileSize(node: ScreenNode): TileSize {
   const value = property(node, "tile_size");
