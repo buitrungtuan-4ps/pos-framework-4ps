@@ -24,6 +24,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0313](../adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md) The till shows a person their own discount ceiling
+- [ADR-0314](../adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md) A discount may be entered as a rate, and is applied as an amount
 
 ## Citations of ADRs that do not exist
 
