@@ -249,6 +249,7 @@ Guide: [add a country module](guides/add-a-country-module.md). Law-specific beha
 | When it runs | `needs: changes` and an `if:` on the path classes it depends on, failing toward running ([engineering guide §4](engineering-guide.md#4-continuous-integration)); a new class is a rule in `xtask/src/affected.rs` | `cargo test -p xtask` |
 | Caches and scope | [ADR-0171](adr/0171-ci-runs-what-a-change-affects.md) | review |
 | A new gate | `xtask/src/checks/<gate>.rs`, wired in `xtask/src/main.rs`, the `justfile` (`preflight`) and the `rules` job | `cargo test -p xtask` |
+| A test against a real PostgreSQL | a test behind `--features integration` that reads `DATABASE_URL`, run as a step of the `postgres` job in `.github/workflows/pr.yml`, which today runs `store-postgres` and the `pos-cloud` boot test (`crates/pos-cloud/tests/boot.rs`) | `postgres` job |
 | A generated document | `xtask/src/gen_docs/`, wired in `documents` in `xtask/src/gen_docs.rs` | `xtask gen-docs --check` |
 
 Never edit `release.yml`, branch protection or signing keys (AGENTS.md §8).
