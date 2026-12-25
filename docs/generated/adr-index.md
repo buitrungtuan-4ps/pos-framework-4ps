@@ -26,7 +26,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0321](../adr/0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
-- [ADR-0322](../adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md) The currency symbol and its position join the published number format, drawn by one integer formatter
 - [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
 
 ## Citations of ADRs that do not exist

@@ -1,6 +1,6 @@
 // "Áp dụng cho: … · ● N thay đổi chưa áp dụng → Xem & áp dụng" (ADR-0262 decisions 1–4): what HQ
-// changed and has not applied, for the scope chosen here (the store in context, a brand, a group or
-// every store), and one Áp dụng that applies it all. The pairs come from the
+// changed and has not applied, for the scope chosen here (the store in context, a brand, a country
+// (ADR-0318), a group or every store), and one Áp dụng that applies it all. The pairs come from the
 // cloud's own dry run (`lib/pending.ts`); applying calls the same per-node routes each screen's own
 // button calls, in order. Each screen keeps its own Áp dụng.
 
@@ -8,8 +8,10 @@ import { createEffect, createResource, createSignal, For, on, onCleanup, Show } 
 import { useLocation } from "@solidjs/router";
 
 import { api } from "../api/client";
+import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
 import { t, type MessageKey } from "../i18n";
 import type { Brand, StoreGroup } from "../api/schemas";
+import type { CountryPlaces } from "../api/country-scope";
 import { apiMessage } from "../lib/errors";
 import {
   applyPending,
@@ -20,7 +22,10 @@ import {
   type PendingNode,
   type PendingPair,
 } from "../lib/pending";
-import { applyScope, scopeChoices, scopeKey, scopeOf, setApplyScope, storesIn } from "../lib/apply-scope";
+import {
+  applyScope, mayApplyScope as mayApply, offeredLevels, scopeChoices, scopeKey, scopeOf, setApplyScope, storesIn,
+} from "../lib/apply-scope";
+import { countryName } from "../lib/setting-source";
 import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { stagedFor } from "../lib/staged";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
@@ -55,12 +60,6 @@ const CONFIG_SCREENS: readonly ScreenId[] = [
   "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
-
-/** Only a role that may apply sees the bar: owner and admin hold console.config.publish. */
-function mayApply(): boolean {
-  const role = actingAdmin()?.role;
-  return role === "owner" || role === "admin";
-}
 
 /** Why `pair` was not applied in the last Áp dụng, in words, or `null`. */
 function refusalOf(outcomes: readonly PairOutcome[], pair: PendingPair): string | null {
@@ -107,20 +106,25 @@ export function PendingBar() {
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [outcomes, setOutcomes] = createSignal<PairOutcome[]>([]);
-  // The chain's stores, brands and groups, read once per chain, to resolve a scope to its stores.
+  // The chain's stores, brands, groups and countries, read once per chain, to resolve a scope to its
+  // stores. Countries that cannot be read cost the country choices, not the bar.
   const [registry] = createResource(
     () => (tenantId() && mayApply() ? tenantId() : null),
     // A read that fails leaves the scope at the store in context, rather than failing the bar.
     async (tenant) => {
       try {
-        const [stores, brands, groups] = await Promise.all([api.listStores(tenant), api.listBrands(tenant), api.listStoreGroups(tenant)]);
-        return { stores, brands, groups };
+        const [stores, brands, groups, places] = await Promise.all([
+          api.listStores(tenant), api.listBrands(tenant), api.listStoreGroups(tenant),
+          countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),
+        ]);
+        return { stores, brands, groups, places };
       } catch {
-        return { stores: [], brands: [], groups: [] };
+        return { stores: [], brands: [], groups: [], places: NO_COUNTRY_PLACES };
       }
     },
   );
-  const targets = () => storesIn(applyScope(), storeId(), registry()?.stores ?? [], registry()?.groups ?? []);
+  const targets = () =>
+    storesIn(applyScope(), storeId(), registry()?.stores ?? [], registry()?.groups ?? [], registry()?.places.located ?? []);
   const nameOf = (id: string) => registry()?.stores.find((row) => row.store_id === id)?.name ?? storeName();
 
   const check = async () => {
@@ -206,7 +210,7 @@ function BarRow(props: {
   count: number;
   menuMissing: number;
   onReview: () => void;
-  registry: { brands: Brand[]; groups: StoreGroup[] } | undefined;
+  registry: { brands: Brand[]; groups: StoreGroup[]; places: CountryPlaces } | undefined;
 }) {
   return (
     <div
@@ -226,8 +230,9 @@ function BarRow(props: {
               store: (name) => t("pending.scopeStore", { name }),
               all: t("pending.scopeAll"),
               brand: (name) => t("pending.scopeBrand", { name }),
+              country: (code) => t("pending.scopeCountry", { name: countryName(code) }),
               group: (name) => t("pending.scopeGroup", { name }),
-            })}
+            }, props.registry?.places.countries ?? [], offeredLevels())}
           >
             {(choice) => <option value={choice.value}>{choice.label}</option>}
           </For>
