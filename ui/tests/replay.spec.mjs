@@ -457,7 +457,6 @@ const PRECONDITIONS = {
   // and the note has exactly one line to land on.
   "Add a dish with a note for the kitchen": async (page) => {
     await seatTable(page);
-    await page.locator("#line-note").fill("No ice, please");
     await page.locator("#menu-search").fill("iced tea");
     await expect(page.locator('[data-step="onItem"]')).toHaveCount(1);
   },
@@ -563,6 +562,7 @@ const PRECONDITIONS = {
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
 };
 
@@ -4190,6 +4190,8 @@ test("a line is repriced before the bill opens, and another is comped on the bil
     await addItem(page);
     await addItem(page);
 
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     for (const digit of ["5", "0", "0", "0", "0"]) {
@@ -4257,6 +4259,8 @@ test("a live read that lands while a price is typed keeps the keypad open", asyn
       await route.continue();
     });
     await page.locator('[data-step="onItem"]').first().click();
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     await keypad.getByRole("button", { name: "5", exact: true }).click();
@@ -5476,10 +5480,13 @@ test("a note typed at the till is on the kitchen board, under that dish only", a
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No ice, please");
     await addByName(page, "iced tea");
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
-    await expect(page.locator("#line-note")).toHaveValue("");
+    // The note went with that dish: its field closes, and the button no longer carries it.
+    await expect(page.locator("#line-note")).toHaveCount(0);
+    await expect(page.locator('[data-step="openNote"]')).toHaveText("Note for the next item");
     await addItem(page);
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
     await sendOrder(page);
@@ -5508,6 +5515,7 @@ test("a counter order paid before the kitchen made it stays on the board until i
     await pair(page, edge);
     await signIn(page, edge);
     await startWalkIn(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No peanuts");
     await addItem(page);
     await sendOrder(page);

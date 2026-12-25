@@ -123,8 +123,10 @@ language; its decision 1 is superseded by ADR-0273:
   `dashboard/tests/logical-direction.test.ts` count the physical classes left in each front end and
   fail when the count rises; the shared components and the till's status bar are already logical.
 - **Numbers, dates and money** go through the store's pack and `Intl`, never a format a language
-  carries: digits stay Latin, the currency's symbol and position come from the pack (¥ and no minor
-  unit for the JP pack). The console formats with the language's tag; the till writes a time with
+  carries: digits stay Latin, and the currency's symbol and its position come from the pack's
+  published `number_format` (ADR-0322): `49.000₫` for the VN pack. A pack that names no symbol, JP
+  today, is written with its ISO code before the amount, `JPY 1,000`, and no minor unit for the yen
+  (ADR-0134). A front end never infers a symbol from a currency code. The console formats with the language's tag; the till writes a time with
   `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
   order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
