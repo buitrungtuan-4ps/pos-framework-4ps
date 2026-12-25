@@ -64,11 +64,136 @@
                   "component_id": "menu_fields"
                 },
                 {
-                  "component_id": "menu_buttons"
+                  "component_id": "menu_buttons",
+                  "properties": {
+                    "columns": 3
+                  }
                 }
               ]
             }
-          ]
+          ],
+          "properties": {
+            "bill": "bar"
+          }
+        }
+      }
+    },
+    {
+      "selector": {
+        "device_class": "DEVICE_CLASS_TERMINAL"
+      },
+      "body": {
+        "screen_id": "order",
+        "root": {
+          "component_id": "order_layout",
+          "children": [
+            {
+              "component_id": "order_column",
+              "children": [
+                {
+                  "component_id": "order_header"
+                },
+                {
+                  "component_id": "order_notices"
+                },
+                {
+                  "component_id": "order_move"
+                },
+                {
+                  "component_id": "order_bill"
+                }
+              ]
+            },
+            {
+              "component_id": "order_menu",
+              "children": [
+                {
+                  "component_id": "scan_field"
+                },
+                {
+                  "component_id": "plu_keypad"
+                },
+                {
+                  "component_id": "weight_display"
+                },
+                {
+                  "component_id": "menu_toolbar"
+                },
+                {
+                  "component_id": "menu_fields"
+                },
+                {
+                  "component_id": "menu_buttons",
+                  "properties": {
+                    "columns": 3
+                  }
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "bill": "side",
+            "bill_width": "medium"
+          }
+        }
+      }
+    },
+    {
+      "selector": {
+        "device_class": "DEVICE_CLASS_PHONE"
+      },
+      "body": {
+        "screen_id": "order",
+        "root": {
+          "component_id": "order_layout",
+          "children": [
+            {
+              "component_id": "order_column",
+              "children": [
+                {
+                  "component_id": "order_header"
+                },
+                {
+                  "component_id": "order_notices"
+                },
+                {
+                  "component_id": "order_move"
+                },
+                {
+                  "component_id": "order_bill"
+                }
+              ]
+            },
+            {
+              "component_id": "order_menu",
+              "children": [
+                {
+                  "component_id": "scan_field"
+                },
+                {
+                  "component_id": "plu_keypad"
+                },
+                {
+                  "component_id": "weight_display"
+                },
+                {
+                  "component_id": "menu_toolbar"
+                },
+                {
+                  "component_id": "menu_fields"
+                },
+                {
+                  "component_id": "menu_buttons",
+                  "properties": {
+                    "columns": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "bill": "bar"
+          }
         }
       }
     },

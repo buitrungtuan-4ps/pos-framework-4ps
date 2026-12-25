@@ -105,6 +105,22 @@ fn a_month_is_detached_read_out_and_dropped_and_late_rows_leave_by_exact_key() {
             store.month_partition_state(april).await.expect("state"),
             PartitionState::Detached
         );
+        assert!(
+            store
+                .detached_months()
+                .await
+                .expect("list")
+                .contains(&april),
+            "a detached month is found again by the next run"
+        );
+        assert_eq!(
+            store
+                .month_row_count(MonthTable::Partition(april))
+                .await
+                .expect("count"),
+            3,
+            "every store's rows of the month"
+        );
         let page = store
             .month_events_page(
                 MonthTable::Partition(april),

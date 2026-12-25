@@ -42,6 +42,7 @@ use pos_proto::wire_enum::Open;
 use crate::app::EdgeSession;
 
 mod combo;
+mod large_menu;
 mod package;
 pub use package::custom_data_labels;
 
@@ -70,13 +71,20 @@ pub const DEMO_MANAGER_CODE: &str = "M01";
 pub const DEMO_MANAGER_PIN: &str = "5678";
 
 /// What the demo employee holds only with a manager's approval on the `approvals` profile: voiding a
-/// bill, paid or not, and taking money off one (ADR-0158 decision 4).
+/// bill, paid or not, taking more off one than their ceiling allows, and waiving a fee
+/// (ADR-0158 decision 4). Taking money off within the ceiling (`billing.discount.apply`) is held
+/// directly: it takes no approver, so held only with approval it would hide the discount from the
+/// employee altogether.
 const WITH_APPROVAL: [&str; 4] = [
     "billing.bill.void",
     "billing.bill.void_settled",
-    "billing.discount.apply",
+    "billing.discount.override_ceiling",
     "billing.fee.waive",
 ];
+
+/// The demo employee's discount ceiling on the `approvals` profile, in the store's minor units
+/// (20,000₫): a discount up to it goes through alone, and one above it waits for the manager.
+const DEMO_DISCOUNT_CEILING_MINOR: i64 = 20_000;
 
 /// The demo store's employee id — the identity every sale in the example is attributed to.
 fn demo_employee() -> EmployeeId {
@@ -362,6 +370,7 @@ fn demo_permissions(approvals: bool) -> Option<serde_json::Value> {
                 "code": DEMO_STAFF_CODE,
                 "permissions": direct,
                 "permissions_with_approval": with_approval,
+                "discount_ceiling_minor": approvals.then_some(DEMO_DISCOUNT_CEILING_MINOR),
                 "pin_phc": crate::auth::hash_pin(DEMO_STAFF_PIN)?,
             },
             {
@@ -798,6 +807,7 @@ pub fn config_document() -> Option<serde_json::Value> {
     publish_delivery_recipient(&mut document);
     publish_kiosk(&mut document);
     package::publish_on_its_profile(&mut document);
+    large_menu::publish_on_its_profile(&mut document);
     // Removed rather than built empty: an absent node is what an unstaffed store is published, and
     // it leaves the bootstrap's empty roster in place exactly as it would there.
     if !staffed()
