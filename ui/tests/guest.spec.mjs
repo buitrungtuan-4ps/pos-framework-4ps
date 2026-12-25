@@ -86,7 +86,7 @@ test.describe("guest page in Japanese", () => {
     await serve(page, [], (language) => ({ ...menu(language), languages: ["en", "ja", "vi"] }));
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
     await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
-    await expect(page.getByText("売り切れ")).toBeVisible();
+    await expect(page.getByText("品切れ")).toBeVisible();
     await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 });

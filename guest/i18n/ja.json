@@ -23,7 +23,7 @@
   "guest.send": "注文を送信",
   "guest.sending": "送信中…",
   "guest.sent": "ご注文を送信しました。まもなくスタッフが確認します。",
-  "guest.sold_out": "売り切れ",
+  "guest.sold_out": "品切れ",
   "guest.status_accepted": "ご注文を承りました。",
   "guest.status_checking": "ご注文を確認しています…",
   "guest.status_reason": "理由: {reason}",

@@ -1372,7 +1372,7 @@
   "hub.stock.noDay": "No trading day has reached POS Cloud for this store yet.",
   "hub.stock.noneOut": "Nothing marked sold out on {date} is still out. A count of that day's marks, not a list: an item marked on an earlier day counts on that day.",
   "hub.stock.support": "Items marked out and not yet restored on {date}. A count, not a list: POS Cloud does not project which dishes are off.",
-  "hub.stock.title": "Out of stock",
+  "hub.stock.title": "Sold out",
   "hub.title": "Store overview",
   "hub.working.link": "Open people",
   "hub.working.noDay": "No trading day has reached POS Cloud for this store yet.",
