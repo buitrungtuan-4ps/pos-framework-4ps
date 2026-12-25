@@ -27,12 +27,13 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   STORE_LAN_ROOT_ABSENT: "a download, not a read",
 };
 
-/** The tokens the edge refuses with: `error_reason`'s, and every `refusal(…)` and reason header. */
+/** The tokens the edge refuses with: `error_reason`'s and `domain_reason`'s, and every `refusal(…)` and reason header. */
 function edgeTokens(): string[] {
   const tokens = new Set<string>();
   const http = EDGE_SOURCES["../../crates/pos-edge/src/http/mod.rs"] ?? "";
   const start = http.indexOf("pub(crate) fn error_reason");
-  const body = http.slice(start, http.indexOf("\n}\n", start));
+  // `error_reason` and the `domain_reason` it hands a domain rule to, which follows it.
+  const body = http.slice(start, http.indexOf("\n}\n", http.indexOf("fn domain_reason", start)));
   for (const match of body.matchAll(/"([A-Z][A-Z0-9_]+)"/g)) tokens.add(match[1]!);
   for (const source of Object.values(EDGE_SOURCES)) {
     for (const match of source.matchAll(/refusal\(\s*StatusCode::\w+,\s*"([A-Z][A-Z0-9_]+)"/g)) tokens.add(match[1]!);

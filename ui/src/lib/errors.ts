@@ -108,6 +108,11 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   PAYMENTS_DO_NOT_SUM_TO_TOTAL: "error.payments_do_not_sum_to_total",
   NEGATIVE_CHANGE: "error.negative_change",
   REDUCTION_EXCEEDS_BILL: "error.reduction_exceeds_bill",
+  // A discount entered in a form the store does not take, or a percentage that comes to nothing on
+  // this bill (ADR-0314).
+  DISCOUNT_ENTRY_OFF: "error.discount_entry_off",
+  DISCOUNT_ROUNDS_TO_NOTHING: "error.discount_rounds_to_nothing",
+  DISCOUNT_RATE_OUT_OF_RANGE: "error.discount_rate_out_of_range",
   SPLIT_NOT_A_PARTITION: "error.split_not_a_partition",
   TAX_RATE_NOT_CONFIGURED: "error.tax_rate_not_configured",
   // A bill whose lines do not come to its class bases: the edge's own fault, not the cashier's.
