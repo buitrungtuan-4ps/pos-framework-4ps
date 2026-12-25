@@ -272,10 +272,11 @@ use sync::{edge_config_sync, edge_events_hello, edge_heartbeat, edge_publish_eve
 // What the people, fee, settings, store-group and release routes refuse a registry failure with.
 use pos_cloud_config::route::registry_error_response;
 pub(crate) use settings::{
-    __path_admin_apply_setting_presets, __path_admin_choose_package, __path_admin_clear_setting,
-    __path_admin_effective_settings, __path_admin_enforce_permissions, __path_admin_list_settings,
-    __path_admin_pause_permissions, __path_admin_publish_settings, __path_admin_put_setting,
-    __path_admin_settings_catalogue, __path_admin_store_package, __path_admin_till_catalogue,
+    __path_admin_apply_country_defaults, __path_admin_apply_setting_presets,
+    __path_admin_choose_package, __path_admin_clear_setting, __path_admin_effective_settings,
+    __path_admin_enforce_permissions, __path_admin_list_settings, __path_admin_pause_permissions,
+    __path_admin_publish_settings, __path_admin_put_setting, __path_admin_settings_catalogue,
+    __path_admin_store_countries, __path_admin_store_package, __path_admin_till_catalogue,
 };
 pub use settings::{
     CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,

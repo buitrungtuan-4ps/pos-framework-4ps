@@ -23201,6 +23201,94 @@
         "x-permission": "console.data.read"
       }
     },
+    "/admin/settings/country-defaults": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "`POST /admin/settings/country-defaults` — writes a country pack's values at that country for the\ntenant, previewed first (ADR-0318 decision 8).",
+        "operationId": "admin_apply_country_defaults",
+        "requestBody": {
+          "description": "The tenant, the country and whether this is a preview",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountryDefaultsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each value the country's pack gives that the tenant has not set at that country is written there, marked with the pack's country, and every store the country reaches is republished; on a dry run nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountryDefaultsApplied"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or country_code is not two letters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not publish configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No compiled-in pack for the country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The settings store, the registry, the store groups or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
     "/admin/settings/effective": {
       "get": {
         "tags": [
@@ -23474,6 +23562,84 @@
           }
         ],
         "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/settings/store-countries": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "`GET /admin/settings/store-countries` — the country each store a country value would reach by.",
+        "operationId": "admin_store_countries",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each store of the tenant and the country its published locale names, absent where it names none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCountries"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The registry, the store groups or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
       }
     },
     "/admin/settings/wording/till-catalogue": {
@@ -31881,6 +32047,80 @@
             "description": "`PENDING`, `APPROVED` or `DECLINED`."
           },
           "store_id": {
+            "type": "string"
+          }
+        }
+      },
+      "CountryDefaultsApplied": {
+        "type": "object",
+        "description": "What seeding a country answers.",
+        "required": [
+          "country_code",
+          "applied",
+          "kept",
+          "not_written",
+          "reached_store_ids",
+          "stores"
+        ],
+        "properties": {
+          "applied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The setting keys written at the country (or that would be, on a dry run)."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "The country, in capitals."
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The keys the pack gives that the tenant already set at the country, which are kept."
+          },
+          "not_written": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The keys the pack gives that are not written here: a value written only with a recorded\nconfirmation, which a person writes on Settings."
+          },
+          "reached_store_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tenant's stores the country reaches."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingPublishResult"
+            },
+            "description": "One result per store reached, after the write; empty on a dry run."
+          }
+        }
+      },
+      "CountryDefaultsRequest": {
+        "type": "object",
+        "description": "A `POST /admin/settings/country-defaults` body.",
+        "required": [
+          "tenant_id",
+          "country_code"
+        ],
+        "properties": {
+          "country_code": {
+            "type": "string",
+            "description": "The country, an ISO 3166-1 alpha-2 code such as `VN`."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "`true` answers what would be written and which stores it would reach, and writes nothing."
+          },
+          "tenant_id": {
             "type": "string"
           }
         }
@@ -41771,6 +42011,39 @@
             "items": {
               "$ref": "#/components/schemas/ArchiveView"
             }
+          }
+        }
+      },
+      "StoreCountries": {
+        "type": "object",
+        "description": "Each of the tenant's stores and its published country.",
+        "required": [
+          "stores"
+        ],
+        "properties": {
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreCountry"
+            },
+            "description": "One per store of the tenant, in the registry's order."
+          }
+        }
+      },
+      "StoreCountry": {
+        "type": "object",
+        "description": "One store and the country its published `locale` names.",
+        "required": [
+          "store_id"
+        ],
+        "properties": {
+          "country_code": {
+            "type": "string",
+            "description": "The ISO 3166-1 alpha-2 code, in capitals; absent for a store that has published no locale,\nwhich no country value reaches.",
+            "example": "VN"
+          },
+          "store_id": {
+            "type": "string"
           }
         }
       },
