@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use pos_ports::config_store::{ConfigDelta, ConfigDocument, ConfigSnapshot, ConfigUpdate};
 use pos_proto::ids::{ConfigVersionId, StoreId};
+use pos_proto::locale::CountryCode;
 
 use super::merge::{diff, merge_layers};
 use super::validate::ConfigValidator;
@@ -129,7 +130,11 @@ pub struct PublishedVersion {
 pub struct ConfigTreeState {
     /// The four authored layers, Tenant → Brand → Store → Device.
     pub layers: [Value; 4],
-    /// The published version history, oldest first.
+    /// The published versions, oldest first: every one this state was built with, and, from a
+    /// [`ConfigTreeStore::load`](super::ConfigTreeStore::load), at least the newest *K* + 1, which
+    /// is every version a delta can be computed from
+    /// ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)
+    /// decision 3). The store's whole retained history is read through its own methods.
     pub history: Vec<PublishedVersion>,
     /// The snapshot-fallback threshold ([`DEFAULT_K`]).
     pub k: usize,
@@ -159,6 +164,26 @@ impl ConfigTreeState {
             &self.layers[3],
         ])
     }
+
+    /// The country the store's composed `locale` node names, or `None` when it names none or one
+    /// that is not two ASCII letters
+    /// ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+    /// decision 3). Read from the composition for the reason [`Self::effective`] gives.
+    #[must_use]
+    pub fn published_country(&self) -> Option<CountryCode> {
+        published_country_of(&self.layers)
+    }
+}
+
+/// [`ConfigTreeState::published_country`] for the four layers alone, for a store that reads the
+/// layers without the published history.
+#[must_use]
+pub fn published_country_of(layers: &[Value; 4]) -> Option<CountryCode> {
+    merge_layers(&[&layers[0], &layers[1], &layers[2], &layers[3]])
+        .get("locale")?
+        .get("country_code")?
+        .as_str()
+        .and_then(|code| CountryCode::parse(code).ok())
 }
 
 /// A store's configuration authority: its four layers, its published history, and its validator.
@@ -333,6 +358,24 @@ impl<V: ConfigValidator> ConfigTree<V> {
             .collect()
     }
 
+    /// [`published_nodes`](Self::published_nodes), with each node dated from `dated` — the
+    /// store's own record of the newest version that named each node
+    /// ([`ConfigTreeStore::node_versions`](super::ConfigTreeStore::node_versions)) — rather than
+    /// from the versions this tree was loaded with, which are only the newest (ADR-0306).
+    #[must_use]
+    pub fn published_nodes_dated(
+        &self,
+        dated: &BTreeMap<String, ConfigVersionId>,
+    ) -> BTreeMap<String, Option<ConfigVersionId>> {
+        let Some(effective) = self.current_effective().and_then(Value::as_object) else {
+            return BTreeMap::new();
+        };
+        effective
+            .keys()
+            .map(|node| (node.clone(), dated.get(node).copied()))
+            .collect()
+    }
+
     /// Every published version id, oldest first — the console's version-history read (ADR-0069 G2).
     #[must_use]
     pub fn version_ids(&self) -> Vec<ConfigVersionId> {
@@ -372,7 +415,34 @@ impl<V: ConfigValidator> ConfigTree<V> {
             .history
             .iter()
             .find(|version| version.id == version_id)?;
-        let mut effective = restored.effective.clone();
+        let effective = restored.effective.clone();
+        Some(self.restore_document(effective, new_version_id, settle))
+    }
+
+    /// [`restore_with`](Self::restore_with) for a version read from the store's history rather
+    /// than from the versions this tree was loaded with
+    /// ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)
+    /// decision 5): a load carries only the newest versions, and a rollback may reach any version
+    /// the store still keeps
+    /// ([`ConfigTreeStore::version`](super::ConfigTreeStore::version)). Trusted as `restore_with`
+    /// trusts its version: it was validated when first published.
+    pub fn restore_version(
+        &mut self,
+        restored: &PublishedVersion,
+        new_version_id: ConfigVersionId,
+        settle: impl FnOnce(&mut Value),
+    ) -> ConfigVersionId {
+        self.restore_document(restored.effective.clone(), new_version_id, settle)
+    }
+
+    /// Appends `effective`, settled, as the new current version and flattens it into the base
+    /// layer: what both restores share.
+    fn restore_document(
+        &mut self,
+        mut effective: Value,
+        new_version_id: ConfigVersionId,
+        settle: impl FnOnce(&mut Value),
+    ) -> ConfigVersionId {
         settle(&mut effective);
         // A restore replaces the whole effective document, so every node in it is republished —
         // not just whichever nodes the version being restored happened to name. Reading the keys
@@ -389,7 +459,7 @@ impl<V: ConfigValidator> ConfigTree<V> {
             effective,
             nodes,
         });
-        Some(new_version_id)
+        new_version_id
     }
 
     /// The current effective document — always a validated one, so it is also the last-known-good.
@@ -675,6 +745,64 @@ mod tests {
     }
 
     #[test]
+    fn a_version_read_from_the_store_restores_as_a_new_current_version() {
+        // A load carries only the newest versions (ADR-0306), so a rollback restores a version the
+        // tree was not loaded with.
+        let mut tree = ConfigTree::new(store_id(), StructuralValidator);
+        tree.publish(
+            ConfigLevel::Store,
+            json!({"locale": {"currency": "JPY"}}),
+            version(5),
+            keys(["locale"]),
+        )
+        .expect("publishes");
+        let older = PublishedVersion {
+            id: version(1),
+            effective: json!({"locale": {"currency": "VND"}, "tax": {"rates": []}}),
+            nodes: keys(["locale"]),
+        };
+
+        let restored = tree.restore_version(&older, version(6), |_| {});
+
+        assert_eq!(restored, version(6));
+        assert_eq!(tree.current_version(), Some(version(6)));
+        assert_eq!(tree.current_effective(), Some(&older.effective));
+        assert_eq!(
+            tree.effective(),
+            older.effective,
+            "flattened into the base layer"
+        );
+        assert_eq!(
+            tree.node_version("tax"),
+            Some(version(6)),
+            "every node is republished"
+        );
+    }
+
+    #[test]
+    fn nodes_are_dated_from_the_stores_record_and_an_undated_node_says_so() {
+        let mut tree = ConfigTree::new(store_id(), StructuralValidator);
+        tree.publish(
+            ConfigLevel::Store,
+            json!({"menu": {"items": []}, "tax": {"rates": []}}),
+            version(30),
+            keys(["tax"]),
+        )
+        .expect("publishes");
+        let dated = std::collections::BTreeMap::from([("menu".to_owned(), version(3))]);
+
+        let nodes = tree.published_nodes_dated(&dated);
+
+        assert_eq!(nodes.get("menu"), Some(&Some(version(3))));
+        assert_eq!(
+            nodes.get("tax"),
+            Some(&None),
+            "the record names no version for it"
+        );
+        assert_eq!(nodes.len(), 2);
+    }
+
+    #[test]
     fn a_store_with_nothing_gets_a_snapshot() {
         let mut tree = ConfigTree::new(store_id(), StructuralValidator);
         tree.publish(
@@ -823,5 +951,42 @@ mod tests {
             tree.update_for(Some(version(999))),
             SyncOutcome::Deliver(ConfigUpdate::Snapshot(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod country_tests {
+    //! Which country a store's layers name (ADR-0318 decision 3).
+    use pos_proto::locale::CountryCode;
+    use serde_json::json;
+
+    use super::published_country_of;
+
+    #[test]
+    fn the_country_is_read_from_the_layers_composed_and_a_bad_code_is_none() {
+        let store_layer = [
+            json!({}),
+            json!({}),
+            json!({ "locale": { "country_code": "vn" } }),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&store_layer), Some(CountryCode::VN));
+        // A rollback restores a version onto the Tenant layer and empties the others.
+        let restored = [
+            json!({ "locale": { "country_code": "VN" } }),
+            json!({}),
+            json!({}),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&restored), Some(CountryCode::VN));
+        let unpublished = [json!({}), json!({}), json!({}), json!({})];
+        assert_eq!(published_country_of(&unpublished), None);
+        let bad = [
+            json!({}),
+            json!({}),
+            json!({ "locale": { "country_code": "VNM" } }),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&bad), None);
     }
 }

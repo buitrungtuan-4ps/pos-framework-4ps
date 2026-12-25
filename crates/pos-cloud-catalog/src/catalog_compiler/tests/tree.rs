@@ -139,3 +139,47 @@ fn a_menu_chain_longer_than_the_limit_is_refused_at_compile_and_at_the_write() {
     ));
     assert!(!would_be_too_deep(&menus, menu_id(length), menu_id(1)));
 }
+
+/// A category's own `sort` orders it among its siblings before its buttons do (ADR-0312 decision 1),
+/// at the top and below it; siblings with the same `sort` keep the order their buttons give them.
+#[test]
+fn a_categorys_own_sort_orders_it_among_its_siblings() {
+    let mut categories = drinks_tree();
+    categories.push(child(13, 10, "Beer"));
+    let buttons = [
+        layout_button(SalesChannel::DineIn, 20, None, 500, "Margherita", None, 0),
+        layout_button(SalesChannel::DineIn, 11, None, 600, "House white", None, 1),
+        layout_button(SalesChannel::DineIn, 13, None, 700, "Lager", None, 2),
+    ];
+    let unordered = compile_layout_book(&categories, &[], &buttons);
+    let tabs = |book: &pos_proto::LayoutBook| -> Vec<String> {
+        book.plan_for(SalesChannel::DineIn)
+            .categories()
+            .iter()
+            .map(|root| root.name.as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(tabs(&unordered), ["Pizza", "Drinks"], "no sort: as before");
+
+    for category in &mut categories {
+        match category.name.as_str() {
+            "Pizza" => category.sort = 2,
+            "Drinks" => category.sort = 1,
+            "Beer" => category.sort = -1,
+            _ => {}
+        }
+    }
+    let ordered = compile_layout_book(&categories, &[], &buttons);
+    assert_eq!(tabs(&ordered), ["Drinks", "Pizza"]);
+    let drinks = &ordered.plan_for(SalesChannel::DineIn).categories()[0];
+    let children: Vec<&str> = drinks
+        .children
+        .iter()
+        .map(|child| child.name.as_str())
+        .collect();
+    assert_eq!(
+        children,
+        ["Beer", "Wine"],
+        "a child's sort orders it under its parent"
+    );
+}

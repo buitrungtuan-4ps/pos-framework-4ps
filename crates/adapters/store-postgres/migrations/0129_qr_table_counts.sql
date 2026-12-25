@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 Pizza 4P's. All rights reserved.
 -- Proprietary and confidential. Internal use only. See LICENSE.
 --
--- 0126 — each QR table's order and read counters, shared by every cloud replica
+-- 0129 — each QR table's order and read counters, shared by every cloud replica
 -- ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
 -- decision 6). Used only where `cloud.toml` says `[guest_qr] table_limit = "shared"`.
 --

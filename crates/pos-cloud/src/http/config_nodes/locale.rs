@@ -23,15 +23,19 @@ use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::http::config_store_error_response;
 use crate::http::{Json, PublishedConfig, locale_node, publish_config_nodes};
+use crate::settings_republish::SettingsRepublish;
 
 // --- Locale publish (`/admin/config/locale`, ADR-0074, Track M4) --------------------------------
 
 /// The collaborators the locale-publish route needs: the config-tree store the `locale` node is
-/// written onto, plus the admin/clock/audit every write carries.
+/// written onto, plus the admin/clock/audit every write carries, and what republishes a store's
+/// settings when its country changes (ADR-0318 decision 4).
 #[derive(Clone)]
 struct ConfigLocaleState<Cfg, A, C> {
     config_trees: Cfg,
+    republish: Option<Arc<dyn SettingsRepublish>>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -175,7 +179,7 @@ pub(in crate::http) struct PublishLocaleRequest {
 /// and cutoff.
 pub fn config_locale_router<Cfg, A, C>(
     registry: &CountryRegistry,
-    config_trees: Cfg,
+    (config_trees, republish): (Cfg, Option<Arc<dyn SettingsRepublish>>),
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -192,6 +196,7 @@ where
         )
         .with_state(ConfigLocaleState {
             config_trees,
+            republish,
             admin,
             clock,
             audit,
@@ -366,6 +371,15 @@ where
         Err(refusal) => return refusal,
     };
 
+    // The country the store runs before this publish, so a move can be told apart (ADR-0318).
+    let before = match state.config_trees.load(tenant_id, store_id).await {
+        Ok(tree) => tree.and_then(|tree| tree.record.published_country()),
+        Err(error) => return config_store_error_response(&error),
+    };
+    let moved = CountryCode::parse(&request.country_code)
+        .ok()
+        .filter(|after| before != Some(*after));
+
     // Set the `locale` key on the store's Store layer (index 2) and re-publish it, preserving the
     // other Store-level keys.
     let nodes = vec![("locale".to_owned(), locale_value.clone())];
@@ -383,6 +397,13 @@ where
         Ok(id) => id,
         Err(refusal) => return refusal,
     };
+    if let (Some(country), Some(republish)) = (moved, &state.republish) {
+        // The locale is published either way; a store this misses is carried by its next settings
+        // publish, so a failure is logged rather than answered.
+        if republish.republish(tenant_id, store_id).await.is_err() {
+            tracing::warn!(%store_id, %country, "a store moved country and its settings could not be republished");
+        }
+    }
     {
         audit_action(
             &state.audit,

@@ -9,6 +9,8 @@
 //! Moved out of `pos-cloud`'s `http.rs` (ADR-0170 decision 4). `pos-cloud`'s `http` module imports
 //! them, so `crate::http::read_store_node_as_run` and the rest keep their paths there.
 
+use std::collections::BTreeMap;
+
 use axum::response::Response;
 use pos_cloud_api::console::mint_ulid;
 use pos_cloud_api::refusal::{enum_refusal, not_found};
@@ -17,6 +19,7 @@ use pos_cloud_api::response::{
 };
 use pos_proto::ErrorStatus;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::settings::SettingScope;
 use pos_proto::wire_enum::WireEnum as _;
 use serde::Deserialize;
@@ -188,7 +191,7 @@ pub fn store_group_error_response(error: &StoreGroupStoreError) -> Response {
     )
 }
 
-/// The refusal for a `scope` that is not one of the four.
+/// The refusal for a `scope` that is not one of the five.
 #[must_use]
 pub fn setting_scope_refusal() -> Response {
     enum_refusal(
@@ -200,8 +203,9 @@ pub fn setting_scope_refusal() -> Response {
     )
 }
 
-/// Where a tenant's stores sit — their brands and their active store groups — read once per
-/// request, so one write resolves every store it reaches against the same picture.
+/// Where a tenant's stores sit — their brands, their active store groups and their published
+/// countries — read once per request, so one write resolves every store it reaches against the same
+/// picture.
 #[derive(Debug)]
 pub struct TenantLayout {
     tenant_id: TenantId,
@@ -211,24 +215,31 @@ pub struct TenantLayout {
     /// Every group of the tenant with its members, archived ones included so a write to one can be
     /// told apart from a write to a group that does not exist.
     groups: Vec<(StoreGroup, Vec<StoreId>)>,
+    /// The country each store's published `locale` names; a store that names none is absent
+    /// ([ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+    /// decision 3).
+    countries: BTreeMap<StoreId, CountryCode>,
 }
 
 impl TenantLayout {
-    /// Reads the tenant's stores, brands and store groups.
+    /// Reads the tenant's stores, brands, store groups and the countries its stores have published.
     ///
     /// # Errors
     ///
-    /// The `503` to answer with when the registry or the store-group store fails.
-    pub async fn load<Rg, Grp>(
+    /// The `503` to answer with when the registry, the store-group store or the configuration store
+    /// fails.
+    pub async fn load<Rg, Grp, Cfg>(
         registry: &Rg,
         groups: &Grp,
+        config_trees: &Cfg,
         tenant_id: TenantId,
     ) -> Result<Self, Response>
     where
         Rg: RegistryStore,
         Grp: StoreGroupStore,
+        Cfg: ConfigTreeStore,
     {
-        let stores = registry
+        let stores: Vec<StoreRecord> = registry
             .list_stores(tenant_id)
             .await
             .map_err(|error| registry_error_response(&error))?
@@ -254,11 +265,19 @@ impl TenantLayout {
                 .map_err(|error| store_group_error_response(&error))?;
             with_members.push((group.record, members));
         }
+        let store_ids: Vec<StoreId> = stores.iter().map(|store| store.store_id).collect();
+        let countries = config_trees
+            .published_countries(tenant_id, &store_ids)
+            .await
+            .map_err(|error| config_store_error_response(&error))?
+            .into_iter()
+            .collect();
         Ok(Self {
             tenant_id,
             stores,
             brand_ids,
             groups: with_members,
+            countries,
         })
     }
 
@@ -281,6 +300,7 @@ impl TenantLayout {
                 .map(|(group, _)| group.group_id.to_string())
                 .collect(),
             store_id: store_id.to_string(),
+            country_code: self.countries.get(&store_id).copied(),
         })
     }
 
@@ -288,14 +308,19 @@ impl TenantLayout {
     ///
     /// # Errors
     ///
-    /// The refusal to answer with: a `scope_id` that is not a ULID, a tenant-scope value for another
-    /// tenant, an archived store group, a brand, group or store the tenant does not have, or a
-    /// `scope` that is not one of the four.
+    /// The refusal to answer with: a `scope_id` that is not a ULID (or, at a country, not an ISO
+    /// 3166-1 alpha-2 code), a tenant-scope value for another tenant, an archived store group, a
+    /// brand, group or store the tenant does not have, or a `scope` that is not one of the five. A
+    /// country no store of the tenant is in yet is accepted: its value waits for the first store
+    /// there (ADR-0318 decision 6).
     #[expect(
         clippy::result_large_err,
         reason = "the Err is an axum Response by design — it is the refusal the caller returns"
     )]
     pub fn scope_target(&self, scope: SettingScope, scope_id: &str) -> Result<String, Response> {
+        if scope == SettingScope::Country {
+            return country_target(scope_id);
+        }
         let id = match parse_ulid_fields([("scope_id", scope_id)]) {
             Ok([id]) => id,
             Err(refusal) => return Err(refusal),
@@ -325,7 +350,7 @@ impl TenantLayout {
             }
             SettingScope::Store if self.placement(StoreId::new(id)).is_some() => Ok(id.to_string()),
             SettingScope::Store => Err(not_found("store")),
-            SettingScope::Unspecified => Err(setting_scope_refusal()),
+            SettingScope::Country | SettingScope::Unspecified => Err(setting_scope_refusal()),
         }
     }
 
@@ -359,9 +384,37 @@ impl TenantLayout {
                 .filter(|store| store.store_id.to_string() == scope_id)
                 .map(|store| store.store_id)
                 .collect(),
+            SettingScope::Country => self
+                .stores
+                .iter()
+                .filter(|store| {
+                    self.countries
+                        .get(&store.store_id)
+                        .is_some_and(|country| country.as_str() == scope_id)
+                })
+                .map(|store| store.store_id)
+                .collect(),
             SettingScope::Unspecified => Vec::new(),
         }
     }
+}
+
+/// The canonical id of a country scope: the code, which must be two ASCII letters, in capitals.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it is the refusal the caller returns"
+)]
+fn country_target(scope_id: &str) -> Result<String, Response> {
+    CountryCode::parse(scope_id.trim())
+        .map(|country| country.as_str().to_owned())
+        .map_err(|_| {
+            api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                "a country-scope value is written for an ISO 3166-1 alpha-2 code, two letters such \
+                 as VN",
+                &[("scope_id", "INVALID_FORMAT")],
+            )
+        })
 }
 
 #[cfg(test)]

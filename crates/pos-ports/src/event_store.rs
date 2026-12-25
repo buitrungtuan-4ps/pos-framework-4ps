@@ -160,8 +160,17 @@ impl EventQuery {
 /// 4. **Outbox monotonicity.** Positions increase in commit order, and
 ///    [`Self::acknowledge_outbox`] is a high-water mark: acknowledging the same position
 ///    twice is a no-op rather than an error or a double-removal.
+///
+/// # Which stores keep an outbox
+///
+/// Only a store that publishes its events onward: the edge's. A store where events end, which is
+/// the cloud's, keeps none, and answers [`Self::outbox_batch`] with no records,
+/// [`Self::acknowledge_outbox`] with `0`, and both depths with `0`
+/// ([ADR-0307](../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)). The shared suite holds each
+/// store to its harness's declaration of which kind it is.
 pub trait EventStore: Transactional {
-    /// Appends events and their outbox rows in the caller's transaction.
+    /// Appends events, and their outbox rows where the store keeps an outbox, in the caller's
+    /// transaction.
     ///
     /// The `tx` parameter is what makes an event written outside a transaction
     /// inexpressible. It is `&mut` so that two concurrent appends on one transaction do

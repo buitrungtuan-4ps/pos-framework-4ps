@@ -8,7 +8,8 @@
 import { createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { Store, StoreGroup } from "../api/schemas";
+import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
+import type { Store, StoreCountry, StoreGroup } from "../api/schemas";
 import type { Json, SettingScope } from "../api/types";
 import { tillCatalogue } from "../api/wording";
 import en from "../i18n/en.json";
@@ -20,6 +21,7 @@ import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { countryName } from "../lib/setting-source";
 import {
   MAX_TEXTS,
   REVIEWED,
@@ -48,24 +50,28 @@ const CONSOLE: Record<string, Record<string, string>> = { en, vi, ja };
 
 /** What the screen reads: the chain's written settings, its places by name, the till's catalogues. */
 async function loadWording(tenant: string) {
-  const [values, stores, brands, groups, till] = await Promise.all([
+  const [values, stores, brands, groups, till, countries] = await Promise.all([
     api.listSettingValues(tenant),
     api.listStores(tenant),
     api.listBrands(tenant),
     api.listStoreGroups(tenant),
     tillCatalogue(),
+    countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),
   ]);
   const places = new Map<string, string>([[`SETTING_SCOPE_TENANT:${tenant}`, t("settingsHistory.everyStore")]]);
   for (const brand of brands) places.set(`SETTING_SCOPE_BRAND:${brand.brand_id}`, t("settingsHistory.brand", { name: brand.name }));
   for (const group of groups)
     places.set(`SETTING_SCOPE_STORE_GROUP:${group.group_id}`, t("settingsHistory.group", { name: group.name }));
   for (const store of stores) places.set(`SETTING_SCOPE_STORE:${store.store_id}`, t("settingsHistory.store", { name: store.name }));
+  for (const code of countries.countries)
+    places.set(`SETTING_SCOPE_COUNTRY:${code}`, t("settingsHistory.country", { name: countryName(code) }));
   const reviewed = values.find((value) => value.setting_key === REVIEWED && value.scope === "SETTING_SCOPE_TENANT")?.value;
   return {
     values,
     places,
     stores,
     groups,
+    located: countries.located,
     till,
     reviewed: Array.isArray(reviewed) ? reviewed.filter((tag): tag is string => typeof tag === "string") : [],
   };
@@ -99,14 +105,22 @@ function placeOf(token: string): { scope: SettingScope; scopeId: string } {
 
 /** The broader places `token` inherits from: none for the chain, the chain for a brand or a group,
  * and for a store the chain, its brand and its active store groups. */
-function reachOf(token: string, tenant: string, stores: readonly Store[], groups: readonly StoreGroup[]): Reach | null {
+function reachOf(token: string, tenant: string, read: PlacesRead): Reach | null {
   const { scope, scopeId } = placeOf(token);
   if (scope === "SETTING_SCOPE_TENANT") return null;
   if (scope !== "SETTING_SCOPE_STORE") return { tenantId: tenant };
   const same = (id: string) => id.toUpperCase() === scopeId.toUpperCase();
-  const store = stores.find((row) => same(row.store_id));
-  const groupIds = groups.filter((group) => group.status === "active" && group.store_ids.some(same)).map((group) => group.group_id);
-  return { tenantId: tenant, brandId: store?.brand_id ?? null, groupIds };
+  const store = read.stores.find((row) => same(row.store_id));
+  const groupIds = read.groups.filter((group) => group.status === "active" && group.store_ids.some(same)).map((group) => group.group_id);
+  const countryCode = read.located.find((entry) => same(entry.store_id))?.country_code ?? null;
+  return { tenantId: tenant, brandId: store?.brand_id ?? null, groupIds, countryCode };
+}
+
+/** What [`reachOf`] reads: the tenant's stores, groups and each store's published country. */
+interface PlacesRead {
+  readonly stores: readonly Store[];
+  readonly groups: readonly StoreGroup[];
+  readonly located: readonly StoreCountry[];
 }
 
 /** What `token` inherits of `settingKey` and does not override, merged as the cloud merges it. */
@@ -116,7 +130,7 @@ function inheritedAt(
   read: Awaited<ReturnType<typeof loadWording>> | null | undefined,
   settingKey: string,
 ): Inherited {
-  const from = reachOf(token, tenant, read?.stores ?? [], read?.groups ?? []);
+  const from = reachOf(token, tenant, read ?? { stores: [], groups: [], located: [] });
   return from === null ? {} : inheritedFrom(read?.values ?? [], settingKey, from);
 }
 

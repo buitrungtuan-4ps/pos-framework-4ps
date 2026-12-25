@@ -94,7 +94,7 @@ fn locale_publish_app(admin: FakeAdmin, config_trees: FakeConfigTrees) -> axum::
     );
     http::router(app).merge(http::config_locale_router(
         &pos_cloud::countries::registry(),
-        config_trees,
+        (config_trees, None),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),

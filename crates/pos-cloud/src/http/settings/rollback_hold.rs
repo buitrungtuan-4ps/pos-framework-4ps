@@ -21,6 +21,7 @@ use pos_proto::time::Timestamp;
 use super::publish::TenantLayout;
 use super::values::missing_own_permission;
 use crate::auth::admin::AdminRole;
+use crate::config_tree::ConfigTreeStore;
 use crate::registry::RegistryStore;
 use crate::settings::{SettingsStore, resolve_for_store};
 use crate::store_groups::StoreGroupStore;
@@ -62,36 +63,42 @@ pub trait RollbackSettings: Send + Sync {
     ) -> HoldFuture<'a>;
 }
 
-/// The settings, registry and store groups a rollback resolves and writes through.
-struct SettingsHold<St, Rg, Grp> {
+/// The settings, registry, store groups and configuration trees (for each store's country) a
+/// rollback resolves and writes through.
+struct SettingsHold<St, Rg, Grp, Cfg> {
     settings: St,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
 }
 
 /// The rollback's settings handle over the settings routes' stores.
-pub fn rollback_settings<St, Rg, Grp>(
+pub fn rollback_settings<St, Rg, Grp, Cfg>(
     settings: St,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
 ) -> Arc<dyn RollbackSettings>
 where
     St: SettingsStore + Send + Sync + 'static,
     Rg: RegistryStore + Send + Sync + 'static,
     Grp: StoreGroupStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
 {
     Arc::new(SettingsHold {
         settings,
         registry,
         groups,
+        config_trees,
     })
 }
 
-impl<St, Rg, Grp> RollbackSettings for SettingsHold<St, Rg, Grp>
+impl<St, Rg, Grp, Cfg> RollbackSettings for SettingsHold<St, Rg, Grp, Cfg>
 where
     St: SettingsStore + Send + Sync,
     Rg: RegistryStore + Send + Sync,
     Grp: StoreGroupStore + Send + Sync,
+    Cfg: ConfigTreeStore + Send + Sync,
 {
     fn hold<'a>(
         &'a self,
@@ -102,7 +109,9 @@ where
         now: Timestamp,
     ) -> HoldFuture<'a> {
         Box::pin(async move {
-            let layout = TenantLayout::load(&self.registry, &self.groups, tenant_id).await?;
+            let layout =
+                TenantLayout::load(&self.registry, &self.groups, &self.config_trees, tenant_id)
+                    .await?;
             // A store the registry no longer lists is reached by no setting, so none is held.
             let Some(placement) = layout.placement(store_id) else {
                 return Ok(HeldSettings::default());

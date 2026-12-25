@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 Pizza 4P's. All rights reserved.
 -- Proprietary and confidential. Internal use only. See LICENSE.
 --
--- 0127 — what staff have done with each guest's QR order, for the guest's order status
+-- 0130 — what staff have done with each guest's QR order, for the guest's order status
 -- ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
 -- decision 2).
 --

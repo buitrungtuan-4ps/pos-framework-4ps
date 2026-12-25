@@ -145,6 +145,10 @@ export type EffectiveSetting = Schemas["EffectiveSetting"];
 export type SettingPublishResult = Schemas["SettingPublishResult"];
 export type SettingPublishReport = Schemas["StoresPublished_SettingPublishResult"];
 export type SettingPresetsReport = Schemas["PresetsApplied"];
+/** What seeding a country from its pack answers, or would write on a preview (ADR-0318). */
+export type CountryDefaultsReport = Schemas["CountryDefaultsApplied"];
+/** One store and the country its published locale names (ADR-0318). */
+export type StoreCountry = Schemas["StoreCountry"];
 
 export type FeeFault = Schemas["FeeFaultView"];
 export type FeePublishResult = Schemas["FeePublishResult"];

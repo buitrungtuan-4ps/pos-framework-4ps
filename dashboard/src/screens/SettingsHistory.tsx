@@ -10,12 +10,14 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
+import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
 import type { Json, SettingScope } from "../api/types";
 import { t, tFromServer } from "../i18n";
 import { apiMessage } from "../lib/errors";
 import { formatCount, formatInstant } from "../lib/format";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { countryName } from "../lib/setting-source";
 import {
   type Restore,
   type SettingChange,
@@ -61,11 +63,12 @@ function whatOf(token: string): What {
 
 /** The tenant's setting changes, and every place a value is written for, by name. */
 async function loadHistory(tenant: string) {
-  const [entries, stores, brands, groups] = await Promise.all([
+  const [entries, stores, brands, groups, located] = await Promise.all([
     api.listAudit({ tenantId: tenant, entityType: "setting", limit: 500 }),
     api.listStores(tenant),
     api.listBrands(tenant),
     api.listStoreGroups(tenant),
+    countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),
   ]);
   const changes = entries.map(changeOf).filter((change): change is SettingChange => change !== null);
   const places = new Map<string, string>([
@@ -80,6 +83,8 @@ async function loadHistory(tenant: string) {
     );
   for (const store of stores)
     places.set(`SETTING_SCOPE_STORE:${store.store_id.toUpperCase()}`, t("settingsHistory.store", { name: store.name }));
+  for (const code of located.countries)
+    places.set(`SETTING_SCOPE_COUNTRY:${code}`, t("settingsHistory.country", { name: countryName(code) }));
   return { changes, places };
 }
 
