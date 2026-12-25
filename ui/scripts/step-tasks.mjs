@@ -82,7 +82,7 @@ export const TASKS = [
     budget: 2,
     note: "Two, at the ceiling, and the second tap is the item itself — choosing the seat is the first. Declared as its own task rather than as a step inside \"Add an item\", for the reason the tipped settles are separate: a seat is *optional*, and folding it in would make the common flow read as two taps when it is one. The choice is sticky because a server orders a whole seat's worth at once; per-item it would cost a tap per dish. The control is absent entirely unless the store assigns seats, so on most stores this task does not exist.",
     steps: [
-      { route: "/table/:id", action: "chooseSeat" },
+      { route: "/table/:id", part: "components/SeatPicker.tsx", action: "chooseSeat" },
       { route: "/table/:id", action: "onItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-seat" },
@@ -92,7 +92,7 @@ export const TASKS = [
     budget: 2,
     note: "Two: turn the marking on, tap the item. The kitchen has run out, and the console that publishes the menu is not where anybody is standing. Marking is a mode on the order screen rather than a control on every item button, so a tap meant to sell in a rush can never take a dish off the menu. The same tap brings it back.",
     steps: [
-      { route: "/table/:id", action: "startMarking" },
+      { route: "/table/:id", part: "components/MenuToolbar.tsx", action: "startMarking" },
       { route: "/table/:id", action: "toggleSoldOut" },
     ],
     outcome: { route: "/table/:id", mark: "item-sold-out" },
@@ -103,7 +103,7 @@ export const TASKS = [
     note: "Two: open the list of free tables, tap the one they are moving to. The order goes with them (every line, what the kitchen already has, the time they sat down) and the new table opens; the table they left waits to be cleared. Nothing is rung again. No confirmation, because a move is undone the same way: clear the old table, and move them back.",
     steps: [
       { route: "/table/:id", action: "openMove" },
-      { route: "/table/:id", action: "moveTo" },
+      { route: "/table/:id", part: "components/MoveTablePanel.tsx", action: "moveTo" },
     ],
     outcome: { route: "/table/:id", mark: "table-moved" },
   },
