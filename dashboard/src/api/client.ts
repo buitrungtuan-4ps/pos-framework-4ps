@@ -5,7 +5,6 @@
 // this surfaces it as an `ApiError` the screens show without guessing.
 
 import type {
-  ConnectionInput,
   AdminRole,
   AdminStatus,
   AssignmentTarget,
@@ -144,6 +143,7 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  ConnectionInput,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */

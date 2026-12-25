@@ -525,51 +525,6 @@ export const QR_ORDERING_SWITCH = "qr_ordering_enabled";
 export type AlertSeverity = "info" | "warning" | "critical";
 
 /**
- * A kind of external system the store works with (ADR-0153). The prefix of every provider id says
- * the same thing (`einvoice.…`); this is the enum spelling the admin API uses.
- */
-export type IntegrationFamily =
-  | "INTEGRATION_FAMILY_E_INVOICE"
-  | "INTEGRATION_FAMILY_QR_PAYMENT"
-  | "INTEGRATION_FAMILY_CARD_TERMINAL"
-  | "INTEGRATION_FAMILY_DELIVERY"
-  | "INTEGRATION_FAMILY_COURIER"
-  | "INTEGRATION_FAMILY_ERP";
-
-/** What a settings field holds, and so which input the console draws for it. */
-export type SettingKind =
-  | "SETTING_KIND_TEXT"
-  | "SETTING_KIND_URL"
-  | "SETTING_KIND_NUMBER"
-  | "SETTING_KIND_CHOICE"
-  | "SETTING_KIND_FLAG"
-  | "SETTING_KIND_SECRET";
-
-/** A setting's value as the operator typed it: the plain JSON the schema's kind implies. */
-export type SettingValue = string | number | boolean;
-
-/** Which layer of the config tree a connection serves. */
-export type ConnectionScopeLevel =
-  | "CONNECTION_SCOPE_TENANT"
-  | "CONNECTION_SCOPE_BRAND"
-  | "CONNECTION_SCOPE_STORE";
-
-/**
- * A connection write. `secrets` holds only what this write sets: a secret left out keeps the stored
- * value, and `clear_secrets` removes one on purpose.
- */
-export interface ConnectionInput {
-  readonly provider_id: string;
-  readonly scope_level: ConnectionScopeLevel;
-  readonly scope_id?: string;
-  readonly display_name: string;
-  readonly enabled: boolean;
-  readonly settings: Record<string, SettingValue>;
-  readonly secrets: Record<string, string>;
-  readonly clear_secrets: readonly string[];
-}
-
-/**
  * Where a setting may be written ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
  * decision 3): every store of the tenant, every store of one brand, every store of the tenant in one
  * country (its scope id the ISO 3166-1 alpha-2 code, [ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)),
