@@ -15,6 +15,7 @@ use super::{
 };
 use crate::backup::{DEFAULT_INTERVAL_HOURS, PublishedBackup};
 use crate::billing::PublishedBilling;
+use crate::config_history::PublishedConfigHistory;
 use crate::counter::PublishedCounter;
 use crate::locale::LocaleSettings;
 use crate::package::PublishedPackage;
@@ -685,12 +686,9 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedReceipt::NODE => read_back_receipt(field, document),
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
+        PublishedConfigHistory::NODE => read_back_config_history(field, &document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
-        crate::store_lan::PublishedStoreLanTls::NODE => {
-            let node: crate::store_lan::PublishedStoreLanTls =
-                serde_json::from_value(document).ok()?;
-            (field == "mode").then(|| json!(node.mode().as_wire()))
-        }
+        crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
         _ => None,
     }
 }
@@ -736,6 +734,21 @@ fn read_back_backup(field: &str, document: Value) -> Option<Value> {
         "interval_hours" => Some(json!(
             backup.interval_hours().unwrap_or(DEFAULT_INTERVAL_HOURS)
         )),
+        _ => None,
+    }
+}
+
+/// [`read_back`] for the `store_lan` node: its one field, `mode`.
+fn read_back_store_lan(field: &str, document: Value) -> Option<Value> {
+    let node: crate::store_lan::PublishedStoreLanTls = serde_json::from_value(document).ok()?;
+    (field == "mode").then(|| json!(node.mode().as_wire()))
+}
+
+/// [`read_back`] for the `config_history` node (ADR-0306): an unset figure reads as the default.
+fn read_back_config_history(field: &str, document: &Value) -> Option<Value> {
+    let node = PublishedConfigHistory::of(&json!({ PublishedConfigHistory::NODE: document }));
+    match field {
+        "versions_kept" => Some(json!(node.versions_kept())),
         _ => None,
     }
 }
