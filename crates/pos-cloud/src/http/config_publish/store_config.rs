@@ -20,7 +20,8 @@ use crate::config_tree::{
 };
 use crate::http::authored_layer::publish_authored_layer;
 use crate::http::config_publish::config_redacted_for;
-use crate::http::settings::missing_own_permission_for_layer;
+use crate::http::setting_refusal::setting_refusal_response;
+use crate::http::settings::{layer_value_refusal, missing_own_permission_for_layer};
 use crate::http::{
     CloudApp, Json, PublishedConfig, config_store_error_response, enum_refusal,
     no_published_configuration, parse_config_level,
@@ -51,8 +52,11 @@ use crate::http::{
                                       version, which the store pulls on its next sync. Audited with \
                                       the level and the version, never the document"),
         (status = 400, description = "tenant_id or store_id is not a ULID; level is not one of the \
-                                      four; If-Match is absent or malformed; or a value needs a \
-                                      recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
+                                      four; If-Match is absent or malformed; a setting the layer \
+                                      adds or changes has a value the register refuses, with the \
+                                      reason PUT /admin/settings gives (INVALID_VALUE, \
+                                      OUT_OF_RANGE, PRINT_TEMPLATE_NOT_AVAILABLE and the rest); \
+                                      or a value needs a recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish, or the layer adds, \
                                       changes or removes a setting needing a permission of its own \
@@ -119,10 +123,10 @@ where
         Ok(loaded) => loaded,
         Err(refusal) => return refusal,
     };
-    // No way around a setting's own permission (ADR-0294 decision 3).
+    // No way around a setting's own permission (ADR-0294 decision 3), nor its register.
     let state = loaded.state.as_ref();
-    if let Some(denied) = own_permission_refusal(context.admin.role, state, level, &document) {
-        return denied;
+    if let Some(refused) = layer_refusal(context.admin.role, state, level, &document) {
+        return refused;
     }
     let id = match publish_authored_layer(
         &app.config_trees,
@@ -181,14 +185,21 @@ where
 /// ([ADR-0294](../../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
 /// decision 3). `state` is the store's tree before the write; a setting the layer carries unchanged
 /// is no write of it.
-fn own_permission_refusal(
+///
+/// Then the `400` it answers when a register setting it adds or changes has a value the setting does
+/// not take, as `PUT /admin/settings` answers it, with the same reason and the setting named in the
+/// message, so the edge is never sent a node it would refuse to read.
+fn layer_refusal(
     role: AdminRole,
     state: Option<&ConfigTreeState>,
     level: ConfigLevel,
     layer: &serde_json::Value,
 ) -> Option<Response> {
     let replaced = state.map_or(serde_json::Value::Null, |state| state.layer(level).clone());
-    missing_own_permission_for_layer(role, &replaced, layer).map(permission_denied)
+    if let Some(missing) = missing_own_permission_for_layer(role, &replaced, layer) {
+        return Some(permission_denied(missing));
+    }
+    layer_value_refusal(&replaced, layer).map(|refusal| setting_refusal_response(&refusal))
 }
 
 #[utoipa::path(

@@ -13,6 +13,7 @@
 import { For, Show, createSignal, type Accessor } from "solid-js";
 
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { asksApprover } from "../state/permissions";
 import type { ApproverRequest } from "../api/schemas";
 import { reasonsFor } from "../state/store";
@@ -74,7 +75,7 @@ export function VoidBillPanel(props: {
   "data-step"?: string;
 }) {
   return (
-    <div class="mt-6 rounded-token border border-line bg-surface p-3">
+    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
       <h2 class="font-semibold">{t("pay.void_title")}</h2>
       <Show when={props.state.asks()}>
         <p class="mt-1 text-sm text-ink-muted">{t("pay.void_manager")}</p>

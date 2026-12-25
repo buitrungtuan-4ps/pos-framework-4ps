@@ -146,11 +146,11 @@ impl EventStoreHarness for StoreHarness {
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
                  catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
-                 employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
+                 employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
-                 reason_codes, releases, role_templates, rollups, scheduled_publishes, setting_values, station_routing_rules, \
+                 reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
                  store_group_members, store_groups, store_lease, \
              store_liveness, stores, \
                  subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
@@ -178,6 +178,12 @@ impl EventStoreHarness for StoreHarness {
         //
         // So `chain_head` answers `None`, and the suite holds this adapter to *keeping* that answer
         // rather than inventing a head.
+        false
+    }
+
+    fn keeps_outbox(&self) -> bool {
+        // **No** (ADR-0307). Events end in the cloud, nothing reads an outbox here, and the suite
+        // holds this adapter to an outbox that stays empty after every append.
         false
     }
 
@@ -214,11 +220,11 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
              catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
-             employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
+             employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
-             reason_codes, releases, role_templates, rollups, scheduled_publishes, setting_values, station_routing_rules, \
+             reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
                  store_group_members, store_groups, store_lease, \
              store_liveness, stores, \
              subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
@@ -538,6 +544,20 @@ fn rls_isolates_rollup_rows_by_tenant() {
 mod pooled_transactions;
 
 // ---------------------------------------------------------------------------
+// The one-statement batch append: a key repeated inside a batch, and no outbox row (ADR-0307).
+// ---------------------------------------------------------------------------
+
+#[path = "integration/batched_append.rs"]
+mod batched_append;
+
+// ---------------------------------------------------------------------------
+// Event retention: partitions ahead, a month taken out, policies and the ledger (ADR-0308).
+// ---------------------------------------------------------------------------
+
+#[path = "integration/event_archive.rs"]
+mod event_archive;
+
+// ---------------------------------------------------------------------------
 // The super-admin credential and session store (ADR-0034).
 // ---------------------------------------------------------------------------
 
@@ -659,6 +679,13 @@ mod fleet_store;
 
 #[path = "integration/task_health.rs"]
 mod task_health;
+
+// ---------------------------------------------------------------------------
+// Job leases and the boot lock (ADR-0309).
+// ---------------------------------------------------------------------------
+
+#[path = "integration/job_leases.rs"]
+mod job_leases;
 
 // ---------------------------------------------------------------------------
 // Operational alerts: open→resolved lifecycle, partial-unique dedup (ADR-0073, Track O2).
@@ -931,3 +958,9 @@ mod data_migrations;
 /// row, and a tenant reads only its own rows (ADR-0194, migration 0092).
 #[path = "integration/custom_values.rs"]
 mod custom_values;
+
+/// The rollup kept in rows: a pass's rows and cursor land together, a row created but present
+/// already or a moved cursor writes nothing, reads select a column by range, and retention deletes
+/// kept rows by business date (ADR-0305, migration 0124).
+#[path = "integration/rollup_rows.rs"]
+mod rollup_rows;

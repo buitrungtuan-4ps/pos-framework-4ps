@@ -102,9 +102,10 @@ export function Pairing() {
         </div>
       }
     >
-      <p class="text-ink-muted">{t("pair.hint")}</p>
+      <p id="pair-code-hint" class="text-ink-muted">{t("pair.hint")}</p>
       <input
         id="pair-code"
+        aria-labelledby="pair-code-hint"
         inputmode="numeric"
         maxLength={6}
         autocomplete="one-time-code"

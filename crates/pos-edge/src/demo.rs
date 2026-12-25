@@ -42,6 +42,7 @@ use pos_proto::wire_enum::Open;
 use crate::app::EdgeSession;
 
 mod combo;
+mod large_menu;
 mod package;
 pub use package::custom_data_labels;
 
@@ -806,6 +807,7 @@ pub fn config_document() -> Option<serde_json::Value> {
     publish_delivery_recipient(&mut document);
     publish_kiosk(&mut document);
     package::publish_on_its_profile(&mut document);
+    large_menu::publish_on_its_profile(&mut document);
     // Removed rather than built empty: an absent node is what an unstaffed store is published, and
     // it leaves the bootstrap's empty roster in place exactly as it would there.
     if !staffed()

@@ -381,9 +381,9 @@ pub const MAX_WINDOW_DAYS: usize = 366;
 /// [`DEFAULT_WINDOW_DAYS`] trading days, never the store's entire retained history.
 #[derive(Debug, Clone)]
 pub struct RollupWindow {
-    from: Option<String>,
-    to: Option<String>,
-    limit: usize,
+    pub(crate) from: Option<String>,
+    pub(crate) to: Option<String>,
+    pub(crate) limit: usize,
 }
 
 impl Default for RollupWindow {
@@ -452,7 +452,11 @@ pub enum WindowError {
 
 /// Filters an ascending-by-date list to the window's inclusive range and caps it to the newest
 /// `limit` entries, preserving oldest-first order. Shared by the counts and revenue readers.
-fn window_slice<T>(items: Vec<T>, date: impl Fn(&T) -> &str, window: &RollupWindow) -> Vec<T> {
+pub(crate) fn window_slice<T>(
+    items: Vec<T>,
+    date: impl Fn(&T) -> &str,
+    window: &RollupWindow,
+) -> Vec<T> {
     let mut filtered: Vec<T> = items
         .into_iter()
         .filter(|item| {

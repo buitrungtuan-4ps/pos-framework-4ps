@@ -138,6 +138,6 @@ describe("the ceilings field", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(value().fallbackMinor).toBeNull();
     expect(screen.queryByText(/Any other currency: 100,000/)).toBeNull();
-    expect(screen.getAllByPlaceholderText("leave empty for none").length).toBeGreaterThan(0);
+    expect(screen.getAllByPlaceholderText("empty: a manager for every discount").length).toBeGreaterThan(0);
   });
 });

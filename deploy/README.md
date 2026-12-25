@@ -37,15 +37,25 @@ Five containers, defined in [`compose.yml`](compose.yml):
 | `caddy` | the stock `caddy:2.8.4`, or built from [`caddy.Dockerfile`](caddy.Dockerfile) on `TLS_MODE=acme-dns01` | TLS ingress; terminates HTTPS and reverse-proxies to `pos_cloud` |
 | `pos_cloud` | built from [`Dockerfile`](Dockerfile) | the cloud binary — ingest → rollups, `/v1` API, `/admin`, webhooks |
 | `postgres` | `postgres:16.4-bookworm` | the event log, rollups, config tree, subjects ([ADR-0016](../docs/adr/0016-postgres-access.md)) |
-| `nats` | `nats:2.10.20-alpine` | JetStream ingest feed ([ADR-0031](../docs/adr/0031-cloud-adapter-transports.md)); publishes `4222` with TLS **only** when `secrets/tls/` holds a certificate ([ADR-0089](../docs/adr/0089-edge-event-bus-transport.md)) |
+| `nats` | `nats:2.10.20-alpine` | JetStream ingest feed ([ADR-0031](../docs/adr/0031-cloud-adapter-transports.md)); publishes `4222` with TLS **only** when the deployer opted in with `NATS_PUBLIC=1` ([ADR-0310](../docs/adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)) and `secrets/tls/` holds a certificate ([ADR-0089](../docs/adr/0089-edge-event-bus-transport.md)) |
 | `garage` | `dxflrs/garage:v1.0.1` | object storage for menu images ([ADR-0031](../docs/adr/0031-cloud-adapter-transports.md)) |
 
 Caddy faces the internet on 80/443 (HTTP only, with `443` bound to loopback, under
-`TLS_MODE=external`), and `nats` faces it on `4222` once a certificate exists — the store→cloud
-event bus, whose port never opens without TLS. The four backends sit on an `internal`
+`TLS_MODE=external`), and `nats` faces it on `4222` only where the deployer opted in
+(`NATS_PUBLIC=1`) and a certificate exists — the store→cloud event bus for a fleet on NATS, whose
+port never opens without TLS. The four backends sit on an `internal`
 Docker network with no egress except `pos_cloud`'s webhook deliveries. Each container caps
 its log size and its memory/CPU/pids so one runaway service cannot starve the box — the four
 backends fit ~1.4 GB, sized for a small VPS.
+
+This lane runs **one** `pos_cloud` container, which is enough for a cell on one box. The binary
+itself may run as several nodes over one database
+([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)):
+each background job runs on the node holding its PostgreSQL lease and moves when that node dies. A
+cell that wants a second node for failover runs it on [Kubernetes](../k8s/README.md) or behind its
+own load balancer, not with `docker compose --scale`, because the Caddyfile names one upstream. The
+optional `[job_lease]` table in `cloud.toml` (`heartbeat_secs` 5, `lease_secs` 20) tunes the leases;
+[`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §10 says what it does.
 
 ## Secrets — generated on the box, never committed
 
@@ -192,8 +202,10 @@ them in the environment rewrites `secrets/caddy.env`** — changing the posture 
 redeploying takes effect. A re-run with no environment keeps what the box already has.
 
 It prints a **one-time super-admin setup token** once (also written as `admin_setup_token` in
-`secrets/cloud.toml`). Enrol the first super-admin with it at `POST /admin/setup` — the route
-takes a chosen password and returns the TOTP enrolment once, then 409s ([ADR-0045](../docs/adr/0045-first-boot-admin-enrolment.md)).
+`secrets/cloud.toml`), with the address to use it at: open `https://<DOMAIN>/setup` in a browser,
+paste the token and choose a password. The console shows the TOTP enrolment once; sign in at
+`https://<DOMAIN>/login`. Behind the page is `POST /admin/setup`, which then 409s
+([ADR-0045](../docs/adr/0045-first-boot-admin-enrolment.md)).
 Set `POS_BOOTSTRAP_NO_UP=1` to generate secrets without starting the stack, or
 `POS_BOOTSTRAP_NO_BUILD=1` (with `POS_CLOUD_IMAGE`/`CADDY_IMAGE`) to run prebuilt images
 without rebuilding — the mode the deploy workflow uses.
@@ -211,7 +223,7 @@ which Caddy image CI builds — the plugin build happens only for `acme-dns01`.
 
 Running it with `reset_admin=true` invokes [`reset-admin.sh`](reset-admin.sh) after bring-up,
 which clears the super-admin and every session (`DELETE FROM super_admin; DELETE FROM
-admin_sessions;`) so a locked-out operator can re-enrol at `/admin/setup`. Reset lives here,
+admin_sessions;`) so a locked-out operator can re-enrol at `https://<DOMAIN>/setup`. Reset lives here,
 not in the app, so no reset flag ever rides in the container's environment.
 
 A rollback is re-running the workflow at an older commit — its image tag names a specific

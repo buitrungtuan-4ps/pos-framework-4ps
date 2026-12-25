@@ -543,6 +543,116 @@ else
 fi
 
 # --------------------------------------------------------------------------------------------------
+# The first run of the WHOLE script, on a box with no secrets yet. The cloud.toml template is an
+# unquoted heredoc (it interpolates the minted secrets), so a backtick in one of its comments is a
+# command substitution: it RUNS that word on the box and pastes its output into the file. On a box
+# with ImageMagick installed, the word `stream` printed its usage text into cloud.toml as bare lines,
+# and pos_cloud refused to parse the file. Shims stand in for every word the comments name; each
+# shim leaves a marker, and docker answers "not here" so nothing tries to start a stack.
+# --------------------------------------------------------------------------------------------------
+first="$WORK/first-run"
+mkdir -p "$first/bin" "$first/deploy"
+cp -R "$HERE/../." "$first/deploy/"
+rm -rf "$first/deploy/secrets" "$first/deploy/.env"
+for word in stream pos_cloud nats subject filter_subject max_messages max_bytes get_or_create_stream; do
+  printf '#!/bin/sh\necho ran >> "%s/ran-%s"\necho\necho "OUTPUT OF %s"\n' "$first" "$word" "$word" > "$first/bin/$word"
+  chmod +x "$first/bin/$word"
+done
+printf '#!/bin/sh\nexit 1\n' > "$first/bin/docker"
+chmod +x "$first/bin/docker"
+# The script hands cloud.toml to the app's uid 10001 with `chown`, or `sudo -n chown` for a non-root
+# deploy user. A CI runner has passwordless sudo, so that hand-over succeeds and the runner can then
+# no longer read the file this section checks. Ownership is not what is tested here: `chown` keeps
+# the file where it is and `sudo` is not available, so the checks below read what the run wrote.
+printf '#!/bin/sh\nexit 0\n' > "$first/bin/chown"
+printf '#!/bin/sh\nexit 1\n' > "$first/bin/sudo"
+chmod +x "$first/bin/chown" "$first/bin/sudo"
+name="I1 a first run completes"
+if out="$(cd "$first/deploy" && PATH="$first/bin:$PATH" POS_BOOTSTRAP_NO_UP=1 \
+  DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com bash ./bootstrap.sh 2>&1)"; then
+  pass "$name"
+else
+  fail "$name"; printf '%s\n' "$out" | tail -20 >&2
+fi
+[ -r "$first/deploy/secrets/cloud.toml" ] || fail "the first run left no readable cloud.toml"
+name="I2 the cloud.toml template runs no command"
+if ls "$first"/ran-* >/dev/null 2>&1 || grep -q 'OUTPUT OF' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
+  fail "$name: $(cd "$first" && ls ran-* 2>/dev/null | tr '\n' ' ')"
+else
+  pass "$name"
+fi
+name="I3 the comments keep their words"
+if grep -q '^# `stream` must be the same name' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
+  pass "$name"
+else
+  fail "$name"; grep -n -e 'must be the same name' -e 'as plaintext' "$first/deploy/secrets/cloud.toml" 2>&1 | head -5 | sed 's/^/      /' >&2
+fi
+name="I4 every non-comment line of cloud.toml is TOML-shaped"
+stray="$(grep -v -e '^#' -e '^[[:space:]]*$' -e '^[a-z_]* = ' -e '^\[[a-z_]*\]$' "$first/deploy/secrets/cloud.toml" 2>/dev/null || true)"
+if [ -s "$first/deploy/secrets/cloud.toml" ] && [ -z "$stray" ]; then
+  pass "$name"
+else
+  fail "$name"; printf '%s\n' "$stray" | head -5 | sed 's/^/      /' >&2
+fi
+
+# --------------------------------------------------------------------------------------------------
+# The event bus's port is opt-in (ADR-0310). Whole runs on the box the first run above left behind,
+# with a certificate placed so that only NATS_PUBLIC decides: closed by default, opened by
+# NATS_PUBLIC=1, the choice kept by a later run with no NATS_PUBLIC (as the deploy workflow's are)
+# and by one that rewrites caddy.env from DOMAIN, closed again by NATS_PUBLIC=0, and an upgraded box
+# with nothing recorded keeping the posture it is observed to use.
+# --------------------------------------------------------------------------------------------------
+bus_run() {   # $@ = extra environment; leaves the run's output in $out and its status in $rc
+  set +e
+  out="$(cd "$first/deploy" && env PATH="$first/bin:$PATH" POS_BOOTSTRAP_NO_UP=1 "$@" bash ./bootstrap.sh 2>&1)"
+  rc=$?
+  set -e
+}
+bus_expect() {   # $1 = name, $2 = expected NATS_PUBLIC, $3 = expected NATS_PUBLISH
+  recorded="$(sed -n 's/^NATS_PUBLIC=//p' "$first/deploy/secrets/caddy.env" | tail -1)"
+  publish="$(sed -n 's/^NATS_PUBLISH=//p' "$first/deploy/.env")"
+  tls=no; grep -q '^tls {' "$first/deploy/secrets/nats.conf" && tls=yes
+  want_tls=no; [ "$3" = "0.0.0.0:4222" ] && want_tls=yes
+  if [ "$rc" = 0 ] && [ "$recorded" = "$2" ] && [ "$publish" = "$3" ] && [ "$tls" = "$want_tls" ] &&
+     [ "$(grep -c '^NATS_PUBLIC=' "$first/deploy/secrets/caddy.env")" = 1 ]; then
+    pass "$1"
+  else
+    fail "$1: rc=$rc NATS_PUBLIC=$recorded NATS_PUBLISH=$publish tls=$tls"
+    printf '%s\n' "$out" | grep -e NATS -e 'event bus' | sed 's/^/      /' >&2
+  fi
+}
+name="N0 the first run recorded the bus closed"
+bus_expect "$name" 0 127.0.0.1:4222
+mkdir -p "$first/deploy/secrets/tls"
+printf 'cert\n' > "$first/deploy/secrets/tls/fullchain.pem"
+printf 'key\n' > "$first/deploy/secrets/tls/privkey.pem"
+bus_run
+bus_expect "N1 with a certificate and no NATS_PUBLIC the bus stays closed" 0 127.0.0.1:4222
+case "$out" in *"not published (NATS_PUBLIC=0"*) pass "N1 it says why" ;; *) fail "N1 it says why" ;; esac
+bus_run NATS_PUBLIC=1
+bus_expect "N2 NATS_PUBLIC=1 publishes it with TLS" 1 0.0.0.0:4222
+bus_run
+bus_expect "N3 a run without NATS_PUBLIC keeps it published" 1 0.0.0.0:4222
+bus_run DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com
+bus_expect "N4 a run that rewrites caddy.env from DOMAIN keeps it" 1 0.0.0.0:4222
+bus_run NATS_PUBLIC=yes
+name="N5 a NATS_PUBLIC that is not 0 or 1 is refused"
+if [ "$rc" != 0 ] && printf '%s' "$out" | grep -q "must be 1"; then pass "$name"; else fail "$name"; fi
+# An upgraded box: the bus is published, nothing is recorded, and cloud.toml arms no cursor.
+sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
+bus_run
+bus_expect "N6 an upgraded box whose cloud does not read the bus closes it" 0 127.0.0.1:4222
+# The same box with the cursor armed, published again first so that it is observed published.
+bus_run NATS_PUBLIC=1
+sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
+printf '\n[nats]\nurl = "tls://:t@203-0-113-9.sslip.io:4222"\n' >> "$first/deploy/secrets/cloud.toml"
+bus_run
+bus_expect "N7 an upgraded box whose cloud reads the bus keeps it published" 1 0.0.0.0:4222
+bus_run NATS_PUBLIC=0
+bus_expect "N8 NATS_PUBLIC=0 closes it again" 0 127.0.0.1:4222
+case "$out" in *"its tls:// url cannot connect"*) pass "N8 it warns that the cursor url no longer fits" ;; *) fail "N8 it warns that the cursor url no longer fits" ;; esac
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of

@@ -13,15 +13,18 @@
 //! computation uses, and visits each event exactly once via the cursor, the materialised rollup
 //! equals what a full re-scan would produce — the property the tests assert. Resetting the stored
 //! cursor and re-projecting rebuilds it from the log.
+//!
+//! The store keeps it in rows ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)):
+//! a pass reads and writes only the rows its new events touch ([`super::rows`]), and the reads
+//! here select day rows by date range.
 
-use core::future::Future;
-use core::num::NonZeroU32;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use pos_ports::PortError;
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::EventStore;
+use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use crate::types::{AdmittedDevice, DailyCash, DailyRevenue, DailyRollup, XzReport};
@@ -40,15 +43,15 @@ use super::rollup::{
     RollupWindow, fold_cash, fold_devices, fold_event, fold_revenue, render_devices,
     render_revenue_window, render_window,
 };
-
-/// How many events one projection page reads and folds.
-const PROJECT_PAGE: u32 = 512;
+use super::rows::DayRow;
+use super::rows::pass::{PassSettings, project_rows};
+use super::rows::store::{DayColumn, HeadCursor, Select};
 
 /// One store's materialised rollup: the folded days, and how far into the log they reflect.
 ///
-/// (De)serialises whole to and from the `state` jsonb column of the rollup table — the cursor and the
-/// days together — so the persistence seam stores one blob per `(tenant, store)` and rebuilds it
-/// intact.
+/// The shape the folds work on. It (de)serialises whole to and from the `state` jsonb column of the
+/// one-blob table (ADR-0036), which is now read only to migrate a store; the store keeps it as
+/// [`RollupRows`](super::rows::RollupRows), split by day and by bill (ADR-0305).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoredRollups {
     /// The last event folded, or `None` if nothing has been projected yet. Advancing only forward is
@@ -128,29 +131,7 @@ pub struct StoredRollups {
     pub sold: KeptSold,
 }
 
-/// The store that persists materialised rollups (a table in `store-postgres`; a fake in tests).
-///
-/// Every row is keyed by `(tenant, store)`, and the tenant is never a request parameter: a `/v1`
-/// caller's tenant comes from its authenticated [`Grant`](pos_cloud_api::auth::apikey::Grant), so a caller
-/// can only ever read the rollups of a store within its own tenant. Guessing another tenant's
-/// `store_id` yields the default (empty) rollup, not that tenant's data — the isolation is a fact of
-/// the key, not of a check a handler might forget.
-pub trait RollupStore {
-    /// Loads a store's materialised rollup, or the default (empty, no cursor) if none exists.
-    fn load(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> impl Future<Output = Result<StoredRollups, RollupError>> + Send;
-
-    /// Persists a store's materialised rollup.
-    fn save(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        rollups: &StoredRollups,
-    ) -> impl Future<Output = Result<(), RollupError>> + Send;
-}
+pub use super::rows::store::RollupStore;
 
 /// Why projecting or reading a rollup failed.
 #[derive(Debug, thiserror::Error)]
@@ -161,6 +142,11 @@ pub enum RollupError {
     /// The rollup store could not be read or written.
     #[error("the rollup store failed: {0}")]
     Store(String),
+    /// A pass worked from a stale cursor, or created a row that exists but was not loaded
+    /// ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)
+    /// decision 2): nothing was written, and the pass is redone.
+    #[error("the rollup pass conflicted: {0}")]
+    Conflict(String),
 }
 
 impl RollupError {
@@ -185,7 +171,8 @@ pub struct ProjectReport {
 /// [`dashboard`] reads back for that tenant.
 ///
 /// Idempotent: a second pass with no new events folds nothing and leaves the rollup unchanged,
-/// because the cursor only moves forward and the store returns only events after it.
+/// because the cursor only moves forward and the store returns only events after it. Such a pass
+/// does not write the rollup back at all.
 ///
 /// # Errors
 ///
@@ -201,45 +188,31 @@ where
     E: EventStore,
     R: RollupStore,
 {
-    let mut state = rollups.load(tenant, store_id).await?;
-    let page = NonZeroU32::new(PROJECT_PAGE).unwrap_or(NonZeroU32::MIN);
-    let page_len = usize::try_from(PROJECT_PAGE).unwrap_or(usize::MAX);
-    let mut folded: u64 = 0;
+    project_rows(
+        events,
+        rollups,
+        (tenant, store_id),
+        &PassSettings::default(),
+    )
+    .await
+}
 
-    loop {
-        let mut query = EventQuery::first(store_id, page);
-        if let Some(after) = state.cursor {
-            query = query.after(after);
-        }
-        let batch = events.read(&query).await?;
-        if batch.is_empty() {
-            break;
-        }
-        for event in &batch {
-            fold_event(&mut state.days, event);
-            fold_revenue(&mut state.revenue, event);
-            fold_tenders(&mut state.revenue, event);
-            fold_line_updates(&mut state.lines, &mut state.revenue, event);
-            fold_sold(&mut state.sold, &state.lines, &mut state.revenue, event);
-            fold_cash(&mut state.cash, event);
-            fold_closed_floats(&mut state.floats, &mut state.cash, event);
-            fold_drops(&mut state.cash, event);
-            fold_handovers(&mut state.handovers, &mut state.cash, event);
-            fold_voids(&mut state.voids, &mut state.revenue, &mut state.cash, event);
-            fold_devices(&mut state.devices, event);
-            fold_vendors(&mut state.vendors, event);
-            fold_channels(&mut state.channels, &mut state.revenue, event);
-            folded = folded.saturating_add(1);
-        }
-        let short = batch.len() < page_len;
-        state.cursor = batch.last().map(|event| event.event_id).or(state.cursor);
-        if short {
-            break;
-        }
-    }
-
-    rollups.save(tenant, store_id, &state).await?;
-    Ok(ProjectReport { folded })
+/// Folds one event into a rollup with every fold, in the order they depend on each other: the one
+/// sequence both the row projector and a whole-log fold run (ADR-0036).
+pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
+    fold_event(&mut state.days, event);
+    fold_revenue(&mut state.revenue, event);
+    fold_tenders(&mut state.revenue, event);
+    fold_line_updates(&mut state.lines, &mut state.revenue, event);
+    fold_sold(&mut state.sold, &state.lines, &mut state.revenue, event);
+    fold_cash(&mut state.cash, event);
+    fold_closed_floats(&mut state.floats, &mut state.cash, event);
+    fold_drops(&mut state.cash, event);
+    fold_handovers(&mut state.handovers, &mut state.cash, event);
+    fold_voids(&mut state.voids, &mut state.revenue, &mut state.cash, event);
+    fold_devices(&mut state.devices, event);
+    fold_vendors(&mut state.vendors, event);
+    fold_channels(&mut state.channels, &mut state.revenue, event);
 }
 
 /// Answers a store's dashboard from the materialised rollup — oldest trading day first, and with no
@@ -260,8 +233,19 @@ pub async fn dashboard<R>(
 where
     R: RollupStore,
 {
-    let state = rollups.load(tenant, store_id).await?;
-    Ok(render_window(state.days, window))
+    if !migrated(rollups, tenant, store_id).await? {
+        return Ok(render_window(
+            rollups.load(tenant, store_id).await?.days,
+            window,
+        ));
+    }
+    let days = rollups
+        .read_days(tenant, store_id, DayColumn::Activity, window)
+        .await?;
+    Ok(days
+        .into_iter()
+        .filter_map(|(_, day)| day.activity)
+        .collect())
 }
 
 /// Answers a store's **admitted-device roster** from the materialised rollup — which devices this
@@ -290,8 +274,14 @@ pub async fn admitted_devices<R>(
 where
     R: RollupStore,
 {
-    let state = rollups.load(tenant, store_id).await?;
-    Ok(render_devices(state.devices))
+    if !migrated(rollups, tenant, store_id).await? {
+        return Ok(render_devices(
+            rollups.load(tenant, store_id).await?.devices,
+        ));
+    }
+    Ok(render_devices(
+        rollups.load_head(tenant, store_id).await?.devices,
+    ))
 }
 
 /// Answers a store's **revenue** dashboard from the materialised rollup — the recognised-revenue and
@@ -312,8 +302,19 @@ pub async fn revenue<R>(
 where
     R: RollupStore,
 {
-    let state = rollups.load(tenant, store_id).await?;
-    Ok(render_revenue_window(state.revenue, window))
+    if !migrated(rollups, tenant, store_id).await? {
+        return Ok(render_revenue_window(
+            rollups.load(tenant, store_id).await?.revenue,
+            window,
+        ));
+    }
+    let days = rollups
+        .read_days(tenant, store_id, DayColumn::Revenue, window)
+        .await?;
+    Ok(days
+        .into_iter()
+        .filter_map(|(_, day)| day.revenue)
+        .collect())
 }
 
 /// Each delivery vendor's settled orders for each trading day in `window`, oldest day first:
@@ -332,8 +333,17 @@ pub async fn vendor_days<R>(
 where
     R: RollupStore,
 {
-    let state = rollups.load(tenant, store_id).await?;
-    Ok(super::vendors::render_window(state.vendors.days, window))
+    if !migrated(rollups, tenant, store_id).await? {
+        let days = rollups.load(tenant, store_id).await?.vendors.days;
+        return Ok(super::vendors::render_window(days, window));
+    }
+    let days = rollups
+        .read_days(tenant, store_id, DayColumn::Vendors, window)
+        .await?;
+    Ok(days
+        .into_iter()
+        .filter_map(|(date, day)| Some((date, day.vendors?)))
+        .collect())
 }
 
 /// Builds an **X or Z report** for one store's trading day (ADR-0081, resolving spec gap D10).
@@ -358,9 +368,35 @@ where
     R: RollupStore,
 {
     use super::rollup::{empty_activity, empty_cash, empty_revenue};
-    let state = rollups.load(tenant, store_id).await?;
+    let (latest, row) = if migrated(rollups, tenant, store_id).await? {
+        let latest = rollups
+            .newest_day(tenant, store_id, DayColumn::Activity)
+            .await?;
+        let day = business_date
+            .clone()
+            .or_else(|| latest.clone())
+            .unwrap_or_default();
+        let wanted = BTreeSet::from([day.clone()]);
+        let mut days = rollups
+            .load_days(tenant, store_id, Select::Keys(&wanted))
+            .await?;
+        (latest, days.remove(&day).unwrap_or_default())
+    } else {
+        let mut state = rollups.load(tenant, store_id).await?;
+        let latest = state.days.keys().next_back().cloned();
+        let day = business_date
+            .clone()
+            .or_else(|| latest.clone())
+            .unwrap_or_default();
+        let row = DayRow {
+            activity: state.days.remove(&day),
+            revenue: state.revenue.remove(&day),
+            cash: state.cash.remove(&day),
+            vendors: None,
+        };
+        (latest, row)
+    };
     // The latest trading day with any activity is the current (open) day.
-    let latest = state.days.keys().next_back().cloned();
     let day = business_date.or_else(|| latest.clone()).unwrap_or_default();
     // Z for a day strictly before the latest (closed); X for the latest, a future date, or no data.
     let kind = match latest.as_deref() {
@@ -369,21 +405,9 @@ where
     };
     Ok(XzReport {
         kind: kind.to_owned(),
-        activity: state
-            .days
-            .get(&day)
-            .cloned()
-            .unwrap_or_else(|| empty_activity(&day)),
-        revenue: state
-            .revenue
-            .get(&day)
-            .cloned()
-            .unwrap_or_else(|| empty_revenue(&day)),
-        cash: state
-            .cash
-            .get(&day)
-            .cloned()
-            .unwrap_or_else(|| empty_cash(&day)),
+        activity: row.activity.unwrap_or_else(|| empty_activity(&day)),
+        revenue: row.revenue.unwrap_or_else(|| empty_revenue(&day)),
+        cash: row.cash.unwrap_or_else(|| empty_cash(&day)),
         // Names are the published devices node's, which this rollup does not hold: the route reads
         // them when it serves the report.
         till_names: BTreeMap::new(),
@@ -393,6 +417,16 @@ where
         source_names: BTreeMap::new(),
         business_date: day,
     })
+}
+
+/// Whether the store's rollup is in rows: a store not projected since rows arrived (an archived
+/// one) is still read from its one blob (ADR-0305 decision 6).
+async fn migrated<R: RollupStore>(
+    rollups: &R,
+    tenant: TenantId,
+    store_id: StoreId,
+) -> Result<bool, RollupError> {
+    Ok(rollups.head_cursor(tenant, store_id).await? != HeadCursor::NoRows)
 }
 
 #[cfg(test)]
@@ -544,6 +578,63 @@ mod tests {
                 .insert((tenant, store_id), rollups.clone());
             Ok(())
         }
+    }
+
+    /// A rollup store that counts its writes, over [`FakeRollups`].
+    #[derive(Default)]
+    struct CountedRollups {
+        inner: FakeRollups,
+        saves: Mutex<u32>,
+    }
+
+    impl RollupStore for CountedRollups {
+        async fn load(
+            &self,
+            tenant: TenantId,
+            store_id: StoreId,
+        ) -> Result<StoredRollups, RollupError> {
+            self.inner.load(tenant, store_id).await
+        }
+
+        async fn save(
+            &self,
+            tenant: TenantId,
+            store_id: StoreId,
+            rollups: &StoredRollups,
+        ) -> Result<(), RollupError> {
+            *self.saves.lock().expect("lock") += 1;
+            self.inner.save(tenant, store_id, rollups).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pass_that_folds_nothing_does_not_write_the_rollup_back() {
+        let events = FakeStore::new();
+        let rollups = CountedRollups::default();
+        // A store with nothing in its log yet: nothing folded, nothing written.
+        let empty = project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project an empty log");
+        assert_eq!(empty.folded, 0);
+        assert_eq!(*rollups.saves.lock().expect("lock"), 0);
+
+        append(&events, &dated(1, 3, 2026, 3, 15)).await;
+        project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project");
+        let idle = project(&events, &rollups, tenant(), store_id())
+            .await
+            .expect("project again with nothing new");
+        assert_eq!(idle.folded, 0);
+        assert_eq!(
+            *rollups.saves.lock().expect("lock"),
+            1,
+            "only the pass that folded events wrote the rollup"
+        );
+        let days = dashboard(&rollups, tenant(), store_id(), &RollupWindow::default())
+            .await
+            .expect("dashboard");
+        assert_eq!(days.len(), 1, "and what it wrote is still there");
     }
 
     #[tokio::test]
