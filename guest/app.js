@@ -13,8 +13,6 @@
 "use strict";
 
 (() => {
-  const MAX_LINES = 30;
-  const MAX_QUANTITY = 20;
   const LANGUAGES = ["en", "vi", "ja"];
   const app = document.getElementById("app");
 
@@ -33,6 +31,9 @@
   // Every name this page has read, so a line whose dish has left the menu still says what it was.
   const known = new Map();
   let refreshTimer = null;
+  // Re-reads that failed in a row (no answer, `5xx` or `429`), and whether one is in flight.
+  let failures = 0;
+  let reading = false;
 
   const token = (() => {
     const match = /^#t=([A-Za-z0-9._-]{1,512})$/.exec(window.location.hash);
@@ -99,15 +100,53 @@
     show(el("p", { class: isError ? "error" : "muted", role: isError ? "alert" : "status", text: t(key) }));
   }
 
-  // Display only: the integer minor units the server sent, shown in the currency's own digits.
-  function price(money) {
+  // The bounds the intake holds an order to, as the menu answer says them (ADR-0324 decision 3):
+  // the page restates none. A menu without them leaves the bound to the store, which checks it.
+  function limit(name) {
+    const value = menu?.limits?.[name];
+    return Number.isInteger(value) && value > 0 ? value : Infinity;
+  }
+
+  // How many decimals the currency has: the store's published figure, else the browser's currency
+  // data, read as a count of digits and never used to divide.
+  function exponentOf(code) {
+    const published = menu?.currency_exponent;
+    if (Number.isInteger(published) && published >= 0 && published <= 9) return published;
     try {
-      const format = new Intl.NumberFormat(uiLanguage, { style: "currency", currency: money.currency_code });
-      const digits = format.resolvedOptions().maximumFractionDigits;
-      return format.format(money.amount_minor / 10 ** digits);
+      return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
     } catch {
-      return String(money.amount_minor);
+      return 0;
     }
+  }
+
+  // Display only: the integer minor units the server sent, written with the store's published
+  // number format (ADR-0136, ADR-0322) by working on the integer's decimal digits: split at the
+  // exponent, grouped with the published marks. No amount is ever divided (ADR-0324 decision 4).
+  // TODO(ADR-0322): switch to `packages/shared/format/money.js` and its shared test vectors once it
+  // is on main and served to this page; this is the guest page's own copy until then.
+  function price(money) {
+    const amount = money.amount_minor;
+    if (!Number.isSafeInteger(amount)) return String(amount);
+    const format = menu?.number_format || {};
+    const mark = (value, fallback) => (typeof value === "string" && [...value].length === 1 ? value : fallback);
+    const decimal = mark(format.decimal_separator, ".");
+    const group = mark(format.group_separator, ",");
+    const size = Number.isInteger(format.digits_per_group) && format.digits_per_group > 0 ? format.digits_per_group : 3;
+    const exponent = exponentOf(money.currency_code);
+    const digits = String(Math.abs(amount)).padStart(exponent + 1, "0");
+    const whole = digits.slice(0, digits.length - exponent);
+    const groups = [];
+    for (let end = whole.length; end > 0; end -= size) groups.unshift(whole.slice(Math.max(0, end - size), end));
+    const number = groups.join(group) + (exponent > 0 ? decimal + digits.slice(digits.length - exponent) : "");
+    const symbol = typeof format.currency_symbol === "string" && format.currency_symbol ? format.currency_symbol : null;
+    const written = {
+      SYMBOL_POSITION_BEFORE: `${symbol}${number}`,
+      SYMBOL_POSITION_BEFORE_SPACED: `${symbol} ${number}`,
+      SYMBOL_POSITION_AFTER: `${number}${symbol}`,
+      SYMBOL_POSITION_AFTER_SPACED: `${number} ${symbol}`,
+    }[format.symbol_position];
+    // Fallback: the ISO code before the amount with a space, never a symbol guessed from the code.
+    return (amount < 0 ? "-" : "") + (symbol && written ? written : `${money.currency_code} ${number}`);
   }
 
   function itemById(id) {
@@ -128,7 +167,12 @@
     if (prices.length === 0) return 0;
     const sum = prices.reduce((total, each) => total + each, 0);
     if (mode === "GROUP_PRICING_MODE_MAX") return Math.max(...prices);
-    if (mode === "GROUP_PRICING_MODE_AVERAGE_ROUND_UP") return Math.ceil(sum / prices.length);
+    if (mode === "GROUP_PRICING_MODE_AVERAGE_ROUND_UP") {
+      // An integer ceiling division: the exact quotient, plus one when there is a remainder.
+      const remainder = sum % prices.length;
+      const quotient = (sum - remainder) / prices.length;
+      return remainder > 0 ? quotient + 1 : quotient;
+    }
     return sum;
   }
 
@@ -196,9 +240,9 @@
         // A line whose dish has left the menu stays, marked, until the guest takes it off.
         cart = saved.cart
           .filter((line) => typeof line.menu_item_id === "string" && Number.isInteger(line.quantity))
-          .filter((line) => line.quantity >= 1 && line.quantity <= MAX_QUANTITY)
+          .filter((line) => line.quantity >= 1 && line.quantity <= limit("max_line_quantity"))
           .filter((line) => Array.isArray(line.modifier_menu_item_ids))
-          .slice(0, MAX_LINES);
+          .slice(0, limit("max_lines"));
         reference = typeof saved.reference === "string" ? saved.reference : null;
         followed = typeof saved.followed === "string" ? saved.followed : null;
       }
@@ -210,8 +254,8 @@
   function add(item, modifiers) {
     const key = JSON.stringify([item.menu_item_id, [...modifiers].sort()]);
     const same = cart.find((line) => JSON.stringify([line.menu_item_id, [...line.modifier_menu_item_ids].sort()]) === key);
-    if (same) same.quantity = Math.min(MAX_QUANTITY, same.quantity + 1);
-    else if (cart.length < MAX_LINES) cart.push({ menu_item_id: item.menu_item_id, quantity: 1, modifier_menu_item_ids: modifiers });
+    if (same) same.quantity = Math.min(limit("max_line_quantity"), same.quantity + 1);
+    else if (cart.length < limit("max_lines")) cart.push({ menu_item_id: item.menu_item_id, quantity: 1, modifier_menu_item_ids: modifiers });
     notice = null;
     saveCart();
     render();
@@ -299,8 +343,14 @@
     window.clearTimeout(pollTimer);
   }
 
-  function statusQuery() {
-    return new URLSearchParams({ table_token: token, reference: followed, lang: menuLanguage });
+  // The table token rides a request header, which no proxy log or history keeps (ADR-0324
+  // decision 5). The stream keeps it in the query: `EventSource` cannot send a header.
+  const tokenHeaders = () => ({ "pos-table-token": token });
+
+  function statusQuery(withToken) {
+    const query = new URLSearchParams({ reference: followed, lang: menuLanguage });
+    if (withToken) query.set("table_token", token);
+    return query;
   }
 
   // A new answer: draw it where the guest is, and stop once it can no longer change.
@@ -321,7 +371,7 @@
   async function poll() {
     window.clearTimeout(pollTimer);
     if (!followed) return;
-    const response = await fetch(`/v1/qr/order_status?${statusQuery()}`, { cache: "no-store" }).catch(() => null);
+    const response = await fetch(`/v1/qr/order_status?${statusQuery(false)}`, { cache: "no-store", headers: tokenHeaders() }).catch(() => null);
     if (response?.status === 404) {
       followed = null;
       standing = null;
@@ -340,7 +390,7 @@
     stopFollowing();
     if (!followed) return;
     if (typeof window.EventSource !== "function") return poll();
-    const stream = new window.EventSource(`/v1/qr/order_status/stream?${statusQuery()}`);
+    const stream = new window.EventSource(`/v1/qr/order_status/stream?${statusQuery(true)}`);
     follower = stream;
     stream.addEventListener("status", (event) => {
       try {
@@ -378,7 +428,7 @@
         el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
       ]);
       const button = el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}`, onClick: () => choices(item, row) });
-      button.disabled = !item.available || cart.length >= MAX_LINES;
+      button.disabled = !item.available || cart.length >= limit("max_lines");
       row.appendChild(button);
       return row;
     });
@@ -394,12 +444,12 @@
         render();
       } });
       const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name }), onClick: () => {
-        line.quantity = Math.min(MAX_QUANTITY, line.quantity + 1);
+        line.quantity = Math.min(limit("max_line_quantity"), line.quantity + 1);
         notice = null;
         saveCart();
         render();
       } });
-      more.disabled = gone;
+      more.disabled = gone || line.quantity >= limit("max_line_quantity");
       const label = gone ? `${line.quantity} × ${names} — ${t("guest.sold_out")}` : `${line.quantity} × ${names}`;
       return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
     });
@@ -408,10 +458,12 @@
       languages,
       ...statusLines(),
       el("h1", { text: t("guest.menu") }),
+      // Sending stays possible while the menu may be stale: the store checks the order.
+      stale() ? el("p", { class: "muted stale", role: "status", text: t("guest.menu_stale") }) : null,
       ...(list.length ? list : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
       el("h2", { id: "cart", text: t("guest.cart") }),
       ...(lines.length ? lines : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
-      cart.length >= MAX_LINES ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
+      cart.length >= limit("max_lines") ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
       el("p", { class: "muted", text: `${t("guest.total_note")} ${t("guest.pay_at_counter")}` }),
       bar(),
     ].filter((node) => node !== null));
@@ -533,8 +585,8 @@
   // The menu as the cloud answers it now. The browser keeps the last answer and its tag, so an
   // unchanged menu costs a `304` with no body (ADR-0316 decision 3).
   async function fetchMenu() {
-    const query = new URLSearchParams({ table_token: token, lang: menuLanguage });
-    return fetch(`/v1/qr/menu?${query}`).catch(() => null);
+    const query = new URLSearchParams({ lang: menuLanguage });
+    return fetch(`/v1/qr/menu?${query}`, { headers: tokenHeaders() }).catch(() => null);
   }
 
   function take(next) {
@@ -542,23 +594,57 @@
     for (const item of menu.items) known.set(item.menu_item_id, item.name);
   }
 
-  // Reads the menu again while the guest is on the page: a dish sold out at the till greys out,
-  // or leaves the menu, without a reload. An open choice is not redrawn under the guest's thumb.
-  async function refresh() {
-    const response = await fetchMenu();
-    if (!response?.ok) return;
-    const next = await response.json().catch(() => null);
-    if (!next || JSON.stringify(next) === JSON.stringify(menu)) return;
-    take(next);
+  // After three failed re-reads in a row the menu says it may be out of date (ADR-0324 decision 6).
+  const stale = () => failures >= 3;
+
+  function redraw() {
     if (!sending && !app.querySelector(".choices") && app.querySelector("h1")) render();
   }
 
-  function schedule() {
-    window.clearInterval(refreshTimer);
-    const seconds = Number.isInteger(menu?.refresh_secs) ? menu.refresh_secs : 0;
-    if (seconds > 0) refreshTimer = window.setInterval(() => {
+  // How long to wait before the next re-read after the n-th failure in a row: `refresh_secs × 2ⁿ`,
+  // at most 120 s, with ±10% jitter so a fleet of phones does not return in step after an outage,
+  // and never sooner than a `429`'s `Retry-After` asks.
+  function backoff(response) {
+    const wait = Math.min(menu.refresh_secs * 2 ** failures, 120) * (0.9 + Math.random() * 0.2);
+    const asked = Number(response?.status === 429 ? response.headers.get("retry-after") : NaN);
+    return Number.isFinite(asked) && asked > wait ? asked : wait;
+  }
+
+  // Reads the menu again while the guest is on the page: a dish sold out at the till greys out,
+  // or leaves the menu, without a reload. An open choice is not redrawn under the guest's thumb.
+  async function refresh() {
+    if (reading) return;
+    reading = true;
+    window.clearTimeout(refreshTimer);
+    const response = await fetchMenu();
+    reading = false;
+    if (!response || response.status >= 500 || response.status === 429) {
+      const wasStale = stale();
+      failures += 1;
+      if (stale() !== wasStale) redraw();
+      return schedule(backoff(response));
+    }
+    const wasStale = stale();
+    failures = 0;
+    const next = response.ok ? await response.json().catch(() => null) : null;
+    if (next && JSON.stringify(next) !== JSON.stringify(menu)) {
+      take(next);
+      redraw();
+    } else if (wasStale) {
+      redraw();
+    }
+    schedule();
+  }
+
+  // The next re-read, after `seconds` or the menu's `refresh_secs`. `0` keeps ADR-0316's meaning:
+  // no timer, only the re-reads on becoming visible and after a refused send. A timer that comes
+  // due while the page is hidden waits for it to be shown again.
+  function schedule(seconds) {
+    window.clearTimeout(refreshTimer);
+    const every = Number.isInteger(menu?.refresh_secs) ? menu.refresh_secs : 0;
+    if (every > 0) refreshTimer = window.setTimeout(() => {
       if (document.visibilityState === "visible") refresh();
-    }, seconds * 1000);
+    }, (seconds ?? every) * 1000);
   }
 
   async function load(language) {
@@ -577,6 +663,7 @@
   }
 
   async function start() {
+    // Shown again: read at once, whatever the backoff.
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && menu) refresh();
     });

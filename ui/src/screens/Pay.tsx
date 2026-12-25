@@ -571,7 +571,7 @@ export function Pay() {
     report: setError,
     voidWith: acts.voidBill,
   });
-  const discount = useDiscount({ billId, currency, approver, report: setError, onApplied: setCheck, due: () => (check() === null ? null : total()) });
+  const discount = useDiscount({ billId, currency, approver, report: setError, onApplied: setCheck, due: () => (check() === null ? null : total()), discounted: () => check()?.manual_discount_total?.amount_minor ?? null });
 
   // Waiving a fee (ADR-0159 decision 5): offered on a fee whose rule allows it, on a bill nothing
   // has been taken against yet, to a person who may waive and where the store publishes a reason to
