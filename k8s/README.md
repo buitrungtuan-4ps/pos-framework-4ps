@@ -103,6 +103,20 @@ skeleton's `Ingress` carries placeholder annotations to fill in.
 kubectl apply -f k8s/pos-cloud.yaml
 ```
 
+## More than one `pos-cloud` replica
+
+`replicas` may be raised above one ([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
+Every replica serves HTTP behind the Service; each background job (the projector, the webhook
+dispatcher, the alert evaluator and the rest) runs on whichever replica holds its PostgreSQL lease,
+and another replica takes it over within about 25 seconds when that one dies (65 seconds if it
+dies silently). Replicas started together migrate one after the other. `cloud.toml`'s optional
+`[job_lease]` table sets `heartbeat_secs` (5) and `lease_secs` (20). Two things to know first:
+
+- `database_url` must reach PostgreSQL directly, or through a pooler in **session** mode. A
+  transaction-mode pooler (PgBouncer's default for many charts) breaks the leases.
+- The rate limits and the relay wake are counted per replica, so two replicas allow up to twice
+  each limit; [`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §10 lists them.
+
 ## What this lane does not cover
 
 Backups and the restore drill ([ADR-0046](../docs/adr/0046-backups-and-restore.md)) are written for

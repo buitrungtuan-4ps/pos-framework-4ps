@@ -196,8 +196,12 @@ only when the old certificate expires.
 Stores publish their events to NATS, and everything the cloud reports is downstream of that
 ([ADR-0089](adr/0089-edge-event-bus-transport.md)). Two things a fork needs to know:
 
-- **The port opens only with a certificate.** `bootstrap.sh` publishes `4222` on `0.0.0.0` with TLS
-  when `deploy/secrets/tls/` holds one, and binds it to loopback otherwise. On the ACME modes a
+- **The port is opt-in, and opens only with a certificate.** Stores send their events over HTTPS
+  unless the fleet chooses NATS ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)),
+  so `bootstrap.sh` keeps `4222` on loopback until it is run once with `NATS_PUBLIC=1`
+  ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)), which it then
+  remembers. With it, it publishes `4222` on `0.0.0.0` with TLS when `deploy/secrets/tls/` holds a
+  certificate, and binds it to loopback otherwise. On the ACME modes a
   **first deploy leaves it closed** — Caddy has not issued yet — so add the `tls-export.sh` cron line
   and redeploy. Under `TLS_MODE=external` nothing here issues a certificate, so one has to be
   brought before the bus can open.

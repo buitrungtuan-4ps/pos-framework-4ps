@@ -77,6 +77,12 @@ impl EventStoreHarness for StoreHarness {
         true
     }
 
+    fn keeps_outbox(&self) -> bool {
+        // The fake stands in for the edge's store in the domain suite, and the edge publishes
+        // through its outbox (ADR-0307).
+        true
+    }
+
     fn store_id(&self) -> StoreId {
         store_id()
     }

@@ -3,7 +3,7 @@
 
 //! A config tree's versions in their own table, its head on the row
 //! ([ADR-0306](../../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md),
-//! migration 0125).
+//! migration 0128).
 
 use super::{block_on, prepared};
 use pos_proto::{StoreId, TenantId, Ulid};

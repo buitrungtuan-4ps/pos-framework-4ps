@@ -139,7 +139,7 @@ Identifiers are **ULIDs**: generated offline, sortable by time, collision-free w
 
 | Port | Responsibility | Current implementation |
 |---|---|---|
-| `EventStore` | Append and read events, outbox | SQLite / PostgreSQL |
+| `EventStore` | Append and read events; the outbox at the edge only ([ADR-0307](adr/0307-the-cloud-keeps-no-outbox.md)) | SQLite / PostgreSQL |
 | `ConfigStore` | Config snapshots and deltas | SQLite (edge-local) — see note |
 | `MessageLink` | Durable store↔cloud channel | HTTPS to `/sync` (`cloud-sync-http`), or NATS JetStream |
 | `BlobStore` | Large objects (backups, artifacts) | Garage / MinIO |

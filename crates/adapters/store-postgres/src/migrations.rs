@@ -323,6 +323,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0123_role_discount_ceilings"),
     // The rollup kept in rows by day and by bill, the cursor in its own column ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
     migration!("0124_rollup_rows"),
+    // How long events stay hot, the archive ledger and restore holds ([ADR-0308](../../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
+    migration!("0125_event_retention"),
     // A store's config versions in a table of their own, the head on the tree's row ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)).
-    migration!("0125_config_tree_versions"),
+    migration!("0128_config_tree_versions"),
 ];

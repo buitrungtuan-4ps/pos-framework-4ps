@@ -3,7 +3,7 @@
 
 //! A store's config tree as two tables
 //! ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md),
-//! migration 0125): `config_trees` holds the four layers, *K* and the head, and
+//! migration 0128): `config_trees` holds the four layers, *K* and the head, and
 //! `config_tree_versions` one row per published version.
 //!
 //! The text that crosses this seam is still a `ConfigTreeState` document, as it was when the whole
