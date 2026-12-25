@@ -51,7 +51,7 @@ describe("the default package", () => {
 
     it("draws each screen within the limits, from components the till implements", () => {
         for (const variant of DEFAULT_PACKAGE.screens) {
-            const root: ScreenNode = variant.body.root;
+            const root = variant.body.root as ScreenNode;
             expect(withinLimits(root), variant.body.screen_id).toBe(true);
             for (const id of components(root)) {
                 expect(Object.hasOwn(IMPLEMENTATIONS, id), `${variant.body.screen_id}: ${id}`).toBe(true);

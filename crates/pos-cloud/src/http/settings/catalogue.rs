@@ -70,6 +70,7 @@ impl SettingCatalogueEntry {
             SettingShape::Int { min, max, unit, .. } => (None, Some((*min, *max, unit.as_wire()))),
             SettingShape::Bool { .. }
             | SettingShape::Ulid
+            | SettingShape::DisplayCategory
             | SettingShape::UlidList { .. }
             | SettingShape::ReceiptTemplates
             | SettingShape::OrderTypes

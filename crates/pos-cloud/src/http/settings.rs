@@ -19,6 +19,7 @@ use pos_cloud_catalog::translations::TranslationStore;
 use pos_country::CountryRegistry;
 use pos_proto::WireEnum;
 use pos_proto::determinism::ClockSource;
+use pos_proto::ids::TenantId;
 use pos_proto::settings::SettingScope;
 use presets::{CountrySettingValues, admin_apply_setting_presets, country_setting_values};
 use publish::{SettingPublishResult, admin_publish_settings};
@@ -30,6 +31,7 @@ use crate::config_tree::ConfigTreeStore;
 use crate::http::Json;
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
+use crate::settings_republish::SettingsRepublish;
 use crate::starting_settings::StartingSettings;
 use crate::store_groups::StoreGroupStore;
 use pos_cloud_api::response::StoresPublished;
@@ -38,6 +40,7 @@ use pos_cloud_config::package_pin::SettingsPackages;
 // `pub(super)`: the unit tests in `http.rs` and `settings_confirm.rs` reach the catalogue entry.
 pub(super) mod catalogue;
 mod catch_up;
+mod country_defaults;
 mod country_law;
 mod effective;
 mod package_pin;
@@ -48,12 +51,14 @@ mod print_bindings;
 mod publish;
 mod receipt;
 mod rollback_hold;
+mod store_countries;
 mod values;
 mod wording_catalogue;
 
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
 pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
+pub(crate) use country_defaults::__path_admin_apply_country_defaults;
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
 pub(crate) use package_status::__path_admin_store_package;
@@ -65,6 +70,7 @@ pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
 pub use rollback_hold::{HeldSettings, HoldFuture, RollbackSettings, rollback_settings};
+pub(crate) use store_countries::__path_admin_store_countries;
 pub(in crate::http) use values::{layer_value_refusal, missing_own_permission_for_layer};
 pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
@@ -110,8 +116,8 @@ pub struct SettingsRules<Tr> {
 /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
 /// decision 3).
 ///
-/// A value is written once, at the tenant, a brand, a store group or one store, and every store it
-/// reaches is republished in the same request: each one's resolved values are composed onto its
+/// A value is written once, at the tenant, a brand, a country, a store group or one store, and every
+/// store it reaches is republished in the same request: each one's resolved values are composed onto its
 /// Tenant layer ([`crate::settings::tenant_layer_nodes`]), so they merge with the nodes the console
 /// publishes on the Store layer. Reads are behind [`ConsolePermission::Read`](crate::auth::console_rbac::ConsolePermission::Read); a write publishes, so
 /// it is behind [`ConsolePermission::PublishConfig`](crate::auth::console_rbac::ConsolePermission::PublishConfig), like every node publish.
@@ -172,6 +178,15 @@ where
         .route(
             "/admin/settings/presets",
             post(admin_apply_setting_presets::<St, Rg, Grp, Cfg, A, C>),
+        )
+        // Each store's published country, and a country pack's seed for its country (ADR-0318).
+        .route(
+            "/admin/settings/store-countries",
+            get(store_countries::admin_store_countries::<St, Rg, Grp, Cfg, A, C>),
+        )
+        .route(
+            "/admin/settings/country-defaults",
+            post(country_defaults::admin_apply_country_defaults::<St, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/settings/publish",
@@ -264,6 +279,40 @@ where
     })
 }
 
+/// What the locale publish republishes when a store's country changes, over the same stores the
+/// settings routes use ([`crate::settings_republish`], ADR-0318 decision 4).
+pub fn settings_republish<St, Rg, Grp, Cfg, A, C>(
+    countries: &CountryRegistry,
+    settings: St,
+    registry: Rg,
+    groups: Grp,
+    config_trees: Cfg,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+) -> Arc<dyn SettingsRepublish>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync + 'static,
+    Rg: RegistryStore + Send + Sync + 'static,
+    Grp: StoreGroupStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
+    A: Send + Sync + 'static,
+    C: ClockSource + Send + Sync + 'static,
+{
+    Arc::new(presets::PresetGiver {
+        state: SettingsState::without_grid(
+            countries,
+            settings,
+            registry,
+            groups,
+            config_trees,
+            admin,
+            clock,
+            audit,
+        ),
+    })
+}
+
 impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C> {
     /// The state for work outside a request, which checks no receipt template against a tenant's
     /// grid: the package catch-up and a new store's values.
@@ -292,6 +341,19 @@ impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C> {
     }
 }
 
+impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C>
+where
+    Rg: RegistryStore,
+    Grp: StoreGroupStore,
+    Cfg: ConfigTreeStore,
+{
+    /// Where the tenant's stores sit, their countries included (ADR-0318), or the `503` to answer.
+    async fn layout(&self, tenant_id: TenantId) -> Result<publish::TenantLayout, Response> {
+        publish::TenantLayout::load(&self.registry, &self.groups, &self.config_trees, tenant_id)
+            .await
+    }
+}
+
 /// The `200` a write answers: every store it reached and how its publish went.
 fn publish_results_response(results: &[SettingPublishResult]) -> Response {
     (
@@ -308,7 +370,7 @@ fn setting_audit_id(setting_key: &str, scope: SettingScope, scope_id: &str) -> S
     format!("{setting_key} {scope} {scope_id}")
 }
 
-/// Reads a scope token, refusing anything but the four scopes.
+/// Reads a scope token, refusing anything but the five scopes.
 #[expect(
     clippy::result_large_err,
     reason = "the Err is an axum Response by design — it is the refusal the caller returns"

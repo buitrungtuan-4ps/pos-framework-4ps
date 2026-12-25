@@ -26,8 +26,12 @@ import DEFAULT_PACKAGE from "./default-package.json";
 import { IMPLEMENTATIONS } from "./registry";
 import { NeedsUpdate, TILL_WORDS } from "./words";
 
-/** The default package's screens, each with its variants. */
-const SCREENS: readonly Variant<Screen>[] = DEFAULT_PACKAGE.screens;
+/**
+ * The default package's screens, each with its variants. Asserted rather than inferred: TypeScript
+ * widens two sibling nodes with different property names to each holding the other's as
+ * `undefined`, which no `PropertyValue` is; the file's shape is held by `pos-core`'s test instead.
+ */
+const SCREENS = DEFAULT_PACKAGE.screens as readonly Variant<Screen>[];
 
 /** The variant of `screenId` this device draws, if the default package has the screen. */
 export function defaultScreen(screenId: string, context: VariantContext = {}): Screen | undefined {

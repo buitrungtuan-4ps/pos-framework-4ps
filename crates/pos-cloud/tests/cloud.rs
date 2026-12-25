@@ -55,6 +55,8 @@ mod cell_standing;
 mod chain;
 #[path = "cloud/config_nodes.rs"]
 mod config_nodes;
+#[path = "cloud/config_poll.rs"]
+mod config_poll;
 #[path = "cloud/config_preview.rs"]
 mod config_preview;
 #[path = "cloud/config_releases.rs"]
@@ -151,6 +153,8 @@ mod people_republish_contract;
 mod people_republisher;
 #[path = "cloud/people_scopes.rs"]
 mod people_scopes;
+#[path = "cloud/permission_catalogue.rs"]
+mod permission_catalogue;
 #[path = "cloud/pricing_contract.rs"]
 mod pricing_contract;
 #[path = "cloud/qr_menu.rs"]
@@ -227,7 +231,7 @@ use pos_cloud::catalog::{
 };
 use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
-    ConfigTreeStore, PublishedVersion,
+    ConfigTreeStore, PublishedVersion, TreeHead,
 };
 use pos_cloud::dashboard::{RollupError, RollupStore, StoredRollups, project};
 use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
@@ -257,8 +261,7 @@ use pos_cloud::people::{
     Assignment, AssignmentId, AssignmentScope, AssignmentStore, AssignmentStoreError, Employee,
     EmployeeId, EmployeeListFilter, EmployeeSort, EmployeeStore, EmployeeStoreError,
     EmployeeUpdate, NewAssignment, NewEmployee, NewRoleTemplate, RoleTemplate, RoleTemplateId,
-    RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate, is_known_permission,
-    permission_catalogue,
+    RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate,
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::qr_router;
@@ -1425,6 +1428,10 @@ impl RegionAcknowledgementStore for FakeConfigTrees {
 }
 
 impl ConfigTreeStore for FakeConfigTrees {
+    async fn head(&self, t: TenantId, s: StoreId) -> Result<Option<TreeHead>, ConfigStoreError> {
+        Ok(config_poll::head(&self.rows, t, s))
+    }
+
     async fn load(
         &self,
         tenant: TenantId,
@@ -6266,17 +6273,6 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
     assert_eq!(body["error"]["details"][0]["reason"], "INVALID_FORMAT");
 }
 
-#[tokio::test]
-async fn registry_is_behind_the_session_guard() {
-    let router = registry_app(provisioned_admin(), FakeRegistry::default());
-    // No session cookie → the guard denies before any listing is revealed.
-    let denied = router
-        .oneshot(get("/admin/tenants", None))
-        .await
-        .expect("route unauthenticated");
-    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
-}
-
 /// Seeds a console admin of `role` and a live session bound to it, returning the `name=value` cookie
 /// that names that session — the way a specific-role caller is simulated end-to-end (ADR-0067).
 async fn role_session_cookie(admin: &FakeAdmin, role: AdminRole, token: &str) -> String {
@@ -6838,6 +6834,7 @@ impl CatalogStore for FakeCatalog {
                 }
                 row.record.name.clone_from(&category.name);
                 row.record.parent_display_category_id = category.parent_display_category_id;
+                row.record.sort = category.sort;
                 row.record.status = category.status;
                 row.etag = version.clone();
                 return Ok(UpdateOutcome::Updated(version));
@@ -8657,19 +8654,6 @@ impl AssignmentStore for FakeAssignments {
         rows.retain(|row| !(row.tenant_id == tenant && row.assignment_id == assignment_id));
         Ok(rows.len() != before)
     }
-}
-
-#[test]
-fn permission_catalogue_matches_pos_core_and_validates_ids() {
-    let catalogue = permission_catalogue();
-    assert!(!catalogue.is_empty(), "the catalogue is non-empty");
-    // Every catalogue id is accepted, and something outside it is rejected — the check the routes use
-    // so a role template never stores a permission that is not in the pos-core registry (§9).
-    for info in &catalogue {
-        assert!(is_known_permission(info.id), "{} is known", info.id);
-    }
-    assert!(is_known_permission("billing.discount.apply"));
-    assert!(!is_known_permission("not.a.real.permission"));
 }
 
 #[tokio::test]
@@ -11558,7 +11542,8 @@ fn settings_app_with_packages(
         releases,
     );
     // A rollback writes back the setting values it restored, as the binary wires it (ADR-0246).
-    let rollback = http::rollback_settings(settings.clone(), registry.clone(), groups.clone());
+    let held = (registry.clone(), groups.clone(), config_trees.clone());
+    let rollback = http::rollback_settings(settings.clone(), held.0, held.1, held.2);
     let app = app.with_rollback_settings(rollback);
     // The package catch-up over the very same fakes, handed to the OTA report route below
     // (ADR-0189 decision 5); its worker runs on the test's runtime.

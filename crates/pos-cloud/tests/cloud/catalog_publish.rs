@@ -120,7 +120,7 @@ fn publish_app(
         ))
         .merge(http::config_locale_router(
             &pos_cloud::countries::registry(),
-            config_trees.clone(),
+            (config_trees.clone(), None),
             admin.clone(),
             clock(),
             Arc::new(NoopAuditRecorder),

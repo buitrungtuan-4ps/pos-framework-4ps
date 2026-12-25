@@ -6,6 +6,7 @@
 
 use pos_core::billing::{BillTotals, ClassBase};
 use pos_core::decision::{Actor, BillCommand, DecisionCtx, decide_bill, over_ceiling};
+use pos_core::discount::discount_from_rate;
 use pos_core::error::DomainError;
 use pos_core::machines::{Bill, BillTrigger};
 use pos_core::permission::Permission;
@@ -14,44 +15,80 @@ use pos_ports::event_store::EventStore;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingDiscountApplied, BillingFeeWaived};
 use pos_proto::ids::{BillId, EmployeeId, FeeId, ReasonCodeId};
-use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::money::{CurrencyCode, Money, Ratio};
 use pos_proto::reason_codes::ReasonAction;
 use pos_proto::{Open, ReductionKind};
 
 use crate::app::{AppError, Approval, BillRecord, Edge, EdgeSession, OrderSnapshot};
 use crate::fanout::ServerMessage;
 
+/// How a person entered a discount
+/// ([ADR-0314](../../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)):
+/// an amount, or a rate of what is left to reduce on the bill, turned into an amount once, when it
+/// is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscountAsked {
+    /// This much comes off, in the store's currency.
+    Amount(Money),
+    /// This share of what is left to reduce comes off: above 0% and at most 100%.
+    Rate(Ratio),
+}
+
 impl<S: EventStore> Edge<S> {
     /// Takes money off a bill before it settles — a bill-level discount (`docs/pos-spec.md` §14.4,
-    /// roadmap B2.2).
-    ///
-    /// `billing.discount.applied` has been defined in `pos-proto`, with exactly this shape, since
-    /// the schema was written, and `billing::assemble` has taken a `bill_discount` and allocated it
-    /// across tax classes for just as long. Nothing ever emitted the event and the edge passed a
-    /// hard-coded zero, so the arithmetic ran on every bill and could only ever produce the same
-    /// answer.
-    ///
-    /// # The ceiling, and why an absent one is zero
-    ///
-    /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged — its own
-    /// description is "apply a discount up to the role's configured ceiling". **No store publishes
-    /// a ceiling**: nothing in the cloud authors one and no config node carries one, which is why
-    /// `None` goes to the domain here. [`decide_bill`] reads that as zero, so today every discount
-    /// needs `billing.discount.override_ceiling` and a manager's PIN. The moment a ceiling is
-    /// published this becomes ordinary work for a server with no code change, which is the right
-    /// direction for the default to fail in.
+    /// roadmap B2.2), entered as an amount. [`Self::discount_bill_as`] says the rest.
     ///
     /// # Errors
     ///
-    /// [`AppError::UnknownBill`]; [`AppError::VoidReasonNotValid`] if the reason is not one the
-    /// store publishes for a discount; [`AppError::ApprovalRefused`] if the manager's PIN does not
-    /// authorise; [`AppError::Domain`] if the bill has settled or been voided, if the actor may not
-    /// discount, or if the reductions would take the bill below nothing.
+    /// As [`Self::discount_bill_as`].
     pub async fn discount_bill(
         &self,
         actor: Actor,
         bill_id: BillId,
         amount: Money,
+        reason_code_id: ReasonCodeId,
+        approval: Option<&Approval>,
+    ) -> Result<BillTotals, AppError> {
+        self.discount_bill_as(
+            actor,
+            bill_id,
+            DiscountAsked::Amount(amount),
+            reason_code_id,
+            approval,
+        )
+        .await
+    }
+
+    /// Takes money off a bill before it settles, entered as an amount or as a rate (ADR-0314).
+    ///
+    /// A rate is turned into an amount here, once, by [`discount_from_rate`]: the rate of what is
+    /// left to reduce, the bill's pre-tax base less every discount and comp already on it, rounded
+    /// by the store's `billing.discount_rate_rounding`. From then on it is an amount like any other:
+    /// checked against the person's ceiling, approved, recorded with the rate beside it, and
+    /// allocated across tax classes by `billing::assemble`.
+    ///
+    /// # The ceiling, and why an absent one is zero
+    ///
+    /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged — its own
+    /// description is "apply a discount up to the role's configured ceiling". The ceiling is the
+    /// person's, from the roster the cloud published, in the store's currency (ADR-0303). An absent
+    /// one is zero for [`decide_bill`], so a person whose roles set none needs
+    /// `billing.discount.override_ceiling` and a manager's PIN for every discount, which is the
+    /// right direction for the default to fail in.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::UnknownBill`]; [`AppError::VoidReasonNotValid`] if the reason is not one the
+    /// store publishes for a discount; [`AppError::DiscountEntryOff`] for a form the store's
+    /// `billing.discount_entry` does not take; [`AppError::ApprovalRefused`] if the manager's PIN
+    /// does not authorise; [`AppError::Domain`] if the bill has settled or been voided, if the actor
+    /// may not discount, if the reductions would take the bill below nothing, or if a rate is out of
+    /// range or rounds to nothing.
+    pub async fn discount_bill_as(
+        &self,
+        actor: Actor,
+        bill_id: BillId,
+        asked: DiscountAsked,
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<BillTotals, AppError> {
@@ -67,6 +104,7 @@ impl<S: EventStore> Edge<S> {
         let reducible = reducible_base(&order.class_bases, session.currency)?;
         let (discount, comp) = bill.reductions(session.currency);
         let applied = discount.checked_add(comp).map_err(DomainError::from)?;
+        let (amount, rate) = asked_amount(&session, asked, reducible, applied)?;
         let discounted = discount.checked_add(amount).map_err(DomainError::from)?;
         self.refuse_below_paid(bill_id, &bill, (discounted, comp), &bill.waived_fee_ids)?;
 
@@ -92,7 +130,7 @@ impl<S: EventStore> Edge<S> {
             &ctx,
         )?;
 
-        let applied_event = Self::bill_discount(bill_id, amount, reason_code_id);
+        let applied_event = Self::bill_discount(bill_id, amount, reason_code_id, rate);
         let (envelopes, messages) =
             self.discount_events(&ctx, &applied_event, approver, ceiling)?;
         self.append_and_publish(envelopes, messages).await?;
@@ -153,11 +191,12 @@ impl<S: EventStore> Edge<S> {
         }
     }
 
-    /// A bill-level discount a person decided.
+    /// A bill-level discount a person decided, with the rate it was entered as, where it was.
     fn bill_discount(
         bill_id: BillId,
         amount: Money,
         reason_code_id: ReasonCodeId,
+        rate: Option<Ratio>,
     ) -> BillingDiscountApplied {
         BillingDiscountApplied {
             bill_id,
@@ -170,6 +209,9 @@ impl<S: EventStore> Edge<S> {
             kind: Open::from_known(ReductionKind::Discount),
             amount,
             reason_code_id: Some(reason_code_id),
+            // What the person typed, for audit and reports; `amount` is what came off (ADR-0314
+            // decision 6).
+            rate,
         }
     }
 
@@ -314,4 +356,25 @@ pub(super) fn reducible_base(
             .map_err(DomainError::from)?;
     }
     Ok(reducible)
+}
+
+/// The amount `asked` takes off, and the rate it was entered as where it was one, as the store's
+/// `billing` node allows (ADR-0314 decisions 3 and 5): a rate of what is left to reduce, `reducible`
+/// less the `applied` reductions, rounded by the store's mode.
+fn asked_amount(
+    session: &EdgeSession,
+    asked: DiscountAsked,
+    reducible: Money,
+    applied: Money,
+) -> Result<(Money, Option<Ratio>), AppError> {
+    let entry = session.billing.discount_entry();
+    match asked {
+        DiscountAsked::Amount(amount) if entry.takes_amount() => Ok((amount, None)),
+        DiscountAsked::Rate(rate) if entry.takes_rate() => {
+            let remaining = reducible.checked_sub(applied).map_err(DomainError::from)?;
+            let mode = session.billing.discount_rate_rounding().rounding();
+            Ok((discount_from_rate(remaining, rate, mode)?, Some(rate)))
+        }
+        DiscountAsked::Amount(_) | DiscountAsked::Rate(_) => Err(AppError::DiscountEntryOff),
+    }
 }

@@ -21,8 +21,7 @@ use pos_proto::settings::SettingScope;
 use pos_proto::wire_enum::Open;
 use serde::Deserialize;
 
-use super::publish::{SettingPublishOutcome, SettingPublishResult};
-use super::publish::{TenantLayout, publish_settings_to};
+use super::publish::{SettingPublishOutcome, SettingPublishResult, publish_settings_to};
 use super::{SettingsState, settings_store_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
@@ -31,6 +30,7 @@ use crate::http::locale_node::published_country;
 use crate::http::{Json, not_found};
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
+use crate::settings_republish::{SettingsRepublish, SettingsRepublishUnavailable};
 use crate::starting_settings::{NewStoreValues, StartingSettings, StartingSettingsUnavailable};
 use crate::store_groups::StoreGroupStore;
 use pos_cloud_config::package_pin::SettingsPackages;
@@ -129,8 +129,9 @@ pub(super) struct PresetsApplied {
 /// country and its pack gives one, then the register's preset, then nothing (ADR-0183 decision 3).
 /// A store that has published no locale is given the presets alone.
 ///
-/// Only settings the store does not set itself are written, so calling it twice, or on a store an
-/// operator has already configured, changes nothing the operator chose.
+/// Only settings the store does not set itself, and its country does not set for the tenant
+/// (ADR-0318 decision 8), are written, so calling it twice, or on a store an operator has already
+/// configured, changes nothing the operator chose.
 pub(super) async fn admin_apply_setting_presets<St, Rg, Grp, Cfg, A, C>(
     State(state): State<SettingsState<St, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
@@ -199,11 +200,11 @@ where
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    let layout = TenantLayout::load(&state.registry, &state.groups, tenant_id).await?;
-    if layout.placement(store_id).is_none() {
+    let layout = state.layout(tenant_id).await?;
+    let Some(placement) = layout.placement(store_id) else {
         return Err(not_found("store"));
-    }
-    let country = store_country(&state.config_trees, tenant_id, store_id).await?;
+    };
+    let country = placement.country_code;
     let country_values = country.and_then(|country| state.country_values.get(&country));
     let held = state
         .settings
@@ -219,10 +220,15 @@ where
         let Some(preset) = from_pack.or_else(|| setting.preset_value()) else {
             continue;
         };
+        // Set at the store already, or at its country: the store inherits a country value rather
+        // than holding a copy that would hide the country's later changes (ADR-0318 decision 8).
         let already = held.iter().any(|value| {
             value.setting_key == key
-                && value.scope.known() == SettingScope::Store
-                && value.scope_id == store_scope_id
+                && match value.scope.known() {
+                    SettingScope::Store => value.scope_id == store_scope_id,
+                    SettingScope::Country => country.is_some_and(|c| c.as_str() == value.scope_id),
+                    _ => false,
+                }
         });
         if already {
             continue;
@@ -280,6 +286,38 @@ where
                     applied: given.applied,
                 })
                 .map_err(|_refusal| StartingSettingsUnavailable)
+        })
+    }
+}
+
+impl<St, Rg, Grp, Cfg, A, C> SettingsRepublish for PresetGiver<St, Rg, Grp, Cfg, A, C>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync,
+    Rg: RegistryStore + Send + Sync,
+    Grp: StoreGroupStore + Send + Sync,
+    Cfg: ConfigTreeStore + Send + Sync,
+    A: Send + Sync,
+    C: ClockSource + Send + Sync,
+{
+    fn republish<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Pin<Box<dyn Future<Output = Result<(), SettingsRepublishUnavailable>> + Send + 'a>> {
+        Box::pin(async move {
+            let layout = self
+                .state
+                .layout(tenant)
+                .await
+                .map_err(|_refusal| SettingsRepublishUnavailable)?;
+            let results = publish_settings_to(&self.state, tenant, &layout, &[store]).await;
+            if results
+                .iter()
+                .any(|result| result.outcome == SettingPublishOutcome::Failed)
+            {
+                return Err(SettingsRepublishUnavailable);
+            }
+            Ok(())
         })
     }
 }
