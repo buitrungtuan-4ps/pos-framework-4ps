@@ -24,6 +24,12 @@
   "guest.sending": "Sending…",
   "guest.sent": "Your order is sent. A member of staff will confirm it shortly.",
   "guest.sold_out": "Sold out",
+  "guest.status_accepted": "Your order is confirmed.",
+  "guest.status_checking": "Checking your order…",
+  "guest.status_reason": "Reason: {reason}",
+  "guest.status_received": "The restaurant has your order and will confirm it shortly.",
+  "guest.status_refused": "The restaurant could not take your order. Please ask a member of staff.",
+  "guest.status_sent": "Your order is with the kitchen.",
   "guest.too_many": "Too many orders from this table. Please wait a moment and try again.",
   "guest.total_note": "The restaurant confirms the final price.",
   "guest.unavailable_item": "A dish no longer on the menu"

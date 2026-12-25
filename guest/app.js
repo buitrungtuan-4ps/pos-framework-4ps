@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-// The guest page (ADR-0224 decision 2): a guest at a table reads the menu and sends an order. It
+// The guest page (ADR-0224 decision 2): a guest at a table reads the menu, sends an order and follows
+// it (ADR-0317). It
 // asks for nothing personal and keeps the order in this browser tab until it is sent. The table's
 // signed token is in the address's `#t=` fragment, which a browser never sends to a server, so it
 // reaches the cloud only as the menu read's and the order's own credential.
@@ -22,6 +23,11 @@
   let cart = [];
   let reference = null;
   let sending = false;
+  // The order this tab sent last and follows, and where it stands (ADR-0317).
+  let followed = null;
+  let standing = null;
+  let follower = null;
+  let pollTimer = null;
   // Every name this page has read, so a line whose dish has left the menu still says what it was.
   const known = new Map();
   let refreshTimer = null;
@@ -162,7 +168,7 @@
 
   function saveCart() {
     try {
-      window.sessionStorage.setItem(`cart:${token}`, JSON.stringify({ cart, reference }));
+      window.sessionStorage.setItem(`cart:${token}`, JSON.stringify({ cart, reference, followed }));
     } catch {
       // A browser that keeps nothing keeps the order in this page alone.
     }
@@ -179,6 +185,7 @@
           .filter((line) => Array.isArray(line.modifier_menu_item_ids))
           .slice(0, MAX_LINES);
         reference = typeof saved.reference === "string" ? saved.reference : null;
+        followed = typeof saved.followed === "string" ? saved.followed : null;
       }
     } catch {
       cart = [];
@@ -242,6 +249,97 @@
     row.after(el("div", { class: "choices" }, [...sets, confirm]));
   }
 
+  // Where the order this tab sent stands, in words; nothing until the first answer.
+  function statusLines() {
+    if (!followed) return [];
+    if (!standing) return [el("p", { class: "muted", role: "status", text: t("guest.status_checking") })];
+    const words = {
+      GUEST_ORDER_STAGE_RECEIVED: "guest.status_received",
+      GUEST_ORDER_STAGE_ACCEPTED: "guest.status_accepted",
+      GUEST_ORDER_STAGE_SENT_TO_KITCHEN: "guest.status_sent",
+      GUEST_ORDER_STAGE_REFUSED: "guest.status_refused",
+    };
+    const lines = [el("p", { class: standing.stage === "GUEST_ORDER_STAGE_REFUSED" ? "status error" : "status", role: "status", text: t(words[standing.stage] || "guest.status_checking") })];
+    if (typeof standing.reason === "string" && standing.reason) {
+      lines.push(el("p", { class: "muted", text: t("guest.status_reason", { reason: standing.reason }) }));
+    } else if (standing.refusal) {
+      lines.push(el("p", { class: "muted", text: t(SEND_REFUSALS[standing.refusal] || "guest.error") }));
+    }
+    return lines;
+  }
+
+  // The page after a send, and while it follows the order.
+  function showSent() {
+    show(
+      ...statusLines(),
+      el("p", { class: "muted", text: t("guest.pay_at_counter") }),
+      el("button", { class: "primary", text: t("guest.order_more"), onClick: render }),
+    );
+  }
+
+  function stopFollowing() {
+    follower?.close();
+    follower = null;
+    window.clearTimeout(pollTimer);
+  }
+
+  function statusQuery() {
+    return new URLSearchParams({ table_token: token, reference: followed, lang: menuLanguage });
+  }
+
+  // A new answer: draw it where the guest is, and stop once it can no longer change.
+  function took(next) {
+    if (!next || typeof next.stage !== "string") return;
+    standing = next;
+    if (standing.ended) stopFollowing();
+    if (sending) return;
+    if (app.querySelector("h1")) {
+      if (!app.querySelector(".choices")) render();
+    } else {
+      showSent();
+    }
+  }
+
+  // Reads the status every `poll_secs`: where the browser has no stream, where the cloud is at its
+  // bound of streams, and after a stream ends or drops.
+  async function poll() {
+    window.clearTimeout(pollTimer);
+    if (!followed) return;
+    const response = await fetch(`/v1/qr/order_status?${statusQuery()}`, { cache: "no-store" }).catch(() => null);
+    if (response?.status === 404) {
+      followed = null;
+      standing = null;
+      saveCart();
+      return;
+    }
+    if (response?.ok) took(await response.json().catch(() => null));
+    if (standing?.ended) return;
+    const seconds = Number.isInteger(standing?.poll_secs) && standing.poll_secs > 0 ? standing.poll_secs : 5;
+    pollTimer = window.setTimeout(poll, seconds * 1000);
+  }
+
+  // Follows `followed`: a stream where the browser has one, else reads; a stream that fails or is
+  // closed falls back to reads rather than reconnecting.
+  function follow() {
+    stopFollowing();
+    if (!followed) return;
+    if (typeof window.EventSource !== "function") return poll();
+    const stream = new window.EventSource(`/v1/qr/order_status/stream?${statusQuery()}`);
+    follower = stream;
+    stream.addEventListener("status", (event) => {
+      try {
+        took(JSON.parse(event.data));
+      } catch {
+        // A malformed event is skipped; the next one, or a read, answers.
+      }
+    });
+    stream.addEventListener("error", () => {
+      stream.close();
+      if (follower === stream) follower = null;
+      if (!standing?.ended) poll();
+    });
+  }
+
   function render() {
     // An item the menu carries only as an option (a combo's dish) is chosen under the item that
     // offers it, never ordered alone, and so is a modifier such as a topping. A dish a combo's slot
@@ -295,6 +393,7 @@
     // `null` stands for a part not shown, and is left out: `replaceChildren` would draw it as text.
     show(...[
       languages,
+      ...statusLines(),
       el("h1", { text: t("guest.menu") }),
       ...(list.length ? list : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
       el("h2", { text: t("guest.cart") }),
@@ -364,6 +463,8 @@
         app.prepend(el("p", { class: "error", role: "alert", text: t(key) }));
         return;
       }
+      followed = reference;
+      standing = null;
       cart = [];
       reference = null;
       saveCart();
@@ -372,6 +473,7 @@
         el("p", { class: "muted", text: t("guest.pay_at_counter") }),
         el("button", { class: "primary", text: t("guest.order_more"), onClick: render }),
       );
+      follow();
     } catch {
       sending = false;
       render();
@@ -422,6 +524,7 @@
     loadCart();
     render();
     schedule();
+    if (followed && !follower && !standing?.ended) follow();
   }
 
   async function start() {

@@ -24,6 +24,12 @@
   "guest.sending": "送信中…",
   "guest.sent": "ご注文を送信しました。まもなくスタッフが確認します。",
   "guest.sold_out": "売り切れ",
+  "guest.status_accepted": "ご注文を承りました。",
+  "guest.status_checking": "ご注文を確認しています…",
+  "guest.status_reason": "理由: {reason}",
+  "guest.status_received": "ご注文はお店に届いています。まもなく確認します。",
+  "guest.status_refused": "ご注文をお受けできませんでした。スタッフにお声がけください。",
+  "guest.status_sent": "ご注文は厨房に届きました。",
   "guest.too_many": "このテーブルからのご注文が多すぎます。少し時間をおいてからもう一度お試しください。",
   "guest.total_note": "最終的な金額はお店で確定します。",
   "guest.unavailable_item": "メニューにない料理"
