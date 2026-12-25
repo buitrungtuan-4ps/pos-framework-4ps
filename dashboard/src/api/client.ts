@@ -7,7 +7,6 @@
 import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
 import type { ItemListFilter, PageRequest, TrailOrder } from "./queries";
 import type {
-  ConnectionInput,
   AdminRole,
   ETag,
   Json,
@@ -140,6 +139,7 @@ import type {
   FeeScope,
   PreviewFeeRule,
   SampleLineInput,
+  ConnectionInput,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */

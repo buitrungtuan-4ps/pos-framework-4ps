@@ -249,3 +249,14 @@ export type EffectiveFee = Schemas["EffectiveFee"];
 export type EffectiveFees = Schemas["EffectiveFees"];
 export type PreviewFeeRule = Schemas["PreviewFeeRule"];
 export type SampleLineInput = Schemas["SampleLineRequest"];
+
+// Integration connections (ADR-0153). A write's body is the document's request less `tenant_id`.
+/** Which layer of the config tree a connection serves. */
+export type ConnectionScopeLevel = Schemas["ScopeLevel"];
+/**
+ * A connection write. `secrets` holds only what this write sets: a secret left out keeps the stored
+ * value, and `clear_secrets` removes one on purpose.
+ */
+export type ConnectionInput = Omit<Schemas["ConnectionRequest"], "tenant_id">;
+/** A connection setting's value as the operator typed it: the plain JSON the field's kind implies. */
+export type SettingValue = Schemas["BTreeMap"][string];

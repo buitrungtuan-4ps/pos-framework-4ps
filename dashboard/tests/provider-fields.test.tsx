@@ -7,9 +7,8 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { SettingValue } from "../src/api/types";
 import { ONE_LINE_MAX, ProviderFields } from "../src/components/ProviderFields";
-import type { ProviderField } from "../src/api/schemas";
+import type { ProviderField, SettingValue } from "../src/api/schemas";
 
 afterEach(cleanup);
 
