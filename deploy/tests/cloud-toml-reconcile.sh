@@ -596,6 +596,63 @@ else
 fi
 
 # --------------------------------------------------------------------------------------------------
+# The event bus's port is opt-in (ADR-0310). Whole runs on the box the first run above left behind,
+# with a certificate placed so that only NATS_PUBLIC decides: closed by default, opened by
+# NATS_PUBLIC=1, the choice kept by a later run with no NATS_PUBLIC (as the deploy workflow's are)
+# and by one that rewrites caddy.env from DOMAIN, closed again by NATS_PUBLIC=0, and an upgraded box
+# with nothing recorded keeping the posture it is observed to use.
+# --------------------------------------------------------------------------------------------------
+bus_run() {   # $@ = extra environment; leaves the run's output in $out and its status in $rc
+  set +e
+  out="$(cd "$first/deploy" && env PATH="$first/bin:$PATH" POS_BOOTSTRAP_NO_UP=1 "$@" bash ./bootstrap.sh 2>&1)"
+  rc=$?
+  set -e
+}
+bus_expect() {   # $1 = name, $2 = expected NATS_PUBLIC, $3 = expected NATS_PUBLISH
+  recorded="$(sed -n 's/^NATS_PUBLIC=//p' "$first/deploy/secrets/caddy.env" | tail -1)"
+  publish="$(sed -n 's/^NATS_PUBLISH=//p' "$first/deploy/.env")"
+  tls=no; grep -q '^tls {' "$first/deploy/secrets/nats.conf" && tls=yes
+  want_tls=no; [ "$3" = "0.0.0.0:4222" ] && want_tls=yes
+  if [ "$rc" = 0 ] && [ "$recorded" = "$2" ] && [ "$publish" = "$3" ] && [ "$tls" = "$want_tls" ] &&
+     [ "$(grep -c '^NATS_PUBLIC=' "$first/deploy/secrets/caddy.env")" = 1 ]; then
+    pass "$1"
+  else
+    fail "$1: rc=$rc NATS_PUBLIC=$recorded NATS_PUBLISH=$publish tls=$tls"
+    printf '%s\n' "$out" | grep -e NATS -e 'event bus' | sed 's/^/      /' >&2
+  fi
+}
+name="N0 the first run recorded the bus closed"
+bus_expect "$name" 0 127.0.0.1:4222
+mkdir -p "$first/deploy/secrets/tls"
+printf 'cert\n' > "$first/deploy/secrets/tls/fullchain.pem"
+printf 'key\n' > "$first/deploy/secrets/tls/privkey.pem"
+bus_run
+bus_expect "N1 with a certificate and no NATS_PUBLIC the bus stays closed" 0 127.0.0.1:4222
+case "$out" in *"not published (NATS_PUBLIC=0"*) pass "N1 it says why" ;; *) fail "N1 it says why" ;; esac
+bus_run NATS_PUBLIC=1
+bus_expect "N2 NATS_PUBLIC=1 publishes it with TLS" 1 0.0.0.0:4222
+bus_run
+bus_expect "N3 a run without NATS_PUBLIC keeps it published" 1 0.0.0.0:4222
+bus_run DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com
+bus_expect "N4 a run that rewrites caddy.env from DOMAIN keeps it" 1 0.0.0.0:4222
+bus_run NATS_PUBLIC=yes
+name="N5 a NATS_PUBLIC that is not 0 or 1 is refused"
+if [ "$rc" != 0 ] && printf '%s' "$out" | grep -q "must be 1"; then pass "$name"; else fail "$name"; fi
+# An upgraded box: the bus is published, nothing is recorded, and cloud.toml arms no cursor.
+sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
+bus_run
+bus_expect "N6 an upgraded box whose cloud does not read the bus closes it" 0 127.0.0.1:4222
+# The same box with the cursor armed, published again first so that it is observed published.
+bus_run NATS_PUBLIC=1
+sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
+printf '\n[nats]\nurl = "tls://:t@203-0-113-9.sslip.io:4222"\n' >> "$first/deploy/secrets/cloud.toml"
+bus_run
+bus_expect "N7 an upgraded box whose cloud reads the bus keeps it published" 1 0.0.0.0:4222
+bus_run NATS_PUBLIC=0
+bus_expect "N8 NATS_PUBLIC=0 closes it again" 0 127.0.0.1:4222
+case "$out" in *"its tls:// url cannot connect"*) pass "N8 it warns that the cursor url no longer fits" ;; *) fail "N8 it warns that the cursor url no longer fits" ;; esac
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of
