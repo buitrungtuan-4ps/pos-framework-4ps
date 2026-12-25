@@ -242,9 +242,19 @@ pub(crate) fn rollup_projector(config: &CloudConfig, store: &PostgresStore) -> J
     // Ingest only appends to the log; this sweeps the fleet on an interval and folds each store's
     // new events into its rollup, so a dashboard is never more than one interval stale. The store is
     // both the event log it reads and the catalog of stores it iterates.
-    let projector_interval = Duration::from_secs(config.projector_interval_secs);
+    let settings = dashboard::projector::FleetSettings {
+        interval: Duration::from_secs(config.projector_interval_secs),
+        concurrency: core::num::NonZeroUsize::new(config.projector.concurrency)
+            .unwrap_or(core::num::NonZeroUsize::MIN),
+        pass: pos_cloud_reports::dashboard::rows::pass::PassSettings {
+            kept_days: Some(config.projector.kept_days),
+            ..Default::default()
+        },
+    };
     tracing::info!(
         interval_secs = config.projector_interval_secs,
+        concurrency = config.projector.concurrency,
+        kept_days = config.projector.kept_days,
         "rollup projector started"
     );
     tokio::spawn(dashboard::projector::run(
@@ -255,7 +265,7 @@ pub(crate) fn rollup_projector(config: &CloudConfig, store: &PostgresStore) -> J
         store.clone(),
         SystemClock,
         store.task_health(),
-        projector_interval,
+        settings,
         shutdown_signal(),
     ))
 }

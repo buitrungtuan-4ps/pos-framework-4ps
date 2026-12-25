@@ -15,7 +15,9 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use projector::ProjectorConfig;
 
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
@@ -242,6 +244,9 @@ pub struct CloudConfig {
     /// How often the rollup projector sweeps the fleet to keep dashboards current, in seconds.
     #[serde(default = "default_projector_interval_secs")]
     pub projector_interval_secs: u64,
+    /// `[projector]`: how many stores a pass projects at once, and how long kept bills last.
+    #[serde(default)]
+    pub projector: ProjectorConfig,
     /// How long a super-admin session cookie stays valid, in seconds — the **absolute cap** a session
     /// can never live past ([ADR-0034](../../../docs/adr/0034-super-admin-auth.md),
     /// [ADR-0067](../../../docs/adr/0067-multi-admin-console-rbac.md) slice 4).
@@ -693,6 +698,7 @@ impl CloudConfig {
                 self.operational_retention_days
             ));
         }
+        self.projector.validate()?;
         self.event_archive.validate()?;
         self.validate_alert_webhook()?;
         self.webhook_allowed_hosts()?;
