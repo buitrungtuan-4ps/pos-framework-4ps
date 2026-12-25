@@ -1,6 +1,7 @@
 {
   "guest.add": "Thêm",
   "guest.cart": "Món bạn gọi",
+  "guest.cart_count": "Món bạn gọi ({count})",
   "guest.cart_empty": "Bạn chưa gọi món nào.",
   "guest.cart_full": "Đơn của bạn đã đủ dài. Hãy gửi đơn này rồi gọi thêm.",
   "guest.cart_sold_out": "Một món trong đơn của bạn vừa hết. Hãy bỏ món đó để gửi phần còn lại.",
@@ -20,6 +21,7 @@
   "guest.offline": "Nhà hàng hiện chưa nhận được đơn từ bàn. Vui lòng gọi nhân viên.",
   "guest.order_more": "Gọi thêm",
   "guest.pay_at_counter": "Bạn thanh toán với nhân viên, tại bàn hoặc tại quầy.",
+  "guest.refused_item": "{name} vừa hết món. Hãy bỏ món đó để gửi phần còn lại.",
   "guest.send": "Gửi đơn",
   "guest.sending": "Đang gửi…",
   "guest.sent": "Đơn của bạn đã được gửi. Nhân viên sẽ xác nhận ngay.",
