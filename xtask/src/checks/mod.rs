@@ -29,6 +29,7 @@ pub mod print_agent_deps;
 pub mod repo_map;
 pub mod snapshot;
 pub mod tls_modes;
+pub mod token_lint;
 pub mod vendor_neutral_core;
 
 /// Anything that stopped a check from running.

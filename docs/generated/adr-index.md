@@ -27,6 +27,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0321](../adr/0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
 - [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
+- [ADR-0327](../adr/0327-the-guest-pages-own-files-may-weigh-eighteen-kilobytes-gzip.md) The guest page's own files may weigh 18 kB gzip, and the ceiling only falls from there
 - [ADR-0328](../adr/0328-the-guest-menu-answer-names-each-dishs-display-category.md) The guest menu answer names each dish's display category, and the categories in order
 
 ## Citations of ADRs that do not exist
