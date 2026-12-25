@@ -85,6 +85,7 @@ fn voided(bill: u128) -> EventEnvelope<RawPayload> {
 }
 
 fn fold(events: &[EventEnvelope<RawPayload>]) -> DailyRevenue {
+    crate::dashboard::rows::tests::assert_rows_agree(events);
     let (mut revenue, mut cash) = (BTreeMap::new(), BTreeMap::new());
     let (mut lines, mut sold, mut voids) = (
         KeptLines::default(),

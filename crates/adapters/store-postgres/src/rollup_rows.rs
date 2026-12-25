@@ -1,0 +1,522 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+//! The rollup kept in rows (migration `0124`,
+//! [ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)):
+//! a head per store with the cursor in its own column, a row per business day, and a row per kept
+//! bill or order.
+//!
+//! As [`PostgresRollups::load_state`] does for the blob, this adapter keeps only the SQL and deals in
+//! JSON text; `pos-cloud-reports` decides what each row holds. Every statement names the tenant and
+//! the store, so it can only touch the caller's own rows.
+
+use pos_ports::PortError;
+use pos_proto::ids::{StoreId, TenantId};
+use tokio_postgres::Transaction;
+
+use crate::rollups::PostgresRollups;
+use crate::store::{pool_unavailable, unavailable};
+
+/// One `rollup_days` row: a business date and each report's figures, as JSON text, where it has any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RollupDayText {
+    /// `YYYY-MM-DD`.
+    pub business_date: String,
+    /// The day's activity counts.
+    pub activity: Option<String>,
+    /// The day's revenue.
+    pub revenue: Option<String>,
+    /// The day's cash.
+    pub cash: Option<String>,
+    /// The day's delivery vendors.
+    pub vendors: Option<String>,
+}
+
+/// One `rollup_kept` row: a bill or an order a later event may still correct.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RollupKeptText {
+    /// `BILL` or `ORDER`.
+    pub kind: String,
+    /// The bill's or the order's id.
+    pub kept_id: String,
+    /// The business date it belongs to, `YYYY-MM-DD`: what retention deletes by.
+    pub business_date: String,
+    /// What is kept, as JSON text.
+    pub value: String,
+}
+
+/// Which report's column of `rollup_days` a read selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RollupDayColumn {
+    /// `activity`.
+    Activity,
+    /// `revenue`.
+    Revenue,
+    /// `cash`.
+    Cash,
+    /// `vendors`.
+    Vendors,
+}
+
+/// What one projector pass writes: the new cursor and head, and each row it inserted, changed or
+/// deleted. Applied in one transaction by [`PostgresRollups::write_rows`].
+#[derive(Debug, Clone, Default)]
+pub struct RollupRowsWrite {
+    /// The cursor the pass loaded, or `None` where the store had no head row yet. The write
+    /// conflicts unless the head still holds it, so two writers cannot both advance one store.
+    pub loaded_cursor: Option<Option<String>>,
+    /// The cursor after the pass.
+    pub cursor: Option<String>,
+    /// The head after the pass, as JSON text.
+    pub head: String,
+    /// Day rows the pass created.
+    pub days_inserted: Vec<RollupDayText>,
+    /// Day rows the pass loaded and changed.
+    pub days_updated: Vec<RollupDayText>,
+    /// Kept rows the pass created.
+    pub kept_inserted: Vec<RollupKeptText>,
+    /// Kept rows the pass loaded and changed.
+    pub kept_updated: Vec<RollupKeptText>,
+    /// Kept rows the pass loaded and let go, as `(kind, kept_id)`.
+    pub kept_deleted: Vec<(String, String)>,
+}
+
+/// Why [`PostgresRollups::write_rows`] wrote nothing.
+#[derive(Debug)]
+pub enum RollupWriteError {
+    /// A row the pass created exists already, or the head no longer holds the loaded cursor: the
+    /// pass worked from a partial or stale view and must be redone.
+    Conflict(&'static str),
+    /// The database failed.
+    Port(PortError),
+}
+
+impl From<PortError> for RollupWriteError {
+    fn from(error: PortError) -> Self {
+        Self::Port(error)
+    }
+}
+
+impl From<tokio_postgres::Error> for RollupWriteError {
+    fn from(error: tokio_postgres::Error) -> Self {
+        Self::Port(unavailable(error))
+    }
+}
+
+const DAY_COLUMNS: &str = "business_date::text, activity::text, revenue::text, cash::text, \
+                           vendors::text";
+
+fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
+    RollupDayText {
+        business_date: row.get(0),
+        activity: row.get(1),
+        revenue: row.get(2),
+        cash: row.get(3),
+        vendors: row.get(4),
+    }
+}
+
+impl PostgresRollups {
+    /// The store's cursor column: `None` where it has no head row yet, `Some(None)` where it has one
+    /// and nothing was folded. Reads no JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn head_cursor(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<Option<Option<String>>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_opt(
+                "SELECT cursor_event_id FROM rollup_heads WHERE tenant_id = $1 AND store_id = $2",
+                &[&tenant.to_string(), &store_id.to_string()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
+    /// The store's cursor and head as JSON text, or `None` where it has no head row yet.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn load_head(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<Option<(Option<String>, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_opt(
+                "SELECT cursor_event_id, head::text FROM rollup_heads \
+                 WHERE tenant_id = $1 AND store_id = $2",
+                &[&tenant.to_string(), &store_id.to_string()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|row| (row.get(0), row.get(1))))
+    }
+
+    /// The store's day rows on `dates`, or every one of them where `dates` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn load_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        dates: Option<&[String]>,
+    ) -> Result<Vec<RollupDayText>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let (tenant, store) = (tenant.to_string(), store_id.to_string());
+        let rows = if let Some(dates) = dates {
+            let sql = format!(
+                "SELECT {DAY_COLUMNS} FROM rollup_days WHERE tenant_id = $1 AND store_id = $2 \
+                 AND business_date = ANY($3::text[]::date[])"
+            );
+            connection.query(&sql, &[&tenant, &store, &dates]).await
+        } else {
+            let sql = format!(
+                "SELECT {DAY_COLUMNS} FROM rollup_days WHERE tenant_id = $1 AND store_id = $2"
+            );
+            connection.query(&sql, &[&tenant, &store]).await
+        }
+        .map_err(unavailable)?;
+        Ok(rows.iter().map(day_of).collect())
+    }
+
+    /// The store's kept rows named by `(kind, kept_id)`, or every one of them where `keys` is
+    /// `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn load_kept(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        keys: Option<&[(String, String)]>,
+    ) -> Result<Vec<RollupKeptText>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let (tenant, store) = (tenant.to_string(), store_id.to_string());
+        let select = "SELECT kind, kept_id, business_date::text, value::text FROM rollup_kept \
+                      WHERE tenant_id = $1 AND store_id = $2";
+        let rows = match keys {
+            Some(keys) => {
+                let (kinds, ids): (Vec<&str>, Vec<&str>) = keys
+                    .iter()
+                    .map(|(kind, id)| (kind.as_str(), id.as_str()))
+                    .unzip();
+                let sql = format!(
+                    "{select} AND (kind, kept_id) IN \
+                     (SELECT * FROM unnest($3::text[], $4::text[]))"
+                );
+                connection
+                    .query(&sql, &[&tenant, &store, &kinds, &ids])
+                    .await
+            }
+            None => connection.query(select, &[&tenant, &store]).await,
+        }
+        .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| RollupKeptText {
+                kind: row.get(0),
+                kept_id: row.get(1),
+                business_date: row.get(2),
+                value: row.get(3),
+            })
+            .collect())
+    }
+
+    /// Applies one pass's rows and cursor together, or nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`RollupWriteError::Conflict`] if the head no longer holds the loaded cursor or a row the pass
+    /// created exists already; [`RollupWriteError::Port`] if the database fails. Either way nothing
+    /// is written.
+    pub async fn write_rows(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        write: &RollupRowsWrite,
+    ) -> Result<(), RollupWriteError> {
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await?;
+        let key = [tenant.to_string(), store_id.to_string()];
+        write_head(&transaction, &key, write).await?;
+        write_days(&transaction, &key, write).await?;
+        write_kept(&transaction, &key, write).await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// The store's days with figures in `column` between `from` and `to` (inclusive, either open),
+    /// the newest `limit` of them, oldest first: each day and its figures as JSON text.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn read_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: RollupDayColumn,
+        (from, to): (Option<&str>, Option<&str>),
+        limit: i64,
+    ) -> Result<Vec<(String, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let name = column_name(column);
+        let sql = format!(
+            "SELECT business_date::text, {name}::text FROM rollup_days \
+             WHERE tenant_id = $1 AND store_id = $2 AND {name} IS NOT NULL \
+             AND ($3::text IS NULL OR business_date >= $3::text::date) \
+             AND ($4::text IS NULL OR business_date <= $4::text::date) \
+             ORDER BY business_date DESC LIMIT $5"
+        );
+        let rows = connection
+            .query(
+                &sql,
+                &[
+                    &tenant.to_string(),
+                    &store_id.to_string(),
+                    &from,
+                    &to,
+                    &limit,
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .rev()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect())
+    }
+
+    /// The store's newest business date with figures in `column`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn newest_day(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: RollupDayColumn,
+    ) -> Result<Option<String>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let name = column_name(column);
+        let sql = format!(
+            "SELECT max(business_date)::text FROM rollup_days \
+             WHERE tenant_id = $1 AND store_id = $2 AND {name} IS NOT NULL"
+        );
+        let row = connection
+            .query_one(&sql, &[&tenant.to_string(), &store_id.to_string()])
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get(0))
+    }
+
+    /// Deletes the store's kept rows more than `keep_days` business days older than its newest day
+    /// row, and says how many went. A store with no day row keeps everything.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn prune_kept(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        keep_days: u32,
+    ) -> Result<u64, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let days = i32::try_from(keep_days).unwrap_or(i32::MAX);
+        connection
+            .execute(
+                "DELETE FROM rollup_kept WHERE tenant_id = $1 AND store_id = $2 \
+                 AND business_date < (SELECT max(business_date) FROM rollup_days \
+                     WHERE tenant_id = $1 AND store_id = $2) - $3::int",
+                &[&tenant.to_string(), &store_id.to_string(), &days],
+            )
+            .await
+            .map_err(unavailable)
+    }
+}
+
+const fn column_name(column: RollupDayColumn) -> &'static str {
+    match column {
+        RollupDayColumn::Activity => "activity",
+        RollupDayColumn::Revenue => "revenue",
+        RollupDayColumn::Cash => "cash",
+        RollupDayColumn::Vendors => "vendors",
+    }
+}
+
+async fn write_head(
+    transaction: &Transaction<'_>,
+    [tenant, store]: &[String; 2],
+    write: &RollupRowsWrite,
+) -> Result<(), RollupWriteError> {
+    let written = match &write.loaded_cursor {
+        None => {
+            transaction
+                .execute(
+                    "INSERT INTO rollup_heads (tenant_id, store_id, cursor_event_id, head) \
+                     VALUES ($1, $2, $3, $4::text::jsonb) ON CONFLICT DO NOTHING",
+                    &[tenant, store, &write.cursor, &write.head],
+                )
+                .await?
+        }
+        Some(loaded) => {
+            transaction
+                .execute(
+                    "UPDATE rollup_heads SET cursor_event_id = $3, head = $4::text::jsonb, \
+                     update_time = now() WHERE tenant_id = $1 AND store_id = $2 \
+                     AND cursor_event_id IS NOT DISTINCT FROM $5",
+                    &[tenant, store, &write.cursor, &write.head, loaded],
+                )
+                .await?
+        }
+    };
+    if written == 1 {
+        Ok(())
+    } else {
+        Err(RollupWriteError::Conflict(
+            "the head no longer holds the loaded cursor",
+        ))
+    }
+}
+
+/// The day rows' columns, one array each, as `unnest` takes them.
+type DayArrays<'a> = (
+    Vec<&'a str>,
+    Vec<Option<&'a str>>,
+    Vec<Option<&'a str>>,
+    Vec<Option<&'a str>>,
+    Vec<Option<&'a str>>,
+);
+
+fn day_arrays(days: &[RollupDayText]) -> DayArrays<'_> {
+    let mut arrays = DayArrays::default();
+    for day in days {
+        arrays.0.push(&day.business_date);
+        arrays.1.push(day.activity.as_deref());
+        arrays.2.push(day.revenue.as_deref());
+        arrays.3.push(day.cash.as_deref());
+        arrays.4.push(day.vendors.as_deref());
+    }
+    arrays
+}
+
+async fn write_days(
+    transaction: &Transaction<'_>,
+    [tenant, store]: &[String; 2],
+    write: &RollupRowsWrite,
+) -> Result<(), RollupWriteError> {
+    let unnest = "unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) \
+                  AS u(d, a, r, c, v)";
+    if !write.days_inserted.is_empty() {
+        let days = day_arrays(&write.days_inserted);
+        let sql = format!(
+            "INSERT INTO rollup_days \
+             SELECT $1, $2, d::date, a::jsonb, r::jsonb, c::jsonb, v::jsonb FROM {unnest} \
+             ON CONFLICT DO NOTHING"
+        );
+        let inserted = transaction
+            .execute(
+                &sql,
+                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+            )
+            .await?;
+        if usize::try_from(inserted).ok() != Some(days.0.len()) {
+            return Err(RollupWriteError::Conflict(
+                "a day row the pass did not load exists",
+            ));
+        }
+    }
+    if !write.days_updated.is_empty() {
+        let days = day_arrays(&write.days_updated);
+        let sql = format!(
+            "UPDATE rollup_days AS t SET activity = u.a::jsonb, revenue = u.r::jsonb, \
+             cash = u.c::jsonb, vendors = u.v::jsonb FROM {unnest} \
+             WHERE t.tenant_id = $1 AND t.store_id = $2 AND t.business_date = u.d::date"
+        );
+        transaction
+            .execute(
+                &sql,
+                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+/// The kept rows' columns, one array each, as `unnest` takes them.
+type KeptArrays<'a> = (Vec<&'a str>, Vec<&'a str>, Vec<&'a str>, Vec<&'a str>);
+
+fn kept_arrays(kept: &[RollupKeptText]) -> KeptArrays<'_> {
+    let mut arrays = KeptArrays::default();
+    for row in kept {
+        arrays.0.push(&row.kind);
+        arrays.1.push(&row.kept_id);
+        arrays.2.push(&row.business_date);
+        arrays.3.push(&row.value);
+    }
+    arrays
+}
+
+async fn write_kept(
+    transaction: &Transaction<'_>,
+    [tenant, store]: &[String; 2],
+    write: &RollupRowsWrite,
+) -> Result<(), RollupWriteError> {
+    let unnest = "unnest($3::text[], $4::text[], $5::text[], $6::text[]) AS u(k, i, d, v)";
+    if !write.kept_deleted.is_empty() {
+        let (kinds, ids): (Vec<&str>, Vec<&str>) = write
+            .kept_deleted
+            .iter()
+            .map(|(kind, id)| (kind.as_str(), id.as_str()))
+            .unzip();
+        transaction
+            .execute(
+                "DELETE FROM rollup_kept WHERE tenant_id = $1 AND store_id = $2 AND \
+                 (kind, kept_id) IN (SELECT * FROM unnest($3::text[], $4::text[]))",
+                &[tenant, store, &kinds, &ids],
+            )
+            .await?;
+    }
+    if !write.kept_updated.is_empty() {
+        let (k, i, d, v) = kept_arrays(&write.kept_updated);
+        let sql = format!(
+            "UPDATE rollup_kept AS t SET business_date = u.d::date, value = u.v::jsonb \
+             FROM {unnest} WHERE t.tenant_id = $1 AND t.store_id = $2 \
+             AND t.kind = u.k AND t.kept_id = u.i"
+        );
+        transaction
+            .execute(&sql, &[tenant, store, &k, &i, &d, &v])
+            .await?;
+    }
+    if !write.kept_inserted.is_empty() {
+        let (k, i, d, v) = kept_arrays(&write.kept_inserted);
+        let sql = format!(
+            "INSERT INTO rollup_kept \
+             SELECT $1, $2, k, i, d::date, v::jsonb FROM {unnest} ON CONFLICT DO NOTHING"
+        );
+        let inserted = transaction
+            .execute(&sql, &[tenant, store, &k, &i, &d, &v])
+            .await?;
+        if usize::try_from(inserted).ok() != Some(k.len()) {
+            return Err(RollupWriteError::Conflict(
+                "a kept row the pass did not load exists",
+            ));
+        }
+    }
+    Ok(())
+}
