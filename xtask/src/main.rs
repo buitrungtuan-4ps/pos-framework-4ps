@@ -57,6 +57,9 @@ cargo xtask <check>
   sbom            write a CycloneDX 1.5 SBOM of the Rust workspace (--out <path>, else stdout)
   solid-parity    ui/, dashboard/ and any packages/*/ lockfile resolve one and the same solid-js (ADR-0320)
   tls-modes       every accepted TLS_MODE has its Caddyfile, and it imports the shared block
+  token-lint      ui/src and dashboard/src write no more arbitrary values, numeric z-*, colour or
+                  size literals or inline styles per file than tools/token-lint-baseline.toml
+                  allows, and no fewer; --write-baseline writes it, never raising a total (ADR-0320)
   vendor-neutral-core  no vendor brand name appears in pos-core / pos-proto production code
 
 cargo xtask gen-docs [--check | --adr-citations [ADR-NNNN]]
@@ -179,6 +182,7 @@ fn main() -> ExitCode {
         "repo-map" => checks::repo_map::run(&rest),
         "sbom" => sbom::run(&rest),
         "tls-modes" => checks::tls_modes::run(&rest),
+        "token-lint" => checks::token_lint::run(&rest),
         "vendor-neutral-core" => checks::vendor_neutral_core::run(&rest),
         "-h" | "--help" | "help" => {
             print!("{USAGE}");

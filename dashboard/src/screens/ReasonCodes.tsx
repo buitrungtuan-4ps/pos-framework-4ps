@@ -13,12 +13,9 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import {
-  REASON_ACTIONS,
-  type ReasonAction,
-  type ReasonCode,
-  type ReasonCodeInput,
-} from "../api/types";
+import type { ReasonCode, ReasonCodeInput } from "../api/schemas";
+import { REASON_ACTIONS, type KnownReasonAction } from "../lib/reason-actions";
+import { tokenLabel } from "../lib/tokens";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
@@ -49,7 +46,7 @@ import { toast } from "../components/Toast";
 import { technicalColumn } from "../components/technical-column";
 
 /** The action tokens mapped to their labels, so the picker names the act rather than the token. */
-const ACTION_LABEL: Record<ReasonAction, MessageKey> = {
+const ACTION_LABEL: Record<KnownReasonAction, MessageKey> = {
   REASON_ACTION_VOID_LINE: "reasonCodes.action.voidLine",
   REASON_ACTION_VOID_BILL: "reasonCodes.action.voidBill",
   REASON_ACTION_DISCOUNT: "reasonCodes.action.discount",
@@ -91,11 +88,12 @@ export function ReasonCodes() {
   const [code, setCode] = createSignal("");
   const [name, setName] = createSignal("");
   const [nameVi, setNameVi] = createSignal("");
-  const [actions, setActions] = createSignal<ReasonAction[]>([]);
+  // An action a newer cloud sent is an open token this console cannot label; it is kept on save.
+  const [actions, setActions] = createSignal<string[]>([]);
   const [active, setActive] = createSignal(true);
   // What the last publish reported: the acts this store can no longer record, because the list it
   // now holds offers no reason for them. Empty is the healthy answer; null means it has not run.
-  const [uncovered, setUncovered] = createSignal<ReasonAction[] | null>(null);
+  const [uncovered, setUncovered] = createSignal<string[] | null>(null);
 
   // A conditional write can be refused because somebody else saved first (ADR-0094's `412`). Every
   // edit here sends an `etag`, so the screen invites that refusal and owes the reader a sentence
@@ -117,12 +115,12 @@ export function ReasonCodes() {
     setCode(row.code);
     setName(row.display_name);
     setNameVi(row.display_name_translations?.vi ?? "");
-    setActions([...row.applies_to]);
-    setActive(row.active);
+    setActions([...(row.applies_to ?? [])]);
+    setActive(row.active ?? true);
     editor.edit(row);
   };
 
-  const toggleAction = (action: ReasonAction, on: boolean) => {
+  const toggleAction = (action: string, on: boolean) => {
     setActions((prev) =>
       on ? (prev.includes(action) ? prev : [...prev, action]) : prev.filter((a) => a !== action),
     );
@@ -247,7 +245,7 @@ export function ReasonCodes() {
       header: t("reasonCodes.appliesTo"),
       cell: (row) => (
         <span class="text-sm text-ink-muted">
-          {row.applies_to.map((action) => t(ACTION_LABEL[action])).join(", ")}
+          {(row.applies_to ?? []).map((action) => tokenLabel(ACTION_LABEL, action)).join(", ")}
         </span>
       ),
     },
@@ -256,8 +254,8 @@ export function ReasonCodes() {
       header: t("reasonCodes.standing"),
       cell: (row) => (
         <StatusBadge
-          tone={row.active ? "active" : "archived"}
-          label={row.active ? t("reasonCodes.active") : t("reasonCodes.inactive")}
+          tone={(row.active ?? true) ? "active" : "archived"}
+          label={(row.active ?? true) ? t("reasonCodes.active") : t("reasonCodes.inactive")}
         />
       ),
     },
@@ -308,9 +306,9 @@ export function ReasonCodes() {
                       class="justify-start"
                       variant="ghost"
                       disabled={flipping() === row.id}
-                      onClick={() => void setStanding(row, !row.active)}
+                      onClick={() => void setStanding(row, !(row.active ?? true))}
                     >
-                      {row.active ? t("reasonCodes.retire") : t("reasonCodes.restore")}
+                      {(row.active ?? true) ? t("reasonCodes.retire") : t("reasonCodes.restore")}
                     </Button>
                     <Button
                       size="sm"
@@ -359,7 +357,7 @@ export function ReasonCodes() {
                     >
                       {t("reasonCodes.coverageGaps", {
                         actions: gaps()
-                          .map((action) => t(ACTION_LABEL[action]))
+                          .map((action) => tokenLabel(ACTION_LABEL, action))
                           .join(", "),
                       })}
                     </div>
