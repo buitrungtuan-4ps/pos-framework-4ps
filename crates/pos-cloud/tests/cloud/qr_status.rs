@@ -299,3 +299,31 @@ async fn next_event(body: &mut axum::body::Body) -> String {
     let frame = body.frame().await.expect("a frame").expect("no error");
     String::from_utf8(frame.into_data().expect("data").to_vec()).expect("text")
 }
+
+/// ADR-0324 decision 5: the status read takes the token in the `pos-table-token` header, as the
+/// menu does, and says its answer varies on it.
+#[tokio::test]
+async fn the_status_read_takes_the_token_in_its_header() {
+    let guest = guest();
+    guest.relay.set(OrderStatus::Pending);
+    let request = axum::http::Request::builder()
+        .uri("/v1/qr/order_status?reference=basket-1&lang=en")
+        .header("pos-table-token", &guest.token)
+        .body(axum::body::Body::empty())
+        .expect("build the request");
+    let response = guest
+        .router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("route the status read");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["vary"], "pos-table-token");
+    let response = guest
+        .router
+        .clone()
+        .oneshot(get("/v1/qr/order_status?reference=basket-1", None))
+        .await
+        .expect("route the status read");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN, "no token at all");
+}
