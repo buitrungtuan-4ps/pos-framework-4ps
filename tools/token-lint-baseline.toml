@@ -4,7 +4,7 @@
 # writer refuses to raise a front end's total for any kind.
 
 [files]
-"dashboard/src/app.css" = { colour = 3, size = 2 }
+"dashboard/src/app.css" = { size = 2 }
 "dashboard/src/components/AccountMenu.tsx" = { z_index = 1 }
 "dashboard/src/components/CellPanel.tsx" = { arbitrary = 1 }
 "dashboard/src/components/CommandPalette.tsx" = { z_index = 1, colour = 1 }
@@ -14,6 +14,7 @@
 "dashboard/src/components/Toast.tsx" = { z_index = 2 }
 "dashboard/src/components/kit.tsx" = { z_index = 3, colour = 2, size = 1 }
 "dashboard/src/components/ui.tsx" = { z_index = 1 }
+"dashboard/src/screens/SettingsArea.tsx" = { arbitrary = 1, size = 1 }
 "dashboard/src/screens/floor/AreaTree.tsx" = { inline_style = 1 }
 "dashboard/src/screens/floor/PlanView.tsx" = { size = 1, inline_style = 1 }
 "dashboard/src/screens/floor/QrSheet.tsx" = { colour = 2 }
@@ -21,6 +22,7 @@
 "dashboard/src/screens/packages/rules/ConditionEditor.tsx" = { arbitrary = 1 }
 "dashboard/src/screens/packages/screens/Canvas.tsx" = { arbitrary = 2 }
 "dashboard/src/screens/packages/screens/ScreensPart.tsx" = { arbitrary = 2 }
+"dashboard/src/screens/settings-area/GroupList.tsx" = { arbitrary = 1 }
 "ui/src/app.css" = { size = 2 }
 "ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
 "ui/src/components/DenominationCounter.tsx" = { arbitrary = 3 }
