@@ -16,13 +16,12 @@ use pos_cloud::auth::rate_limit::SlidingRateLimiter;
 use pos_cloud::cell::signed::CellDirectory;
 use pos_cloud::clock::SystemClock;
 use pos_cloud::http::SyncThrottle;
-use pos_cloud::qr::TableTokenSecret;
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_lan_ca::authority::StoreLanCa;
 use pos_cloud::wake::SharedWake;
-use pos_cloud::{CloudConfig, assets, countries, http, orders, qr_http, relay};
+use pos_cloud::{CloudConfig, assets, countries, http, orders, relay};
 use pos_providers::Registry;
 use store_postgres::PostgresStore;
 
@@ -907,50 +906,6 @@ fn order_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             relay_wake.clone(),
         ))
-}
-
-/// Guest QR ordering (ADR-0057), only when a signing secret is configured: the guest carries no
-/// API key, so the HMAC-signed table token is the only credential and an absent secret leaves the
-/// endpoint off (any token would be unverifiable). It forwards accepted orders into the same relay
-/// `POST /v1/orders` uses, guardrailed by the store's `qr` config.
-pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Router {
-    let RouteDeps {
-        store,
-        config,
-        relay_wake,
-        ..
-    } = *deps;
-    if let Some(secret) = config.table_token_secret.clone() {
-        tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
-        service
-            .merge(qr_http::qr_router_serving(
-                TableTokenSecret::new(secret.clone()),
-                qr_http::PreviousTableSecret::from_config(config),
-                OrderRelay::new(
-                    store.store_directory(),
-                    store.config_trees(),
-                    store.order_queue(),
-                    SystemClock,
-                    relay_wake.clone(),
-                ),
-                store.config_trees(),
-                SystemClock,
-                qr_http::GuestServices {
-                    sold_out: Arc::new(store.qr_guest()),
-                },
-            ))
-            // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
-            .merge(http::table_qr_router(
-                store.floor(),
-                store.admin(),
-                SystemClock,
-                TableTokenSecret::new(secret),
-                config.guest_origin(),
-            ))
-    } else {
-        tracing::warn!("no table_token_secret configured; the QR ordering endpoint is off");
-        service
-    }
 }
 
 /// The finished service: the console as the fallback, then the `/sync` budget, then the console's

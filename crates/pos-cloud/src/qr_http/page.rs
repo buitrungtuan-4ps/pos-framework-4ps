@@ -12,12 +12,21 @@
 //! Every answer carries a content security policy that allows only this origin's own script,
 //! style and requests, and no framing, and a referrer policy that sends nothing on, so the page
 //! runs no script but its own. Its security review is phase 9's.
+//!
+//! Each file carries a strong `ETag` over its compiled bytes and `Cache-Control: no-cache`, so a
+//! browser keeps it, asks again, and a repeat scan costs a `304` per file
+//! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)
+//! decision 6).
+
+use std::sync::OnceLock;
 
 use axum::Router;
 use axum::extract::Path;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+
+use super::cache::{entity_tag, still_fresh};
 
 /// The page's files, compiled in.
 const INDEX: &str = include_str!("../../../../guest/index.html");
@@ -36,34 +45,81 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route(
             "/qr/",
-            get(|| async { file("text/html; charset=utf-8", INDEX) }),
+            get(|headers: HeaderMap| async move { file(&headers, &PAGE[0]) }),
         )
         .route(
             "/qr/app.js",
-            get(|| async { file("text/javascript; charset=utf-8", SCRIPT) }),
+            get(|headers: HeaderMap| async move { file(&headers, &PAGE[1]) }),
         )
         .route(
             "/qr/style.css",
-            get(|| async { file("text/css; charset=utf-8", STYLE) }),
+            get(|headers: HeaderMap| async move { file(&headers, &PAGE[2]) }),
         )
         .route("/qr/i18n/{file}", get(strings))
 }
 
+/// One compiled file: its type, its bytes, and its tag, computed on first use.
+struct PageFile {
+    content_type: &'static str,
+    body: &'static str,
+    tag: OnceLock<String>,
+}
+
+impl PageFile {
+    const fn new(content_type: &'static str, body: &'static str) -> Self {
+        Self {
+            content_type,
+            body,
+            tag: OnceLock::new(),
+        }
+    }
+
+    fn tag(&self) -> &str {
+        self.tag.get_or_init(|| entity_tag(self.body.as_bytes()))
+    }
+}
+
+/// The shell, the script, the stylesheet, then the strings in English, Vietnamese and Japanese.
+static PAGE: [PageFile; 6] = [
+    PageFile::new("text/html; charset=utf-8", INDEX),
+    PageFile::new("text/javascript; charset=utf-8", SCRIPT),
+    PageFile::new("text/css; charset=utf-8", STYLE),
+    PageFile::new("application/json", STRINGS_EN),
+    PageFile::new("application/json", STRINGS_VI),
+    PageFile::new("application/json", STRINGS_JA),
+];
+
 /// `GET /qr/i18n/{file}`: `en.json`, `vi.json` or `ja.json`, and nothing else.
-async fn strings(Path(name): Path<String>) -> Response {
+async fn strings(headers: HeaderMap, Path(name): Path<String>) -> Response {
     match name.as_str() {
-        "en.json" => file("application/json", STRINGS_EN),
-        "vi.json" => file("application/json", STRINGS_VI),
-        "ja.json" => file("application/json", STRINGS_JA),
+        "en.json" => file(&headers, &PAGE[3]),
+        "vi.json" => file(&headers, &PAGE[4]),
+        "ja.json" => file(&headers, &PAGE[5]),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-/// One of the page's files, with the headers every one of them carries.
-fn file(content_type: &'static str, body: &'static str) -> Response {
-    (
+/// One of the page's files, with the headers every one of them carries: `304` with no body when
+/// the browser already holds these bytes.
+fn file(request: &HeaderMap, page: &PageFile) -> Response {
+    let tag = page.tag();
+    let body = if still_fresh(request, tag) {
+        None
+    } else {
+        Some(page.body)
+    };
+    let status = if body.is_some() {
+        StatusCode::OK
+    } else {
+        StatusCode::NOT_MODIFIED
+    };
+    let mut response = (
+        status,
         [
-            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static(page.content_type),
+            ),
             (
                 header::CONTENT_SECURITY_POLICY,
                 HeaderValue::from_static(POLICY),
@@ -79,9 +135,13 @@ fn file(content_type: &'static str, body: &'static str) -> Response {
             (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
         ],
-        body,
+        body.unwrap_or_default(),
     )
-        .into_response()
+        .into_response();
+    if let Ok(tag) = HeaderValue::from_str(tag) {
+        response.headers_mut().insert(header::ETAG, tag);
+    }
+    response
 }
 
 #[cfg(test)]

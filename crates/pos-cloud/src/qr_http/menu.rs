@@ -22,16 +22,15 @@
 
 use std::collections::BTreeSet;
 
-use axum::Json;
 use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use pos_core::business_date::{StoreTimeZone, schedule_time};
 use pos_core::menu::sold_at;
 use pos_ports::order_in::OrderIn;
 use pos_proto::determinism::ClockSource;
-use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{MenuItemId, ModifierGroupId};
 use pos_proto::menu::{GroupPricingMode, ItemKind, MenuEntry, MenuModifierGroup};
 use pos_proto::qr::{PublishedQr, SoldOutDisplay};
@@ -39,10 +38,9 @@ use pos_proto::text::DisplayName;
 use pos_proto::wire_enum::Open;
 use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel, Timestamp};
 
-use super::{QrState, qr_config_from, rejection_response, store_effective};
+use super::cache::{Built, MenuKey};
+use super::{QrState, admit_read};
 use crate::config_tree::ConfigTreeStore;
-use crate::http::api_error;
-use crate::qr::{QrDecision, QrFacts, QrRejection};
 
 /// The longest language tag a guest may ask for: BCP 47's own ceiling for a well-formed tag.
 const MAX_LANGUAGE_LEN: usize = 35;
@@ -134,9 +132,11 @@ struct GuestModifierGroup {
     member_menu_item_ids: Vec<MenuItemId>,
 }
 
-/// `GET /v1/qr/menu?table_token=…&lang=…`.
+/// `GET /v1/qr/menu?table_token=…&lang=…`, answered `304` when the guest's page already holds the
+/// same menu (ADR-0316 decision 3).
 pub(super) async fn read_qr_menu<X, T, C>(
     State(state): State<QrState<X, T, C>>,
+    headers: HeaderMap,
     Query(query): Query<MenuQuery>,
 ) -> Response
 where
@@ -144,39 +144,11 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let Ok(table) = state.verify(&query.table_token) else {
-        return rejection_response(QrRejection::UntrustedTable);
+    let admitted = match admit_read(&state, &query.table_token).await {
+        Ok(admitted) => admitted,
+        Err(refused) => return refused,
     };
-    let effective = store_effective(&state.config_trees, table.tenant_id, table.store_id).await;
-    let config = effective
-        .as_ref()
-        .map_or_else(Default::default, qr_config_from);
-    if !config.enabled {
-        return api_error(
-            ErrorStatus::NotFound,
-            "QR ordering is not enabled for this store",
-        );
-    }
-    let now_ms = state.clock.now().as_milliseconds_since_epoch();
-    let facts = QrFacts {
-        token_valid: true,
-        store_online: config.store_online,
-        within_business_hours: config.within_business_hours(now_ms),
-        submissions_in_window: state.menu_limiter.count_in_window(
-            table.store_id,
-            table.table_id,
-            now_ms,
-            config.window,
-        ),
-        per_table_limit: qr_node(effective.as_ref()).guest_reads_per_window(),
-        staff_confirmation_required: config.staff_confirmation_required,
-    };
-    if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
-        return rejection_response(reason);
-    }
-    state
-        .menu_limiter
-        .record(table.store_id, table.table_id, now_ms);
+    let table = admitted.table;
     // A set that cannot be read leaves the menu as published: the till still refuses a sold-out
     // line on send, so a guest is never sold what the kitchen cannot make.
     let sold_out = state
@@ -188,14 +160,23 @@ where
             tracing::warn!(store = %table.store_id, %error, "the till's sold-out set could not be read");
             BTreeSet::new()
         });
-    let document = effective.unwrap_or_default();
-    Json(guest_menu(
-        &document,
-        query.lang.as_deref(),
-        state.clock.now(),
-        &sold_out,
-    ))
-    .into_response()
+    let now = state.clock.now();
+    let language = query.lang.filter(|tag| well_formed(tag));
+    let key = MenuKey {
+        tenant: table.tenant_id,
+        store: table.store_id,
+        version: admitted.version,
+        language: language.clone(),
+        sold_out: sold_out.iter().copied().collect(),
+        minute: now.as_milliseconds_since_epoch().div_euclid(60_000),
+    };
+    let document = admitted.effective.unwrap_or_default();
+    let built = state.menu_cache.get_or_build(key, || {
+        let menu = guest_menu(&document, language.as_deref(), now, &sold_out);
+        // A menu always serialises; an empty body would read as no menu rather than a wrong one.
+        Built::new(serde_json::to_vec(&menu).unwrap_or_default())
+    });
+    built.respond(&headers, "application/json")
 }
 
 /// The `qr` node of a store's effective document, read field by field as the guardrails are; an

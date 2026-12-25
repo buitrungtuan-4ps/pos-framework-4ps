@@ -5,6 +5,7 @@
 //! then the application over it.
 
 pub(super) mod events_command;
+pub(super) mod guest;
 pub(super) mod integrations;
 pub(super) mod key_bundle;
 pub(super) mod key_rotate;

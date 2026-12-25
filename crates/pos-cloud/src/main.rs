@@ -104,7 +104,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         store_lan: store_lan.as_ref(),
     };
     let service = startup::routes::api_routes(app, &deps);
-    let service = startup::routes::with_guest_ordering(service, &deps);
+    let service = startup::guest::with_guest_ordering(service, &deps);
     let service = startup::keys::with_key_status(service, &store, store_lan.clone());
     let guest_host = config.guest_host().map_err(std::io::Error::other)?;
     // A valid API key used from outside its networks is refused (ADR-0287 decision 3): over every

@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+//! The guest QR page's deployment limits in `cloud.toml`
+//! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)):
+//! what protects one replica, as opposed to what a store decides, which is its published `qr`
+//! settings. The `[guest_qr]` table; each key has a default.
+
+use serde::Deserialize;
+
+/// How many built guest menus a replica keeps, when the config does not say.
+const fn default_menu_cache_entries() -> usize {
+    crate::qr_http::DEFAULT_MENU_CACHE_ENTRIES
+}
+
+/// The most `menu_cache_entries` takes.
+const MENU_CACHE_ENTRIES_MAX: usize = 100_000;
+
+/// The guest QR page's deployment limits.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GuestQrConfig {
+    /// How many built guest menus each replica keeps, from 0 (none) to 100,000 (ADR-0316
+    /// decision 3); past it the oldest goes.
+    #[serde(default = "default_menu_cache_entries")]
+    pub menu_cache_entries: usize,
+}
+
+impl Default for GuestQrConfig {
+    fn default() -> Self {
+        Self {
+            menu_cache_entries: default_menu_cache_entries(),
+        }
+    }
+}
+
+impl GuestQrConfig {
+    /// Refuses a value outside its range, so the boot stops rather than running on it.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the key.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.menu_cache_entries > MENU_CACHE_ENTRIES_MAX {
+            return Err(format!(
+                "guest_qr.menu_cache_entries must be from 0 to {MENU_CACHE_ENTRIES_MAX}, not {}",
+                self.menu_cache_entries
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GuestQrConfig;
+
+    #[test]
+    fn an_absent_key_reads_its_default_and_an_out_of_range_one_is_refused() {
+        let empty: GuestQrConfig = toml::from_str("").expect("parse");
+        assert_eq!(empty.menu_cache_entries, 1_024);
+        assert!(empty.validate().is_ok());
+        let big: GuestQrConfig = toml::from_str("menu_cache_entries = 100001").expect("parse");
+        assert!(big.validate().is_err());
+    }
+}

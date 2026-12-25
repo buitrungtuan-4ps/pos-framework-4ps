@@ -206,6 +206,11 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   2031-03-31` on the cloud host, with the server's `POS_CLOUD_CONFIG`. It appends the month again and
   keeps it hot until that date. The parts can also be read in place with any tool that reads gzip
   JSON Lines.
+- **The guest QR page's limits** ([ADR-0316](adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
+  The `[guest_qr]` table in `secrets/cloud.toml`: `menu_cache_entries` (default 1,024, from 0 to
+  100,000) is how many built guest menus each replica keeps; past it the oldest goes, and `0`
+  builds every read. What a store decides (how often its page re-reads the menu, its read budget,
+  whether a sold-out dish is shown) is its published `qr` settings, not this file.
 - **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
   decision 1, security finding G1). Point a second DNS name you own at the box, such as
   `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).

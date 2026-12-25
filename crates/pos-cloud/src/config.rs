@@ -15,9 +15,11 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod guest_qr;
 mod job_lease;
 mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use guest_qr::GuestQrConfig;
 pub use job_lease::JobLeaseConfig;
 pub use projector::ProjectorConfig;
 
@@ -336,6 +338,9 @@ pub struct CloudConfig {
     /// long events stay is the cell database's policy rows, not this.
     #[serde(default)]
     pub event_archive: crate::event_archive::EventArchiveConfig,
+    /// The guest QR page's deployment limits, the `[guest_qr]` table ([`GuestQrConfig`]).
+    #[serde(default)]
+    pub guest_qr: GuestQrConfig,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -705,6 +710,7 @@ impl CloudConfig {
             ));
         }
         self.job_lease.validate()?;
+        self.guest_qr.validate()?;
         self.projector.validate()?;
         self.event_archive.validate()?;
         self.validate_alert_webhook()?;

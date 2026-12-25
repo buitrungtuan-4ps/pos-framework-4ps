@@ -22,6 +22,9 @@
   let cart = [];
   let reference = null;
   let sending = false;
+  // Every name this page has read, so a line whose dish has left the menu still says what it was.
+  const known = new Map();
+  let refreshTimer = null;
 
   const token = (() => {
     const match = /^#t=([A-Za-z0-9._-]{1,512})$/.exec(window.location.hash);
@@ -121,9 +124,26 @@
     return sum;
   }
 
+  // Whether a line can be sent as it stands: its dish and every option it chose are on the menu
+  // and available. The store's till may have sold one out since it was added (ADR-0316).
+  function lineAvailable(line) {
+    const base = itemById(line.menu_item_id);
+    if (!base?.available) return false;
+    const options = rulesOf(base).flatMap(({ rule }) => rule.options);
+    return line.modifier_menu_item_ids.every((id) => {
+      const option = options.find((each) => each.menu_item_id === id);
+      return option ? option.available !== false && Boolean(itemById(id)?.available) : Boolean(itemById(id)?.available);
+    });
+  }
+
+  function nameOf(id) {
+    return itemById(id)?.name ?? known.get(id) ?? t("guest.unavailable_item");
+  }
+
   // An estimate in integer minor units; the store prices the order itself.
   function lineTotal(line) {
     const base = itemById(line.menu_item_id);
+    if (!base) return 0;
     let unit = base.unit_price.amount_minor;
     const left = [...line.modifier_menu_item_ids];
     for (const { rule } of rulesOf(base)) {
@@ -152,8 +172,9 @@
     try {
       const saved = JSON.parse(window.sessionStorage.getItem(`cart:${token}`) || "null");
       if (saved && Array.isArray(saved.cart)) {
+        // A line whose dish has left the menu stays, marked, until the guest takes it off.
         cart = saved.cart
-          .filter((line) => itemById(line.menu_item_id) && Number.isInteger(line.quantity))
+          .filter((line) => typeof line.menu_item_id === "string" && Number.isInteger(line.quantity))
           .filter((line) => line.quantity >= 1 && line.quantity <= MAX_QUANTITY)
           .filter((line) => Array.isArray(line.modifier_menu_item_ids))
           .slice(0, MAX_LINES);
@@ -179,7 +200,7 @@
     if (pairs.length === 0) return add(item, []);
     const picked = new Set();
     const confirm = el("button", { class: "primary", text: t("guest.add") });
-    const offered = (rule) => rule.options.filter((option) => itemById(option.menu_item_id)?.available);
+    const offered = (rule) => rule.options.filter((option) => option.available !== false && itemById(option.menu_item_id)?.available);
     const count = (rule) => rule.options.filter((option) => picked.has(option.menu_item_id)).length;
     const valid = () => pairs.every(({ rule }) => count(rule) >= rule.min_select && count(rule) <= rule.max_select);
     const refresh = [];
@@ -248,25 +269,29 @@
       return row;
     });
     const lines = cart.map((line, index) => {
-      const item = itemById(line.menu_item_id);
-      const names = [item.name, ...line.modifier_menu_item_ids.map((id) => itemById(id)?.name ?? "")].join(" + ");
-      const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name: item.name }), onClick: () => {
+      const name = nameOf(line.menu_item_id);
+      const names = [name, ...line.modifier_menu_item_ids.map(nameOf)].join(" + ");
+      const gone = !lineAvailable(line);
+      const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name }), onClick: () => {
         line.quantity -= 1;
         if (line.quantity < 1) cart.splice(index, 1);
         saveCart();
         render();
       } });
-      const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name: item.name }), onClick: () => {
+      const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name }), onClick: () => {
         line.quantity = Math.min(MAX_QUANTITY, line.quantity + 1);
         saveCart();
         render();
       } });
-      return el("div", { class: "line" }, [el("span", { text: `${line.quantity} × ${names}` }), el("span", {}, [fewer, more])]);
+      more.disabled = gone;
+      const label = gone ? `${line.quantity} × ${names} — ${t("guest.sold_out")}` : `${line.quantity} × ${names}`;
+      return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
     });
+    const blocked = cart.some((line) => !lineAvailable(line));
     const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
     const currency = menu.items[0]?.unit_price.currency_code;
     const send = el("button", { class: "primary", focusKey: "send", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
-    send.disabled = sending || cart.length === 0;
+    send.disabled = sending || cart.length === 0 || blocked;
     // `null` stands for a part not shown, and is left out: `replaceChildren` would draw it as text.
     show(...[
       languages,
@@ -275,6 +300,7 @@
       el("h2", { text: t("guest.cart") }),
       ...(lines.length ? lines : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
       cart.length >= MAX_LINES ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
+      blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
       el("p", { class: "muted", text: `${t("guest.total_note")} ${t("guest.pay_at_counter")}` }),
       el("div", { class: "bar" }, [el("div", {}, [
         el("span", { text: currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: total })}` : "" }),
@@ -331,6 +357,9 @@
       sending = false;
       if (!response.ok) {
         const key = await refusalOf(response, SEND_REFUSALS);
+        // A dish the till ran out of since the last read is the likely cause: read again, so the
+        // order shows which line it was.
+        if (key === "guest.not_now") await refresh();
         render();
         app.prepend(el("p", { class: "error", role: "alert", text: t(key) }));
         return;
@@ -350,21 +379,55 @@
     }
   }
 
+  // The menu as the cloud answers it now. The browser keeps the last answer and its tag, so an
+  // unchanged menu costs a `304` with no body (ADR-0316 decision 3).
+  async function fetchMenu() {
+    const query = new URLSearchParams({ table_token: token, lang: menuLanguage });
+    return fetch(`/v1/qr/menu?${query}`).catch(() => null);
+  }
+
+  function take(next) {
+    menu = next;
+    for (const item of menu.items) known.set(item.menu_item_id, item.name);
+  }
+
+  // Reads the menu again while the guest is on the page: a dish sold out at the till greys out,
+  // or leaves the menu, without a reload. An open choice is not redrawn under the guest's thumb.
+  async function refresh() {
+    const response = await fetchMenu();
+    if (!response?.ok) return;
+    const next = await response.json().catch(() => null);
+    if (!next || JSON.stringify(next) === JSON.stringify(menu)) return;
+    take(next);
+    if (!sending && !app.querySelector(".choices") && app.querySelector("h1")) render();
+  }
+
+  function schedule() {
+    window.clearInterval(refreshTimer);
+    const seconds = Number.isInteger(menu?.refresh_secs) ? menu.refresh_secs : 0;
+    if (seconds > 0) refreshTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, seconds * 1000);
+  }
+
   async function load(language) {
     menuLanguage = language;
     // The page's own words follow the menu's language where the page has them.
     const base = language.split("-")[0];
     if (LANGUAGES.includes(base) && base !== uiLanguage) await loadStrings(base);
-    const query = new URLSearchParams({ table_token: token, lang: menuLanguage });
-    const response = await fetch(`/v1/qr/menu?${query}`).catch(() => null);
+    const response = await fetchMenu();
     if (!response) return message("guest.offline", true);
     if (!response.ok) return message(await refusalOf(response), true);
-    menu = await response.json();
+    take(await response.json());
     loadCart();
     render();
+    schedule();
   }
 
   async function start() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && menu) refresh();
+    });
     await loadStrings(uiLanguage);
     if (!token) return message("guest.no_table", true);
     message("guest.loading", false);
