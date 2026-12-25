@@ -224,6 +224,16 @@ fn an_identifier_takes_a_ulid_or_none_and_a_list_takes_distinct_ulids_up_to_its_
         );
     }
 
+    let category = setting(SettingShape::DisplayCategory);
+    assert_eq!(category.kind(), SettingKind::DisplayCategory);
+    assert_eq!(category.default_value(), Value::Null);
+    assert_eq!(category.check(&json!(V1)), Ok(()));
+    assert_eq!(category.check(&Value::Null), Ok(()));
+    assert_eq!(
+        category.check(&json!("Pizza")),
+        Err(ValueRefusal::NotAnIdentifier)
+    );
+
     let list = setting(SettingShape::UlidList { max: 2 });
     assert_eq!(list.kind(), SettingKind::UlidList);
     assert_eq!(list.default_value(), json!([]));
@@ -345,6 +355,7 @@ fn assert_well_formed(setting: &Setting) {
         }
         SettingShape::Bool { .. }
         | SettingShape::Ulid
+        | SettingShape::DisplayCategory
         | SettingShape::ReceiptTemplates
         | SettingShape::OrderTypes
         | SettingShape::SaleSources
@@ -478,7 +489,7 @@ fn samples(setting: &Setting) -> Vec<Value> {
             .map(|value| json!(value))
             .collect(),
         SettingShape::Bool { .. } => vec![json!(false), json!(true)],
-        SettingShape::Ulid => vec![Value::Null, json!(V1)],
+        SettingShape::Ulid | SettingShape::DisplayCategory => vec![Value::Null, json!(V1)],
         SettingShape::UlidList { .. } => vec![json!([]), json!([V1, V2])],
         SettingShape::ReceiptTemplates => vec![
             json!({}),
@@ -686,12 +697,24 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         | crate::weighing::PublishedWeighing::NODE
         | crate::kiosk::PublishedKiosk::NODE => read_back_counter_tools(node, field, document),
         PublishedPackage::NODE => read_back_package(field, document),
+        crate::menu_screen::PublishedMenuScreen::NODE => read_back_menu_screen(field, document),
         PublishedReceipt::NODE => read_back_receipt(field, document),
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
         PublishedConfigHistory::NODE => read_back_config_history(field, &document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
         crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
+        _ => None,
+    }
+}
+
+/// [`read_back`] for the `menu_screen` node (ADR-0312): an absent category reads as `null`.
+fn read_back_menu_screen(field: &str, document: Value) -> Option<Value> {
+    let node: crate::menu_screen::PublishedMenuScreen = serde_json::from_value(document).ok()?;
+    let id = |id: Option<crate::ids::DisplayCategoryId>| json!(id.map(|id| id.to_string()));
+    match field {
+        "default_category_id" => Some(id(node.default_category_id())),
+        "favourites_category_id" => Some(id(node.favourites_category_id())),
         _ => None,
     }
 }

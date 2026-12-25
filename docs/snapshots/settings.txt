@@ -328,6 +328,24 @@ locale.tax_rounding	scope=SETTING_SCOPE_TENANT
 locale.tax_rounding	since=0.14.1
 locale.tax_rounding	value=TAX_ROUNDING_DOWN
 locale.tax_rounding	value=TAX_ROUNDING_HALF_UP
+menu_screen.default_category_id
+menu_screen.default_category_id	default=null
+menu_screen.default_category_id	kind=SETTING_KIND_DISPLAY_CATEGORY
+menu_screen.default_category_id	scope=SETTING_SCOPE_BRAND
+menu_screen.default_category_id	scope=SETTING_SCOPE_COUNTRY
+menu_screen.default_category_id	scope=SETTING_SCOPE_STORE
+menu_screen.default_category_id	scope=SETTING_SCOPE_STORE_GROUP
+menu_screen.default_category_id	scope=SETTING_SCOPE_TENANT
+menu_screen.default_category_id	since=0.14.1
+menu_screen.favourites_category_id
+menu_screen.favourites_category_id	default=null
+menu_screen.favourites_category_id	kind=SETTING_KIND_DISPLAY_CATEGORY
+menu_screen.favourites_category_id	scope=SETTING_SCOPE_BRAND
+menu_screen.favourites_category_id	scope=SETTING_SCOPE_COUNTRY
+menu_screen.favourites_category_id	scope=SETTING_SCOPE_STORE
+menu_screen.favourites_category_id	scope=SETTING_SCOPE_STORE_GROUP
+menu_screen.favourites_category_id	scope=SETTING_SCOPE_TENANT
+menu_screen.favourites_category_id	since=0.14.1
 order_channels.order_types
 order_channels.order_types	default=[{"base_order_type":"ORDER_TYPE_DINE_IN","order_type":"ORDER_TYPE_DINE_IN"},{"base_order_type":"ORDER_TYPE_TAKEAWAY","order_type":"ORDER_TYPE_TAKEAWAY"},{"base_order_type":"ORDER_TYPE_DELIVERY","order_type":"ORDER_TYPE_DELIVERY"}]
 order_channels.order_types	kind=SETTING_KIND_ORDER_TYPES
@@ -525,7 +543,7 @@ qr.kitchen_release_outside_hours	since=0.14.1
 qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_FIRES
 qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_THEN_SEND
 qr.menu_refresh_secs
-qr.menu_refresh_secs	default=30
+qr.menu_refresh_secs	default=10
 qr.menu_refresh_secs	kind=SETTING_KIND_INT
 qr.menu_refresh_secs	max=3600
 qr.menu_refresh_secs	min=0

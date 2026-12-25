@@ -335,6 +335,7 @@
   "order.bill_open_locked": "Hoá đơn đã mở nên không thêm món được. Muốn gọi thêm: bấm Thanh toán, chọn Hủy hoá đơn này, rồi quay lại gọi món.",
   "order.bill_summary": "Hóa đơn · {count, plural, =0 {chưa có món} other {# món}} · {total}",
   "order.categories": "Danh mục thực đơn",
+  "order.favourites": "Món yêu thích",
   "order.choose_add": "Thêm vào đơn",
   "order.choose_optional": "{group} — tuỳ chọn",
   "order.choose_required": "{group} — chọn một",

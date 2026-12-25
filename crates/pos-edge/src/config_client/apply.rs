@@ -20,6 +20,7 @@ use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
 use pos_proto::scan::PublishedScan;
@@ -430,6 +431,20 @@ pub(super) fn apply_bill_rules(session: &mut EdgeSession, document: &serde_json:
     }
 }
 
+/// The `menu_screen` node ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)):
+/// the order screen's opening and favourites categories, read as `scan` is: absent resets to the
+/// default, and a node this release cannot read leaves the last one in place.
+fn apply_menu_screen(session: &mut EdgeSession, document: &serde_json::Value) {
+    match document.get(PublishedMenuScreen::NODE) {
+        None => session.menu_screen = PublishedMenuScreen::default(),
+        Some(value) => {
+            if let Ok(menu_screen) = serde_json::from_value::<PublishedMenuScreen>(value.clone()) {
+                session.menu_screen = menu_screen;
+            }
+        }
+    }
+}
+
 /// The `tender_keys`, `counter`, `scan`, `weighing`, `einvoice`, `kiosk`, `tabs` and `backup` nodes of settings
 /// (ADR-0160).
 pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_json::Value) {
@@ -504,6 +519,7 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
             }
         }
     }
+    apply_menu_screen(session, document);
     // The `tabs` node (ADR-0221): whether a tab may carry a label. A node of settings like `scan`.
     match document.get(PublishedTabs::NODE) {
         None => session.tabs = PublishedTabs::default(),
