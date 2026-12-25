@@ -65,6 +65,7 @@ fn closed(date: &str, shift: u128, expected: i64, till: Option<u128>) -> EventEn
 
 /// The projector's cash folds, in its order, over `events`.
 fn folded(events: &[EventEnvelope<RawPayload>]) -> (BTreeMap<String, DailyCash>, KeptFloats) {
+    crate::dashboard::rows::tests::assert_rows_agree(events);
     let (mut cash, mut kept) = (BTreeMap::new(), KeptFloats::default());
     for event in events {
         fold_cash(&mut cash, event);
