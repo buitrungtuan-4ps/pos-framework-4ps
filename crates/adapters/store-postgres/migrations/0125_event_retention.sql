@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 Pizza 4P's. All rights reserved.
 -- Proprietary and confidential. Internal use only. See LICENSE.
 --
--- 0124 — how long events stay hot, what was archived, and what was brought back
+-- 0125 — how long events stay hot, what was archived, and what was brought back
 -- ([ADR-0308](../../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
 --
 -- `event_retention_policies`: a row per scope. Both keys empty is the cell, a country alone is that
