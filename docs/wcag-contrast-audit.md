@@ -80,9 +80,8 @@ even where a token is later reused at a smaller size.
 
 ## The focus ring
 
-The focus ring has its own token, `--focus`, declared in the shared `tokens.css`, and the gate holds it to
-two rules in every palette. The console also runs `dashboard/scripts/focus-contrast.mjs` after the shared
-gate, over the same two rules for the values its `app.css` restates, and exits non-zero if either fails.
+The focus ring has its own token, `--focus`, declared once in the shared `palette.css`, and the gate holds
+it to two rules in every palette. Both front ends paint that one value.
 
 | Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
 |---|---|---|---|---|---|---|
