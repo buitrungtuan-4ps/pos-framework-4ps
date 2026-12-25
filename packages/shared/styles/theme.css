@@ -9,15 +9,10 @@
  * be correct in both themes.
  */
 
-@theme {
-  /* Type scale: 12 / 14 / 16 / 20 / 28 / 40. Money gets the two largest so it reads across a counter. */
-  --text-xs: 0.75rem; /* 12 */
-  --text-sm: 0.875rem; /* 14 */
-  --text-base: 1rem; /* 16 */
-  --text-lg: 1.25rem; /* 20 */
-  --text-xl: 1.75rem; /* 28 */
-  --text-2xl: 2.5rem; /* 40 */
-
+/* Breakpoints, declared `static` so the built CSS always carries them: Tailwind emits a theme variable
+   only when a utility uses it, and code that has to know the widths reads `--breakpoint-*` rather than
+   restating them (ADR-0320 decision 3). The variants `tablet:` and `terminal:` work as before. */
+@theme static {
   /* Device classes. `docs/ui-ux.md` §1 principle 9 has named four since P6 — POS terminal, tablet,
      phone, kitchen display — and until now the screens adapted on Tailwind's stock `sm`/`lg`/`xl`,
      which are names for widths rather than for hardware. A screen written against `lg:` says it
@@ -42,6 +37,16 @@
      nothing about the console. */
   --breakpoint-tablet: 48rem; /* 768 — a tablet, either way up */
   --breakpoint-terminal: 64rem; /* 1024 — a fixed till, or a 10" tablet on its side */
+}
+
+@theme {
+  /* Type scale: 12 / 14 / 16 / 20 / 28 / 40. Money gets the two largest so it reads across a counter. */
+  --text-xs: 0.75rem; /* 12 */
+  --text-sm: 0.875rem; /* 14 */
+  --text-base: 1rem; /* 16 */
+  --text-lg: 1.25rem; /* 20 */
+  --text-xl: 1.75rem; /* 28 */
+  --text-2xl: 2.5rem; /* 40 */
 
   /* One radius, one border. */
   --radius-token: 0.5rem; /* 8px */
@@ -64,6 +69,16 @@
   /* Touch targets: 48px minimum, 60px for money and primary actions. */
   --spacing-touch: 3rem; /* 48 */
   --spacing-money: 3.75rem; /* 60 */
+  /* The console's control heights and the cash keypad's key (ADR-0320 decision 3): 40px for a
+     control a mouse presses, 32px in a table row or a toolbar, 56px for a key tapped all shift.
+     The values the console's `h-10`/`h-8` and the till's `min-h-[56px]` draw today; not yet used. */
+  --spacing-control: 2.5rem; /* 40 */
+  --spacing-control-dense: 2rem; /* 32 */
+  --spacing-keypad-key: 3.5rem; /* 56 */
+
+  /* Letter spacing for a code a person reads out or types: a PIN, a pairing or activation code. The
+     0.4em the PIN and pairing fields use today; not yet used. */
+  --tracking-code: 0.4em;
 
   /* Colour utilities forward to the runtime variables in `palette.css`, so `bg-surface` flips with the theme. */
   --color-canvas: var(--canvas);
@@ -101,6 +116,14 @@
      against every ground it is drawn over, and keeps its hue clear of `danger`. */
   --color-focus: var(--focus);
   --color-ok: var(--ok);
+  /* A state that needs attention and is not an error (a missing printer), and one that only informs.
+     Each is a tint a message sits on and the ink proven against it. Not fork-overridable. */
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-info: var(--info);
+  --color-info-ink: var(--info-ink);
+  /* What dims the page behind a sheet. */
+  --color-scrim: var(--scrim);
 
   /* Table-state colours, kept semantic so a state is never conveyed by hue alone (a label rides with it). */
   --color-free: var(--free);
