@@ -7,7 +7,10 @@ builds. What they must agree on lives here, once, and each reaches it as `../pac
 
 | File | What it is | How a front end uses it |
 |---|---|---|
-| `styles/tokens.css` | The design tokens: spacing, type, touch, radius, motion and the three colour palettes | `@import` in `src/app.css` |
+| `styles/tokens.css` | The design tokens' entry: it imports the three files below and holds nothing itself | `@import` in `src/app.css` |
+| `styles/palette.css` | Every colour and shadow in the three palettes (light, system dark, chosen dark), as plain `:root` properties | through `tokens.css` |
+| `styles/scale.css` | Sizes and layers as plain `:root` properties, for values code reads ([ADR-0320](../../docs/adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md) decision 2) | through `tokens.css` |
+| `styles/theme.css` | Tailwind's `@theme`: spacing, type, touch, radius, motion, breakpoints, and the colour utilities that forward to the palette | through `tokens.css` |
 | `scripts/wcag-contrast.mjs` | The WCAG-AA contrast gate over those tokens ([audit](../../docs/wcag-contrast-audit.md)) | `pnpm contrast`, in `pnpm build` |
 | `scripts/i18n-lint.mjs` | No hardcoded user-visible strings ([ADR-0020](../../docs/adr/0020-i18n-runtime.md)) | `pnpm i18n:lint`, in `pnpm build` |
 | `scripts/i18n-parity.mjs` | Every locale has the same keys as English | `pnpm i18n:parity`, in `pnpm build` |
