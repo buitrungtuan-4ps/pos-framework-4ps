@@ -96,6 +96,7 @@ pub mod event_archive;
 pub mod fleet;
 pub mod gateway;
 pub mod guest_host;
+pub mod guest_progress;
 pub mod http;
 pub mod integration_runs;
 pub mod job_lease;

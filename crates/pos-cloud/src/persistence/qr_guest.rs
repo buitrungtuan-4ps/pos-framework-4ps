@@ -8,8 +8,13 @@
 use std::collections::BTreeSet;
 
 use pos_ports::dynamic::BoxFuture;
+use pos_proto::ids::OrderId;
 use pos_proto::ids::{MenuItemId, StoreId, TenantId};
-use store_postgres::{PostgresQrGuest, SoldOutMarkRow, TableCountKey};
+use store_postgres::{
+    PostgresQrGuest, ProgressStepKind, ProgressStepRow, SoldOutMarkRow, TableCountKey,
+};
+
+use crate::guest_progress::{Progress, ProgressStep, ProgressStore, ProgressUpdate};
 
 use crate::qr_http::limit::{TableBudget, WindowCounterStore, WindowCounts};
 use crate::sold_out::{SoldOutMark, SoldOutStore};
@@ -112,5 +117,62 @@ fn count_key<'a>(
         store_id: store,
         table_id: table,
         budget: key.budget.as_str(),
+    }
+}
+
+impl ProgressStore for PostgresQrGuest {
+    fn apply<'a>(&'a self, updates: &'a [ProgressUpdate]) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let steps: Vec<ProgressStepRow> = updates
+                .iter()
+                .map(|update| ProgressStepRow {
+                    tenant_id: update.tenant.to_string(),
+                    store_id: update.store.to_string(),
+                    order_id: update.order_id.to_string(),
+                    step: match &update.step {
+                        ProgressStep::Opened => ProgressStepKind::Opened,
+                        ProgressStep::Confirmed => ProgressStepKind::Confirmed,
+                        ProgressStep::Refused(reason) => {
+                            ProgressStepKind::Refused(reason.to_string())
+                        }
+                        ProgressStep::Joined { into } => ProgressStepKind::Joined(into.to_string()),
+                        ProgressStep::Fired => ProgressStepKind::Fired,
+                    },
+                    at_ms: update.at_ms,
+                })
+                .collect();
+            self.apply_progress(&steps)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn read(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        order_id: OrderId,
+    ) -> BoxFuture<'_, Result<Option<Progress>, String>> {
+        Box::pin(async move {
+            let row = self
+                .progress(
+                    &tenant.to_string(),
+                    &store.to_string(),
+                    &order_id.to_string(),
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            // An id that does not parse was not written by this code; it reads as absent.
+            Ok(row.map(|row| Progress {
+                confirmed_ms: row.confirmed_ms,
+                refused: row.refused_reason.and_then(|id| id.parse().ok()),
+                sent_ms: row.sent_ms,
+                joined: row
+                    .joined_order_id
+                    .and_then(|id| id.parse().ok())
+                    .zip(row.joined_ms),
+                updated_ms: row.updated_ms,
+            }))
+        })
     }
 }

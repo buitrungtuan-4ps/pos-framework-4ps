@@ -336,5 +336,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0128_config_tree_versions"),
     // Each QR table's order and read counters, shared by every replica ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 6).
     migration!("0129_qr_table_counts"),
+    // What staff have done with each guest's QR order ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 2).
+    migration!("0130_qr_order_progress"),
     migration!("0131_catalog_display_category_sort"),
 ];

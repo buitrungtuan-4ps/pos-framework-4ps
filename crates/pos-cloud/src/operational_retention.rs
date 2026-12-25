@@ -5,8 +5,8 @@
 //! ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)
 //! decision 6).
 //!
-//! Daily, it deletes alerts resolved earlier than the window and console sessions that expired
-//! earlier than it. The sessions matter most: each carries the IP address and user agent of a
+//! Daily, it deletes alerts resolved earlier than the window, console sessions that expired
+//! earlier than it, and guest QR order progress unchanged since before it (ADR-0317 decision 2). The sessions matter most: each carries the IP address and user agent of a
 //! console sign-in, and they were kept forever. Open alerts and live sessions are never touched.
 //! `audit_log` is evidence, not an operational record, and is not swept here (ADR-0069).
 
@@ -26,6 +26,8 @@ pub struct Pruned {
     pub alerts: u64,
     /// Expired console sessions past the window.
     pub sessions: u64,
+    /// Guest QR order progress rows unchanged past the window.
+    pub guest_orders: u64,
 }
 
 /// Where the operational records live.
@@ -40,7 +42,16 @@ impl OperationalRecords for store_postgres::PostgresStore {
             .prune_operational(cutoff.as_milliseconds_since_epoch())
             .await
             .map_err(|error| error.to_string())?;
-        Ok(Pruned { alerts, sessions })
+        let guest_orders = self
+            .qr_guest()
+            .prune_progress(cutoff.as_milliseconds_since_epoch())
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(Pruned {
+            alerts,
+            sessions,
+            guest_orders,
+        })
     }
 }
 
@@ -79,13 +90,14 @@ pub async fn run<R, C, H>(
                     tracing::info!(
                         alerts = pruned.alerts,
                         sessions = pruned.sessions,
+                        guest_orders = pruned.guest_orders,
                         "operational retention removed records past the window"
                     );
                 }
                 crate::health::tick_detail(
                     true,
                     INTERVAL.as_secs(),
-                    serde_json::json!({ "alerts": pruned.alerts, "sessions": pruned.sessions, "days": days }),
+                    serde_json::json!({ "alerts": pruned.alerts, "sessions": pruned.sessions, "guest_orders": pruned.guest_orders, "days": days }),
                 )
             }
             Err(error) => {
@@ -139,6 +151,7 @@ mod tests {
             Ok(Pruned {
                 alerts: 2,
                 sessions: 3,
+                guest_orders: 4,
             })
         }
     }
