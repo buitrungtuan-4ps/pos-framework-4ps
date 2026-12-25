@@ -58,6 +58,16 @@ body,
   height: 100%;
 }
 
+/*
+ * The frame is the viewport's height, which shrinks with the soft keyboard where the browser honours
+ * `interactive-widget=resizes-content` (index.html). Where a WebView ignores it, `lib/frame-block.ts`
+ * sets `--frame-block` to the visual viewport's height while the keyboard covers the page
+ * (ADR-0321 decision 10); unset, the frame is the viewport's height as before.
+ */
+#root {
+  height: var(--frame-block, 100%);
+}
+
 body {
   margin: 0;
   background: var(--color-canvas);
