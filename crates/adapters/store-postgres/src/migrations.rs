@@ -321,4 +321,5 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0122_catalog_placement_list_prices"),
     // A role's discount ceiling per currency, the old figure kept as the fallback ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
     migration!("0123_role_discount_ceilings"),
+    migration!("0127_catalog_display_category_sort"),
 ];
