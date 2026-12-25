@@ -103,7 +103,7 @@ fn retired(language: &str) -> Vec<&'static Retired> {
 }
 
 /// The text a person reads: lower case, with code taken out.
-fn readable(text: &str) -> String {
+pub(super) fn readable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_code = false;
     let mut placeholder = String::new();
@@ -150,7 +150,8 @@ fn is_code_token(token: &str) -> bool {
         || token.contains("pos_edge")
 }
 
-fn is_word_char(c: char) -> bool {
+/// A character that continues a word, so a phrase next to it is not a whole word.
+pub(super) fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-' || c == '.'
 }
 

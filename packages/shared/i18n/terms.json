@@ -1,0 +1,35 @@
+{
+  "$comment": "The terms register: one word per concept on every screen of the till (ui/), the console (dashboard/) and the guest page (guest/), and the spelling style of each language (docs/glossary.md, Screen words; docs/ui-ux.md). `cargo xtask i18n` holds every catalogue of the three to it. Per term: `words` is the canonical word in each language, as a reader of this file and of the glossary sees it; `forbidden` lists, per language, phrases no text of that language may hold (whole words, any letter case, code and simple placeholders not read); `keys` names, per front end, the keys whose text must be exactly `key_words` (or `words`, when the term has no `key_words`) in each language it gives. Per spelling rule: in `language`, the tone mark of an open syllable of `glide` + a vowel goes on the glide, so a text may not hold the glide followed by one of `marked` and then no letter, unless the glide comes after one of `not_after`. Add a term here when the owner chooses a word, and change the catalogues in the same pull request.",
+  "terms": [
+    {
+      "concept": "sold_out",
+      "meaning": "A dish that has run out",
+      "words": { "en": "Sold out", "vi": "Hết món", "ja": "品切れ" },
+      "forbidden": { "en": ["out of stock"], "vi": ["hết hàng"], "ja": ["売り切れ", "在庫切れ"] }
+    },
+    {
+      "concept": "sent_to_kitchen",
+      "meaning": "Send to the kitchen, and its done state",
+      "words": { "en": "Send to kitchen → Sent to kitchen", "vi": "Gửi bếp → Đã gửi bếp", "ja": "厨房へ送信 → 厨房へ送信済み" },
+      "forbidden": { "vi": ["báo bếp"] },
+      "keys": { "ui": ["order.fired"] },
+      "key_words": { "en": "Sent to kitchen", "vi": "Đã gửi bếp", "ja": "厨房へ送信済み" }
+    },
+    {
+      "concept": "menu",
+      "meaning": "The list of dishes",
+      "words": { "en": "Menu", "vi": "Thực đơn", "ja": "メニュー" },
+      "forbidden": { "vi": ["menu"] }
+    },
+    {
+      "concept": "nav_overflow",
+      "meaning": "The till's nav overflow on a phone (not «Thêm», which means add)",
+      "words": { "en": "More", "vi": "Khác", "ja": "その他" },
+      "keys": { "ui": ["nav.menu"] }
+    }
+  ],
+  "spelling": [
+    { "language": "vi", "glide": "o", "marked": "áàảãạéèẻẽẹ", "not_after": "", "example": "hóa đơn, xóa, khỏe" },
+    { "language": "vi", "glide": "u", "marked": "ýỳỷỹỵ", "not_after": "q", "example": "thủy, tùy; quý keeps its own" }
+  ]
+}
