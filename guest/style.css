@@ -20,6 +20,8 @@
   }
 }
 * { box-sizing: border-box; }
+/* A region that has nothing to show is hidden, whatever its own display. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--bg);

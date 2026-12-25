@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api/client";
 import { Settings } from "../src/screens/Settings";
 import { setLocale } from "../src/i18n";
+import { setApplyScope } from "../src/lib/apply-scope";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
@@ -484,9 +485,9 @@ describe("shared settings", () => {
     await mount();
     await screen.findByText("Selling with no shift open");
 
-    fireEvent.change(control("Set for"), { target: { value: "SETTING_SCOPE_BRAND" } });
-    fireEvent.click(screen.getByRole("button", { name: "Brand" }));
-    fireEvent.click(screen.getByRole("option", { name: BRAND.name }));
+    // An owner sees the pending-changes bar, whose "Apply to" is this screen's scope (ADR-0262).
+    expect(screen.queryByLabelText(/^Set for/)).toBeNull();
+    setApplyScope({ level: "brand", id: BRAND.brand_id });
     expect(await screen.findByText("This reaches 2 stores.")).toBeTruthy();
 
     fireEvent.change(control(`Value for ${BRAND.name}`), {

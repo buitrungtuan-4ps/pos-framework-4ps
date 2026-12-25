@@ -1,6 +1,8 @@
-// The second half of Shared settings' scope picker: which brand, country, store group or store a
-// value is written for ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
-// adds the country). Every store needs no choice, so it draws nothing.
+// Shared settings' own scope picker, for a role the pending-changes bar is not shown to (a role
+// that sees the bar picks there, ADR-0262 decision 4): the level, offered from the scopes the
+// register's settings take (`lib/setting-scopes.ts`), then which brand, country, store group or
+// store a value is written for ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+// adds the country). Every store needs no choice, so its second half draws nothing.
 
 import { Match, Switch } from "solid-js";
 
@@ -8,7 +10,25 @@ import type { Brand, Store, StoreGroup } from "../../api/schemas";
 import type { SettingScope } from "../../api/types";
 import { t } from "../../i18n";
 import { countryName } from "../../lib/setting-source";
-import { ComboboxField } from "../../components/ui";
+import { scopeLabel } from "../../lib/setting-scopes";
+import { ComboboxField, SelectField } from "../../components/ui";
+
+/** The level, from `levels`, then the place it names. */
+export function ScopeChoice(props: ScopeTargetProps & { readonly levels: readonly SettingScope[]; readonly onKind: (kind: string) => void }) {
+    return (
+        <>
+            <SelectField
+                label={t("settings.scopeKind")}
+                value={props.kind}
+                options={props.levels.map((scope) => ({ value: scope, label: scopeLabel(scope) }))}
+                onChange={props.onKind}
+                hint={t("settings.scopeHint")}
+                disabled={props.disabled}
+            />
+            <ScopeTarget {...props} />
+        </>
+    );
+}
 
 /** What the picker offers, and where its choice goes. */
 export interface ScopeTargetProps {
