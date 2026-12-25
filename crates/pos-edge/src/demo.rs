@@ -930,6 +930,8 @@ fn demo_locale() -> serde_json::Value {
             "decimal_separator": ",",
             "group_separator": ".",
             "digits_per_group": 3,
+            "currency_symbol": "₫",
+            "symbol_position": "SYMBOL_POSITION_AFTER",
         },
     })
 }

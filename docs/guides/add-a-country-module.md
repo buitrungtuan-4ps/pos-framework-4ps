@@ -96,6 +96,11 @@ half-finished country fails CI rather than looking finished.
 - **Locale pack** — currency, timezone, formats, receipt templates, and the **channel-keyed tax
   rates** (`tax_class` × sales channel; the schema carries this from day one even where v1 uses one
   rate). Types are in `pos-proto`'s locale module.
+  The **number format** names the decimal mark, the group mark, the digits per group, and the
+  currency symbol with its position (ADR-0322): Vietnam sets `₫` with `SYMBOL_POSITION_AFTER`, so
+  `49.000₫`. A pack that chooses no symbol says so with `currency_symbol: None` and
+  `SYMBOL_POSITION_UNSPECIFIED`, and its money is written with the ISO code before the amount,
+  `JPY 1,000`. Front ends never infer a symbol from a currency code.
   Also fill in the three **till** facts ADR-0105 added, because each is wrong by default in some
   market: `prices_include_tax` (Japan and India quote inclusive, Vietnam exclusive),
   `cash_rounding_increment` (India ₹1, Vietnam 1,000 ₫, Japan none), and `cash_denominations` (the

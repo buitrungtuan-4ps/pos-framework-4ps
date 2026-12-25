@@ -129,6 +129,30 @@ fn the_node_tells_the_store_how_its_country_writes_a_number() {
 }
 
 #[test]
+fn the_node_tells_the_store_its_currency_symbol_where_the_pack_chose_one() {
+    // ADR-0322. Vietnam writes `49.000₫`; Japan's pack names no symbol yet, so its node carries
+    // neither field and the till keeps `JPY 1,000`.
+    let facts = packed_facts(&countries::registry());
+    let vietnam = checked_locale_node(&request("VN", "VND"), &facts).expect("a valid publish");
+    let format = vietnam
+        .get("number_format")
+        .expect("the node names a format");
+    assert_eq!(
+        format.get("currency_symbol").and_then(Value::as_str),
+        Some("₫")
+    );
+    assert_eq!(
+        format.get("symbol_position").and_then(Value::as_str),
+        Some("SYMBOL_POSITION_AFTER")
+    );
+
+    let japan = checked_locale_node(&request("JP", "JPY"), &facts).expect("a valid publish");
+    let format = japan.get("number_format").expect("the node names a format");
+    assert_eq!(format.get("currency_symbol"), None, "{format}");
+    assert_eq!(format.get("symbol_position"), None, "{format}");
+}
+
+#[test]
 fn the_node_tells_the_store_the_language_of_its_country() {
     // ADR-0160: a new store's receipts print in its country's language, which the edge has no
     // pack to look up.
@@ -194,6 +218,8 @@ fn the_node_carries_what_the_edge_reads_and_nothing_unclaimed() {
             decimal_separator: String::new(),
             group_separator: String::new(),
             digits_per_group: 0,
+            currency_symbol: Some(String::new()),
+            symbol_position: pos_proto::wire_enum::Open::default(),
         }),
         country_language: Some(String::new()),
     })
