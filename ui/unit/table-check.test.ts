@@ -18,6 +18,7 @@ function figure(total: number): CheckResponse {
         subtotal: vnd(total),
         discount_total: vnd(0),
         comp_total: vnd(0),
+        manual_discount_total: vnd(0),
         tax_total: vnd(0),
         total_due: vnd(total),
         fee_lines: [],

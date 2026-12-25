@@ -4,7 +4,8 @@
 // (`:root`), system-dark (the `prefers-color-scheme` block) and explicit-dark
 // (`:root[data-theme="dark"]`) — converts each to sRGB (the standard Oklab matrix), and
 // computes the WCAG 2.1 contrast ratio for every meaningful foreground/background pair. Text pairs
-// must clear AA 4.5:1; a failure exits non-zero so the build fails. Non-text pairs (a 1px separator,
+// must clear AA 4.5:1 and the focus ring 3:1, with its hue held away from danger's; a failure exits
+// non-zero so the build fails. Non-text pairs (a 1px separator,
 // the redundant aria-hidden state dots that always ride with a text label) are reported but never
 // gate — they are exempt under WCAG 1.4.11, as the audit doc records. Run by `pnpm contrast`, which
 // the `build` script and the `ui` CI job invoke.
@@ -147,7 +148,9 @@ const themes = Object.fromEntries(
 );
 
 // --- the pairs the interface actually renders ----------------------------------------------------
-// kind "text": normal-size text, AA 4.5:1 (gates). "ui": non-text, exempt here (reported only).
+// kind "text": normal-size text, AA 4.5:1 (gates). "focus": the focus ring, 3:1 (gates; WCAG 2.2
+// SC 1.4.11 holds a focus indicator to the non-text minimum against every colour adjacent to it).
+// "ui": non-text, exempt here (reported only).
 
 const PAIRS = [
   ["ink", "canvas", "text"],
@@ -170,6 +173,13 @@ const PAIRS = [
   ["accent", "canvas", "text"],
   ["danger", "surface", "text"],
   ["ok", "surface", "text"],
+  // The focus ring against every ground it is drawn over. The ring sits 2px outside the control
+  // (`outline-offset`), so what touches it is the page or card behind, or a selected row's tint —
+  // never the control's own fill.
+  ["focus", "canvas", "focus"],
+  ["focus", "surface", "focus"],
+  ["focus", "surface-raised", "focus"],
+  ["focus", "selected", "focus"],
   // Non-text, exempt under WCAG 1.4.11 — reported for the record, never gated.
   ["line", "surface", "ui"],
   // The dot a closed group wears when it holds the open screen. Non-text, and it rides with a
@@ -182,7 +192,19 @@ const PAIRS = [
 ];
 
 const AA_TEXT = 4.5;
+const NON_TEXT = 3;
+const MINIMUM = { text: AA_TEXT, focus: NON_TEXT };
+// How far round the hue wheel the focus ring must sit from `danger`. The ring used to be the accent,
+// at `danger`'s own hue, so a focused field read as a field in error; a contrast ratio cannot see
+// that, because two reds of one lightness pass against the page equally well. 90° is a quarter of
+// the wheel — red to blue is about 130° in oklch — and keeps a future palette from walking back.
+const FOCUS_HUE_DISTANCE = 90;
 let failures = 0;
+
+function hueDistance(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
 
 for (const [theme, tokens] of Object.entries(themes)) {
   console.log(`\n${theme}`);
@@ -191,18 +213,34 @@ for (const [theme, tokens] of Object.entries(themes)) {
       throw new Error(`${theme}: token \`${fg}\` or \`${bg}\` missing from tokens.css`);
     }
     const r = ratio(oklchToSrgb(...tokens[fg]), oklchToSrgb(...tokens[bg]));
-    const gated = kind === "text";
-    const ok = !gated || r >= AA_TEXT;
+    const need = MINIMUM[kind];
+    const gated = need !== undefined;
+    const ok = !gated || r >= need;
     if (!ok) {
       failures += 1;
     }
     const flag = gated ? (ok ? "ok " : "FAIL") : "n/t";
-    console.log(`  ${flag}  ${fg} on ${bg}: ${r.toFixed(2)}:1${gated ? ` (need ${AA_TEXT})` : ""}`);
+    console.log(`  ${flag}  ${fg} on ${bg}: ${r.toFixed(2)}:1${gated ? ` (need ${need})` : ""}`);
   }
+  if (tokens.focus === undefined || tokens.danger === undefined) {
+    throw new Error(`${theme}: token \`focus\` or \`danger\` missing from tokens.css`);
+  }
+  const apart = hueDistance(tokens.focus[2], tokens.danger[2]);
+  const hueOk = apart >= FOCUS_HUE_DISTANCE;
+  if (!hueOk) {
+    failures += 1;
+  }
+  console.log(
+    `  ${hueOk ? "ok " : "FAIL"}  focus hue from danger: ${apart.toFixed(0)}° (need ${FOCUS_HUE_DISTANCE}°)`,
+  );
 }
 
 if (failures > 0) {
-  console.error(`\nwcag-contrast: ${failures} text pair(s) below AA 4.5:1`);
+  console.error(
+    `\nwcag-contrast: ${failures} check(s) failed — text below AA 4.5:1, the focus ring below 3:1, or the ring's hue too near danger`,
+  );
   process.exit(1);
 }
-console.log("\nwcag-contrast: ok — every text pair clears AA 4.5:1 in all three palettes.");
+console.log(
+  "\nwcag-contrast: ok — every text pair clears AA 4.5:1, and the focus ring clears 3:1 and stays clear of danger, in all three palettes.",
+);

@@ -225,14 +225,19 @@ its business hours, a per-table rate limit, whether staff confirm). Documented i
 [ADR-0057](../adr/0057-qr-ordering.md) and [ADR-0224](../adr/0224-self-order-is-a-guest-page-and-a-kiosk.md);
 they are not a general integration path.
 
-`GET /v1/qr/menu?table_token=…&lang=…` answers the store's published QR-channel menu: each item's
+`GET /v1/qr/menu?lang=…`, with the table token in the request header `pos-table-token`, answers
+the store's published QR-channel menu (the `table_token` query parameter is still read after the
+header and is deprecated: a query string reaches proxy logs and browser history): each item's
 `menu_item_id`, its `name` in the language asked for (else the store's display language, else
 English), its `unit_price` in integer minor units, whether it is `available` now (sold out, or
 outside its weekly sale hours on the store's clock, reads `false`), whether it is `standalone`
 (sold on its own) and a `combo`, and the modifier groups it asks about, with `modifier_rules`: each
 group's `min_select`, `max_select` and `pricing_mode` as they stand on that item, and its `options`
 with the `price` each adds on that item, `preselected` and `max_quantity`; plus the `languages` the
-menu carries names in. Tax classes and item codes
+menu carries names in; `limits` (`max_lines` 30, `max_line_quantity` 20), the bounds the order
+intake holds a guest order to; and the store's `number_format` and `currency_exponent` as it
+publishes them, each absent where it publishes none. The answer carries `Vary: pos-table-token`.
+Tax classes and item codes
 are not on it. Reads count against the table's `per_table_limit` on a counter of their own, so
 reading the menu never spends the table's order budget. Neither endpoint takes personal data.
 

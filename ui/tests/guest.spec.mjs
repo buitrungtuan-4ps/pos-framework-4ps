@@ -37,6 +37,9 @@ const SALAD = "01J000000000000000000000L1";
 const MAIN = "01J000000000000000000000G2";
 
 const vnd = (amount_minor) => ({ currency_code: "VND", amount_minor });
+// What a Vietnamese store publishes (ADR-0136, ADR-0322), and the intake's bounds (ADR-0324).
+const VN_FORMAT = { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" };
+const LIMITS = { max_lines: 30, max_line_quantity: 20 };
 const option = (menu_item_id, amount, extra = {}) => ({ menu_item_id, price: vnd(amount), preselected: false, max_quantity: 1, ...extra });
 
 function menu(language) {
@@ -44,6 +47,9 @@ function menu(language) {
   return {
     language,
     languages: ["en", "vi"],
+    limits: LIMITS,
+    number_format: VN_FORMAT,
+    currency_exponent: 0,
     items: [
       { menu_item_id: PIZZA, name: vi ? "Bánh Demo A" : "Demo Pizza A", unit_price: vnd(150000), available: true, standalone: true, combo: false, modifier_group_ids: [TOPPINGS],
         modifier_rules: [{ modifier_group_id: TOPPINGS, min_select: 0, max_select: 1, pricing_mode: "GROUP_PRICING_MODE_SUM", options: [option(CHEESE, 20000)] }] },
@@ -68,7 +74,9 @@ async function serve(page, orders, answer = menu) {
       });
     }
     if (url.pathname === "/v1/qr/menu") {
-      expect(url.searchParams.get("table_token")).toBe(TOKEN);
+      // ADR-0324 decision 5: the token rides the header, never the address.
+      expect(route.request().headers()["pos-table-token"]).toBe(TOKEN);
+      expect(url.searchParams.has("table_token")).toBe(false);
       return route.fulfill({ json: answer(url.searchParams.get("lang") ?? "en") });
     }
     if (url.pathname === "/v1/qr/orders" && route.request().method() === "POST") {
@@ -86,7 +94,7 @@ test.describe("guest page in Japanese", () => {
     await serve(page, [], (language) => ({ ...menu(language), languages: ["en", "ja", "vi"] }));
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
     await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
-    await expect(page.getByText("売り切れ")).toBeVisible();
+    await expect(page.getByText("品切れ")).toBeVisible();
     await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 });
@@ -134,6 +142,9 @@ test.describe("guest page", () => {
     await serve(page, orders, (language) => ({
       language,
       languages: ["en"],
+      limits: LIMITS,
+      number_format: VN_FORMAT,
+      currency_exponent: 0,
       items: [
         { menu_item_id: SET, name: "Demo Set C", unit_price: vnd(99000), available: true, standalone: true, combo: true, modifier_group_ids: [MAIN],
           modifier_rules: [{ modifier_group_id: MAIN, min_select: 1, max_select: 1, pricing_mode: "GROUP_PRICING_MODE_SUM", options: [option(RICE, 0), option(SALAD, 10000)] }] },
@@ -151,7 +162,7 @@ test.describe("guest page", () => {
     await expect(page.getByRole("radio", { name: "Demo Rice D", exact: true })).toBeVisible();
     await page.getByRole("radio", { name: /Demo Salad E/ }).check();
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
-    await expect(page.getByText("Estimated total: ₫109,000")).toBeVisible();
+    await expect(page.getByText("Estimated total: 109.000₫")).toBeVisible();
     await page.getByRole("button", { name: "Send order" }).click();
     expect(orders[0].lines).toEqual([{ menu_item_id: SET, quantity_milli: 1000, modifier_menu_item_ids: [SALAD] }]);
   });
@@ -276,6 +287,8 @@ test.describe("guest page", () => {
     });
     await page.route(`${ORIGIN}/v1/qr/order_status?*`, (route) => {
       reads += 1;
+      expect(route.request().headers()["pos-table-token"]).toBe(TOKEN);
+      expect(new URL(route.request().url()).searchParams.has("table_token")).toBe(false);
       // The first read still finds it waiting; the next finds it in the kitchen.
       const stage = reads === 1 ? "GUEST_ORDER_STAGE_RECEIVED" : "GUEST_ORDER_STAGE_SENT_TO_KITCHEN";
       return route.fulfill({ json: { stage, ended: reads > 1, poll_secs: 1 } });
@@ -311,6 +324,27 @@ test.describe("guest page", () => {
     // A reload keeps following the order this tab sent.
     await page.reload();
     await expect(page.getByText("Reason: Kitchen closed")).toBeVisible({ timeout: 5_000 });
+  });
+
+  test("money is written from the integer's digits, and a line stops at the bound the menu says", async ({ page }) => {
+    // A store that publishes no format: the currency's ISO code before the amount, two decimals
+    // from the published exponent, and no division anywhere.
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      delete answer.number_format;
+      answer.currency_exponent = 2;
+      answer.limits = { max_lines: 30, max_line_quantity: 2 };
+      answer.items = answer.items.map((item) => ({ ...item, unit_price: { currency_code: "USD", amount_minor: 123456 } }));
+      return answer;
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.locator(".item", { hasText: "Demo Pizza A" })).toContainText("USD 1,234.56");
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
+    await expect(page.getByText("2 × Demo Pizza A")).toBeVisible();
+    await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeDisabled();
+    await expect(page.getByText("Estimated total: USD 2,469.12")).toBeVisible();
   });
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {

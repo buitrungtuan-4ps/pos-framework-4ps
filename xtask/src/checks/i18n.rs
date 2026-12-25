@@ -15,6 +15,9 @@
 //! - the register lists a language as AI-drafted that it does not support;
 //! - a catalogue lacks a key `en.json` has, or carries one it does not;
 //! - a text uses a retired product name or a brand ([`super::i18n_names`], ADR-0274);
+//! - a text breaks the terms register, `packages/shared/i18n/terms.json`: a word the owner chose
+//!   against, a named key that does not read the chosen word, or the old Vietnamese tone-mark style
+//!   ([`super::i18n_terms`]). This one also holds the guest page's catalogues (`guest/i18n/`);
 //! - in the console, a supported catalogue lacks a setting's words: the title and help of every key
 //!   in `docs/snapshots/settings.txt`, the label of every token value, and the notice of every value
 //!   that needs a confirmation (backlog D8). The Settings screen otherwise shows the raw key.
@@ -37,6 +40,9 @@ pub const REGISTER: &str = "packages/shared/i18n/languages.json";
 
 /// The front ends, each with a catalogue directory.
 const FRONT_ENDS: [&str; 2] = ["ui", "dashboard"];
+
+/// The guest page's catalogues, which the terms register also holds.
+const GUEST: (&str, &str) = ("guest", "guest/i18n");
 
 /// The settings register snapshot, which names every setting the console labels.
 const SETTINGS: &str = "docs/snapshots/settings.txt";
@@ -288,6 +294,9 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
     let supported = supported(&std::fs::read_to_string(root.join(REGISTER))?)?;
     let settings = settings_keys(&std::fs::read_to_string(root.join(SETTINGS))?);
     let drafted = ai_drafted(&std::fs::read_to_string(root.join(REGISTER))?)?;
+    let terms = super::i18n_terms::parse(&std::fs::read_to_string(
+        root.join(super::i18n_terms::TERMS),
+    )?)?;
     let mut findings = Vec::new();
     for language in drafted
         .iter()
@@ -313,7 +322,11 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let file = format!("{front_end}/src/i18n/{name}.json");
-                findings.extend(super::i18n_names::findings(&file, &name, &texts(&path)?));
+                let entries = texts(&path)?;
+                findings.extend(super::i18n_names::findings(&file, &name, &entries));
+                findings.extend(super::i18n_terms::findings(
+                    &terms, front_end, &file, &name, &entries,
+                ));
                 shipped.push((name, catalogue(&path)?));
             }
         }
@@ -338,6 +351,13 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
             declared.as_deref(),
             &supported,
             words,
+        ));
+    }
+    for language in &supported {
+        let file = format!("{}/{language}.json", GUEST.1);
+        let entries = texts(&root.join(&file))?;
+        findings.extend(super::i18n_terms::findings(
+            &terms, GUEST.0, &file, language, &entries,
         ));
     }
     let mut countries = Vec::new();

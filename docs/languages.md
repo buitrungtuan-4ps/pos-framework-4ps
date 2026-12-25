@@ -54,6 +54,15 @@ invoice.
 
 `dashboard/tests/publish-verb.test.ts` and `ui/unit/publish-verb.test.ts` hold these rows for each catalogue.
 
+The words the owner chose for a concept on every screen, the till, the console and the guest page
+([glossary, Screen words](glossary.md#screen-words)), and the Vietnamese tone-mark style (the mark on
+the main vowel of an open `oa`, `oe` or `uy`: «hóa đơn», never «hoá đơn») are data in the terms
+register, [`packages/shared/i18n/terms.json`](../packages/shared/i18n/terms.json). `cargo xtask i18n`
+fails when a catalogue of any of the three, `guest/i18n/` included, holds a phrase a term forbids in
+its language, when a key a term names (the till's `nav.menu`, «Khác») does not read the term's word
+exactly, or when a Vietnamese text uses the old tone-mark style, found by pattern rather than word by
+word. A new word is a new entry there, with the catalogues changed in the same pull request.
+
 ## Languages a country declares
 
 Each country module names its default language (`default_language` in `countries/<cc>/src/lib.rs`):
