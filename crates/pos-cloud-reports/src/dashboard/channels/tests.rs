@@ -102,6 +102,7 @@ fn line(
 }
 
 fn fold(events: &[EventEnvelope<RawPayload>]) -> DailyRevenue {
+    crate::dashboard::rows::tests::assert_rows_agree(events);
     let mut kept = KeptChannels::default();
     let mut revenue = BTreeMap::new();
     for event in events {

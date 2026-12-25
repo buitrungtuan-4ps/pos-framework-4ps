@@ -448,6 +448,121 @@ mod full_boot {
         );
     }
 
+    /// The background jobs a boot with no optional section registers (ADR-0309).
+    const LEASED_JOBS: &[&str] = &[
+        "rollup_projector",
+        "retention",
+        "operational_retention",
+        "event_archive",
+        "webhook_dispatcher",
+        "alert_evaluator",
+        "scheduled_publish",
+        "people_republish",
+        "einvoice_submitter",
+    ];
+
+    /// How many times `log` says this node started running `job`.
+    fn runs(log: &str, job: &str) -> usize {
+        let field = format!("job=\"{job}\"");
+        log.lines()
+            .filter(|line| line.contains("this node now runs the job") && line.contains(&field))
+            .count()
+    }
+
+    /// Polls `ready` every 100 ms until it holds, or fails after `within` saying `what`.
+    async fn until(within: Duration, what: &str, mut ready: impl FnMut() -> bool) {
+        let deadline = Instant::now() + within;
+        while !ready() {
+            assert!(Instant::now() < deadline, "{what} within {within:?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Processes killed when the test ends, passed or not, so a failed run leaves no cloud
+    /// holding leases behind it.
+    struct KilledOnDrop(Vec<std::process::Child>);
+
+    impl Drop for KilledOnDrop {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                let _killed = child.kill();
+                let _reaped = child.wait();
+            }
+        }
+    }
+
+    /// Two clouds over one database (ADR-0309): they boot at the same moment without racing on the
+    /// migration, every background job runs on exactly one of them, and when that one is killed
+    /// outright the other takes its jobs over.
+    #[tokio::test]
+    async fn two_clouds_over_one_database_run_each_job_once_and_take_over_from_a_killed_one() {
+        let _one_at_a_time = ONE_BOOT_AT_A_TIME.lock().await;
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL names the test database");
+        let lease = "[job_lease]\nheartbeat_secs = 1\nlease_secs = 2\n";
+        let free_port = || {
+            TcpListener::bind("127.0.0.1:0")
+                .expect("a free port")
+                .local_addr()
+                .expect("its address")
+                .port()
+        };
+        let nodes = [Scratch::new(), Scratch::new()];
+        let ports = [free_port(), free_port()];
+        let mut children = KilledOnDrop(
+            nodes
+                .iter()
+                .zip(ports)
+                .map(|(node, port)| {
+                    let config = node.config(&format!("127.0.0.1:{port}"), &url, lease);
+                    node.start(Some(&config))
+                })
+                .collect(),
+        );
+        until(Duration::from_secs(120), "both clouds serve", || {
+            ports.iter().all(|port| health(*port).is_some())
+        })
+        .await;
+
+        let said = || nodes.iter().map(Scratch::said).collect::<Vec<_>>();
+        until(Duration::from_secs(30), "every job runs somewhere", || {
+            let logs = said();
+            LEASED_JOBS
+                .iter()
+                .all(|job| logs.iter().map(|log| runs(log, job)).sum::<usize>() >= 1)
+        })
+        .await;
+        // Several heartbeats later, still exactly one copy of each.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let logs = said();
+        for job in LEASED_JOBS {
+            let copies: usize = logs.iter().map(|log| runs(log, job)).sum();
+            assert_eq!(copies, 1, "{job} runs on one cloud; they said:\n{logs:#?}");
+        }
+
+        // Kill the projector's cloud outright, as a dead machine stops: no shutdown, no goodbye.
+        let leader = usize::from(runs(&logs[1], "rollup_projector") == 1);
+        let survivor = 1 - leader;
+        children.0[leader].kill().expect("kill the leading cloud");
+        let _reaped = children.0[leader].wait();
+        until(
+            Duration::from_secs(30),
+            "the survivor takes every job over",
+            || {
+                let log = nodes[survivor].said();
+                LEASED_JOBS.iter().all(|job| runs(&log, job) == 1)
+            },
+        )
+        .await;
+
+        let interrupted = std::process::Command::new("kill")
+            .args(["-INT", &children.0[survivor].id().to_string()])
+            .status()
+            .expect("send SIGINT");
+        assert!(interrupted.success());
+        let status = exited(&mut children.0[survivor], STOPS_WITHIN).await;
+        assert_eq!(status.code(), Some(0), "a clean stop");
+    }
+
     /// Each of `lines` said after the one before it.
     fn said_in_order(text: &str, lines: &[&str]) {
         let mut from = 0;
@@ -482,7 +597,10 @@ mod full_boot {
             .port();
         let scratch = Scratch::new();
         let config = scratch.config(&format!("127.0.0.1:{port}"), &url, extra);
-        let mut child = scratch.start(Some(&config));
+        // Killed if this boot fails part-way, so it cannot keep the background jobs' leases from
+        // the next test over the same database (ADR-0309).
+        let mut guard = KilledOnDrop(vec![scratch.start(Some(&config))]);
+        let child = &mut guard.0[0];
 
         let deadline = Instant::now() + Duration::from_secs(120);
         let answer = loop {
@@ -508,7 +626,7 @@ mod full_boot {
             .status()
             .expect("send SIGINT");
         assert!(interrupted.success());
-        let status = exited(&mut child, STOPS_WITHIN).await;
+        let status = exited(child, STOPS_WITHIN).await;
         let text = scratch.said();
         assert_eq!(status.code(), Some(0), "a clean stop; it said:\n{text}");
         assert!(

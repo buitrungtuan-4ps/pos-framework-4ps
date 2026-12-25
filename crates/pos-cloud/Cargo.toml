@@ -135,6 +135,9 @@ toml       = "1"
 url  = "2"
 hmac = "0.13"
 sha2 = "0.11"
+# An archived month of events is gzip JSON Lines (ADR-0308 decision 4), readable by ordinary tools.
+# Already in the lock through pos-edge, on its pure-Rust `miniz_oxide` backend, so no crate is added.
+flate2 = "1"
 # minisign's on-disk signature is base64; every type in the tree holds raw bytes. The `/admin` upload
 # is the one boundary where one becomes the other (ADR-0092 Correction 2), so the decoder lives here.
 # Already in the graph transitively at this version, so `multiple-versions = "deny"` stays satisfied

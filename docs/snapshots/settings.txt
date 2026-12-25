@@ -94,6 +94,17 @@ billing.settled_void_window	scope=SETTING_SCOPE_TENANT
 billing.settled_void_window	since=0.14.1
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_BUSINESS_DATE
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_SHIFT
+config_history.versions_kept
+config_history.versions_kept	default=100
+config_history.versions_kept	kind=SETTING_KIND_INT
+config_history.versions_kept	max=10000
+config_history.versions_kept	min=21
+config_history.versions_kept	scope=SETTING_SCOPE_BRAND
+config_history.versions_kept	scope=SETTING_SCOPE_STORE
+config_history.versions_kept	scope=SETTING_SCOPE_STORE_GROUP
+config_history.versions_kept	scope=SETTING_SCOPE_TENANT
+config_history.versions_kept	since=0.0.0
+config_history.versions_kept	unit=SETTING_UNIT_COUNT
 counter.delivery_recipient
 counter.delivery_recipient	confirm=DELIVERY_RECIPIENT_ON
 counter.delivery_recipient	default=DELIVERY_RECIPIENT_OFF
@@ -437,6 +448,17 @@ qr.auto_fire_until_minute	scope=SETTING_SCOPE_STORE_GROUP
 qr.auto_fire_until_minute	scope=SETTING_SCOPE_TENANT
 qr.auto_fire_until_minute	since=0.14.1
 qr.auto_fire_until_minute	unit=SETTING_UNIT_MINUTES
+qr.guest_reads_per_window
+qr.guest_reads_per_window	default=120
+qr.guest_reads_per_window	kind=SETTING_KIND_INT
+qr.guest_reads_per_window	max=10000
+qr.guest_reads_per_window	min=1
+qr.guest_reads_per_window	scope=SETTING_SCOPE_BRAND
+qr.guest_reads_per_window	scope=SETTING_SCOPE_STORE
+qr.guest_reads_per_window	scope=SETTING_SCOPE_STORE_GROUP
+qr.guest_reads_per_window	scope=SETTING_SCOPE_TENANT
+qr.guest_reads_per_window	since=0.0.0
+qr.guest_reads_per_window	unit=SETTING_UNIT_COUNT
 qr.kitchen_release
 qr.kitchen_release	default=KITCHEN_RELEASE_CONFIRM_THEN_SEND
 qr.kitchen_release	kind=SETTING_KIND_CHOICE
@@ -458,6 +480,27 @@ qr.kitchen_release_outside_hours	scope=SETTING_SCOPE_TENANT
 qr.kitchen_release_outside_hours	since=0.14.1
 qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_FIRES
 qr.kitchen_release_outside_hours	value=KITCHEN_RELEASE_CONFIRM_THEN_SEND
+qr.menu_refresh_secs
+qr.menu_refresh_secs	default=30
+qr.menu_refresh_secs	kind=SETTING_KIND_INT
+qr.menu_refresh_secs	max=3600
+qr.menu_refresh_secs	min=0
+qr.menu_refresh_secs	scope=SETTING_SCOPE_BRAND
+qr.menu_refresh_secs	scope=SETTING_SCOPE_STORE
+qr.menu_refresh_secs	scope=SETTING_SCOPE_STORE_GROUP
+qr.menu_refresh_secs	scope=SETTING_SCOPE_TENANT
+qr.menu_refresh_secs	since=0.0.0
+qr.menu_refresh_secs	unit=SETTING_UNIT_SECONDS
+qr.sold_out_display
+qr.sold_out_display	default=SOLD_OUT_DISPLAY_SHOW
+qr.sold_out_display	kind=SETTING_KIND_CHOICE
+qr.sold_out_display	scope=SETTING_SCOPE_BRAND
+qr.sold_out_display	scope=SETTING_SCOPE_STORE
+qr.sold_out_display	scope=SETTING_SCOPE_STORE_GROUP
+qr.sold_out_display	scope=SETTING_SCOPE_TENANT
+qr.sold_out_display	since=0.0.0
+qr.sold_out_display	value=SOLD_OUT_DISPLAY_HIDE
+qr.sold_out_display	value=SOLD_OUT_DISPLAY_SHOW
 qr.table_order
 qr.table_order	default=TABLE_ORDER_SEPARATE
 qr.table_order	kind=SETTING_KIND_CHOICE
