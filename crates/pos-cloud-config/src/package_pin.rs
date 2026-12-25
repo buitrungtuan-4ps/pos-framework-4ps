@@ -68,12 +68,8 @@ pub fn locked_above(
     placement: &StorePlacement,
     scope: SettingScope,
 ) -> bool {
-    let written_at = match scope {
-        SettingScope::Store => 0,
-        SettingScope::StoreGroup => 1,
-        SettingScope::Brand => 2,
-        SettingScope::Tenant => 3,
-        SettingScope::Unspecified => return false,
+    let Some(written_at) = crate::settings::scope_rank(scope) else {
+        return false;
     };
     broadest_lock(values, placement).is_some_and(|locked_at| written_at < locked_at)
 }

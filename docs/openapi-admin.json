@@ -22951,7 +22951,7 @@
         "summary": "`PUT /admin/settings` — writes one value and republishes every store it reaches.",
         "operationId": "admin_put_setting",
         "requestBody": {
-          "description": "The tenant, the setting's key, the scope (SETTING_SCOPE_TENANT, _BRAND, _STORE_GROUP or _STORE), the id it is for, the value, and notice_confirmed (default false), true when the person confirmed the notice of a value its catalogue entry's confirm names, and pack_country_code, the country whose pack the value was taken from, recorded only when that pack gives this setting this value",
+          "description": "The tenant, the setting's key, the scope (SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE), the id it is for, the value, and notice_confirmed (default false), true when the person confirmed the notice of a value its catalogue entry's confirm names, and pack_country_code, the country whose pack the value was taken from, recorded only when that pack gives this setting this value",
           "content": {
             "application/json": {
               "schema": {
@@ -23068,7 +23068,7 @@
           {
             "name": "scope",
             "in": "query",
-            "description": "SETTING_SCOPE_TENANT, _BRAND, _STORE_GROUP or _STORE",
+            "description": "SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE",
             "required": true,
             "schema": {
               "type": "string"
@@ -23077,7 +23077,7 @@
           {
             "name": "scope_id",
             "in": "query",
-            "description": "The tenant, brand, store group or store the value was written for",
+            "description": "The tenant, brand, country code, store group or store the value was written for",
             "required": true,
             "schema": {
               "type": "string"
@@ -34029,7 +34029,7 @@
           },
           "scope_id": {
             "type": "string",
-            "description": "The tenant, brand, store group or store that set it."
+            "description": "The tenant, brand, country, store group or store that set it."
           },
           "setting_key": {
             "type": "string"
@@ -37351,7 +37351,7 @@
       },
       "OpenSettingScope_SettingScope": {
         "type": "string",
-        "description": "A `SettingScope` token: SETTING_SCOPE_UNSPECIFIED, SETTING_SCOPE_TENANT, SETTING_SCOPE_BRAND, SETTING_SCOPE_STORE_GROUP, SETTING_SCOPE_STORE, or one a newer build sent, which is kept as it arrived"
+        "description": "A `SettingScope` token: SETTING_SCOPE_UNSPECIFIED, SETTING_SCOPE_TENANT, SETTING_SCOPE_BRAND, SETTING_SCOPE_STORE_GROUP, SETTING_SCOPE_STORE, SETTING_SCOPE_COUNTRY, or one a newer build sent, which is kept as it arrived"
       },
       "OpenSoldBy_SoldBy": {
         "type": "string",
@@ -38124,7 +38124,7 @@
           },
           "enforced_scope_id": {
             "type": "string",
-            "description": "The tenant, brand, store group or store that value was written for, beside `enforced_scope`."
+            "description": "The tenant, brand, country, store group or store that value was written for, beside\n`enforced_scope`."
           },
           "people_without_role": {
             "type": "integer",
@@ -39588,11 +39588,11 @@
           },
           "scope": {
             "type": "string",
-            "description": "`SETTING_SCOPE_TENANT`, `_BRAND`, `_STORE_GROUP` or `_STORE`."
+            "description": "`SETTING_SCOPE_TENANT`, `_BRAND`, `_COUNTRY`, `_STORE_GROUP` or `_STORE`."
           },
           "scope_id": {
             "type": "string",
-            "description": "The tenant, brand, store group or store the value is for."
+            "description": "The tenant, brand, store group or store the value is for, or at `_COUNTRY` an ISO 3166-1\nalpha-2 code such as `VN`."
           },
           "setting_key": {
             "type": "string"
@@ -42123,7 +42123,7 @@
           },
           "scope_id": {
             "type": "string",
-            "description": "The tenant, brand, store group or store it was written for."
+            "description": "The tenant, brand, country (its ISO 3166-1 alpha-2 code), store group or store it was written\nfor."
           },
           "setting_key": {
             "type": "string",

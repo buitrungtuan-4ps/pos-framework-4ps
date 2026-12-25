@@ -807,6 +807,7 @@ fn readiness_app(admin: FakeAdmin, people: &FakePeople, settings: FakeSettings) 
         settings,
         registry,
         people.groups(),
+        FakeConfigTrees::default(),
         admin,
         clock(),
     ))
@@ -1146,6 +1147,7 @@ async fn the_tenant_wide_count_says_which_stores_do_not_check_yet_and_which_are_
         settings.clone(),
         registry,
         people.groups(),
+        FakeConfigTrees::default(),
         admin.clone(),
         clock(),
     ));

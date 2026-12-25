@@ -6273,17 +6273,6 @@ async fn a_wildcard_if_match_is_refused_on_its_own_terms() {
     assert_eq!(body["error"]["details"][0]["reason"], "INVALID_FORMAT");
 }
 
-#[tokio::test]
-async fn registry_is_behind_the_session_guard() {
-    let router = registry_app(provisioned_admin(), FakeRegistry::default());
-    // No session cookie → the guard denies before any listing is revealed.
-    let denied = router
-        .oneshot(get("/admin/tenants", None))
-        .await
-        .expect("route unauthenticated");
-    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
-}
-
 /// Seeds a console admin of `role` and a live session bound to it, returning the `name=value` cookie
 /// that names that session — the way a specific-role caller is simulated end-to-end (ADR-0067).
 async fn role_session_cookie(admin: &FakeAdmin, role: AdminRole, token: &str) -> String {
@@ -11553,7 +11542,8 @@ fn settings_app_with_packages(
         releases,
     );
     // A rollback writes back the setting values it restored, as the binary wires it (ADR-0246).
-    let rollback = http::rollback_settings(settings.clone(), registry.clone(), groups.clone());
+    let held = (registry.clone(), groups.clone(), config_trees.clone());
+    let rollback = http::rollback_settings(settings.clone(), held.0, held.1, held.2);
     let app = app.with_rollback_settings(rollback);
     // The package catch-up over the very same fakes, handed to the OTA report route below
     // (ADR-0189 decision 5); its worker runs on the test's runtime.

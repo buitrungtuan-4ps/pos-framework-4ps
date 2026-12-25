@@ -7,8 +7,9 @@ locks, which languages a receipt prints in. It is a typed field with a default o
 publishes, and **its default is what the edge did before the field existed**, so an upgrade changes
 nothing until someone sets a value
 ([ADR-0160](../adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
-decision 1). The console writes it at the tenant, a brand, a store group or one store, and the cloud
-resolves each store's value (decision 3).
+decision 1). The console writes it at the tenant, a brand, a country, a store group or one store,
+and the cloud resolves each store's value (decision 3,
+[ADR-0318](../adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)).
 
 Every setting is listed once, in the register, `pos_proto::settings::register()`. Two committed
 files are generated from it and diffed in CI, so a setting cannot disappear unseen (decision 9):
@@ -45,7 +46,7 @@ should decide it (ADR-0160: a setting exists because a store runs the value diff
   and off), and its unit.
 - **The default:** today's behaviour, so no store changes on upgrade.
 - **The preset,** if new stores should start elsewhere: the owner's to confirm.
-- **Where it may be written:** tenant, brand, store group, store.
+- **Where it may be written:** tenant, brand, country, store group, store.
 - **Whether any value needs a recorded confirmation** (ADR-0169).
 
 ## Consequences accepted

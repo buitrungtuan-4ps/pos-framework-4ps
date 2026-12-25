@@ -20,6 +20,8 @@ use pos_proto::ids::{StoreId, TenantId};
 
 use crate::store::{pool_unavailable, unavailable};
 
+mod layers;
+
 /// The config-tree store over a shared pool. Built by [`PostgresStore::config_trees`](crate::PostgresStore::config_trees).
 #[derive(Clone, Debug)]
 pub struct PostgresConfigTrees {

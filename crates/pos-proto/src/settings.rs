@@ -88,6 +88,10 @@ wire_enum! {
     StoreGroup = "STORE_GROUP",
     /// One store.
     Store = "STORE",
+    /// Every store of the tenant whose published `locale` names one country; its scope id is the
+    /// ISO 3166-1 alpha-2 code, in capitals
+    /// ([ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)).
+    Country = "COUNTRY",
 }
 
 wire_enum! {
@@ -590,10 +594,12 @@ fn is_ulid(value: &serde_json::Value) -> bool {
         .is_some_and(|text| text.parse::<crate::ulid::Ulid>().is_ok())
 }
 
-/// The scopes of a setting that applies to a whole store: every scope ADR-0160 decision 3 names.
+/// The scopes of a setting that applies to a whole store: every scope ADR-0160 decision 3 names, and
+/// the country (ADR-0318 decision 5).
 const STORE_WIDE: &[SettingScope] = &[
     SettingScope::Tenant,
     SettingScope::Brand,
+    SettingScope::Country,
     SettingScope::StoreGroup,
     SettingScope::Store,
 ];
@@ -798,7 +804,9 @@ fn render_markdown_of(settings: &[Setting]) -> String {
          - **Where it is set** lists the scopes a value may be written at, in the console's \
          settings or with `PUT /admin/settings`. A store runs the value of the most specific \
          scope that sets one: the store, then its store groups (the value written last, if two \
-         disagree), then its brand, then the tenant (ADR-0160 decision 3).\n\
+         disagree), then its country (the one its published locale names), then its brand, then \
+         the tenant (ADR-0160 decision 3, \
+         [ADR-0318](adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)).\n\
          - **New store** is the value the console gives a store it creates, where that differs \
          from the default.\n\
          - **Honoured from** is the first release that honours the setting. A store running an \
@@ -894,6 +902,7 @@ fn scope_label(scope: SettingScope) -> &'static str {
         SettingScope::Brand => "brand",
         SettingScope::StoreGroup => "store group",
         SettingScope::Store => "store",
+        SettingScope::Country => "country",
     }
 }
 
