@@ -77,6 +77,26 @@ even where a token is later reused at a smaller size.
   was darkened to **`oklch(0.52 0.13 155)`**, giving 5.16:1 / 4.88:1 — comfortably AA. The dark-theme
   `ok` already passed (6.51:1) and is unchanged.
 
+## The console's focus ring
+
+The console draws its focus ring in its own token, `--focus`, declared in `dashboard/src/app.css`
+until the shared `tokens.css` carries it. `dashboard/scripts/focus-contrast.mjs`, which
+`pnpm contrast` runs in `dashboard/` after the shared gate, holds it to two rules in every palette
+and exits non-zero if either fails.
+
+| Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
+|---|---|---|---|---|---|---|
+| Light | `oklch(0.5 0.17 255)` | 5.74:1 | 6.08:1 | 5.99:1 | 4.85:1 | 130° |
+| Dark | `oklch(0.72 0.13 250)` | 7.75:1 | 7.18:1 | 6.48:1 | 5.44:1 | 135° |
+
+- **3:1 against each ground the ring is drawn over** (WCAG 2.2 SC 1.4.11, the non-text minimum).
+  The ring sits 2 px outside the control (`outline-offset`), so what touches it is the page, a card,
+  or a selected row's tint, never the control's own fill.
+- **At least 90° of hue from `danger`.** The ring used to be `--accent`, the brand red, at the same
+  lightness and hue as `danger`, so a focused field looked like a field in error. A contrast ratio
+  cannot catch that: two reds of one lightness pass against the page equally well. The hue check
+  does.
+
 ## Why the non-text tokens are exempt, not failures
 
 Three tokens measure below 3:1 in the light theme. Neither is a text colour, and both are exempt from
