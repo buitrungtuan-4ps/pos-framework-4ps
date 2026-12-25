@@ -46,7 +46,7 @@ use serde::Deserialize;
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderIn};
 use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
-use pos_proto::ids::{StoreId, TableId, TenantId};
+use pos_proto::ids::{ConfigVersionId, StoreId, TableId, TenantId};
 use pos_proto::qr::{PublishedQr, QrBusinessHours};
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Timestamp};
@@ -57,8 +57,11 @@ use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_l
 use crate::qr::{QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_table_token};
 use crate::sold_out::{MemorySoldOut, SoldOutStore};
 
+mod cache;
 mod menu;
 mod page;
+
+pub use cache::DEFAULT_MENU_CACHE_ENTRIES;
 
 /// The most lines one guest order may carry: what the guest page lets a basket hold.
 const MAX_GUEST_LINES: usize = 30;
@@ -213,6 +216,8 @@ struct QrState<X, T, C> {
     menu_limiter: Arc<TableRateLimiter>,
     /// What the guest routes read beside the config tree.
     services: GuestServices,
+    /// Built menus, bounded by [`GuestServices::menu_cache_entries`] (ADR-0316 decision 3).
+    menu_cache: Arc<cache::MenuCache>,
 }
 
 /// What the guest routes read beside the store's configuration
@@ -222,6 +227,8 @@ pub struct GuestServices {
     /// What each store's till has sold out ([`crate::sold_out`]), the same set the ingest
     /// observer writes.
     pub sold_out: Arc<dyn SoldOutStore>,
+    /// How many built menus this replica keeps: `qr_menu_cache_entries` in `cloud.toml`.
+    pub menu_cache_entries: usize,
 }
 
 impl Default for GuestServices {
@@ -229,6 +236,7 @@ impl Default for GuestServices {
     fn default() -> Self {
         Self {
             sold_out: Arc::new(MemorySoldOut::new()),
+            menu_cache_entries: DEFAULT_MENU_CACHE_ENTRIES,
         }
     }
 }
@@ -244,6 +252,7 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             limiter: self.limiter.clone(),
             menu_limiter: self.menu_limiter.clone(),
             services: self.services.clone(),
+            menu_cache: self.menu_cache.clone(),
         }
     }
 }
@@ -353,6 +362,7 @@ where
             clock,
             limiter: Arc::new(TableRateLimiter::new()),
             menu_limiter: Arc::new(TableRateLimiter::new()),
+            menu_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
             services,
         })
 }
@@ -484,15 +494,80 @@ async fn store_effective<T: ConfigTreeStore>(
     tenant: TenantId,
     store_id: StoreId,
 ) -> Option<serde_json::Value> {
+    store_published(config_trees, tenant, store_id).await.1
+}
+
+/// [`store_effective`] with the published version it is, for a cache keyed by it.
+async fn store_published<T: ConfigTreeStore>(
+    config_trees: &T,
+    tenant: TenantId,
+    store_id: StoreId,
+) -> (Option<ConfigVersionId>, Option<serde_json::Value>) {
     let Ok(Some(state)) = config_trees
         .load(tenant, store_id)
         .await
         .map(crate::http::strip_tree_version)
     else {
-        return None;
+        return (None, None);
     };
     let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-    tree.current_effective().cloned()
+    (tree.current_version(), tree.current_effective().cloned())
+}
+
+/// A guest read let through the guardrails: the token's table and the store's published document.
+struct Admitted {
+    table: crate::qr::TableRef,
+    version: Option<ConfigVersionId>,
+    effective: Option<serde_json::Value>,
+}
+
+/// The guardrails every guest read passes, as a send does — the token, QR ordering's switch, the
+/// store online, its hours — and the table's read budget, `qr.guest_reads_per_window` in its rate
+/// window, on a counter apart from orders (ADR-0316 decision 5). A read let through is counted.
+async fn admit_read<X, T, C>(state: &QrState<X, T, C>, token: &str) -> Result<Admitted, Response>
+where
+    T: ConfigTreeStore,
+    C: ClockSource,
+{
+    let Ok(table) = state.verify(token) else {
+        return Err(rejection_response(QrRejection::UntrustedTable));
+    };
+    let (version, effective) =
+        store_published(&state.config_trees, table.tenant_id, table.store_id).await;
+    let config = effective
+        .as_ref()
+        .map_or_else(QrConfig::default, qr_config_from);
+    if !config.enabled {
+        return Err(api_error(
+            ErrorStatus::NotFound,
+            "QR ordering is not enabled for this store",
+        ));
+    }
+    let now_ms = state.clock.now().as_milliseconds_since_epoch();
+    let facts = QrFacts {
+        token_valid: true,
+        store_online: config.store_online,
+        within_business_hours: config.within_business_hours(now_ms),
+        submissions_in_window: state.menu_limiter.count_in_window(
+            table.store_id,
+            table.table_id,
+            now_ms,
+            config.window,
+        ),
+        per_table_limit: menu::qr_node(effective.as_ref()).guest_reads_per_window(),
+        staff_confirmation_required: config.staff_confirmation_required,
+    };
+    if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
+        return Err(rejection_response(reason));
+    }
+    state
+        .menu_limiter
+        .record(table.store_id, table.table_id, now_ms);
+    Ok(Admitted {
+        table,
+        version,
+        effective,
+    })
 }
 
 /// [`qr_config_for`]'s reading of a store's effective document.

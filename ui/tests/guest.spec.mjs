@@ -172,6 +172,32 @@ test.describe("guest page", () => {
     await expect(page.getByText("1 × Demo Pizza A")).toBeVisible();
   });
 
+  test("a dish sold out at the till greys out without a reload, and a line for it holds the send", async ({ page }) => {
+    // ADR-0316 decision 4: the page re-reads the menu every `refresh_secs`.
+    let pizzaAvailable = true;
+    await serve(page, [], (language) => {
+      const answer = { ...menu(language), refresh_secs: 1 };
+      answer.items = answer.items.map((item) => (item.menu_item_id === PIZZA ? { ...item, available: pizzaAvailable } : item));
+      return answer;
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await expect(page.getByRole("button", { name: "Send order" })).toBeEnabled();
+
+    pizzaAvailable = false;
+    const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
+    await expect(pizza.getByRole("button", { name: "Add" })).toBeDisabled({ timeout: 5_000 });
+    await expect(pizza).toContainText("Sold out");
+    await expect(page.getByText("1 × Demo Pizza A — Sold out")).toBeVisible();
+    await expect(page.getByText("Something in your order has just sold out.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send order" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "One fewer Demo Pizza A" }).click();
+    await expect(page.getByText("Something in your order has just sold out.")).toHaveCount(0);
+    await expect(page.getByText("Nothing in your order yet.")).toBeVisible();
+  });
+
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
     await serve(page, [], (language) => ({ language, languages: ["en", "vi"], items: [], modifier_groups: [] }));
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);

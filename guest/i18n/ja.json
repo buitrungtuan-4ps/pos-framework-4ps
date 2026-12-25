@@ -3,6 +3,7 @@
   "guest.cart": "ご注文",
   "guest.cart_empty": "まだ何も選ばれていません。",
   "guest.cart_full": "これ以上追加できません。一度送信してから追加でご注文ください。",
+  "guest.cart_sold_out": "ご注文の中に品切れになったものがあります。取り除くと残りを送信できます。",
   "guest.choices_count": "{min}〜{max}個お選びください",
   "guest.closed": "ただいま営業時間外です。",
   "guest.decrease": "{name}を1つ減らす",
@@ -24,5 +25,6 @@
   "guest.sent": "ご注文を送信しました。まもなくスタッフが確認します。",
   "guest.sold_out": "売り切れ",
   "guest.too_many": "このテーブルからのご注文が多すぎます。少し時間をおいてからもう一度お試しください。",
-  "guest.total_note": "最終的な金額はお店で確定します。"
+  "guest.total_note": "最終的な金額はお店で確定します。",
+  "guest.unavailable_item": "メニューにない料理"
 }

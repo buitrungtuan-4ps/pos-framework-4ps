@@ -4,6 +4,7 @@
 //! The steps of the cloud's boot, in the order `run` takes them: the configuration, the store,
 //! then the application over it.
 
+pub(super) mod guest;
 pub(super) mod integrations;
 pub(super) mod key_bundle;
 pub(super) mod key_rotate;

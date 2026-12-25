@@ -15,7 +15,9 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod guest_qr;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use guest_qr::GuestQrConfig;
 
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
@@ -321,6 +323,9 @@ pub struct CloudConfig {
     /// never touched.
     #[serde(default = "default_operational_retention_days")]
     pub operational_retention_days: u32,
+    /// The guest QR page's deployment limits, the `[guest_qr]` table ([`GuestQrConfig`]).
+    #[serde(default)]
+    pub guest_qr: GuestQrConfig,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -689,6 +694,7 @@ impl CloudConfig {
                 self.operational_retention_days
             ));
         }
+        self.guest_qr.validate()?;
         self.validate_alert_webhook()?;
         self.webhook_allowed_hosts()?;
         if let Some(email) = &self.alert_email {

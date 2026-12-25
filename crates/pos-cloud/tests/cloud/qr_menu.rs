@@ -304,6 +304,7 @@ async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
             clock(),
             GuestServices {
                 sold_out: marks.clone(),
+                ..GuestServices::default()
             },
         )
     };
@@ -348,4 +349,104 @@ async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
     );
     cloud.ingest(&[event(2, false)]).await.expect("ingest");
     assert_eq!(available(replica()).await, true);
+}
+
+/// A request for `uri` carrying `If-None-Match: tag`.
+fn get_if_none_match(uri: &str, tag: &str) -> axum::http::Request<axum::body::Body> {
+    let mut request = get(uri, None);
+    request.headers_mut().insert(
+        axum::http::header::IF_NONE_MATCH,
+        axum::http::HeaderValue::from_str(tag).expect("a tag is a header value"),
+    );
+    request
+}
+
+/// The `ETag` a response carries.
+fn tag_of(response: &axum::response::Response) -> String {
+    response
+        .headers()
+        .get(axum::http::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("an ETag")
+        .to_owned()
+}
+
+/// ADR-0316 decisions 3 and 6: an unchanged menu, and an unchanged page file, is answered `304`
+/// with no body, and a menu the till changed is answered in full under a new tag.
+#[tokio::test]
+async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let marks = Arc::new(MemorySoldOut::new());
+    let router = qr_router_serving(
+        secret,
+        None,
+        FakeIntake::new(),
+        store_trees(10),
+        clock(),
+        GuestServices {
+            sold_out: marks.clone(),
+            ..GuestServices::default()
+        },
+    );
+    let uri = menu_uri(&token, "en");
+    let first = router
+        .clone()
+        .oneshot(get(&uri, None))
+        .await
+        .expect("route");
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(first.headers()["cache-control"], "private, no-cache");
+    let tag = tag_of(&first);
+    let again = router
+        .clone()
+        .oneshot(get_if_none_match(&uri, &tag))
+        .await
+        .expect("route");
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(tag_of(&again), tag);
+    let body = axum::body::to_bytes(again.into_body(), 1_024)
+        .await
+        .expect("read the body");
+    assert!(body.is_empty(), "a 304 carries no body");
+
+    let cloud = Cloud::new(FakeStore::new()).with_observer(Arc::new(SoldOutObserver::new(marks)));
+    let mut event = fixtures::envelope(
+        order_store(),
+        1,
+        &InventoryItemSoldOut {
+            menu_item_id: "01HZ0000000000000000000001".parse().expect("an id"),
+            automatic: false,
+        },
+    );
+    event.tenant_id = tenant();
+    cloud.ingest(&[event]).await.expect("ingest");
+    let changed = router
+        .clone()
+        .oneshot(get_if_none_match(&uri, &tag))
+        .await
+        .expect("route");
+    assert_eq!(
+        changed.status(),
+        StatusCode::OK,
+        "the till changed the menu"
+    );
+    assert_ne!(tag_of(&changed), tag);
+
+    let page = router
+        .clone()
+        .oneshot(get("/qr/app.js", None))
+        .await
+        .expect("route");
+    let page_tag = tag_of(&page);
+    let page_again = router
+        .oneshot(get_if_none_match("/qr/app.js", &page_tag))
+        .await
+        .expect("route");
+    assert_eq!(page_again.status(), StatusCode::NOT_MODIFIED);
+    assert!(
+        page_again.headers()["content-security-policy"]
+            .to_str()
+            .is_ok_and(|policy| policy.contains("script-src 'self'"))
+    );
 }
