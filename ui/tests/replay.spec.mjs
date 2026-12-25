@@ -9630,7 +9630,7 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     await page.locator("#discount-amount").fill("20000");
     // The limit is said once, and says the manager approves more (step 0.7 of the UI plan): the
     // second sentence that repeated it is gone.
-    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText(/^Your limit 20,000.* · Left on this bill 20,000.*$/);
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText("Your limit VND 20,000 · Left on this bill VND 20,000");
     await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toHaveCount(0);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
@@ -9681,10 +9681,10 @@ for (const device of [
       await expect(page.locator("#discount-amount")).toHaveCount(0);
 
       await page.locator('[data-step="askDiscount"]').click();
-      await expect(limit).toHaveText(/^Your limit 20,000.* · Left on this bill 5,000.*$/);
+      await expect(limit).toHaveText("Your limit VND 20,000 · Left on this bill VND 5,000");
       await page.locator("#discount-amount").fill("10000");
       await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
-      await expect(offer).toHaveText(/^Apply 5,000.* instead$/);
+      await expect(offer).toHaveText("Apply VND 5,000 instead");
       await offer.click();
       await expect(page.locator("#discount-amount")).toHaveValue("5000");
       await expect(offer).toHaveCount(0);
@@ -9731,7 +9731,7 @@ test("a percentage the edge refuses past the ceiling offers what is left, and se
     await expect(offer).toHaveCount(0);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.getByText("This needs a manager's PIN.")).toBeVisible();
-    await expect(offer).toHaveText(/^Apply 20,000.* instead$/);
+    await expect(offer).toHaveText("Apply VND 20,000 instead");
     await offer.click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
     expect(sent).toHaveLength(2);
