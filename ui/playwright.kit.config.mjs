@@ -37,9 +37,14 @@ export default defineConfig({
   expect: {
     toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.001, threshold: 0.01 },
   },
+  // Vite binds the address it is told, the one `url` polls. Left to bind `localhost`, it takes the
+  // first address that name resolves to: in a container whose hosts file lists `::1 localhost` (the
+  // hosted runner's Docker) that is `[::1]`, `127.0.0.1` never answers, and the run times out here.
+  // Vite's own lines are piped, so a server that does not come up says where it is listening.
   webServer: {
-    command: `pnpm exec vite --port ${PORT} --strictPort`,
+    command: `pnpm exec vite --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}/__kit`,
+    stdout: "pipe",
     reuseExistingServer: false,
     timeout: 60_000,
   },
