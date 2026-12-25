@@ -1,6 +1,8 @@
 # ADR-0313 — The till shows a person their own discount ceiling
 
-**Status** Accepted 2026-12-25 under the owner's decision (round-2 finding 10, option A) ·
+**Status** Accepted 2026-12-25 under the owner's decision (round-2 finding 10, option A); superseded in
+part by [ADR-0325](0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md) (decision 2: the
+ceiling bounds the sum of a bill's discounts, not each discount) ·
 **Owner** @maintainers-architecture · **Date** 2026-12-25 · Extends
 [ADR-0158](0158-the-till-enforces-each-persons-own-permissions.md) decision 6 · Relates to
 [ADR-0303](0303-a-roles-discount-ceiling-is-set-per-currency.md),
