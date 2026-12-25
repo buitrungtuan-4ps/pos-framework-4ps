@@ -60,6 +60,7 @@ mod outbox_count;
 mod packages;
 mod people;
 mod people_republishes;
+mod qr_guest;
 mod reason_codes;
 mod reconcile;
 mod registry;
@@ -134,6 +135,7 @@ pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
+pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};

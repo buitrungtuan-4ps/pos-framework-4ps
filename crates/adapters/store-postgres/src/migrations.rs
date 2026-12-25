@@ -321,4 +321,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0122_catalog_placement_list_prices"),
     // A role's discount ceiling per currency, the old figure kept as the fallback ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
     migration!("0123_role_discount_ceilings"),
+    // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
+    migration!("0124_qr_sold_out"),
 ];

@@ -735,6 +735,8 @@ mod employees_store;
 // Role templates + per-store assignments: people & access (ADR-0070, M1 slice 2).
 // ---------------------------------------------------------------------------
 
+#[path = "integration/qr_sold_out.rs"]
+mod qr_sold_out;
 #[path = "integration/role_ceilings.rs"]
 mod role_ceilings;
 #[path = "integration/role_templates_and_assignments.rs"]
