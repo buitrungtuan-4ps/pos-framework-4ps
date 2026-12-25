@@ -14,6 +14,8 @@ builds. What they must agree on lives here, once, and each reaches it as `../pac
 | `eslint/size.mjs` | ESLint's size rules ([ADR-0172](../../docs/adr/0172-eslint-checks-the-front-ends.md)) | imported by `eslint.config.mjs` |
 | `scripts/eslint-baseline.mjs` | Writes and checks a front end's `eslint-baseline.json` | `pnpm lint` |
 | `time/weekly-windows.ts` | A weekly window (`PublishedSchedule`) as both front ends show it: `HH:MM` ↔ minutes, mask ↔ weekdays, the one-line summary in the caller's words | imported as `../../../packages/shared/time/weekly-windows` by the till's item tile, the console's Campaigns and its sale windows, each passing its own `weekday.*` strings |
+| `format/money.js` (+ `money.d.ts`) | Money as a person reads it ([ADR-0322](../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)): an integer `amount_minor` drawn from its digits in the store's published marks, with the symbol where the store's `number_format` puts it and the ISO code where it names none. A plain ES module, so the guest page can load it unbuilt | not yet imported by a screen: the till, the console and the guest page adopt it in their own changes |
+| `format/money-vectors.json` | The formatter's test vectors: amount, exponent, format, the string `formatMoney` draws, and the signed figure the receipt prints after the ISO code | read by `ui/unit/shared-money.test.ts` and by the receipt's Rust test, `crates/pos-edge-printing/src/printing/tests/money_vectors.rs` |
 
 ## Rules
 
@@ -28,4 +30,5 @@ builds. What they must agree on lives here, once, and each reaches it as `../pac
 
 ## How to test
 
-From `ui/` or `dashboard/`: `pnpm build` runs the gates, and `pnpm lint` runs ESLint.
+From `ui/` or `dashboard/`: `pnpm build` runs the gates, and `pnpm lint` runs ESLint. The money
+formatter's vectors run in `pnpm test` from `ui/` and in `cargo test -p pos-edge-printing`.
