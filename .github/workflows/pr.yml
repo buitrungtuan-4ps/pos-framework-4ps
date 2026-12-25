@@ -140,6 +140,8 @@ jobs:
           fi
       - name: the files both front ends share live once, in packages/shared or packages/package-renderer
         run: cargo run -q -p xtask -- mirrored-files
+      - name: the front ends resolve one and the same solid-js (ADR-0320)
+        run: cargo run -q -p xtask -- solid-parity
       - name: the front ends mirror no more wire types by hand than the baseline allows (ADR-0177)
         run: cargo run -q -p xtask -- hand-types
       - name: the front ends write no more untokenised values per file than the baseline allows (ADR-0320)
@@ -477,6 +479,8 @@ jobs:
         run: pnpm lint
       - name: typecheck and build
         run: pnpm build
+      - name: the till's entry stays within its weight budget (ADR-0320)
+        run: pnpm budget
 
   # ---------------------------------------------------------------------------
   # The browser half of the step gate (ADR-0109). `ui` above resolves the
@@ -889,6 +893,8 @@ jobs:
         run: pnpm lint
       - name: typecheck and build
         run: pnpm build
+      - name: the entry stays within its weight budget (ADR-0320)
+        run: pnpm budget
 
       # The gate three deploy failures needed and did not have.
       #
