@@ -20,12 +20,10 @@ const LINES = [3, 30];
 
 /**
  * Cases that fail today, each with the step of the migration plan that fixes it. `test.fail()`
- * keeps them running: one that starts passing turns red until its mark is taken off here.
+ * keeps them running: one that starts passing turns red until its mark is taken off here. Keyed
+ * `"<device> <lines>"`. Empty since step 0.1b anchored the terminal's Send and Take payment.
  */
-const KNOWN = {
-  "terminal 3": "0.1b: Send and Take payment fall below the screen once the bill outgrows the column",
-  "terminal 30": "0.1b: Send and Take payment fall below the screen once the bill outgrows the column",
-};
+const KNOWN = {};
 
 /** What shows a line was added or changed: the line, or the bar that counts the bill (ADR-0312). */
 const LINE_SHOWN = ['[data-outcome="line-added"]', '[data-outcome="bill-bar"]'];
