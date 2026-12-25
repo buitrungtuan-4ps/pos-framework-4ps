@@ -12,7 +12,9 @@
 //
 // * **Each step's element is `[data-step="<action>"]`, first match.** `setTip` and `setTender` sit on
 //   repeated elements (a row of tip keys, a row of note keys), so "first" is a rule rather than a
-//   discovery: the first tip key is the smallest, and the first tender key is the exact amount.
+//   discovery: the first tip key is the smallest, and the first tender key is the smallest pile —
+//   with a tip added, the exact amount owed. On the pay screen **Exact** takes the cash in its one
+//   tap (ADR-0321 decision 8), so it is a step of its own, `payExact`, not a `setTender`.
 //   Both are legitimate operator choices, and picking by position keeps the harness from encoding a
 //   second opinion about what the operator would do.
 // * **Between taps the URL must match the step's declared `route`.** A flow that quietly navigates
@@ -365,8 +367,7 @@ async function aSettledTable(page) {
   await seatTable(page);
   await addItem(page);
   await sendThenTakePayment(page);
-  await page.locator('[data-step="setTender"]').first().click();
-  await page.locator('[data-step="payCash"]').click();
+  await page.locator('[data-step="payExact"]').click();
   await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
 }
 
@@ -3283,7 +3284,7 @@ for (const device of [
       const take = page.locator('[data-step="payCash"]');
       await expect(take).toBeEnabled();
       await expect(take).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('[data-step="setTender"]').first()).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-step="payExact"]')).toBeInViewport({ ratio: 1 });
       const top = async (locator) => (await locator.boundingBox())?.y ?? Number.NaN;
       const split = page.locator('[data-step="splitEvenly"]').first();
       if ((await split.count()) > 0) {
@@ -3292,6 +3293,42 @@ for (const device of [
       await page.locator('[data-step="typeTender"]').click();
       await expect(page.locator('[data-outcome="typed-tender"]')).toBeVisible();
       await expect(take).toBeInViewport({ ratio: 1 });
+    } finally {
+      await edge.stop();
+    }
+  });
+
+  // Exact cash in one tap (ADR-0321 decision 8, step 3.4a of the UI plan). **Exact** used to choose
+  // the amount and **Take cash** took it; now Exact is the cash tender. A mis-tap is bounded the way
+  // every settle is: the act waits for the edge, its pending screen replaces the keys at once, so a
+  // second tap finds nothing to press and one settle goes out (ADR-0196, ADR-0204). An exact payment
+  // owes no change, so none is shown.
+  test(`on ${device.name}, Exact takes the cash in one tap and a second tap sends nothing`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendThenTakePayment(page);
+      let settles = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+          settles += 1;
+        }
+      });
+      const settle = await holdPost(page, "**/api/bills/*/settle");
+      const exact = page.locator('[data-step="payExact"]');
+      await expect(exact).toBeEnabled();
+      await expect(exact).toHaveText("Exact");
+      await exact.dblclick();
+      await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+      await expect(exact).toHaveCount(0);
+      settle.release();
+      await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+      await expect(page.locator('[data-outcome="change-due"]')).toHaveCount(0);
+      await expect.poll(() => settles).toBe(1);
     } finally {
       await edge.stop();
     }
@@ -3639,13 +3676,12 @@ test("a store's own tip keys are offered in its order, and a store that hides th
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
     await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTender"]').first()).toBeVisible();
+    await expect(page.locator('[data-step="payExact"]')).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toHaveCount(0);
     expect(hidden, "the price book the till read hid every key").toBeGreaterThan(0);
 
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
   } finally {
     await edge.stop();
@@ -3780,7 +3816,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
         (keys) => new Set(keys.map((key) => Math.round(key.getBoundingClientRect().top))).size,
       );
       expect(lines, "every guest count sits on one line").toBe(1);
-      await expect(page.locator('[data-step="setTender"]').first()).toBeInViewport();
+      await expect(page.locator('[data-step="payExact"]')).toBeInViewport();
     };
 
     await offersInOneRow(12);
@@ -3848,8 +3884,8 @@ test("a bill larger than the largest note takes any amount handed over", async (
 
     await sendThenTakePayment(page);
     await expect(page.getByText("655,600₫", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-step="payExact"]')).toHaveText("Exact");
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
-      "Exact",
       "660,000₫",
       "700,000₫",
       "800,000₫",
@@ -3989,14 +4025,14 @@ test("a bill split three ways settles with each guest's own tender, and the cash
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(2);
     await expect(share).toHaveText("218,533₫");
+    await expect(page.locator('[data-step="payExact"]')).toHaveText("Exact");
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
-      "Exact",
       "250,000₫",
       "300,000₫",
       "400,000₫",
       "500,000₫",
     ]);
-    await page.locator('[data-step="setTender"]').nth(1).click();
+    await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
@@ -4019,25 +4055,33 @@ test("the change to hand back is the largest figure once cash settles", async ({
     await page.route("**/api/locale", async (route) => {
       const response = await fetchWhole(route);
       const body = await response.json();
-            // One note, larger than either sale: the key after "Exact" is that note whether or not the
-      // amount has landed when it is tapped, so the change is never nothing.
+      // One note, larger than either sale: the key after "Exact" is that note whether or not the
+      // amount has landed when it is tapped, so the change is never nothing. On the pay screen Exact
+      // takes the cash itself (ADR-0321 decision 8), so its note is the first `setTender`; the
+      // counter's Exact is still a `setTender`, so its note is the second.
       const notes = [500_000]; await route.fulfill({ response, json: { ...body, cash_denominations: notes } });
     });
     await pair(page, edge);
     await signIn(page, edge);
-    for (const reach of [
-      async () => {
-        await seatTable(page);
-        await addItem(page);
-        await sendThenTakePayment(page);
-      },
-      async () => {
-        await aWalkInToCharge(page);
-        await page.locator('[data-step="charge"]').first().click();
-      },
+    for (const [reach, note] of [
+      [
+        async () => {
+          await seatTable(page);
+          await addItem(page);
+          await sendThenTakePayment(page);
+        },
+        0,
+      ],
+      [
+        async () => {
+          await aWalkInToCharge(page);
+          await page.locator('[data-step="charge"]').first().click();
+        },
+        1,
+      ],
     ]) {
       await reach();
-      await page.locator('[data-step="setTender"]').nth(1).click();
+      await page.locator('[data-step="setTender"]').nth(note).click();
       await page.locator('[data-step="payCash"]').click();
       const settled = page.locator('[data-outcome="settled"]');
       await expect(settled).toBeVisible();
@@ -5189,8 +5233,7 @@ test("a store's float is filled in, the cashier changes it, and the count shows 
     await seatTable(page);
     await addByName(page, "salad");
     await sendThenTakePayment(page);
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await navigateTo(page, "/shift");
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText(
@@ -6568,7 +6611,7 @@ test("a store that enforces each person's own permissions hides what they may no
 
     await sendThenTakePayment(page);
     await expect(page.locator('[data-step="askVoidBill"]')).toBeVisible();
-    for (const hidden of ["setTender", "payCash", "payCard", "splitEvenly", "askDiscount"]) {
+    for (const hidden of ["payExact", "setTender", "payCash", "payCard", "splitEvenly", "askDiscount"]) {
       await expect(page.locator(`[data-step="${hidden}"]`)).toHaveCount(0);
     }
     // With approval: the manager's fields are asked for before the void is sent.
@@ -6633,7 +6676,7 @@ test("a store that does not enforce each person's own permissions hides nothing"
       await expect(page.locator(`[data-step="${shown}"]`).first()).toBeVisible();
     }
     await sendThenTakePayment(page);
-    for (const shown of ["setTender", "payCash", "askDiscount", "askVoidBill"]) {
+    for (const shown of ["payExact", "payCash", "askDiscount", "askVoidBill"]) {
       await expect(page.locator(`[data-step="${shown}"]`).first()).toBeVisible();
     }
     // A manager approves the void, as on every store today.
@@ -6659,8 +6702,7 @@ test("the Today screen shows the day's takings to a person whose role grants the
     await seatTable(page);
     await addByName(page, "salad");
     await sendThenTakePayment(page);
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
 
     await navigateTo(page, "/today");
@@ -7104,8 +7146,7 @@ test("a device that is no till says so, offers no drawer of its own, and is refu
     await seatTable(page);
     await addItem(page);
     await sendThenTakePayment(page);
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(
       page.getByText(
         "Cash is taken at a till, and this device is not one of the store's tills: a manager binds it to a till on the Devices screen. Cards and other ways to pay still work here.",
@@ -8595,17 +8636,16 @@ test("the cash keys wait for the amount, and a tap before it sends nothing", asy
     const release = await holdChecks(page);
     await page.locator('[data-step="takePayment"]').click();
     await expect(page.locator('[data-outcome="amount-loading"]')).toBeVisible();
-    await expect(page.locator('[data-step="setTender"]').first()).toBeDisabled();
+    await expect(page.locator('[data-step="payExact"]')).toBeDisabled();
     await expect(page.locator('[data-step="typeTender"]')).toBeDisabled();
-    await page.locator('[data-step="setTender"]').first().click({ force: true });
+    await page.locator('[data-step="payExact"]').click({ force: true });
     await expect(page.locator('[data-step="payCash"]')).toBeDisabled();
 
     release();
     await expect(page.locator('[data-outcome="amount-loading"]')).toHaveCount(0);
-    await expect(page.locator('[data-step="setTender"]').first()).toBeEnabled();
+    await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
     expect(settles).toBe(0);
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect.poll(() => settles).toBe(1);
   } finally {
@@ -8890,7 +8930,7 @@ test("a settle shows its pending screen at once, with no change until the edge c
     await addItem(page);
     await sendThenTakePayment(page);
     const settle = await holdPost(page, "**/api/bills/*/settle", { reachEdge: true });
-    await page.locator('[data-step="setTender"]').nth(1).click();
+    await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
     const pending = page.locator('[data-outcome="settle-pending"]');
     await expect(pending).toBeVisible();
@@ -8917,8 +8957,7 @@ test("a refused settle rolls back to the pad with the refusal, which must be dis
     await addItem(page);
     await sendThenTakePayment(page);
     await refusePost(page, "**/api/bills/*/settle", "PAYMENTS_DO_NOT_SUM_TO_TOTAL");
-    await page.locator('[data-step="setTender"]').last().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     const refusal = page.locator('[data-outcome="money-refused"]');
     await expect(refusal).toBeVisible();
     await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -8950,8 +8989,7 @@ test("a settle whose answer is lost is checked, not rolled back, and shows settl
       await route.fetch();
       await route.abort("connectionreset");
     });
-    await page.locator('[data-step="setTender"]').last().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settle-pending"]')).toContainText("Checking with the store server");
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
@@ -9302,8 +9340,7 @@ test("a settle that never reached the store server is found not taken, and the p
     await page.route("**/api/bills/*/settle", (route) =>
       route.request().method() === "POST" ? route.abort("connectionreset") : route.continue(),
     );
-    await page.locator('[data-step="setTender"]').last().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The payment was not taken");
     await expect(page.locator('[data-outcome="settled"]')).toHaveCount(0);
@@ -9346,8 +9383,7 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
         settles += 1;
       }
     });
-    await page.locator('[data-step="setTender"]').last().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText("This drawer is being closed");
     await expect(page.locator('[data-outcome="settle-pending"]')).toHaveCount(0);
     expect(settles).toBe(0);

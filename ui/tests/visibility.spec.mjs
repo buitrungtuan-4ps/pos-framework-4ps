@@ -57,7 +57,7 @@ for (const device of DEVICES) {
           await expectResultInView(page, LINE_SHOWN.slice(0, 1), "the opened bill");
         }
         await tapInView(page, "fireOrder", ['[data-outcome="line-fired"]', '[data-outcome="bill-bar"]']);
-        await tapInView(page, "takePayment", ['[data-step="setTender"]'], "first");
+        await tapInView(page, "takePayment", ['[data-step="payExact"]'], "first");
         await expectDialogsInView(page);
       } finally {
         await context.close();
