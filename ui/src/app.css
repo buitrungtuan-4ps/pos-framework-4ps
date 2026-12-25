@@ -3,32 +3,74 @@
 @source "../../packages/package-renderer/src";
 
 /*
+ * The device classes, as variants on the root's `data-device-class` (ADR-0321 decision 4,
+ * `src/lib/device-class.ts`). The class the store publishes for this device decides the layout's
+ * structure even where the width says otherwise; the width only picks a class when none is
+ * published or remembered. Phone is the base and has no variant. `tablet:` also holds on a terminal,
+ * as the 48rem breakpoint it replaces did, so a `tablet:` rule carries up unless a `terminal:` rule
+ * says otherwise. These replace, for the till only, the breakpoint variants of the same names that
+ * `packages/shared/styles/theme.css` declares for the console; they are declared before the order
+ * screen's variants so they sort where the breakpoints did.
+ *
+ * The kitchen display and the kiosk have no layout family of their own yet (their screens migrate in
+ * a later slice), so on those two classes `tablet:` and `terminal:` still follow the width, which is
+ * what their screens were drawn for. `kds:` and `kiosk:` style those two classes alone.
+ */
+@custom-variant tablet {
+  &:where([data-device-class="tablet"] *, [data-device-class="terminal"] *) {
+    @slot;
+  }
+  @media (width >= theme(--breakpoint-tablet)) {
+    &:where([data-device-class="kitchen_display"] *, [data-device-class="kiosk"] *) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant terminal {
+  &:where([data-device-class="terminal"] *) {
+    @slot;
+  }
+  @media (width >= theme(--breakpoint-terminal)) {
+    &:where([data-device-class="kitchen_display"] *, [data-device-class="kiosk"] *) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant kds (&:where([data-device-class="kitchen_display"] *));
+@custom-variant kiosk (&:where([data-device-class="kiosk"] *));
+
+/*
  * The order screen's bill as a bar at the foot of the screen, which the package's `order_layout`
  * chooses per device class (ADR-0312): `bill-bar:` styles an element under `data-bill="bar"`.
  */
 @custom-variant bill-bar (&:where([data-bill="bar"] *));
 
 /*
- * The bill beside the menu (`side`) from a terminal's width, where the two are columns: the order
- * screen is bounded to the space under the status bar, and each column scrolls inside itself, so no
- * length of bill puts its Send and Take payment below the screen. `bill-side:` styles an element
- * of that screen. The shell around the screen gives it a height only while such a screen is drawn,
- * so every other screen scrolls as it always has.
+ * The bill beside the menu (`side`) on a terminal, where the two are columns: the order screen is
+ * bounded to the space under the status bar, and each column scrolls inside itself, so no length of
+ * bill puts its Send and Take payment below the screen. `bill-side:` styles an element of that
+ * screen. It follows `terminal:`, so the bounded height and the two columns (`terminal:grid-cols-…`)
+ * always flip together. The shell around the screen gives it a height only while such a screen is
+ * drawn, so every other screen scrolls as it always has.
  */
 @custom-variant bill-side {
-  @media (width >= theme(--breakpoint-terminal)) {
+  @variant terminal {
     &:where([data-bill="side"] *) {
       @slot;
     }
   }
 }
 
-@media (width >= theme(--breakpoint-terminal)) {
-  :where(:has(> main [data-bill="side"])) {
+:where(:has(> main [data-bill="side"])) {
+  @variant terminal {
     height: 100%;
   }
+}
 
-  :where(main:has([data-bill="side"])) {
+:where(main:has([data-bill="side"])) {
+  @variant terminal {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
   }
