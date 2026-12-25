@@ -13,6 +13,7 @@ fn reduce(kind: ReductionKind, amount: i64, applied: i64) -> BillCommand {
         kind,
         amount: vnd(amount),
         applied: vnd(applied),
+        discounted: vnd(0),
         reducible: vnd(100_000),
         ceiling: Some(vnd(50_000)),
         pin_verified: true,
@@ -31,6 +32,7 @@ fn a_discount_within_the_ceiling_needs_no_manager() {
         kind: ReductionKind::Discount,
         amount: vnd(20_000),
         applied: vnd(0),
+        discounted: vnd(0),
         reducible: vnd(100_000),
         ceiling: Some(vnd(50_000)),
         pin_verified: false,
@@ -77,6 +79,7 @@ fn a_discount_above_the_ceiling_needs_the_override_and_its_pin() {
         kind: ReductionKind::Discount,
         amount: vnd(60_000),
         applied: vnd(0),
+        discounted: vnd(0),
         reducible: vnd(100_000),
         ceiling: Some(vnd(50_000)),
         pin_verified: false,
@@ -103,6 +106,7 @@ fn a_store_that_has_published_no_ceiling_has_a_ceiling_of_zero() {
         kind: ReductionKind::Discount,
         amount: vnd(1),
         applied: vnd(0),
+        discounted: vnd(0),
         reducible: vnd(100_000),
         ceiling: None,
         pin_verified: true,
@@ -119,6 +123,7 @@ fn a_store_that_has_published_no_ceiling_has_a_ceiling_of_zero() {
         kind: ReductionKind::Discount,
         amount: vnd(0),
         applied: vnd(0),
+        discounted: vnd(0),
         reducible: vnd(100_000),
         ceiling: None,
         pin_verified: false,
@@ -240,4 +245,76 @@ fn a_void_is_not_a_reduction_command() {
         decide_bill(BillState::Open, reduce(ReductionKind::Void, 1_000, 0), &ctx),
         Err(DomainError::PermissionDenied { .. })
     ));
+}
+
+/// ADR-0325: the ceiling bounds the sum of the bill's person-given discounts. A server with a
+/// 50,000 ceiling gives 30,000; a second 30,000 on the same bill is over, although it alone is not,
+/// and a 20,000 that brings the bill exactly to the ceiling is not.
+#[test]
+fn the_ceiling_bounds_the_sum_of_the_bills_discounts() {
+    let server = ctx_with(
+        PermissionSet::EMPTY.with(Permission::ApplyDiscount),
+        CapabilityContext::NONE,
+    );
+    let discount = |amount: i64, discounted: i64, pin_verified: bool| BillCommand::Reduce {
+        kind: ReductionKind::Discount,
+        amount: vnd(amount),
+        applied: vnd(discounted),
+        discounted: vnd(discounted),
+        reducible: vnd(100_000),
+        ceiling: Some(vnd(50_000)),
+        pin_verified,
+    };
+    assert!(decide_bill(BillState::Open, discount(30_000, 0, false), &server).is_ok());
+    assert!(matches!(
+        decide_bill(BillState::Open, discount(30_000, 30_000, false), &server),
+        Err(DomainError::PermissionDenied {
+            permission: "billing.discount.override_ceiling"
+        })
+    ));
+    assert!(decide_bill(BillState::Open, discount(20_000, 30_000, false), &server).is_ok());
+
+    // A manager's approval lets the whole discount past; the edge never clips it.
+    let manager = ctx_with(
+        PermissionSet::EMPTY
+            .with(Permission::ApplyDiscount)
+            .with(Permission::OverrideDiscountCeiling),
+        CapabilityContext::NONE,
+    );
+    assert!(decide_bill(BillState::Open, discount(30_000, 30_000, true), &manager).is_ok());
+}
+
+/// What a comp took off is in `applied`, not in `discounted`: a manager comping a dish does not
+/// shrink a cashier's ceiling. A comp itself never reads the ceiling.
+#[test]
+fn comps_do_not_count_against_the_discount_ceiling() {
+    let server = ctx_with(
+        PermissionSet::EMPTY.with(Permission::ApplyDiscount),
+        CapabilityContext::NONE,
+    );
+    let after_a_comp = BillCommand::Reduce {
+        kind: ReductionKind::Discount,
+        amount: vnd(50_000),
+        applied: vnd(40_000),
+        discounted: vnd(0),
+        reducible: vnd(100_000),
+        ceiling: Some(vnd(50_000)),
+        pin_verified: false,
+    };
+    assert!(decide_bill(BillState::Open, after_a_comp, &server).is_ok());
+
+    let manager = ctx_with(
+        PermissionSet::EMPTY.with(Permission::ApplyComp),
+        CapabilityContext::NONE,
+    );
+    let comp_on_a_discounted_bill = BillCommand::Reduce {
+        kind: ReductionKind::Comp,
+        amount: vnd(20_000),
+        applied: vnd(60_000),
+        discounted: vnd(60_000),
+        reducible: vnd(100_000),
+        ceiling: None,
+        pin_verified: true,
+    };
+    assert!(decide_bill(BillState::Open, comp_on_a_discounted_bill, &manager).is_ok());
 }

@@ -303,23 +303,23 @@ permissions! {
     },
 
     // ---- Billing ----
-    /// Apply a discount within the role's ceiling.
+    /// Apply a discount while the bill's discounts stay within the role's ceiling (ADR-0325).
     ApplyDiscount {
         id: "billing.discount.apply",
         group: Billing,
         risk: Medium,
         pin: false,
         default_roles: [Cashier, Server, Supervisor, Manager, Owner],
-        description: "Apply a discount up to the role's configured ceiling",
+        description: "Apply discounts on a bill up to the role's configured ceiling",
     },
-    /// Exceed the role's discount ceiling.
+    /// Take a bill's discounts past the role's discount ceiling.
     OverrideDiscountCeiling {
         id: "billing.discount.override_ceiling",
         group: Billing,
         risk: High,
         pin: true,
         default_roles: [Manager, Owner],
-        description: "Apply a discount above the role's ceiling",
+        description: "Apply a discount that takes the bill's discounts above the role's ceiling",
     },
     /// Comp an item (give it away). Distinct from a discount and from a void.
     ApplyComp {

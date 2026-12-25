@@ -5,15 +5,15 @@
 
 use super::{
     CountryCode, CountryCodeError, LocalePack, LocaleSettings, NumberFormat, PublishedLocale,
-    PublishedNumberFormat, TaxComponent, TaxComponentName, TaxComponentNameError, TaxRate,
-    TaxRateTable, TaxRounding,
+    PublishedNumberFormat, SymbolPosition, TaxComponent, TaxComponentName, TaxComponentNameError,
+    TaxRate, TaxRateTable, TaxRounding,
 };
 use crate::enums::SalesChannel;
 use crate::ids::TaxClassId;
 use crate::money::{CurrencyCode, Money, Rounding};
 use crate::text::TranslationKey;
 use crate::ulid::Ulid;
-use crate::wire_enum::WireEnum;
+use crate::wire_enum::{Open, WireEnum};
 
 fn food() -> TaxClassId {
     TaxClassId::new(Ulid::from_u128(1))
@@ -341,6 +341,8 @@ fn a_locale_pack_round_trips_and_tolerates_a_field_from_the_future() {
             decimal_separator: ',',
             group_separator: '.',
             digits_per_group: 3,
+            currency_symbol: Some("₫".to_owned()),
+            symbol_position: Open::from_known(SymbolPosition::After),
         },
         default_language: TranslationKey::new("vi"),
         currency_exponent: 0,
@@ -441,6 +443,8 @@ fn a_published_locale_node() -> serde_json::Value {
             "decimal_separator": ",",
             "group_separator": ".",
             "digits_per_group": 3,
+            "currency_symbol": "₫",
+            "symbol_position": "SYMBOL_POSITION_AFTER",
         },
         "country_language": "vi",
         "display_language": "vi",
@@ -468,6 +472,8 @@ fn a_published_locale_round_trips_and_its_settings_read_from_the_same_node() {
             decimal_separator: ',',
             group_separator: '.',
             digits_per_group: 3,
+            currency_symbol: Some("₫".to_owned()),
+            symbol_position: Open::from_known(SymbolPosition::After),
         })
     );
     assert_eq!(locale.country_language.as_deref(), Some("vi"));
@@ -553,6 +559,8 @@ fn a_published_number_format_takes_one_character_each_side_and_a_group_of_digits
         decimal_separator: decimal.to_owned(),
         group_separator: group.to_owned(),
         digits_per_group,
+        currency_symbol: None,
+        symbol_position: Open::default(),
     };
     assert_eq!(
         format(",", "\u{a0}", 3).validate(),
@@ -560,6 +568,7 @@ fn a_published_number_format_takes_one_character_each_side_and_a_group_of_digits
             decimal_separator: ',',
             group_separator: '\u{a0}',
             digits_per_group: 3,
+            ..NumberFormat::default()
         })
     );
     for refused in [
@@ -569,4 +578,70 @@ fn a_published_number_format_takes_one_character_each_side_and_a_group_of_digits
     ] {
         assert_eq!(refused.validate(), None, "{refused:?}");
     }
+}
+
+#[test]
+fn a_published_symbol_is_kept_dropped_or_left_unspecified_without_costing_the_marks() {
+    // ADR-0322: the symbol and its position are optional, and a bad symbol costs the symbol, not
+    // the decimal and group marks beside it.
+    let format = |symbol: Option<&str>, position: &str| -> PublishedNumberFormat {
+        serde_json::from_value(serde_json::json!({
+            "decimal_separator": ",",
+            "group_separator": ".",
+            "digits_per_group": 3,
+            "currency_symbol": symbol,
+            "symbol_position": position,
+        }))
+        .expect("the format parses")
+    };
+
+    let vietnam = format(Some("₫"), "SYMBOL_POSITION_AFTER")
+        .validate()
+        .expect("valid");
+    assert_eq!(
+        vietnam.symbol_placement(),
+        Some(("₫", SymbolPosition::After))
+    );
+
+    for dropped in ["", "   ", "dong!", "\u{7}"] {
+        let format = format(Some(dropped), "SYMBOL_POSITION_AFTER")
+            .validate()
+            .expect("the marks survive");
+        assert_eq!(format.currency_symbol, None, "{dropped:?}");
+        assert_eq!(format.group_separator, '.', "{dropped:?}");
+        assert_eq!(format.symbol_placement(), None, "{dropped:?}");
+    }
+
+    // A position from a newer release is kept for re-serialising and drawn as the fallback.
+    let newer = format(Some("₫"), "SYMBOL_POSITION_ABOVE");
+    let validated = newer.validate().expect("valid");
+    assert_eq!(validated.symbol_placement(), None);
+    assert_eq!(
+        serde_json::to_value(&newer)
+            .expect("serialise")
+            .get("symbol_position")
+            .and_then(serde_json::Value::as_str),
+        Some("SYMBOL_POSITION_ABOVE")
+    );
+
+    // A symbol with no position is the fallback too: nothing is guessed.
+    assert_eq!(
+        format(Some("₫"), "SYMBOL_POSITION_UNSPECIFIED")
+            .validate()
+            .expect("valid")
+            .symbol_placement(),
+        None
+    );
+}
+
+#[test]
+fn a_number_format_without_a_symbol_leaves_both_fields_off_the_wire() {
+    assert_eq!(
+        serde_json::to_value(NumberFormat::default()).expect("serialise"),
+        serde_json::json!({
+            "decimal_separator": ".",
+            "group_separator": ",",
+            "digits_per_group": 3,
+        })
+    );
 }

@@ -121,9 +121,40 @@ table,
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * The focus ring's colour, `--focus`, and nothing else.
+ *
+ * The ring used to be `--accent`, the brand red, at the same lightness and hue as `--danger`, so a
+ * focused field looked like a field in error. A blue sits as far from `--danger` as the wheel
+ * allows. It is not a token a fork overrides: the ring is how a keyboard or switch user finds their
+ * place, and it keeps meaning "here" whatever brand surrounds it.
+ *
+ * Declared here, by the console, until the shared `tokens.css` carries it (the till's change adds it
+ * there with these same values); this copy is then redundant and can go. All three palettes are set,
+ * as `tokens.css` sets each colour. `scripts/focus-contrast.mjs`, run by `pnpm contrast`, holds it at
+ * 3:1 against every ground the ring is drawn over (WCAG 2.2 SC 1.4.11) and 90° of hue from danger.
+ */
+@theme {
+  --color-focus: var(--focus);
+}
+
+:root {
+  --focus: oklch(0.5 0.17 255);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --focus: oklch(0.72 0.13 250);
+  }
+}
+
+:root[data-theme="dark"] {
+  --focus: oklch(0.72 0.13 250);
+}
+
 /* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety. */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 

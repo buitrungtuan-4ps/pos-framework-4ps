@@ -9,12 +9,28 @@
 @custom-variant bill-bar (&:where([data-bill="bar"] *));
 
 /*
- * A bill wide enough to keep each line on one row: the bill's own box, not the screen, since the
- * package decides how wide its column is. `bill-wide:` styles an element in a bill 36rem or wider.
+ * The bill beside the menu (`side`) from a terminal's width, where the two are columns: the order
+ * screen is bounded to the space under the status bar, and each column scrolls inside itself, so no
+ * length of bill puts its Send and Take payment below the screen. `bill-side:` styles an element
+ * of that screen. The shell around the screen gives it a height only while such a screen is drawn,
+ * so every other screen scrolls as it always has.
  */
-@custom-variant bill-wide {
-  @container bill (min-width: 36rem) {
-    @slot;
+@custom-variant bill-side {
+  @media (width >= theme(--breakpoint-terminal)) {
+    &:where([data-bill="side"] *) {
+      @slot;
+    }
+  }
+}
+
+@media (width >= theme(--breakpoint-terminal)) {
+  :where(:has(> main [data-bill="side"])) {
+    height: 100%;
+  }
+
+  :where(main:has([data-bill="side"])) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
   }
 }
 
@@ -44,9 +60,10 @@ body {
   overflow-x: hidden;
 }
 
-/* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety. */
+/* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety.
+   `--focus`, not the brand accent: the accent is red like `danger`, and a ring in it read as an error. */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -57,4 +74,15 @@ body {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+}
+
+/*
+ * A screen that anchors an action to the foot of the screen (`data-anchor="bottom"`: the pay
+ * screen's Take cash) bounds the shell to the viewport while it is drawn, so `main` is what scrolls
+ * and a `sticky bottom-0` inside it sticks. Unbounded, `main` grows with its content, and an
+ * element sticky inside a box that never scrolls never moves. Every other screen scrolls as it
+ * always has.
+ */
+:where(:has(> main [data-anchor="bottom"])) {
+  height: 100%;
 }

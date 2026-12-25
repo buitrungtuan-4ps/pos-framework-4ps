@@ -30,34 +30,36 @@ fn store_trees(limit: u32) -> FakeConfigTrees {
 /// [`store_trees`], with `qr.guest_reads_per_window` set to `reads` when given (ADR-0316).
 fn store_trees_reading(limit: u32, reads: Option<u32>) -> FakeConfigTrees {
     let trees = FakeConfigTrees::default();
-    let mut qr = serde_json::json!({ "per_table_limit": limit, "rate_window_secs": 60 });
-    if let Some(reads) = reads {
-        qr["guest_reads_per_window"] = serde_json::json!(reads);
-    }
     seed_versions(
         &trees,
         tenant(),
         order_store(),
-        &[(
-            NOW_MS,
-            serde_json::json!({
-                "qr_ordering_enabled": true,
-                "qr": qr,
-                "locale": { "display_language": "vi" },
-                "menu": { "channels": [{
-                    "sales_channel": "SALES_CHANNEL_QR",
-                    "catalog": { "items": [{
-                        "menu_item_id": "01HZ0000000000000000000001",
-                        "display_name": "Margherita",
-                        "display_name_translations": { "vi": "Bánh Margherita" },
-                        "unit_price": { "currency_code": "VND", "amount_minor": 189_000 },
-                        "tax_class_id": "01HZ00000000000000000000T1"
-                    }] }
-                }] }
-            }),
-        )],
+        &[(NOW_MS, store_document(limit, reads))],
     );
     trees
+}
+
+/// The document [`store_trees_reading`] publishes.
+fn store_document(limit: u32, reads: Option<u32>) -> serde_json::Value {
+    let mut qr = serde_json::json!({ "per_table_limit": limit, "rate_window_secs": 60 });
+    if let Some(reads) = reads {
+        qr["guest_reads_per_window"] = serde_json::json!(reads);
+    }
+    serde_json::json!({
+        "qr_ordering_enabled": true,
+        "qr": qr,
+        "locale": { "display_language": "vi" },
+        "menu": { "channels": [{
+            "sales_channel": "SALES_CHANNEL_QR",
+            "catalog": { "items": [{
+                "menu_item_id": "01HZ0000000000000000000001",
+                "display_name": "Margherita",
+                "display_name_translations": { "vi": "Bánh Margherita" },
+                "unit_price": { "currency_code": "VND", "amount_minor": 189_000 },
+                "tax_class_id": "01HZ00000000000000000000T1"
+            }] }
+        }] }
+    })
 }
 
 fn menu_uri(token: &str, lang: &str) -> String {
@@ -236,6 +238,8 @@ async fn a_guest_order_is_refused_unless_it_is_shaped_as_the_page_sends_it() {
         order(vec![line(1_000); 31]),
         order(vec![line(1_500)]),
         order(vec![line(100_000)]),
+        // ADR-0324 decision 3: the bound the menu answer publishes as `max_line_quantity`.
+        order(vec![line(21_000)]),
         order(vec![noted]),
     ] {
         let response = router
@@ -246,10 +250,80 @@ async fn a_guest_order_is_refused_unless_it_is_shaped_as_the_page_sends_it() {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
     }
     let response = router
-        .oneshot(post_json("/v1/qr/orders", &order(vec![line(2_000)])))
+        .oneshot(post_json("/v1/qr/orders", &order(vec![line(20_000)])))
         .await
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
+}
+
+/// A GET for `uri` carrying the table token in the `pos-table-token` header (ADR-0324 decision 5).
+fn get_with_token(uri: &str, token: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder()
+        .uri(uri)
+        .header("pos-table-token", token)
+        .body(axum::body::Body::empty())
+        .expect("build the request")
+}
+
+/// ADR-0324 decisions 3 and 5: the token rides a header, read before the deprecated query, and
+/// the answer says what the intake bounds and how the store writes its money.
+#[tokio::test]
+async fn the_menu_reads_the_token_from_its_header_and_says_the_limits_and_the_format() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let forged = mint_table_token(
+        &TableTokenSecret::new("another-secret"),
+        tenant(),
+        order_store(),
+        qr_table(),
+    );
+    let mut document = store_document(10, None);
+    document["locale"]["currency_exponent"] = serde_json::json!(0);
+    document["locale"]["number_format"] = serde_json::json!({
+        "decimal_separator": ",", "group_separator": ".", "digits_per_group": 3,
+        "currency_symbol": "₫", "symbol_position": "SYMBOL_POSITION_AFTER"
+    });
+    let trees = FakeConfigTrees::default();
+    seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
+    let router = qr_router(secret, FakeIntake::new(), trees, clock());
+
+    let response = router
+        .clone()
+        .oneshot(get_with_token("/v1/qr/menu?lang=vi", &token))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["vary"], "pos-table-token");
+    let body = json_body(response).await;
+    assert_eq!(
+        body["limits"],
+        serde_json::json!({ "max_lines": 30, "max_line_quantity": 20 })
+    );
+    assert_eq!(body["currency_exponent"], 0, "{body}");
+    // Passed through whole: a field the format gains reaches the page with no change here.
+    assert_eq!(body["number_format"]["group_separator"], ".", "{body}");
+    assert_eq!(body["number_format"]["currency_symbol"], "₫", "{body}");
+
+    // The header is read first: a good query does not rescue a forged header, and the query
+    // alone still reads, for an open tab of an older page.
+    let response = router
+        .clone()
+        .oneshot(get_with_token(&menu_uri(&token, "vi"), &forged))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()["vary"], "pos-table-token");
+    let response = router
+        .clone()
+        .oneshot(get(&menu_uri(&token, "vi"), None))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = router
+        .oneshot(get("/v1/qr/menu?lang=vi", None))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN, "no token at all");
 }
 
 /// ADR-0280 rule 3: after `pos-cloud keys rotate table-token`, a code printed under the old secret

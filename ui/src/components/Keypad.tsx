@@ -41,6 +41,8 @@ export function Keypad(props: {
   onChange: (next: string) => void;
   /** Offer the store's banknotes as keys that add one note to the amount. */
   notes?: boolean;
+  /** What the field holds: an amount of money (the default) or a percentage, which has no `000`. */
+  mode?: "amount" | "percent";
   /** The step gate's handle, when a declared flow presses this. */
   "data-step"?: string;
 }) {
@@ -50,7 +52,8 @@ export function Keypad(props: {
     const next = (props.value === "0" ? "" : props.value) + digits;
     props.onChange(/^0+$/.test(next) ? "0" : next);
   };
-  const thousands = () => currencyExponent() === 0;
+  // A percentage is at most 100, so `000` would only ever type a figure the field refuses.
+  const thousands = () => currencyExponent() === 0 && props.mode !== "percent";
   // The store's notes in whole units, which is what the field holds; a coin smaller than one unit
   // is not a figure the field can type, so it is left off.
   const unit = () => 10 ** currencyExponent();
@@ -68,7 +71,7 @@ export function Keypad(props: {
   // 56px keys and 8px gaps, the floor `docs/ui-ux.md` §2 sets for a cash keypad — above the 48px
   // touch minimum because this one is pressed repeatedly and under time pressure.
   const key =
-    "min-h-[56px] rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+    "min-h-[56px] rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
   // Pressing a key must not take the caret out of the field it is filling. `pointerdown` is where a
   // button steals focus, so that is where it is refused — `click` still fires and still types.

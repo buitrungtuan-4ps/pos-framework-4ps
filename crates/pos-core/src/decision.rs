@@ -45,8 +45,11 @@ use crate::machines::{Bill, BillTrigger, LineTrigger, OrderLine, Shift, ShiftTri
 use crate::permission::{Grant, Permission, PermissionSet, require};
 use crate::state_machine::StateMachine;
 
+mod ceiling;
 pub mod reprice;
 pub mod settled_void;
+
+pub use ceiling::{ceiling_excess, discount_headroom, over_ceiling};
 pub use settled_void::{InvoicedVoid, SettledVoid, within_settled_void_window};
 
 /// Who is performing an action, for authorisation and the audit trail.
@@ -401,11 +404,16 @@ pub enum BillCommand {
         amount: Money,
         /// What every reduction on this bill already comes to, before this one.
         applied: Money,
+        /// What the bill's person-given discounts already come to, before this one: D in
+        /// [ADR-0325](../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md),
+        /// the discounts with no campaign, whoever gave them. The ceiling bounds it plus `amount`.
+        /// Passed in, as `applied` is; ignored for a comp.
+        discounted: Money,
         /// What there is to reduce: the bill's pre-tax base. Passed in, as `Settle` is passed
         /// `total_due`, because the caller has the lines and the domain has the rule.
         reducible: Money,
-        /// The most this actor's role may discount without a manager, or `None` where the store
-        /// has published no ceiling.
+        /// The most this actor's role may let a bill's discounts come to without a manager, or
+        /// `None` where the store has published no ceiling.
         ///
         /// **`None` means zero, not unlimited.** `billing.discount.apply` is granted to a server
         /// and is *not* PIN-flagged — its own description is "apply a discount up to the role's
@@ -480,23 +488,6 @@ fn check_partition(covers: &[OrderLineId], parts: &[Vec<OrderLineId>]) -> Result
     Ok(())
 }
 
-/// Whether a discount of `amount` is above what this role may give without a manager.
-///
-/// An absent ceiling is **zero**, so any discount at all needs the override. See
-/// [`BillCommand::Reduce::ceiling`] for why that direction and not the other. Public so the edge
-/// asks the same question before it checks an approval: under the ceiling there is nothing to
-/// approve.
-///
-/// # Errors
-///
-/// [`DomainError::Money`] if the amount and the ceiling are in different currencies.
-pub fn over_ceiling(amount: Money, ceiling: Option<Money>) -> Result<bool, DomainError> {
-    let Some(ceiling) = ceiling else {
-        return Ok(!amount.is_zero());
-    };
-    Ok(ceiling.checked_sub(amount)?.is_negative())
-}
-
 /// The permission a reduction of this kind needs.
 ///
 /// [`ReductionKind`] is `pos-proto`'s and has been since the schema was written — this maps it to
@@ -566,18 +557,18 @@ fn decide_settle(
     })
 }
 
-/// The permission a reduction of `kind` needs, and above the role's ceiling the override too: a
-/// second, manager-only act — which is what `billing.discount.override_ceiling` has been
+/// The permission a reduction of `kind` needs, and where a discount takes the bill's discounts past
+/// the role's ceiling (ADR-0325) the override too: a second, manager-only act — which is what `billing.discount.override_ceiling` has been
 /// published for all along.
 fn require_reduction(
     ctx: &DecisionCtx,
     kind: ReductionKind,
-    amount: Money,
+    (amount, discounted): (Money, Money),
     ceiling: Option<Money>,
     pin_verified: bool,
 ) -> Result<(), DomainError> {
     require_with_pin(ctx, reduction_permission(kind)?, pin_verified)?;
-    if kind == ReductionKind::Discount && over_ceiling(amount, ceiling)? {
+    if kind == ReductionKind::Discount && over_ceiling(amount, discounted, ceiling)? {
         require_with_pin(ctx, Permission::OverrideDiscountCeiling, pin_verified)?;
     }
     Ok(())
@@ -634,6 +625,7 @@ pub fn decide_bill(
             kind,
             amount,
             applied,
+            discounted,
             reducible,
             ceiling,
             pin_verified,
@@ -641,7 +633,7 @@ pub fn decide_bill(
             // The machine first, so a settled or voided bill is refused before anything is
             // computed about money that is no longer owed.
             let next_state = Bill::step(current, BillTrigger::Reduce)?;
-            require_reduction(ctx, kind, amount, ceiling, pin_verified)?;
+            require_reduction(ctx, kind, (amount, discounted), ceiling, pin_verified)?;
             refuse_reductions_past(applied, amount, reducible)?;
             Ok(BillDecision::quiet(next_state))
         }

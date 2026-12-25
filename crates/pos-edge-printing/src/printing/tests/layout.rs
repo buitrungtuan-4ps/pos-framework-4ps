@@ -343,6 +343,7 @@ fn a_vietnamese_receipt_is_grouped_the_way_vietnam_writes_a_number() {
             decimal_separator: ',',
             group_separator: '.',
             digits_per_group: 3,
+            ..NumberFormat::default()
         },
     };
     let document = receipt_document(
@@ -373,6 +374,7 @@ fn both_marks_are_the_store_s_own_where_the_currency_has_a_fraction() {
             decimal_separator: ',',
             group_separator: '.',
             digits_per_group: 3,
+            ..NumberFormat::default()
         },
     };
     let document = receipt_document(

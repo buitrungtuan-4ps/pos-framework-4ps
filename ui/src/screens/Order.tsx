@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
 import { reveal } from "../lib/reveal";
+import { createChangedLine, keepInView } from "../lib/changed-line";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
@@ -47,7 +48,7 @@ import {
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
 import { writesPending } from "../state/edge-write";
-import { fireCourse, fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
+import { fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
 import { LineChoices } from "../components/ComboDishes";
 import type { ComboDish } from "../state/combo";
 import { releaseTable, setItemSoldOut } from "../state/floor-writes";
@@ -69,6 +70,8 @@ import { PrintedCheck } from "../components/PrintedCheck";
 import { OpenPricePrompt } from "../components/OpenPricePrompt";
 import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell";
 import { RepriceLine } from "../components/RepriceLine";
+import { CourseSends } from "../components/CourseSends";
+import { NoteForNext } from "../components/NoteForNext";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
@@ -100,6 +103,7 @@ export function Order() {
   // unchanged; only the header, the way back and the way to pay differ.
   const walkIn = () => location.pathname.startsWith("/order/");
   const key = () => (walkIn() ? walkInKey(params.id) : params.id);
+  const changedLine = createChangedLine(() => linesForTable(key()), key);
   // What a kept screen keeps per table (`../state/kept-table.ts`). A walk-in's screen is the
   // router's own, and its draft becoming an order is the same screen going on: one scope.
   const scope = kept === undefined ? () => "" : key;
@@ -276,6 +280,9 @@ export function Order() {
   // one holding it directly voids alone (ADR-0158).
   // A line painted before the edge answered: nothing can be done to it until the edge has it.
   const provisional = (line: OrderLine) => line.orderLineId.startsWith(PENDING);
+  // Whether the line draws its quantity stepper: unsent, the edge has it, this person may change it,
+  // and it is not sold by weight.
+  const stepped = (line: OrderLine) => line.state === "ORDER_LINE_STATE_ADDED" && can("sales.line.add") && !provisional(line) && !weighedLine(line, menuItemMap());
   const needsApproval = (line: OrderLine) => line.state === "ORDER_LINE_STATE_FIRED" && asksApprover("sales.line.void_fired");
   // Whether this person may void this line at all. The act follows the line, as on the edge: one
   // the kitchen has not been sent is a cancel (`sales.line.add`), one it has is `VoidFiredLine`,
@@ -447,8 +454,9 @@ export function Order() {
   const results = createMenuSearch(query, menuItems, () => state.layout);
 
   // A guest note for the next item added (ADR-0157): typed before the tap rather than after it, so
-  // adding an item stays one tap and a note costs no tap at all — typing is not a tap (§6). It goes
-  // with the next add and clears, so it can never ride on a second dish by accident.
+  // adding an item stays one tap and a note costs the one tap that opens its field — typing is not
+  // a tap (§6). It goes with the next add and clears, so it can never ride on a second dish by
+  // accident.
   const [note, setNote] = createSignal("");
   const pendingNote = () => {
     const trimmed = note().trim();
@@ -693,11 +701,12 @@ export function Order() {
     // (`side`; above it below a terminal's width), or as a bar (`bar`) that slides up from the bottom
     // of the screen: closed, it shows the bar saying what is on it, the seat row, and the two buttons
     // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
-    // the menu, with the bar at its top to close it. `bill-bar:` is the bar's variant (`app.css`).
-    order_bill: () => <div class="@container/bill bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:max-h-[85dvh] bill-bar:overflow-y-auto bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
+    // the menu, with the bar at its top to close it and the two buttons as its footer. `bill-bar:` is
+    // the bar's variant (`app.css`).
+    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85dvh] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
         <button
           type="button"
-          class="mb-3 hidden min-h-touch w-full items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:sticky bill-bar:top-0 bill-bar:flex"
+          class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
           aria-expanded={billOpen()}
           data-outcome="bill-bar"
           onClick={() => setBillOpen((open) => !open)}
@@ -710,6 +719,10 @@ export function Order() {
           <span aria-hidden="true">{billOpen() ? "▾" : "▴"}</span>
         </button>
 
+        {/* Everything between the bar and the two buttons scrolls, and the buttons stay under it:
+            beside the menu on a terminal (`bill-side:`, `app.css`), and in the open bill's sheet on
+            a phone or a tablet, whose footer they are however long the bill (step 0.5). */}
+        <div class="bill-side:min-h-0 bill-side:flex-1 bill-side:overflow-y-auto bill-bar:min-h-0 bill-bar:overflow-y-auto">
         {/* A refusal, directly under the table's header on a phone and a terminal, where the bar
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
             is open or closed: the open bill covers the top of a tablet's screen. While a dish's
@@ -728,24 +741,22 @@ export function Order() {
           >
             {(line) => (
               <li
-                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3 bill-wide:flex-nowrap"
+                ref={(element) => keepInView(element, () => changedLine() === line.orderLineId, billOpen)}
+                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3"
                 data-outcome="line-added"
+                data-changed={changedLine() === line.orderLineId ? "" : undefined}
               >
-                {/* A voided line stays on the order, struck through. Removing the row would make a
-                    mis-tapped void invisible to the person who made it — the guest is not charged
-                    either way, and seeing what was cancelled is how the mistake gets noticed. */}
-                {/* The name takes the whole first row on a phone and the controls wrap under it
-                    (F7): squeezed into one row at 390px the name broke a word per line, the seat
-                    chip sat on top of it and the stepper ran off the right edge. */}
-                <span class="flex min-w-0 basis-full flex-col bill-wide:basis-auto bill-wide:flex-1">
+                {/* One row (step 0.4): what the line is on the start side — the name, what was chosen,
+                    the note, and under them its total and state — and the few controls on the end
+                    side. A rare act sits behind the row's own menu (`RepriceLine`), so the row is as
+                    tall as a touch target however narrow the bill. A voided line stays on the order,
+                    struck through: seeing what was cancelled is how a mis-tap gets noticed. */}
+                <span class="flex min-w-0 flex-1 flex-col">
                   <span classList={{ "line-through text-ink-muted": voided(line) }}>
                     {line.name}
                   </span>
-                  {/* What was chosen, under the item it was chosen for (ADR-0127). The price already
-                      included it and the caption did not, so this row read "Margherita" whether the
-                      server picked 25cm or 30cm — and a server checking an order back to a guest had
-                      nothing to check against. Struck through with the line, because a voided
-                      line's choices are cancelled with it. */}
+                  {/* What was chosen, under the item it was chosen for (ADR-0127), struck through
+                      with the line, because a voided line's choices are cancelled with it. */}
                   <Show when={lineChoiceRows(line).length > 0}>
                     <span class="block" data-outcome="line-modifiers">
                       <LineChoices
@@ -774,23 +785,54 @@ export function Order() {
                       {t("order.note_lost")}
                     </span>
                   </Show>
+                  <span class="flex flex-wrap items-baseline gap-x-2">
+                    {/* A count without its controls: a line with the kitchen, or one this person may
+                        not change. */}
+                    <Show when={!stepped(line) && line.quantityMilli !== 1000}>
+                      <span class="tabular-nums text-ink-muted">{formatQuantity(line.quantityMilli)}</span>
+                    </Show>
+                    {/* The seat it was ordered for; a line with none is the table's, and says nothing. */}
+                    <Show when={line.seat !== undefined}>
+                      <span class="rounded-token bg-surface-muted px-2 text-sm tabular-nums text-ink-muted" data-outcome="line-seat">
+                        {t("order.seat_short", { seat: line.seat ?? 0 })}
+                      </span>
+                    </Show>
+                    {/* No figure until the edge's own: a line sending shows that it is (ADR-0173). */}
+                    <span class="tabular-nums" classList={{ "text-ink-muted": voided(line) || line.pending }} data-outcome={line.pending ? "line-sending" : undefined}>
+                      {line.pending ? t("order.sending") : formatAmount(line.lineTotal)}
+                    </span>
+                    {/* Marked, because "still waiting" is a state a gate has to see: the row's own
+                        `line-added` marks every line whatever its state. The Send button acts on
+                        every waiting line at once, so there is no control per row for it. */}
+                    <Show when={line.state === "ORDER_LINE_STATE_ADDED"}>
+                      <span class="text-sm text-ink-muted" data-outcome="line-unsent">{t("order.unsent")}</span>
+                    </Show>
+                    <Show when={line.state === "ORDER_LINE_STATE_FIRED"}>
+                      <span class="text-sm text-ok" data-outcome="line-fired">{t("order.fired")}</span>
+                    </Show>
+                    <Show when={voided(line)}>
+                      <span class="text-sm text-ink-muted" data-outcome="line-voided">{t("order.voided")}</span>
+                    </Show>
+                  </span>
                 </span>
-                {/* How many, and the two taps that change it. Only while the line is still
-                    editable: once the kitchen has the ticket the number is settled, and the edge
-                    refuses an amend from its state machine rather than from a permission.
-
-                    Minus at one takes the line off: it was never sent, so that is an edit with no
-                    reason (ADR-0263), the same act as the line's own Remove. */}
-                <Show when={line.state === "ORDER_LINE_STATE_ADDED" && can("sales.line.add") && !provisional(line) && !weighedLine(line, menuItemMap())}>
+                {/* How many, and the two taps that change it, while the line is still editable: once
+                    the kitchen has the ticket the number is settled. Minus at one takes the line off,
+                    so an unsent line needs no Remove of its own: it was never sent, so that is an
+                    edit with no reason (ADR-0263). */}
+                <Show when={stepped(line)}>
                   <span class="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      class="min-h-touch w-11 rounded-token border border-line text-lg text-ink disabled:opacity-40"
-                      aria-label={t(line.quantityMilli <= 1000 ? "order.remove_item" : "order.fewer", { item: line.name })}
-                      onClick={() => void guard(() => (line.quantityMilli <= 1000 ? removeLine(line.orderLineId) : setQuantity(line.orderLineId, line.quantityMilli - 1000)))}
+                    <Show
+                      when={line.quantityMilli > 1000}
+                      fallback={
+                        <button type="button" class="min-h-touch w-11 rounded-token border border-line text-lg text-ink" aria-label={t("order.remove_item", { item: line.name })} data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>
+                          {"−"}
+                        </button>
+                      }
                     >
-                      {"−"}
-                    </button>
+                      <button type="button" class="min-h-touch w-11 rounded-token border border-line text-lg text-ink" aria-label={t("order.fewer", { item: line.name })} onClick={() => void guard(() => setQuantity(line.orderLineId, line.quantityMilli - 1000))}>
+                        {"−"}
+                      </button>
+                    </Show>
                     <span class="w-8 text-center tabular-nums" data-outcome="line-quantity">
                       {formatQuantity(line.quantityMilli)}
                     </span>
@@ -805,73 +847,33 @@ export function Order() {
                     </button>
                   </span>
                 </Show>
-                {/* A line already with the kitchen shows its count without the controls, and so does
-                    every line for a person who may not change one. */}
-                <Show
-                  when={
-                    (line.state !== "ORDER_LINE_STATE_ADDED" || !can("sales.line.add") || weighedLine(line, menuItemMap())) &&
-                    line.quantityMilli !== 1000
-                  }
-                >
-                  <span class="tabular-nums text-ink-muted">
-                    {formatQuantity(line.quantityMilli)}
-                  </span>
-                </Show>
-                {/* Which seat it was ordered for, on the line that carries it. A line with none is
-                    the table's, and says nothing rather than saying "no seat". */}
-                <Show when={line.seat !== undefined}>
-                  <span class="rounded-token bg-surface-muted px-2 text-sm tabular-nums text-ink-muted" data-outcome="line-seat">
-                    {t("order.seat_short", { seat: line.seat ?? 0 })}
-                  </span>
-                </Show>
-                {/* No figure until the edge's own: a line sending shows that it is (ADR-0173). */}
-                <span class="tabular-nums" classList={{ "text-ink-muted": voided(line) || line.pending }} data-outcome={line.pending ? "line-sending" : undefined}>
-                  {line.pending ? t("order.sending") : formatAmount(line.lineTotal)}
-                </span>
-                {/* A line waiting to be sent says so and nothing more: the Send button below acts on
-                    every one of them at once, so a control per row would be one tap out of six
-                    doing what one tap now does for all. */}
-                <Show when={line.state === "ORDER_LINE_STATE_ADDED"}>
-                  {/* Marked, because "still waiting" is a state a gate has to be able to see. The
-                      row's own `line-added` marks every line whatever its state, so it cannot say
-                      which of them the kitchen has not been told about — and a fire-by-course that
-                      sent the whole order would look identical through it. */}
-                  <span class="text-sm text-ink-muted" data-outcome="line-unsent">{t("order.unsent")}</span>
-                </Show>
-                <Show when={line.state === "ORDER_LINE_STATE_FIRED"}>
-                  <span class="text-sm text-ok" data-outcome="line-fired">{t("order.fired")}</span>
-                </Show>
-                {/* A new price before the bill opens (ADR-0219), its own control and panel. */}
-                <RepriceLine line={line} billOpen={openBillsFor(key()).length > 0} />
-                {/* The void control (ADR-0115, §11 item 2). Disabled while the store's reason list
-                    has not loaded: the edge falls back to the framework's own set when nothing is
-                    published, so an empty list here means the read has not landed, never that the
-                    store has no reasons — and a picker opening on nothing would be a dead end. */}
-                <Show
-                  when={!voided(line)}
-                  fallback={
-                    <span class="text-sm text-ink-muted" data-outcome="line-voided">
-                      {t("order.voided")}
-                    </span>
-                  }
-                >
-                  <Show when={canVoid(line) && !provisional(line)}>
-                  {/* A line never sent comes off with one tap and no reason (ADR-0263); a sent one
-                      is a void, with its reason and, being fired, a manager. */}
-                  <Show when={line.state === "ORDER_LINE_STATE_FIRED"} fallback={<button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</button>}>
-                  <button
-                    type="button"
-                    class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted disabled:opacity-50"
-                    disabled={reasonsFor(VOID_LINE).length === 0}
-                    aria-describedby="why-reasons"
-                    data-step="askVoid"
-                    onClick={() => askVoid(line)}
+                {/* The void control (ADR-0115), on a line the kitchen has: a reason and, being fired, a
+                    manager. Disabled while the store's reason list has not loaded, since an empty
+                    list then means the read has not landed, never that the store has none. A line
+                    never sent with no stepper — one sold by weight — keeps its one-tap Remove. */}
+                <Show when={!voided(line) && canVoid(line) && !provisional(line)}>
+                  <Show
+                    when={line.state === "ORDER_LINE_STATE_FIRED"}
+                    fallback={
+                      <Show when={!stepped(line)}>
+                        <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</button>
+                      </Show>
+                    }
                   >
-                    {t("order.void")}
-                  </button>
-                  </Show>
+                    <button
+                      type="button"
+                      class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted disabled:opacity-50"
+                      disabled={reasonsFor(VOID_LINE).length === 0}
+                      aria-describedby="why-reasons"
+                      data-step="askVoid"
+                      onClick={() => askVoid(line)}
+                    >
+                      {t("order.void")}
+                    </button>
                   </Show>
                 </Show>
+                {/* A new price before the bill opens (ADR-0219), in the row's menu. */}
+                <RepriceLine line={line} billOpen={openBillsFor(key()).length > 0} />
               </li>
             )}
           </For>
@@ -1128,6 +1130,7 @@ export function Order() {
           )}
         </Show>
 
+        </div>
         {/*
           The two acts that end this screen, anchored to the bottom of a phone.
 
@@ -1137,54 +1140,14 @@ export function Order() {
           ordered. A server taking a large table's order had to scroll to send it.
 
           Sticky rather than fixed: fixed would take the buttons out of the flow and float them over
-          the last line of the order, and the line under your thumb is the one you were reading. In a
-          terminal's column the whole bill fits, and in the bar they sit under it, so the anchor is
-          released there (`terminal:static`, `bill-bar:static`) rather than a media query asking
-          the phone for something special.
+          the last line of the order, and the line under your thumb is the one you were reading. In
+          the bar they sit under the bill, so the anchor is released there (`bill-bar:static`). In a
+          terminal's column they are the column's last row, under the part that scrolls, so no
+          length of bill puts them below the screen (`bill-side:`).
         */}
-        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 terminal:static terminal:mx-0 terminal:border-0 terminal:bg-transparent terminal:p-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
-          {/*
-            Send one course at a time, above the button that sends everything (ADR-0130).
-
-            Only the courses that still have food waiting: a "Send desserts" button on a table whose
-            desserts have already gone is a control that does nothing, and an operator who presses a
-            few of those stops trusting the row. Drawn in the store's published service order and
-            never re-sorted here — the sequence is the whole meaning of a course, and a screen that
-            rebuilt it from what it happened to be showing is how one till ends up disagreeing with
-            another about what comes first.
-
-            Absent entirely on a store with courses off, because the edge refuses a fire-by-course
-            there: offering it would be an act the store will not honour, which is the rule
-            `tips_enabled` and `seats_enabled` already follow.
-          */}
-          <Show when={unsentCourses().length > 0 && can("sales.line.fire")}>
-            <div
-              class="mb-3 bill-bar:col-span-2"
-              classList={{ "bill-bar:hidden": !billOpen() }}
-            >
-              <h3 class="mb-2 text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
-              <div class="flex flex-wrap gap-2">
-                <For each={unsentCourses()}>
-                  {(course) => {
-                    const waiting = () => courseWaitingCounts().get(course.course_id) ?? 0;
-                    return (
-                      <button
-                        type="button"
-                        class="min-h-touch flex-1 rounded-token border border-primary px-3 text-base font-semibold text-ink"
-                        data-step="fireCourse"
-                        onClick={() => void guard(() => fireCourse(key(), course.course_id))}
-                      >
-                        {t("order.send_course_count", {
-                          course: course.display_name,
-                          count: waiting(),
-                        })}
-                      </button>
-                    );
-                  }}
-                </For>
-              </div>
-            </div>
-          </Show>
+        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
+          {/* Send one course at a time, above the button that sends everything (ADR-0130). */}
+          <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
 
           <Show when={can("sales.line.fire")}>
           <button
@@ -1305,24 +1268,8 @@ export function Order() {
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
       </label>
-      {/* The note rides with the next item added and then clears. 200 characters is the edge's
-          limit; the field stops there rather than letting the edge refuse the add. */}
-      <label class="mb-3 block">
-        <span class="text-sm text-ink-muted">{t("order.note_for_next")}</span>
-        <input
-          id="line-note"
-          type="text"
-          maxLength={200}
-          class="min-h-touch w-full rounded-token border border-line bg-surface px-3 text-ink"
-          aria-describedby="line-note-hint"
-          value={note()}
-          disabled={billed() || marking() || !can("sales.line.add")}
-          onInput={(event) => setNote(event.currentTarget.value)}
-        />
-        <span id="line-note-hint" class="text-xs text-ink-muted">
-          {t("order.note_hint")}
-        </span>
-      </label>
+      {/* The note rides with the next item added and then clears (`../components/NoteForNext`). */}
+      <NoteForNext note={note()} onNote={setNote} disabled={billed() || marking() || !can("sales.line.add")} />
       </>,
     // In the columns and tile size the package sets for this device class (ADR-0312).
     menu_buttons: (props) => <MenuLookContext.Provider value={{ columns: menuColumns(props.node), tile: tileSize(props.node) }}><Show when={!searching()} fallback={searchResults()}>
