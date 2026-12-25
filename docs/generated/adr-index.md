@@ -29,7 +29,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0322](../adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md) The currency symbol and its position join the published number format, drawn by one integer formatter
 - [ADR-0323](../adr/0323-settings-are-authored-then-published.md) Settings are authored, then published
 - [ADR-0324](../adr/0324-the-guest-page-is-independent-regions-on-a-static-shell.md) The guest page is independent regions on a static shell, and a server-rendered menu waits for a number
-- [ADR-0325](../adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md) The discount ceiling bounds the sum of the discounts on one bill
 - [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
 
 ## Citations of ADRs that do not exist
