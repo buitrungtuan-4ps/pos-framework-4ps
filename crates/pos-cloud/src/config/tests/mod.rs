@@ -527,3 +527,34 @@ fn a_malformed_webhook_allow_list_refuses_the_boot() {
     let error = config.validate().expect_err("a URL is not a host");
     assert!(error.contains("webhook_allowed_hosts"), "{error}");
 }
+
+/// ADR-0305 decisions 3 and 4: `[projector]` defaults to eight stores at a time and seven kept
+/// business days, takes either from the table, and refuses a value out of its range at boot.
+#[test]
+fn the_projector_table_has_defaults_and_ranges() {
+    let config = valid();
+    assert_eq!(
+        (config.projector.concurrency, config.projector.kept_days),
+        (8, 7)
+    );
+    let set = CloudConfig::from_toml(&format!(
+        "{MINIMAL_TOML}[projector]\nconcurrency = 16\nkept_days = 35\n"
+    ))
+    .expect("parses");
+    assert_eq!(
+        (set.projector.concurrency, set.projector.kept_days),
+        (16, 35)
+    );
+    for (concurrency, kept_days, field) in [
+        (0, 7, "concurrency"),
+        (65, 7, "concurrency"),
+        (8, 0, "kept_days"),
+        (8, 367, "kept_days"),
+    ] {
+        let mut config = valid();
+        config.projector.concurrency = concurrency;
+        config.projector.kept_days = kept_days;
+        let error = config.validate().expect_err("out of range is refused");
+        assert!(error.contains(field), "{error}");
+    }
+}
