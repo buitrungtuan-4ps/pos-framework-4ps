@@ -1,0 +1,93 @@
+// The device menu: this device's own preferences, the language and the theme, behind one button.
+//
+// They used to be two buttons in the status bar on every screen, about 200 px of a terminal's
+// header spent on something a till sets once (step 0.9 of the UI plan, `docs/ui-ux.md` §1). Now
+// one button opens a row under the bar that holds both, on every device class and before anyone
+// has signed in, since the first person to sign in may want them. A disclosure, not an overlay: the
+// row pushes the screen down while it is open rather than covering it, so nothing it opens over can
+// be tapped through by mistake.
+//
+// The open state is the module's, because the button sits in the bar and the row under it, and
+// the two are siblings rather than parent and child.
+
+import { Show, createSignal } from "solid-js";
+
+import { isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+
+const [open, setOpen] = createSignal(false);
+
+const control =
+  "min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+
+/** The bar's button that opens and closes the device menu. */
+export function DeviceMenuButton() {
+  return (
+    <button
+      type="button"
+      class={`${control} inline-flex min-w-touch items-center justify-center`}
+      aria-label={t("status.device_menu")}
+      aria-expanded={open()}
+      aria-controls="device-menu"
+      data-outcome="device-menu-button"
+      onClick={() => setOpen(!open())}
+    >
+      <svg class="size-5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM16.2 11.6l1.3 1-1.6 2.8-1.6-.6a6 6 0 0 1-1.6.9L12.5 17.5h-3.2l-.3-1.8a6 6 0 0 1-1.6-.9l-1.6.6-1.6-2.8 1.3-1a6 6 0 0 1 0-1.8l-1.3-1 1.6-2.8 1.6.6a6 6 0 0 1 1.6-.9l.3-1.8h3.2l.3 1.8a6 6 0 0 1 1.6.9l1.6-.6 1.6 2.8-1.3 1a6 6 0 0 1 0 1.8Z"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
+/** The row the button opens, under the status bar: the language and the theme. */
+export function DeviceMenuPanel() {
+  const initial = document.documentElement.dataset["theme"] ?? "system";
+  const [theme, setTheme] = createSignal(initial);
+  const cycleTheme = () => {
+    const next = theme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset["theme"] = next;
+    setTheme(next);
+  };
+  return (
+    <Show when={open()}>
+      <section
+        id="device-menu"
+        class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-sm"
+        aria-label={t("status.device_menu")}
+        data-outcome="device-menu"
+      >
+        {/* It names the language it switches to, in that language, and beside an AI-drafted
+            language while it is shown says so (ADR-0273 decision 1). */}
+        <button
+          type="button"
+          class={control}
+          aria-label={t("status.language")}
+          onClick={() => setLocale(nextLocale(locale()))}
+        >
+          {localeName(nextLocale(locale()))}
+        </button>
+        <Show when={isAiDrafted(locale()) && !isReviewed(locale())}>
+          <span
+            class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
+            title={t("language.ai_draft")}
+            data-testid="ai-draft-label"
+          >
+            {t("language.ai_draft_short")}
+          </span>
+        </Show>
+        <button
+          type="button"
+          class={control}
+          aria-label={theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
+          onClick={cycleTheme}
+        >
+          {theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
+        </button>
+      </section>
+    </Show>
+  );
+}

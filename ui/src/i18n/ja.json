@@ -757,6 +757,7 @@
   "status.cloud_offline": "オフライン — 通常どおり販売中",
   "status.connected": "店舗に接続済み",
   "status.connecting": "接続しています…",
+  "status.device_menu": "このデバイスの設定",
   "status.language": "言語",
   "status.no_shift": "シフト未開始",
   "status.outbox_elevated": "数日間この店舗の売上がPOS Cloudに届いていません — インターネットを確認してください",

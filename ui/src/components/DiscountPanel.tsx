@@ -171,7 +171,7 @@ export function DiscountPanel(props: {
   "data-step"?: string;
 }) {
   return (
-    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
+    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3" data-outcome="discount-panel">
       <h2 class="font-semibold">{t("pay.discount_title")}</h2>
       <Show when={props.state.choosable()}>
         <div class="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
@@ -179,11 +179,17 @@ export function DiscountPanel(props: {
             {(rate) => (
               <button
                 type="button"
-                class="min-h-touch rounded-token border border-line px-3"
-                classList={{ "border-accent": props.state.rateEntry() === rate }}
+                class="inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3"
+                classList={{
+                  "border-selected-ink bg-selected font-semibold text-selected-ink": props.state.rateEntry() === rate,
+                  "border-line": props.state.rateEntry() !== rate,
+                }}
                 aria-pressed={props.state.rateEntry() === rate}
                 onClick={() => props.state.pickRate(rate)}
               >
+                <Show when={props.state.rateEntry() === rate}>
+                  <Check />
+                </Show>
                 {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
               </button>
             )}
@@ -201,12 +207,14 @@ export function DiscountPanel(props: {
           onInput={(event) => props.state.setText(event.currentTarget.value)}
         />
       </label>
-      <Keypad value={props.state.text()} onChange={props.state.setText} data-step="discountKeypad" />
-      <DiscountLimit currency={props.state.currency()} />
+      <Keypad
+        value={props.state.text()}
+        onChange={props.state.setText}
+        mode={props.state.rateEntry() ? "percent" : "amount"}
+        data-step="discountKeypad"
+      />
+      <DiscountRule state={props.state} />
       <Show when={props.state.asks()}>
-        <p class="mt-2 text-sm text-ink-muted">
-          {t(props.state.optional() ? "pay.discount_over_limit" : "pay.discount_manager")}
-        </p>
         <ApproverFields
           id="discount-approver"
           code={props.approver.code()}
@@ -249,18 +257,49 @@ export function DiscountPanel(props: {
 }
 
 /**
- * The signed-in person's own limit for one discount, as the edge applies it (ADR-0313): "Your
- * limit: 20,000₫", or that every discount needs a manager where it is zero. Nothing until the edge
- * has said.
+ * The one sentence that says who may take this discount off. It used to be two: the person's limit
+ * (ADR-0313) and, under it, whether a manager was asked — "Every discount needs a manager's
+ * approval." then "A manager must approve this discount.", the same thing twice. The first that
+ * applies is said:
+ *
+ * 1. a manager is asked for every discount (the store does not enforce each person's own set):
+ *    "A manager must approve this discount.";
+ * 2. the edge sent the person's limit: "Your limit: 20,000₫ per discount. A manager approves
+ *    more.", or, at zero, that every discount needs a manager;
+ * 3. the manager is offered for a discount above a limit the edge has not sent: "A discount above
+ *    your limit needs a manager's code and PIN.".
+ *
+ * Nothing where none applies. The rule itself is the edge's; this only words it.
  */
-function DiscountLimit(props: { currency: string }) {
+function DiscountRule(props: { state: ReturnType<typeof useDiscount> }) {
+  const sentence = () => {
+    const ceiling = discountCeiling();
+    if (props.state.asks() && !props.state.optional()) {
+      return t("pay.discount_manager");
+    }
+    if (ceiling !== null) {
+      return ceiling > 0
+        ? t("pay.discount_limit", { amount: formatAmount(money(props.state.currency(), ceiling)) })
+        : t("pay.discount_limit_none");
+    }
+    return props.state.asks() ? t("pay.discount_over_limit") : null;
+  };
   return (
-    <Show when={discountCeiling() !== null}>
-      <p class="mt-2 text-sm text-ink-muted" data-outcome="discount-limit">
-        {(discountCeiling() ?? 0) > 0
-          ? t("pay.discount_limit", { amount: formatAmount(money(props.currency, discountCeiling() ?? 0)) })
-          : t("pay.discount_limit_none")}
-      </p>
+    <Show when={sentence()}>
+      {(text) => (
+        <p class="mt-2 text-sm text-ink-muted" data-outcome="discount-limit">
+          {text()}
+        </p>
+      )}
     </Show>
+  );
+}
+
+/** The mark on the chosen entry mode, beside its label: the choice is never colour alone. */
+function Check() {
+  return (
+    <svg class="size-4 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3 8.5l3 3 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
   );
 }
