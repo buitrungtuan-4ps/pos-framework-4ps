@@ -130,9 +130,19 @@ where
         tracing::warn!(%error, "recording store liveness on a config pull failed");
     }
     // The tenant is the grant's, not the path's — a store reaches only its own tenant's trees.
+    // The head first, so a store that already holds the current version — almost every poll — is
+    // answered without reading any document (ADR-0306 decision 4).
+    match app.config_trees.head(grant.tenant(), store_id).await {
+        Ok(None) => return no_published_configuration(),
+        Ok(Some(current)) if current.version.is_none() || current.version == held => {
+            return (StatusCode::OK, Json(ConfigSyncResponse::UpToDate)).into_response();
+        }
+        Ok(Some(_)) => {}
+        Err(error) => return config_store_error_response(&error),
+    }
     match app
         .config_trees
-        .load(grant.tenant(), store_id)
+        .load_for_sync(grant.tenant(), store_id, held)
         .await
         .map(strip_tree_version)
     {
