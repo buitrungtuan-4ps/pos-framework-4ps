@@ -44,6 +44,7 @@ use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::devices::{DeviceClass, PublishedDevice, PublishedDevices};
 use pos_proto::ids::DeviceId;
+use pos_proto::money::Money;
 use pos_proto::wire_enum::Open;
 
 use crate::app::Edge;
@@ -287,6 +288,14 @@ pub(crate) struct SessionState {
     /// ([ADR-0213](../../../../docs/adr/0213-a-store-knows-each-persons-roles.md) decision 2).
     /// They grant nothing, and are never logged.
     role_ids: Vec<String>,
+    /// The most one discount may take off before it needs a manager, for the signed-in person, in
+    /// the store's currency: the figure the edge applies to their next discount
+    /// ([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md)).
+    /// A person whose roles configure none is sent zero, because zero is what the edge enforces.
+    /// Absent when nobody is signed in. About the person reading it; never logged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    discount_ceiling: Option<Money>,
     /// How many seconds an attended till may sit untouched before it signs its person out and
     /// locks, from the store's `session` node
     /// ([ADR-0160](../../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md));
@@ -503,7 +512,7 @@ where
     responses(
         (status = 200, body = SessionState, description = "Whether anyone is signed in on this device and who; the box's lease \
                                       standing; whether anyone can sign in; the person's permissions, held \
-                                      directly and with approval; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one"),
+                                      directly and with approval, and their discount ceiling; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
     ),
     tag = "session",
@@ -554,6 +563,12 @@ where
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            discount_ceiling: Some(
+                session
+                    .staff
+                    .discount_ceiling_for(employee_id)
+                    .unwrap_or_else(|| Money::zero(session.currency)),
+            ),
             idle_lock_seconds,
             kiosk_abandon_seconds,
             opening_float_minor,
@@ -569,6 +584,7 @@ where
             permissions: Vec::new(),
             permissions_with_approval: Vec::new(),
             role_ids: Vec::new(),
+            discount_ceiling: None,
             idle_lock_seconds,
             kiosk_abandon_seconds,
             opening_float_minor,
