@@ -30,6 +30,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0315](../adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) The cash a drawer should hold is its own permission
 - [ADR-0317](../adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) A guest follows their order on a bounded stream, and the table limit can be shared
 - [ADR-0318](../adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md) A setting may be written for a country, and reaches the stores whose published locale names it
+- [ADR-0319](../adr/0319-an-open-guest-menu-re-reads-every-ten-seconds-by-default.md) An open guest menu re-reads every ten seconds by default
 
 ## Citations of ADRs that do not exist
 
