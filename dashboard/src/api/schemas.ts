@@ -176,3 +176,14 @@ export type FlowStep = Schemas["FlowStep"];
 export type ReactionVariant = Schemas["Variant_Reaction"];
 export type Reaction = ReactionVariant["body"];
 export type PackageData = Schemas["PackageData"];
+
+// Reason codes (ADR-0115) and the settings publish outcome (ADR-0323). A write's body is the
+// document's request less `tenant_id`.
+export type ReasonCode = Schemas["Versioned_PublishedReasonCode"];
+export type ReasonCodeInput = Omit<Schemas["ReasonCodeRequest"], "tenant_id">;
+export type ReasonCodePublishResult = Schemas["ReasonCodesPublished"];
+/**
+ * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
+ * saved the value without publishing it (`publish: false`, ADR-0323).
+ */
+export type SettingPublishOutcome = Schemas["SettingPublishOutcome"];

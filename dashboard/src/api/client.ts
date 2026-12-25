@@ -24,9 +24,6 @@ import type {
   OtaRollout,
   PublishPlacementRequest,
   PublishRolloutRequest,
-  ReasonCode,
-  ReasonCodeInput,
-  ReasonCodePublishResult,
   Recipe,
   RecipeInput,
   QrGuardrails,
@@ -144,6 +141,9 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  ReasonCode,
+  ReasonCodeInput,
+  ReasonCodePublishResult,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */

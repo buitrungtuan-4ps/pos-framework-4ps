@@ -11,6 +11,9 @@ import type {
   TranslationImportReport,
 } from "./schemas";
 
+// Named in `schemas.ts`; re-exported for the screens that still import it from here.
+export type { SettingPublishOutcome } from "./schemas";
+
 /** An arbitrary JSON document — a composed config, or one level of the config tree. */
 export type Json =
   | null
@@ -195,101 +198,6 @@ export const UNITS: readonly UnitOfMeasure[] = [
   "UNIT_OF_MEASURE_LITER",
   "UNIT_OF_MEASURE_PIECE",
 ];
-
-/**
- * An action a reason must be cited for (`ReasonAction`); wire tokens are prefixed `REASON_ACTION_`
- * (ADR-0115).
- *
- * Thirteen, one per event field in the catalogue that declares a `reason_code_id` —
- * `docs/pos-spec.md` §11 item 2 names six and the events demand seven more, so an operator can
- * author a reason for a cash paid-in, a stock correction, a waived fee or a drawer closed over or
- * short rather than leaving that field unfillable.
- */
-export type ReasonAction =
-  | "REASON_ACTION_VOID_LINE"
-  | "REASON_ACTION_VOID_BILL"
-  | "REASON_ACTION_DISCOUNT"
-  | "REASON_ACTION_COMP"
-  | "REASON_ACTION_REFUND"
-  | "REASON_ACTION_DRAWER_OPEN"
-  | "REASON_ACTION_REJECT_ORDER"
-  | "REASON_ACTION_CASH_PAID_IN"
-  | "REASON_ACTION_CASH_PAID_OUT"
-  | "REASON_ACTION_STOCK_ADJUSTMENT"
-  | "REASON_ACTION_STOCK_WASTE"
-  | "REASON_ACTION_WAIVE_FEE"
-  | "REASON_ACTION_CASH_VARIANCE"
-  | "REASON_ACTION_CASH_DROPPED"
-  | "REASON_ACTION_PRICE_OVERRIDE"
-  | "REASON_ACTION_CLOSE_ORDER";
-
-/** Every action a reason can be tagged for, in the order the picker lists them. */
-export const REASON_ACTIONS: readonly ReasonAction[] = [
-  "REASON_ACTION_VOID_LINE",
-  "REASON_ACTION_VOID_BILL",
-  "REASON_ACTION_DISCOUNT",
-  "REASON_ACTION_COMP",
-  "REASON_ACTION_REFUND",
-  "REASON_ACTION_DRAWER_OPEN",
-  "REASON_ACTION_REJECT_ORDER",
-  "REASON_ACTION_CASH_PAID_IN",
-  "REASON_ACTION_CASH_PAID_OUT",
-  "REASON_ACTION_STOCK_ADJUSTMENT",
-  "REASON_ACTION_STOCK_WASTE",
-  "REASON_ACTION_WAIVE_FEE",
-  "REASON_ACTION_CASH_VARIANCE",
-  "REASON_ACTION_CASH_DROPPED",
-  "REASON_ACTION_PRICE_OVERRIDE",
-  "REASON_ACTION_CLOSE_ORDER",
-];
-
-/**
- * One entry in a tenant's managed reason list (`PublishedReasonCode`) — the handle a report groups
- * by, the name staff read, its per-locale names, the actions it may be cited for, and whether it is
- * still offered.
- *
- * `active: false` is how an entry leaves service: a historic `sales.order_line.voided` names its id
- * forever, so it stays in the list and resolves for a report while appearing on no picker.
- */
-export interface ReasonCode {
-  readonly id: string;
-  readonly code: string;
-  readonly display_name: string;
-  readonly display_name_translations?: Record<string, string>;
-  readonly applies_to: ReasonAction[];
-  readonly active: boolean;
-  readonly etag: ETag;
-  /**
-   * When this entry was last written, in Unix milliseconds.
-   *
-   * Optional because a read from a cloud that predates the column reaching the wire omits it, and
-   * the honest answer there is "not recorded" rather than a date the server did not send. The
-   * publish bar takes the newest across the list to answer "is what I am looking at newer than
-   * what the shop is running?", which before this it could only guess at within the session.
-   */
-  readonly updated_at_ms?: number;
-}
-
-/**
- * What a reason-code publish put on a store (ADR-0115) — how many entries went on, how many staff
- * may pick, and the acts the published list leaves with **no** reason to cite.
- *
- * `uncovered_actions` is the part that matters: a published list replaces the framework set, so an
- * action with no entry has an empty picker and cannot be recorded at all. That may be exactly what
- * the operator meant; the console says it out loud either way.
- */
-export interface ReasonCodePublishResult {
-  readonly config_version_id: string;
-  readonly published: number;
-  readonly active: number;
-  readonly uncovered_actions: ReasonAction[];
-}
-
-/**
- * The authoring fields of a reason-code create/update — a `ReasonCode` without its server-minted id
- * or the version it was read at (a write sends that as `If-Match`, not in the body).
- */
-export type ReasonCodeInput = Omit<ReasonCode, "id" | "etag" | "updated_at_ms">;
 
 /**
  * The authoring fields of an ingredient create/update — an `Ingredient` without its server-owned id
@@ -582,16 +490,6 @@ export type SettingScope =
   | "SETTING_SCOPE_COUNTRY"
   | "SETTING_SCOPE_STORE_GROUP"
   | "SETTING_SCOPE_STORE";
-
-/**
- * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
- * saved the value without publishing it (`publish: false`, ADR-0323).
- */
-export type SettingPublishOutcome =
-  | "SETTING_PUBLISH_APPLIED"
-  | "SETTING_PUBLISH_UNCHANGED"
-  | "SETTING_PUBLISH_FAILED"
-  | "SETTING_PUBLISH_HELD";
 
 // --- Fees (ADR-0159) ------------------------------------------------------------------------------
 
