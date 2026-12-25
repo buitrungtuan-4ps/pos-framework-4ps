@@ -164,7 +164,7 @@ export function SignIn() {
       type="password"
       inputmode="numeric"
       autocomplete="current-password"
-      class="mt-1 w-full rounded-token border border-line bg-surface p-3 text-center text-xl tracking-[0.4em] tabular-nums"
+      class="mt-1 w-full rounded-token border border-line bg-surface p-3 text-center text-xl tracking-code tabular-nums"
       value={pin()}
       onFocus={() => setFilling("pin")}
       onInput={(event) => setPin(event.currentTarget.value.replace(/\D/g, ""))}

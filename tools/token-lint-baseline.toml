@@ -37,6 +37,4 @@
 "ui/src/screens/Devices.tsx" = { arbitrary = 1 }
 "ui/src/screens/Floor.tsx" = { arbitrary = 4, z_index = 1, inline_style = 1 }
 "ui/src/screens/Order.tsx" = { arbitrary = 3, z_index = 3 }
-"ui/src/screens/Pairing.tsx" = { arbitrary = 1 }
 "ui/src/screens/Setup.tsx" = { arbitrary = 1 }
-"ui/src/screens/SignIn.tsx" = { arbitrary = 1 }
