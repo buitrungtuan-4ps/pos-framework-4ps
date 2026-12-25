@@ -56,7 +56,6 @@ mod migrations;
 mod operational;
 mod order_queue;
 mod ota;
-mod outbox_count;
 mod packages;
 mod people;
 mod people_republishes;

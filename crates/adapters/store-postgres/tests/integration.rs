@@ -181,6 +181,12 @@ impl EventStoreHarness for StoreHarness {
         false
     }
 
+    fn keeps_outbox(&self) -> bool {
+        // **No** (ADR-0307). Events end in the cloud, nothing reads an outbox here, and the suite
+        // holds this adapter to an outbox that stays empty after every append.
+        false
+    }
+
     fn store_id(&self) -> StoreId {
         StoreId::new(Ulid::from_u128(0x0ADA))
     }
