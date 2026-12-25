@@ -9453,10 +9453,12 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
 
+    // One above the ceiling waits for the manager before it is sent (ADR-0313): the reasons stay
+    // shut until the manager's code and PIN are typed, so nothing reaches the store server.
     await page.locator('[data-step="askDiscount"]').click();
     await page.locator("#discount-amount").fill("20001");
-    await page.locator('[data-step="discountReason"]').first().click();
-    await expect(page.getByText("This needs a manager's PIN.")).toBeVisible();
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
   } finally {
     await edge.stop();
   }
