@@ -290,13 +290,13 @@ async function aTableWithTheDrinkSplitOff(page) {
   await addByName(page, "salad");
   await addByName(page, "iced");
   await sendThenTakePayment(page);
-  await expect(page.getByText("141,350₫", { exact: true })).toBeVisible();
+  await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
   await page.locator('[data-step="splitByItem"]').click();
   await expect(page.locator('[data-step="splitOff"]')).toBeDisabled();
   await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
   await page.locator('[data-step="splitOff"]').click();
   await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Iced tea");
-  await expect(page.getByText("43,450₫", { exact: true })).toBeVisible();
+  await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
 }
 
 /**
@@ -726,7 +726,7 @@ test("a removed line leaves the table's figure once the edge has removed it", as
     await addStarter(page);
     await addByName(page, "Iced tea");
     const total = page.locator('[data-outcome="check-total"]');
-    await expect(total).toContainText("141,350₫");
+    await expect(total).toContainText("VND 141,350");
     const held = await holdPost(page, "**/api/lines/*/remove");
     await page.getByRole("button", { name: /^Remove Iced tea/ }).click();
     await held.sent;
@@ -736,14 +736,14 @@ test("a removed line leaves the table's figure once the edge has removed it", as
     await expect(page.getByRole("button", { name: /^Remove Iced tea/ })).toHaveCount(0);
     await expect(page.locator('[data-outcome="line-removed"]')).toHaveText("Removed Iced tea");
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
-    await expect(total).toContainText("97,900₫");
+    await expect(total).toContainText("VND 97,900");
     // No reason was asked, and the edge recorded a removal, not a void.
     await expect(page.locator('[data-step="voidReason"]')).toHaveCount(0);
     // A reload rebuilds from the edge's live read, which leaves the removed line out as well.
     await page.reload();
     await expect(page.locator('[data-outcome="line-unsent"]')).toHaveCount(1);
     await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
-    await expect(total).toContainText("97,900₫");
+    await expect(total).toContainText("VND 97,900");
   } finally {
     await edge.stop();
   }
@@ -2112,14 +2112,14 @@ test("a chosen modifier's price is charged on the line and the check", async ({ 
     await page.locator("#menu-search").fill("margherita");
     await page.locator('[data-step="onItem"]').click();
     const large = page.locator('[data-step="chooseModifier"]', { hasText: "Size — 30cm" });
-    await expect(large).toContainText("+ 40,000₫");
+    await expect(large).toContainText("+ VND 40,000");
     await large.click();
     await page.locator('[data-step="confirmItem"]').click();
 
     // 149,000₫ for the pizza and 40,000₫ for the size.
     const line = page.locator('[data-outcome="line-added"]').first();
     await expect(line.locator('[data-outcome="line-modifiers"]')).toHaveText("Size — 30cm");
-    await expect(line).toContainText("189,000₫");
+    await expect(line).toContainText("VND 189,000");
   } finally {
     await edge.stop();
   }
@@ -2154,10 +2154,10 @@ test("a half-and-half pizza is charged at the dearer half, with cheese twice and
 
     // The dearer half, 169,000₫, and two cheeses at 25,000₫.
     await expect(add).toBeEnabled();
-    await expect(add).toContainText("219,000₫");
+    await expect(add).toContainText("VND 219,000");
     await add.click();
     const line = page.locator('[data-outcome="line-added"]').first();
-    await expect(line).toContainText("219,000₫");
+    await expect(line).toContainText("VND 219,000");
   } finally {
     await edge.stop();
   }
@@ -2182,7 +2182,7 @@ test("an option's own groups open under it, preselected, and leave with it", asy
     await expect(nested.locator('[data-step="chooseModifier"]', { hasText: "Normal ice" })).toHaveAttribute("aria-pressed", "true");
     await nested.locator('[data-step="chooseModifier"]', { hasText: "No ice" }).click();
     await expect(nested.locator('[data-step="chooseModifier"]', { hasText: "No ice" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-step="confirmItem"]')).toContainText("20,000₫");
+    await expect(page.locator('[data-step="confirmItem"]')).toContainText("VND 20,000");
 
     await choice("Lemonade").click();
     await expect(nested).toHaveCount(0);
@@ -2198,7 +2198,7 @@ test("an option's own groups open under it, preselected, and leave with it", asy
     const body = (await sent).postDataJSON();
     expect(body.modifier_choices.map((each) => each.parent_index ?? null)).toEqual([null, 0, null, null]);
     const line = page.locator('[data-outcome="line-added"]').first();
-    await expect(line).toContainText("189,000₫");
+    await expect(line).toContainText("VND 189,000");
   } finally {
     await edge.stop();
   }
@@ -3520,7 +3520,7 @@ test("a tip on a bill that is not a round number still settles", async ({ page }
     await sendThenTakePayment(page);
     // Asserted, not merely awaited: the tip keys are a share of this figure, so a test that tapped
     // before the check landed would take five percent of nothing and prove the opposite of the point.
-    await expect(page.getByText("43,450₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
 
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
@@ -3550,7 +3550,8 @@ test("a tip on a bill that is not a round number still settles", async ({ page }
 // marks ([ADR-0136](../../docs/adr/0136-a-store-publishes-how-it-writes-numbers.md)) and the till
 // now reads them. That is the assertion doing double duty: the figures below are the arithmetic, and
 // their punctuation is the proof that the screen takes its typography from the store rather than
-// from a compiled-in `en-US`.
+// from a compiled-in `en-US`. The `₫` after them is the same proof for the symbol: this fixture
+// publishes it, and the default demo store, which publishes none, reads `VND 97,900` (ADR-0322).
 test("a store whose country rounds its cash offers tips a guest can hand over", async ({ page }) => {
   const edge = await startEdge("cash-rounding");
   try {
@@ -3625,8 +3626,8 @@ test("a store's own tip keys are offered in its order, and a store that hides th
     const table = new URL(page.url()).pathname.split("/")[2];
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["9,790₫", "19,580₫"]);
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-step="setTip"]')).toHaveText(["VND 9,790", "VND 19,580"]);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toBeVisible();
 
     let hidden = 0;
@@ -3638,7 +3639,7 @@ test("a store's own tip keys are offered in its order, and a store that hides th
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await expect(page.locator('[data-step="setTender"]').first()).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toHaveCount(0);
@@ -3670,11 +3671,11 @@ test("a store that sets nothing, and an edge too old to send the settings, offer
     await seatTable(page);
     await addStarter(page);
     const table = new URL(page.url()).pathname.split("/")[2];
-    const today = ["4,895₫", "9,790₫", "14,685₫"];
+    const today = ["VND 4,895", "VND 9,790", "VND 14,685"];
     const twoToSix = ["2", "3", "4", "5", "6"];
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
     await expect(page.locator('[data-step="splitEvenly"]')).toHaveText(twoToSix);
 
@@ -3688,7 +3689,7 @@ test("a store that sets nothing, and an edge too old to send the settings, offer
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
     await expect(page.locator('[data-step="splitEvenly"]')).toHaveText(twoToSix);
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
@@ -3771,7 +3772,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
     await addStarter(page);
     const table = new URL(page.url()).pathname.split("/")[2];
     await sendThenTakePayment(page);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
 
     const ways = page.locator('[data-step="splitEvenly"]');
     const offersInOneRow = async (most) => {
@@ -3801,7 +3802,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await offersInOneRow(8);
     expect(rewritten, "the price book the till read said eight").toBeGreaterThan(0);
   } finally {
@@ -3847,13 +3848,13 @@ test("a bill larger than the largest note takes any amount handed over", async (
     }
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("655,600₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 655,600", { exact: true })).toBeVisible();
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
       "Exact",
-      "660,000₫",
-      "700,000₫",
-      "800,000₫",
-      "1,000,000₫",
+      "VND 660,000",
+      "VND 700,000",
+      "VND 800,000",
+      "VND 1,000,000",
     ]);
 
     await page.locator('[data-step="typeTender"]').click();
@@ -3861,20 +3862,20 @@ test("a bill larger than the largest note takes any amount handed over", async (
     for (const digit of ["6", "0", "0", "0", "0", "0"]) {
       await keypad.getByRole("button", { name: digit, exact: true }).click();
     }
-    await expect(page.locator('[data-outcome="typed-tender"]')).toHaveText("600,000₫");
-    await expect(page.getByText("Short by 55,600₫")).toBeVisible();
+    await expect(page.locator('[data-outcome="typed-tender"]')).toHaveText("VND 600,000");
+    await expect(page.getByText("Short by VND 55,600")).toBeVisible();
     await expect(page.locator('[data-step="payCash"]')).toBeDisabled();
 
     await keypad.getByRole("button", { name: "Clear the amount" }).click();
     for (const digit of ["1", "3", "0", "0", "0", "0", "0"]) {
       await keypad.getByRole("button", { name: digit, exact: true }).click();
     }
-    await expect(page.locator('[data-outcome="typed-tender"]')).toHaveText("1,300,000₫");
-    await expect(page.getByText("644,400₫", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-outcome="typed-tender"]')).toHaveText("VND 1,300,000");
+    await expect(page.getByText("VND 644,400", { exact: true })).toBeVisible();
 
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
-    await expect(page.getByText("644,400₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 644,400", { exact: true })).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -3977,30 +3978,30 @@ test("a bill split three ways settles with each guest's own tender, and the cash
     }
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("655,600₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 655,600", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Split between 3 guests" }).click();
     const share = page.locator('[data-outcome="share-due"]');
-    await expect(share).toHaveText("218,534₫");
+    await expect(share).toHaveText("VND 218,534");
 
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(1);
-    await expect(share).toHaveText("218,533₫");
+    await expect(share).toHaveText("VND 218,533");
 
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(2);
-    await expect(share).toHaveText("218,533₫");
+    await expect(share).toHaveText("VND 218,533");
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
       "Exact",
-      "250,000₫",
-      "300,000₫",
-      "400,000₫",
-      "500,000₫",
+      "VND 250,000",
+      "VND 300,000",
+      "VND 400,000",
+      "VND 500,000",
     ]);
     await page.locator('[data-step="setTender"]').nth(1).click();
     await page.locator('[data-step="payCash"]').click();
 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
-    await expect(page.getByText("31,467₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 31,467", { exact: true })).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -4200,7 +4201,7 @@ test("a line is repriced before the bill opens, and another is comped on the bil
     await approve("reprice");
     await page.locator('[data-step="repriceReason"]').first().click();
     await expect(page.locator('[data-outcome="reprice-panel"]')).toHaveCount(0);
-    await expect(page.locator('[data-outcome="line-added"]').first()).toContainText("50,000₫");
+    await expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000");
 
     await sendThenTakePayment(page);
     await expect(page.locator('[data-step="askReprice"]')).toHaveCount(0);
@@ -4305,7 +4306,7 @@ test("a table split by item charges each guest their own part, and waits for the
     await page.locator('[data-step="onCard"]').first().click();
     await sendThenTakePayment(page);
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Garden salad");
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4386,18 +4387,18 @@ test("a table split by seat pays seat by seat, with the table's own dishes as a 
 
     const part = page.locator('[data-outcome="bill-part"]');
     await expect(part).toHaveText("Seat 1 · For: 1 × Garden salad");
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-step="nextBill"]')).toHaveText("Pay the next bill (2 left)");
     await page.locator('[data-step="nextBill"]').click();
 
     await expect(part).toHaveText("Seat 2 · For: 1 × Iced tea");
-    await expect(page.getByText("43,450₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
     await page.locator('[data-step="payQr"]').click();
     await page.locator('[data-step="nextBill"]').click();
 
     await expect(part).toHaveText("For: 1 × Bottled water");
-    await expect(page.getByText("9,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 9,900", { exact: true })).toBeVisible();
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4416,7 +4417,7 @@ test("a split made by mistake is put back together", async ({ page }) => {
     await aTableWithTheDrinkSplitOff(page);
     await page.getByRole("button", { name: "Put the 2 bills back together" }).click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
-    await expect(page.getByText("141,350₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4473,7 +4474,7 @@ test("a split that never reached the store server is found not made, and the bil
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The bill was not split");
     await page.locator('[data-step="dismissRefusal"]').click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
-    await expect(page.getByText("141,350₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -4519,7 +4520,7 @@ test("a merge whose answer is lost is checked, and the bill is whole again", asy
     });
     await page.getByRole("button", { name: "Put the 2 bills back together" }).click();
     await expect(page.locator('[data-outcome="merge-pending"]')).toBeVisible();
-    await expect(page.getByText("141,350₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
@@ -4567,7 +4568,7 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
     await expect(page.locator('[data-step="nextBill"]')).toHaveText("Pay the next bill (1 left)");
     await page.locator('[data-step="nextBill"]').click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Garden salad");
-    await expect(page.getByText("97,900₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -5180,7 +5181,7 @@ test("a store's float is filled in, the cashier changes it, and the count shows 
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText(
-      "The drawer should hold 450,000₫.",
+      "The drawer should hold VND 450,000.",
     );
 
     // A salad paid in cash (97,900₫ with its tax) moves it, and the Shift screen reads it again
@@ -5194,7 +5195,7 @@ test("a store's float is filled in, the cashier changes it, and the count shows 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await navigateTo(page, "/shift");
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText(
-      "The drawer should hold 547,900₫.",
+      "The drawer should hold VND 547,900.",
     );
 
     // The variance is still the close's alone.
@@ -5250,7 +5251,7 @@ test("a till that hears its own opened shift after the answer still shows what t
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText(
-      "The drawer should hold 450,000₫.",
+      "The drawer should hold VND 450,000.",
     );
     await expect.poll(() => heard).toBe(true);
 
@@ -5266,7 +5267,7 @@ test("a till that hears its own opened shift after the answer still shows what t
     await applied;
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
     await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText(
-      "The drawer should hold 450,000₫.",
+      "The drawer should hold VND 450,000.",
     );
   } finally {
     await edge.stop();
@@ -5561,7 +5562,7 @@ test("a counter tip on a bill that is not a round number still settles", async (
     await page.waitForURL((url) => url.pathname === "/counter");
 
     await page.locator('[data-step="charge"]').first().click();
-    await expect(page.getByText("43,450₫", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("VND 43,450", { exact: true }).first()).toBeVisible();
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
@@ -5614,9 +5615,9 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await signIn(page, edge);
     await aWalkInToCharge(page);
     await page.locator('[data-step="charge"]').first().click();
-    await expect(page.getByText("97,900₫", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["9,790₫", "19,580₫"]);
+    await expect(page.locator('[data-step="setTip"]')).toHaveText(["VND 9,790", "VND 19,580"]);
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
@@ -5633,7 +5634,7 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await page.goto(`${edge.baseURL}/counter`);
     await aWalkInToCharge(page);
     await page.locator('[data-step="charge"]').first().click();
-    await expect(page.getByText("97,900₫", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.locator('[data-step="setTender"]').first()).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toHaveCount(0);
@@ -5658,9 +5659,9 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     await pair(page, edge);
     await signIn(page, edge);
     await aWalkInToCharge(page);
-    const today = ["4,895₫", "9,790₫", "14,685₫"];
+    const today = ["VND 4,895", "VND 9,790", "VND 14,685"];
     await page.locator('[data-step="charge"]').first().click();
-    await expect(page.getByText("97,900₫", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
 
     let older = 0;
@@ -5673,7 +5674,7 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     });
     await page.goto(`${edge.baseURL}/counter`);
     await page.locator('[data-step="charge"]').first().click();
-    await expect(page.getByText("97,900₫", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
@@ -5862,8 +5863,8 @@ test("a store whose walk-ins are eaten in sells them from the dining room's book
     await signIn(page, edge);
     await startWalkIn(page);
     await expect(page.locator('[data-outcome="walk-in-channel"]')).toHaveCount(0);
-    await sellTheSalad(page, "89,000₫");
-    await expect(page.locator('[data-outcome="check-total"]')).toContainText("97,900₫");
+    await sellTheSalad(page, "VND 89,000");
+    await expect(page.locator('[data-outcome="check-total"]')).toContainText("VND 97,900");
   } finally {
     await edge.stop();
   }
@@ -5885,8 +5886,8 @@ test("a store that sets no walk-in channel, and an edge too old to send one, sel
     await signIn(page, edge);
     await startWalkIn(page);
     await expect(page.locator('[data-outcome="walk-in-channel"]')).toHaveCount(0);
-    await sellTheSalad(page, "79,000₫");
-    await expect(page.locator('[data-outcome="check-total"]')).toContainText("86,900₫");
+    await sellTheSalad(page, "VND 79,000");
+    await expect(page.locator('[data-outcome="check-total"]')).toContainText("VND 86,900");
 
     let older = 0;
     await page.route("**/api/menu*", async (route) => {
@@ -5898,8 +5899,8 @@ test("a store that sets no walk-in channel, and an edge too old to send one, sel
     });
     await page.goto(`${edge.baseURL}/counter`);
     await startWalkIn(page);
-    await sellTheSalad(page, "79,000₫");
-    await expect(page.locator('[data-outcome="check-total"]')).toContainText("86,900₫");
+    await sellTheSalad(page, "VND 79,000");
+    await expect(page.locator('[data-outcome="check-total"]')).toContainText("VND 86,900");
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
     await edge.stop();
@@ -5940,15 +5941,15 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
       await expect(page.locator('[data-outcome="check-total"]')).toContainText(total);
     };
 
-    await opensOn("eatIn", "Eat in", "89,000₫", "97,900₫");
+    await opensOn("eatIn", "Eat in", "VND 89,000", "VND 97,900");
     await page.reload();
     await untilStoreLoaded(page);
     await expect(answer).toHaveText("Eat in");
     await page.locator("#menu-search").fill("salad");
-    await expect(page.locator('[data-step="onItem"]')).toContainText("89,000₫");
+    await expect(page.locator('[data-step="onItem"]')).toContainText("VND 89,000");
     await page.locator("#menu-search").fill("");
 
-    await opensOn("takeAway", "Take away", "79,000₫", "86,900₫");
+    await opensOn("takeAway", "Take away", "VND 79,000", "VND 86,900");
     await navigateTo(page, "/counter");
     await expect(page.locator('[data-step="charge"]')).toHaveCount(2);
     // The list names each order by what the guest answered, then its number (UX Phase 4).
@@ -5965,8 +5966,8 @@ test("a store that asks each walk-in guest opens the order eaten in or taken awa
     await page.goto(`${edge.baseURL}/counter`);
     await startWalkIn(page);
     await expect(answer).toHaveCount(0);
-    await sellTheSalad(page, "79,000₫");
-    await expect(page.locator('[data-outcome="check-total"]')).toContainText("86,900₫");
+    await sellTheSalad(page, "VND 79,000");
+    await expect(page.locator('[data-outcome="check-total"]')).toContainText("VND 86,900");
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
     await edge.stop();
@@ -6003,10 +6004,10 @@ test("the till draws money with the exponent the store published", async ({ page
 
     // The salad is 89,000 plus ten percent, so the check is 97,900 minor units. Read with the
     // store's published exponent of two that is 979.00; read with the old table's guess for the
-    // đồng it is 97,900. The symbol still comes from the amount's own currency code, which this
-    // does not touch.
-    await expect(page.getByText("979.00₫", { exact: true })).toBeVisible();
-    await expect(page.getByText("97,900₫", { exact: true })).toHaveCount(0);
+    // đồng it is 97,900. The demo store publishes no symbol, so the ISO code leads (ADR-0322
+    // decision 3), which this does not touch.
+    await expect(page.getByText("VND 979.00", { exact: true })).toBeVisible();
+    await expect(page.getByText("VND 97,900", { exact: true })).toHaveCount(0);
   } finally {
     await edge.stop();
   }
@@ -6096,7 +6097,7 @@ test("a till trading in đồng types thousands with one key, and adds a note wi
     // Each note key adds one note to what is typed, in whole đồng: the largest four are offered.
     await keypad.getByRole("button", { name: "Clear the amount" }).click();
     const notes = keypad.locator('[data-outcome="keypad-notes"] button');
-    await expect(notes).toHaveText(["+50,000₫", "+100,000₫", "+200,000₫", "+500,000₫"]);
+    await expect(notes).toHaveText(["+VND 50,000", "+VND 100,000", "+VND 200,000", "+VND 500,000"]);
     await notes.last().click();
     await notes.last().click();
     await notes.first().click();
@@ -6134,13 +6135,13 @@ test("opening a shift with nothing counted asks first, and the second tap opens 
     await expect(page.locator('[data-outcome="denomination-counter"]')).toBeVisible();
 
     await page.locator('[data-step="openShift"]').click();
-    await expect(page.locator('[data-outcome="float-empty"]')).toContainText("500,000₫");
+    await expect(page.locator('[data-outcome="float-empty"]')).toContainText("VND 500,000");
     await expect(page.locator('[data-outcome="shift-open"]')).toHaveCount(0);
     expect(sent).toHaveLength(0);
     // Counting clears the question.
-    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One more 500,000₫" }).click();
+    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One more VND 500,000" }).click();
     await expect(page.locator('[data-outcome="float-empty"]')).toHaveCount(0);
-    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One 500,000₫ fewer" }).click();
+    await page.locator('[data-outcome="denomination-counter"]').getByRole("button", { name: "One VND 500,000 fewer" }).click();
 
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-step="openShift"]')).toHaveText("Open with nothing counted");
@@ -6180,11 +6181,11 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
     // The float: two 500,000₫ notes on +, three 100,000₫ on the keypad, into the row tapped.
     const counter = page.locator('[data-outcome="denomination-counter"]');
     await expect(page.locator("#float")).toHaveCount(0);
-    await counter.getByRole("button", { name: "One more 500,000₫" }).click();
-    await counter.getByRole("button", { name: "One more 500,000₫" }).click();
-    await counter.getByRole("textbox", { name: "How many 100,000₫" }).click();
+    await counter.getByRole("button", { name: "One more VND 500,000" }).click();
+    await counter.getByRole("button", { name: "One more VND 500,000" }).click();
+    await counter.getByRole("textbox", { name: "How many VND 100,000" }).click();
     await page.locator('[data-step="floatKeypad"]').getByRole("button", { name: "3", exact: true }).click();
-    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("Total 1,300,000₫");
+    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("Total VND 1,300,000");
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
     expect(sent[0].opening_float.amount_minor).toBe(1_300_000);
@@ -6196,9 +6197,9 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
     // A drop to the safe is counted the same way, and carries its notes.
     await page.getByRole("button", { name: "Drop to safe" }).click();
     const drop = page.locator('[data-outcome="safe-drop"]');
-    await drop.getByRole("button", { name: "One more 500,000₫" }).click();
+    await drop.getByRole("button", { name: "One more VND 500,000" }).click();
     await drop.locator('[data-step="dropToSafe"]').click();
-    await expect(page.locator('[data-outcome="cash-moved"]')).toContainText("500,000₫");
+    await expect(page.locator('[data-outcome="cash-moved"]')).toContainText("VND 500,000");
     expect(sent[1].amount_minor).toBe(500_000);
     expect(sent[1].denomination_counts).toEqual([
       { denomination: { amount_minor: 500_000, currency_code: "VND" }, quantity: 1 },
@@ -6206,10 +6207,10 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
 
     // The count: 800,000₫ left, one note on +, two typed, and 100,000₫ loose that the list does not name.
     await pickShiftCard(page, "showCount");
-    await counter.getByRole("button", { name: "One more 500,000₫" }).click();
-    await counter.getByRole("textbox", { name: "How many 100,000₫" }).fill("2");
+    await counter.getByRole("button", { name: "One more VND 500,000" }).click();
+    await counter.getByRole("textbox", { name: "How many VND 100,000" }).fill("2");
     await counter.locator('[data-outcome="counter-uncounted"]').fill("100000");
-    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("Total 800,000₫");
+    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("Total VND 800,000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
     expect(sent[2].counted_minor).toBe(800_000);
@@ -6220,9 +6221,9 @@ test("a drawer is counted note by note, and the close card lists the notes", asy
     await expect(closed.locator(".text-ok")).toBeVisible();
     const rows = closed.locator('[data-outcome="counted-rows"] li');
     await expect(rows).toHaveText([
-      "100,000₫ × 2 = 200,000₫",
-      "500,000₫ × 1 = 500,000₫",
-      "Other / loose 100,000₫",
+      "VND 100,000 × 2 = VND 200,000",
+      "VND 500,000 × 1 = VND 500,000",
+      "Other / loose VND 100,000",
     ]);
   } finally {
     await edge.stop();
@@ -6251,7 +6252,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     // The X, which closes nothing: the shift is still open after it.
     await page.locator('[data-step="readX"]').click();
     await expect(page.locator('[data-outcome="x-figures"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="x-expected"]')).toHaveText("100,000₫");
+    await expect(page.locator('[data-outcome="x-expected"]')).toHaveText("VND 100,000");
     // At a glance, as the console's X/Z: sales, cash, card, voids and discounts; the rest under
     // "Details", closed until asked for (ux-store #18).
     const headline = page.locator('[data-outcome="x-headline"] dt');
@@ -6268,7 +6269,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
-    await expect(page.locator('[data-outcome="handover-closed"]')).toContainText("100,000₫");
+    await expect(page.locator('[data-outcome="handover-closed"]')).toContainText("VND 100,000");
     // No other opening is offered in the middle of a handover.
     await expect(page.locator('[data-step="openShift"]')).toHaveCount(0);
 
@@ -6282,7 +6283,7 @@ test("a shift is handed over at the till, the X reads it, and the day closes on 
     await page.locator('[data-step="handIn"]').click();
     await expect(page.locator('[data-outcome="handover-differs"]')).toContainText("Confirm");
     await page.locator('[data-step="confirmHandIn"]').click();
-    await expect(page.locator('[data-outcome="handover-done"]')).toContainText("-10,000₫");
+    await expect(page.locator('[data-outcome="handover-done"]')).toContainText("-VND 10,000");
     expect(opened.at(-1).opening_float.amount_minor).toBe(90_000);
     expect(opened.at(-1).handed_over_from_shift_id).toBeTruthy();
     // The slip prints again from the Shift screen, for a person who reads an X's expected cash.
@@ -6353,14 +6354,14 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
     await page.getByRole("button", { name: "Drop to safe" }).click();
     await page.locator("#drop-amount").fill("50000");
     await page.locator('[data-step="dropReason"]').first().click();
-    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe 50,000₫");
+    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe VND 50,000");
     expect(drops[0].reason_code_id).toBeTruthy();
 
     // Skipped: the plain button records it with no reason.
     await page.getByRole("button", { name: "Drop to safe" }).click();
     await page.locator("#drop-amount").fill("30000");
     await page.locator('[data-step="dropToSafe"]').click();
-    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe 80,000₫");
+    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe VND 80,000");
     expect(drops[1].reason_code_id ?? null).toBeNull();
 
     // 100,000 float - 80,000 dropped.
@@ -6370,10 +6371,10 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
     await page.locator('[data-step="closeShift"]').click();
     const closed = page.locator('[data-outcome="shift-closed"]');
     await expect(closed.locator(".text-ok")).toBeVisible();
-    await expect(closed.locator('[data-outcome="shift-dropped"]')).toContainText("80,000₫");
+    await expect(closed.locator('[data-outcome="shift-dropped"]')).toContainText("VND 80,000");
     // And once the held event has landed after it.
     await expect.poll(() => closedHeard).toBe(true);
-    await expect(closed.locator('[data-outcome="shift-dropped"]')).toContainText("80,000₫");
+    await expect(closed.locator('[data-outcome="shift-dropped"]')).toContainText("VND 80,000");
   } finally {
     await edge.stop();
   }
@@ -6665,7 +6666,7 @@ test("the Today screen shows the day's takings to a person whose role grants the
 
     await navigateTo(page, "/today");
     const tile = page.locator('[data-outcome="today-takings"]');
-    await expect(tile).toContainText("97,900₫");
+    await expect(tile).toContainText("VND 97,900");
     await expect(tile).toContainText("Takings today");
     await expect(tile).toContainText("1 bill");
   } finally {
@@ -7132,7 +7133,7 @@ test("a manager starts another till's drawer on that till's float, with a manage
     await expect(drawerRow(page, "Counter till")).toContainText("This till");
     const bar = drawerRow(page, "Bar till");
     await expect(bar).toContainText("Closed");
-    await expect(bar).toContainText("Float 200,000₫");
+    await expect(bar).toContainText("Float VND 200,000");
 
     const starts = startsSent(page);
     await bar.click();
@@ -7254,12 +7255,12 @@ test("two counted drawers close together, and each shows its figures", async ({ 
     const counter = closed.locator('[data-outcome="drawer-closed"]').nth(0);
     const bar = closed.locator('[data-outcome="drawer-closed"]').nth(1);
     await expect(counter).toContainText("Counter till");
-    await expect(counter).toContainText("Expected 500,000₫");
-    await expect(counter).toContainText("Variance 0₫");
+    await expect(counter).toContainText("Expected VND 500,000");
+    await expect(counter).toContainText("Variance VND 0");
     await expect(bar).toContainText("Bar till");
-    await expect(bar).toContainText("Expected 200,000₫");
-    await expect(bar).toContainText("counted 190,000₫");
-    await expect(bar).toContainText("Variance -10,000₫");
+    await expect(bar).toContainText("Expected VND 200,000");
+    await expect(bar).toContainText("counted VND 190,000");
+    await expect(bar).toContainText("Variance -VND 10,000");
     // Each drawer's report prints where it is closed, and this store has no printer to print it.
     await expect(counter).toContainText("No printer is set up for this store");
     await expect(bar).toContainText("No printer is set up for this store");
@@ -7305,11 +7306,11 @@ test("a close beyond the store's limit shows the variance and closes with the re
     await page.locator('[data-step="closeShift"]').click();
     const owed = page.locator('[data-outcome="variance-owed"]');
     await expect(owed).toContainText("Over or short by more than the store allows. Why?");
-    await expect(owed).toContainText("Expected 500,000₫ · counted 450,000₫");
-    await expect(owed).toContainText("Variance -50,000₫");
+    await expect(owed).toContainText("Expected VND 500,000 · counted VND 450,000");
+    await expect(owed).toContainText("Variance -VND 50,000");
     await expect(page.locator('[data-outcome="shift-closed"]')).toHaveCount(0);
     await owed.getByRole("button", { name: "Counting difference" }).click();
-    await expect(page.locator('[data-outcome="shift-closed"]')).toContainText("-50,000₫");
+    await expect(page.locator('[data-outcome="shift-closed"]')).toContainText("-VND 50,000");
     await expect(owed).toHaveCount(0);
     expect(closes).toEqual([null, { reason_code_id: "00000000000000000000000009" }]);
   } finally {
@@ -7435,7 +7436,7 @@ test("a handover whose answers are lost goes on with the edge's count, never re-
       await route.abort("connectionreset");
     });
     await page.locator('[data-step="handOut"]').click();
-    await expect(page.locator('[data-outcome="handover-closed"]')).toContainText("90,000₫");
+    await expect(page.locator('[data-outcome="handover-closed"]')).toContainText("VND 90,000");
     await expect.poll(() => sent).toBe(1);
 
     let opens = 0;
@@ -7454,7 +7455,7 @@ test("a handover whose answers are lost goes on with the edge's count, never re-
     await page.locator("#handover-in").fill("90000");
     await page.locator('[data-step="handIn"]').click();
     await expect(page.locator('[data-outcome="open-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="handover-done"]')).toContainText("0₫");
+    await expect(page.locator('[data-outcome="handover-done"]')).toContainText("VND 0");
     await expect.poll(() => opens).toBe(1);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
@@ -7502,9 +7503,9 @@ test("drawers closed together each take the reason the store asks, under the one
     const owed = page.locator('[data-outcome="drawer-variance-owed"]');
     await expect(owed).toHaveCount(2);
     await expect(owed.nth(0)).toContainText("Counter till");
-    await expect(owed.nth(0)).toContainText("Variance -30,000₫");
+    await expect(owed.nth(0)).toContainText("Variance -VND 30,000");
     await expect(owed.nth(1)).toContainText("Bar till");
-    await expect(owed.nth(1)).toContainText("Expected 200,000₫ · counted 150,000₫");
+    await expect(owed.nth(1)).toContainText("Expected VND 200,000 · counted VND 150,000");
     // A reason for each drawer, and the close goes again once the last one has its own.
     await owed.nth(0).getByRole("button", { name: "Staff error" }).click();
     await expect(page.locator('[data-outcome="drawers-closed"]')).toHaveCount(0);
@@ -8989,9 +8990,9 @@ test("a count and a close whose answers are lost show the edge's count, not the 
     });
     await page.locator('[data-step="closeShift"]').click();
     const closed = page.locator('[data-outcome="shift-closed"]');
-    await expect(closed).toContainText("Counted 90,000₫");
-    await expect(closed).toContainText("-10,000₫");
-    await expect(closed).not.toContainText("Counted 100,000₫");
+    await expect(closed).toContainText("Counted VND 90,000");
+    await expect(closed).toContainText("-VND 10,000");
+    await expect(closed).not.toContainText("Counted VND 100,000");
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
@@ -9132,8 +9133,8 @@ test("a paid out whose answer is lost is checked by the shift's total, and shows
     await page.locator('[data-step="askPaidOut"]').click();
     await page.locator('[data-step="movementReason"]').first().click();
     await expect(page.locator('[data-outcome="paid-out-pending"]')).toContainText("Checking with the store server");
-    await expect(page.locator('[data-outcome="cash-moved"]')).toHaveText("Paid out 20,000₫.");
-    await expect(page.locator('[data-outcome="cash-totals"]')).toContainText("20,000₫");
+    await expect(page.locator('[data-outcome="cash-moved"]')).toHaveText("Paid out VND 20,000.");
+    await expect(page.locator('[data-outcome="cash-totals"]')).toContainText("VND 20,000");
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
