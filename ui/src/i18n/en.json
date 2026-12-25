@@ -351,6 +351,7 @@
   "order.mark_sold_out_hint": "Tap an item to mark it sold out on every till. Tap it again to bring it back.",
   "order.menu": "Menu",
   "order.menu_empty": "No menu published for this store yet.",
+  "order.line_menu": "More for {item}",
   "order.more": "One more {item}",
   "order.move_hint": "Their order goes with them. The table they leave waits to be cleared.",
   "order.move_none_free": "No table is free to move to.",

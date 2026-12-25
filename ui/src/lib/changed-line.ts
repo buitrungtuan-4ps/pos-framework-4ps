@@ -46,10 +46,14 @@ export function createChangedLine(lines: Accessor<readonly Counted[]>, scope: Ac
   return changed;
 }
 
-/** Brings `element` into view each time `when` turns true. For a `ref`, inside its owner. */
-export function keepInView(element: HTMLElement, when: Accessor<boolean>): void {
+/**
+ * Brings `element` into view each time `when` is told true, and again each time `shown` changes
+ * while it holds: a bill that slides open shows its changed line rather than its top. For a `ref`,
+ * inside its owner.
+ */
+export function keepInView(element: HTMLElement, when: Accessor<boolean>, shown: Accessor<unknown> = () => undefined): void {
   createEffect(
-    on(when, (now) => {
+    on([when, shown], ([now]) => {
       if (now) {
         reveal(element);
       }

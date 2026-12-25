@@ -1,5 +1,5 @@
-// Changing a line's price before its bill opens (ADR-0219 decision 2): **Price** on the line opens
-// a keypad for the new price of one, a manager's badge and PIN where the person may not override
+// Changing a line's price before its bill opens (ADR-0219 decision 2): **Price**, in the row's menu
+// (the line's `⋯`, which keeps a bill line on one row), opens a keypad for the new price of one, a manager's badge and PIN where the person may not override
 // alone, and the reasons the store publishes for a price override; a reason sends it. The edge
 // bounds the price (above zero, at most the store's published multiple of the menu price) and
 // answers with the line's new total, which the line shows. Offered only while the order has no bill,
@@ -9,6 +9,7 @@ import { For, Show, createSignal } from "solid-js";
 
 import { t } from "../i18n";
 import { money, parseWhole } from "../lib/money";
+import { reveal } from "../lib/reveal";
 import { useRepriceAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
 import { currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
@@ -22,6 +23,8 @@ export const PRICE_OVERRIDE = "REASON_ACTION_PRICE_OVERRIDE";
 export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen: boolean }) {
   const approver = createApprover();
   const [open, setOpen] = createSignal(false);
+  // The row's menu: a strip under the line, in the flow, so it cannot open off the screen.
+  const [menu, setMenu] = createSignal(false);
   const [typed, setTyped] = createSignal("");
   const asks = () => asksApprover("billing.price.override");
   const price = () => parseWhole(typed(), currencyExponent());
@@ -55,15 +58,30 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     <Show when={offered()}>
       <button
         type="button"
-        class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
-        aria-expanded={open()}
-        data-step="askReprice"
-        onClick={() => (open() ? close() : setOpen(true))}
+        class="min-h-touch w-11 rounded-token border border-line text-lg text-ink-muted"
+        aria-label={t("order.line_menu", { item: props.line.name })}
+        aria-expanded={menu() || open()}
+        onClick={() => (open() ? close() : setMenu((shown) => !shown))}
       >
-        {t("order.reprice")}
+        {"⋯"}
       </button>
+      <Show when={menu()}>
+        <div ref={reveal} class="flex basis-full flex-wrap gap-2" role="group" aria-label={t("order.line_menu", { item: props.line.name })}>
+          <button
+            type="button"
+            class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
+            data-step="askReprice"
+            onClick={() => {
+              setMenu(false);
+              setOpen(true);
+            }}
+          >
+            {t("order.reprice")}
+          </button>
+        </div>
+      </Show>
       <Show when={open()}>
-        <div class="basis-full rounded-token border border-line bg-surface p-3" data-outcome="reprice-panel">
+        <div ref={reveal} class="basis-full rounded-token border border-line bg-surface p-3" data-outcome="reprice-panel">
           <p class="text-sm text-ink-muted">{t("order.reprice_title", { item: props.line.name })}</p>
           <p class="text-xl font-semibold tabular-nums" data-outcome="reprice-typed">
             {typed() === "" ? "—" : typed()}
