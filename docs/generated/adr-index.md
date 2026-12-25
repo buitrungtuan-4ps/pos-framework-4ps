@@ -25,11 +25,10 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0320](../adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md) One UI standard: independent regions, CSS tokens, a kit grown in slices, and the gates that hold it
 - [ADR-0321](../adr/0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
 - [ADR-0322](../adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md) The currency symbol and its position join the published number format, drawn by one integer formatter
-- [ADR-0323](../adr/0323-settings-are-authored-then-published.md) Settings are authored, then published
 - [ADR-0324](../adr/0324-the-guest-page-is-independent-regions-on-a-static-shell.md) The guest page is independent regions on a static shell, and a server-rendered menu waits for a number
+- [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
 
 ## Citations of ADRs that do not exist
 
