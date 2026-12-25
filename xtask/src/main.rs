@@ -55,6 +55,7 @@ cargo xtask <check>
   print-agent-deps  pos-print-agent links only the three workspace crates ADR-0112 allows
   repo-map        every path docs/repository-map.md names in backticks exists
   sbom            write a CycloneDX 1.5 SBOM of the Rust workspace (--out <path>, else stdout)
+  solid-parity    ui/, dashboard/ and any packages/*/ lockfile resolve one and the same solid-js (ADR-0320)
   tls-modes       every accepted TLS_MODE has its Caddyfile, and it imports the shared block
   vendor-neutral-core  no vendor brand name appears in pos-core / pos-proto production code
 
@@ -169,6 +170,7 @@ fn main() -> ExitCode {
         "impact" => impact::run(&rest),
         "links" => checks::links::run(&rest),
         "snapshot" => checks::snapshot::run(&rest),
+        "solid-parity" => checks::solid_parity::run(&rest),
         "migrations" => checks::migrations::run(&rest),
         "mirrored-files" => checks::mirrored_files::run(&rest),
         "new" => scaffold::run(&rest),
