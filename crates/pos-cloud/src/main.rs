@@ -44,6 +44,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(result) = startup::keys::command(&args).await {
         return result;
     }
+    // `pos-cloud events restore …` brings an archived month back (ADR-0308).
+    if let Some(result) = startup::events_command::command(&args).await {
+        return result;
+    }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
     let (store, one_switch, wakes) = startup::open_store(&config).await?;

@@ -175,6 +175,25 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   which carry each sign-in's IP address and user agent. Container logs are capped by `LOG_MAX_SIZE`
   (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
   not swept: its retention is the ISMS owner's decision.
+- **How long events stay in PostgreSQL, and their archive** ([ADR-0308](adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
+  The cloud keeps this month's and the next `partitions_ahead` months' partitions of `events` (default
+  2; `[event_archive] partitions_ahead = 0` turns that off). Archiving is off until
+  `[event_archive] enabled = true` and an `[artifacts]` object store are both set, and even then it
+  does nothing until a policy row says how long: one row per scope in the cell database's
+  `event_retention_policies` (both keys empty for the cell, `country_code` for a country,
+  `tenant_id` for a tenant, both for a tenant in a country), with `hot_months` (1–240) and
+  `archive_keep_months` (1–1200), each optional. A store takes the longest value among the rows that
+  apply to it. With no `hot_months`, nothing leaves PostgreSQL; with no `archive_keep_months`, an
+  archive is never deleted. The legal periods per country are legal's to set: the ADR lists the
+  candidates, none of them a default. Until the console route lands, write a row with SQL, for
+  example `INSERT INTO event_retention_policies (country_code, hot_months, updated_time_ms,
+  updated_by) VALUES ('VN', 24, <unix ms>, '<who>');`. A month leaves only once every store is past
+  its hot months and its edge's `event_log_days`. It is written under `events/v1/` as gzip JSON
+  Lines with a SHA-256 manifest, read back, recorded in `event_archive_runs`, and only then dropped.
+  The job's health is `event_archive`. **To bring a month back:** `pos-cloud events restore 2031-01
+  2031-03-31` on the cloud host, with the server's `POS_CLOUD_CONFIG`. It appends the month again and
+  keeps it hot until that date. The parts can also be read in place with any tool that reads gzip
+  JSON Lines.
 - **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
   decision 1, security finding G1). Point a second DNS name you own at the box, such as
   `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).
