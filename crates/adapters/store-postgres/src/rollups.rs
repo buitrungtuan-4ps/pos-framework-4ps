@@ -21,7 +21,7 @@ use crate::store::{pool_unavailable, unavailable};
 /// The rollup read model over a shared pool. Built by [`PostgresStore::rollups`](crate::PostgresStore::rollups).
 #[derive(Clone, Debug)]
 pub struct PostgresRollups {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PostgresRollups {
