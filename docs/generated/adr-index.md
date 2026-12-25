@@ -23,7 +23,10 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
+- [ADR-0307](../adr/0307-the-cloud-keeps-no-outbox.md) The cloud keeps no outbox
 - [ADR-0309](../adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md) The cloud's background jobs run on one node at a time, under a PostgreSQL lease
+- [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
+- [ADR-0313](../adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md) The till shows a person their own discount ceiling
 
 ## Citations of ADRs that do not exist
 
