@@ -27,9 +27,10 @@ use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256};
 use tower::ServiceExt;
 
 use crate::{
-    FakeActivations, FakeAdmin, FakeKeys, FakeRegistry, FakeSettings, FakeStoreGroups, NOW_MS,
-    clock, get_with_cookie, issue_device_credential, issue_store_key, json_body, post_json,
-    post_json_bearer, provisioned_admin, role_session_cookie, seed_store, store_id, tenant,
+    FakeActivations, FakeAdmin, FakeConfigTrees, FakeKeys, FakeRegistry, FakeSettings,
+    FakeStoreGroups, NOW_MS, clock, get_with_cookie, issue_device_credential, issue_store_key,
+    json_body, post_json, post_json_bearer, provisioned_admin, role_session_cookie, seed_store,
+    store_id, tenant,
 };
 
 fn ca() -> Arc<dyn StoreLanCa> {
@@ -155,7 +156,7 @@ fn renewal_router(keys: FakeKeys, ca: Option<Arc<dyn StoreLanCa>>) -> axum::Rout
         keys,
         FakeSettings::default(),
         FakeRegistry::default(),
-        FakeStoreGroups::default(),
+        (FakeStoreGroups::default(), FakeConfigTrees::default()),
         FakeAdmin::default(),
         clock(),
     )
@@ -243,7 +244,7 @@ async fn the_console_reads_the_root_and_each_stores_mode_and_expiry() {
         FakeKeys::default(),
         settings,
         registry,
-        FakeStoreGroups::default(),
+        (FakeStoreGroups::default(), FakeConfigTrees::default()),
         admin,
         clock(),
     );

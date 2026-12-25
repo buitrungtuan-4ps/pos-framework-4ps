@@ -330,4 +330,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // queued for the cloud to publish them again
     // ([ADR-0315](../../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) decision 4).
     migration!("0126_roles_can_see_a_drawers_expected_cash"),
+    // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
+    migration!("0127_qr_sold_out"),
+    // A store's config versions in a table of their own, the head on the tree's row ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)).
+    migration!("0128_config_tree_versions"),
+    migration!("0131_catalog_display_category_sort"),
 ];

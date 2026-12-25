@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 
 use pos_proto::ids::TenantId;
+use pos_proto::locale::CountryCode;
 use pos_proto::settings::{Confirm, Setting, SettingScope, SettingShape};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
@@ -85,6 +86,7 @@ fn placement() -> StorePlacement {
         brand_id: Some("brand".to_owned()),
         store_group_ids: vec!["north".to_owned(), "south".to_owned()],
         store_id: "store".to_owned(),
+        country_code: Some(CountryCode::VN),
     }
 }
 
@@ -203,6 +205,89 @@ fn the_most_specific_scope_wins() {
 }
 
 #[test]
+fn a_country_value_wins_over_the_brand_and_the_tenant_and_yields_to_a_group_and_the_store() {
+    let tenant = value(SettingScope::Tenant, "tenant", ALLOW, 1);
+    let brand = value(SettingScope::Brand, "brand", ALLOW, 2);
+    // Written first, so neither the order of writing nor of listing decides it: the rank does.
+    let country = value(SettingScope::Country, "VN", REFUSE, 0);
+    assert_eq!(
+        resolved_token(&[brand.clone(), country.clone(), tenant.clone()]),
+        Some((REFUSE.to_owned(), SettingScope::Country, "VN".to_owned()))
+    );
+    let group = value(SettingScope::StoreGroup, "north", ALLOW, 0);
+    assert_eq!(
+        resolved_token(&[country.clone(), group]),
+        Some((
+            ALLOW.to_owned(),
+            SettingScope::StoreGroup,
+            "north".to_owned()
+        ))
+    );
+    let store = value(SettingScope::Store, "store", ALLOW, 0);
+    assert_eq!(
+        resolved_token(&[country, store]),
+        Some((ALLOW.to_owned(), SettingScope::Store, "store".to_owned()))
+    );
+}
+
+#[test]
+fn a_country_value_reaches_only_the_stores_that_published_that_country() {
+    let japan = value(SettingScope::Country, "JP", REFUSE, 1);
+    assert_eq!(resolved_token(std::slice::from_ref(&japan)), None);
+    let vietnam = value(SettingScope::Country, "VN", REFUSE, 1);
+    let unpublished = StorePlacement {
+        country_code: None,
+        ..placement()
+    };
+    assert!(resolve_for_store(&[vietnam], &unpublished).is_empty());
+}
+
+#[test]
+fn where_no_country_value_is_written_a_stores_country_changes_nothing() {
+    // Every subset of the four older scopes' values, resolved for a store with and without a
+    // country: the answer before ADR-0318 is the answer after it.
+    let older = [
+        value(SettingScope::Tenant, "tenant", ALLOW, 1),
+        value(SettingScope::Brand, "brand", REFUSE, 2),
+        value(SettingScope::StoreGroup, "north", ALLOW, 3),
+        value(SettingScope::StoreGroup, "south", REFUSE, 4),
+        value(SettingScope::Store, "store", ALLOW, 5),
+    ];
+    let unpublished = StorePlacement {
+        country_code: None,
+        ..placement()
+    };
+    for mask in 0_u32..(1 << older.len()) {
+        let values: Vec<SettingValue> = older
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| mask & (1 << index) != 0)
+            .map(|(_, value)| value.clone())
+            .collect();
+        assert_eq!(
+            resolve_for_store(&values, &placement()),
+            resolve_for_store(&values, &unpublished),
+            "mask {mask:05b}"
+        );
+    }
+}
+
+#[test]
+fn the_scopes_rank_store_group_country_brand_tenant() {
+    use super::scope_rank;
+    let order = [
+        SettingScope::Store,
+        SettingScope::StoreGroup,
+        SettingScope::Country,
+        SettingScope::Brand,
+        SettingScope::Tenant,
+    ];
+    let ranks: Vec<Option<u8>> = order.iter().map(|scope| scope_rank(*scope)).collect();
+    assert_eq!(ranks, [Some(0), Some(1), Some(2), Some(3), Some(4)]);
+    assert_eq!(scope_rank(SettingScope::Unspecified), None);
+}
+
+#[test]
 fn of_two_groups_that_disagree_the_value_written_last_wins() {
     let north = value(SettingScope::StoreGroup, "north", REFUSE, 10);
     let south = value(SettingScope::StoreGroup, "south", ALLOW, 20);
@@ -231,6 +316,7 @@ fn a_value_for_another_store_brand_group_or_tenant_does_not_reach_this_one() {
         value(SettingScope::StoreGroup, "west", REFUSE, 1),
         value(SettingScope::Brand, "another brand", REFUSE, 1),
         value(SettingScope::Tenant, "another tenant", REFUSE, 1),
+        value(SettingScope::Country, "IN", REFUSE, 1),
     ];
     assert_eq!(resolved_token(&others), None, "the store runs its default");
 }

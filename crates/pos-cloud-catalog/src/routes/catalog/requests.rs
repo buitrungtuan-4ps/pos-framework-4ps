@@ -153,6 +153,10 @@ pub(super) struct CreateDisplayCategoryRequest {
     /// The display category this one sits under; absent for a top-level one (ADR-0288).
     #[serde(default)]
     pub(super) parent_display_category_id: Option<String>,
+    /// Where it sits among its siblings, ascending (ADR-0312 decision 1). Absent is `0` on a
+    /// create, and keeps the stored order on an update.
+    #[serde(default)]
+    pub(super) sort: Option<i32>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -163,6 +167,10 @@ pub(super) struct UpdateDisplayCategoryRequest {
     /// The display category this one sits under; absent for a top-level one (ADR-0288).
     #[serde(default)]
     pub(super) parent_display_category_id: Option<String>,
+    /// Where it sits among its siblings, ascending (ADR-0312 decision 1). Absent is `0` on a
+    /// create, and keeps the stored order on an update.
+    #[serde(default)]
+    pub(super) sort: Option<i32>,
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]

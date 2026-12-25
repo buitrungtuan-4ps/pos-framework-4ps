@@ -84,6 +84,8 @@ pub struct CatalogTaxonomyRow {
     pub name: String,
     /// `active` or `archived`.
     pub status: String,
+    /// Where a display category sits among its siblings (ADR-0312); `0` for every other row.
+    pub sort: i32,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -676,6 +678,7 @@ impl PostgresCatalog {
                 parent_id: None,
                 name: row.get(2),
                 status: row.get(3),
+                sort: 0,
                 version: row.get(4),
             })
             .collect())
@@ -772,6 +775,7 @@ impl PostgresCatalog {
                 parent_id: Some(row.get(2)),
                 name: row.get(3),
                 status: row.get(4),
+                sort: 0,
                 version: row.get(5),
             })
             .collect())
@@ -885,6 +889,7 @@ impl PostgresCatalog {
                 parent_id: Some(row.get(2)),
                 name: row.get(3),
                 status: row.get(4),
+                sort: 0,
                 version: row.get(5),
             })
             .collect())

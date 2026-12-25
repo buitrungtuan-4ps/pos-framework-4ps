@@ -18,6 +18,7 @@ fn placement() -> StorePlacement {
         brand_id: Some("B".to_owned()),
         store_group_ids: vec!["G".to_owned()],
         store_id: "S".to_owned(),
+        country_code: None,
     }
 }
 
@@ -44,7 +45,7 @@ fn resolved_field(values: &[SettingValue], field: &str) -> Option<Value> {
 }
 
 /// A brand's lock is the broadest that reaches the store, a lock at another brand reaches nothing,
-/// and a store's own lock is narrower than both.
+/// and a store's own lock and every scope between are narrower than both.
 #[test]
 fn the_broadest_lock_that_reaches_the_store_counts() {
     let values = [
@@ -53,8 +54,13 @@ fn the_broadest_lock_that_reaches_the_store_counts() {
         mode(SettingScope::Brand, "OTHER", "PACKAGE_MODE_LOCKED"),
         mode(SettingScope::Tenant, "T", "PACKAGE_MODE_CHOOSE"),
     ];
-    assert_eq!(broadest_lock(&values, &placement()), Some(2));
+    assert_eq!(
+        broadest_lock(&values, &placement()),
+        crate::settings::scope_rank(SettingScope::Brand)
+    );
     assert!(locked_above(&values, &placement(), SettingScope::Store));
+    // A country is narrower than a brand (ADR-0318 decision 2), so a brand's lock holds it too.
+    assert!(locked_above(&values, &placement(), SettingScope::Country));
     assert!(locked_above(
         &values,
         &placement(),

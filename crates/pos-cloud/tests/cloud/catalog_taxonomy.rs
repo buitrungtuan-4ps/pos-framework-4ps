@@ -621,3 +621,70 @@ async fn a_display_category_takes_a_parent_and_the_tree_rule_is_held_at_the_writ
         .expect("route a loop");
     assert_eq!(looped.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// A display category takes an order among its siblings: `0` unless a create gives one, and an
+/// update that leaves `sort` out keeps the stored order, so a client older than the field does not
+/// reset it (ADR-0312 decision 1).
+#[tokio::test]
+async fn a_display_categorys_order_is_kept_by_an_update_that_leaves_it_out() {
+    let router = catalog_app(provisioned_admin(), FakeCatalog::default());
+    let cookie = admin_cookie(&router).await;
+    let tenant = ulid_text(1);
+    let plain = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/catalog/display-categories",
+            &serde_json::json!({ "tenant_id": tenant, "name": "Pizza" }),
+            &cookie,
+        ))
+        .await
+        .expect("route create");
+    assert_eq!(plain.status(), StatusCode::CREATED);
+    assert_eq!(json_body(plain).await["sort"], 0);
+
+    let created = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/catalog/display-categories",
+            &serde_json::json!({ "tenant_id": tenant, "name": "Drinks", "sort": 3 }),
+            &cookie,
+        ))
+        .await
+        .expect("route create with an order");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let etag = etag_of(&created);
+    let body = json_body(created).await;
+    assert_eq!(body["sort"], 3);
+    let id = body["display_category_id"]
+        .as_str()
+        .expect("an id")
+        .to_owned();
+    let path = format!("/admin/catalog/display-categories/{id}");
+
+    let renamed = router
+        .clone()
+        .oneshot(patch_with_etag(
+            &path,
+            &serde_json::json!({ "tenant_id": tenant, "name": "Bar", "status": "active" }),
+            &cookie,
+            &etag,
+        ))
+        .await
+        .expect("route an update without sort");
+    assert_eq!(renamed.status(), StatusCode::OK);
+    let etag = etag_of(&renamed);
+    assert_eq!(json_body(renamed).await["sort"], 3, "left out: kept");
+
+    let moved = router
+        .clone()
+        .oneshot(patch_with_etag(
+            &path,
+            &serde_json::json!({ "tenant_id": tenant, "name": "Bar", "status": "active", "sort": -1 }),
+            &cookie,
+            &etag,
+        ))
+        .await
+        .expect("route an update with sort");
+    assert_eq!(moved.status(), StatusCode::OK);
+    assert_eq!(json_body(moved).await["sort"], -1);
+}

@@ -199,7 +199,13 @@ where
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    let layout = TenantLayout::load(&state.registry, &state.groups, tenant_id).await?;
+    let layout = TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await?;
     if layout.placement(store_id).is_none() {
         return Err(not_found("store"));
     }

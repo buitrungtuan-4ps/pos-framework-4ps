@@ -25,6 +25,7 @@ use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
 use pos_cloud::http::CloudApp;
 use pos_cloud::qr_ordering::OneSwitch;
 use pos_cloud::release_source::GithubReleases;
+use pos_cloud::sold_out::SoldOutObserver;
 use pos_cloud::{Cloud, CloudConfig, ReleaseToken};
 use store_postgres::{
     PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups, PostgresStore,
@@ -125,6 +126,8 @@ pub(super) fn cloud(store: &PostgresStore) -> Cloud<PostgresStore> {
         // closes recomputation; this is what closes truncation, because a store cut back and traded
         // on leaves two different events claiming one position and only the events show it.
         .with_chain_window(Arc::new(store.chain_anchors()))
+        // What each store's till sells out, for the guest's QR menu on every replica (ADR-0316).
+        .with_observer(Arc::new(SoldOutObserver::new(store.qr_guest())))
 }
 
 /// The cloud's HTTP application state: the application layer, the store's views the routes read
@@ -165,6 +168,7 @@ pub(super) fn cloud_app(
         packages::settings_store(store),
         store.registry(),
         store.store_groups(),
+        store.config_trees(),
     ))
 }
 

@@ -14,6 +14,7 @@ use core::future::Future;
 use std::collections::BTreeMap;
 
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 
 use super::{ConfigTreeState, PublishedVersion};
@@ -43,8 +44,9 @@ pub struct PrintAgentStanding {
     pub oldest_unacknowledged_secs: Option<u64>,
 }
 
-/// Persists and loads a store's config-tree state, keyed by `(tenant, store)`.
-pub trait ConfigTreeStore {
+/// Persists and loads a store's config-tree state, keyed by `(tenant, store)`. `Sync`, because one
+/// handle serves every request at once.
+pub trait ConfigTreeStore: Sync {
     /// Loads a store's tree state with the [`Version`] it was read at, or `None` if it has never
     /// been published to.
     ///
@@ -364,6 +366,45 @@ pub trait ConfigTreeStore {
         let _ = (tenant, store, seen_at, beat);
         async { Ok(()) }
     }
+
+    /// The country each of `stores` has published in its `locale` node, for the stores that name
+    /// one ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+    /// decision 3); a store with no tree or no country is left out.
+    ///
+    /// The default loads each tree ([`countries_by_loading`]). A store backed by a database reads
+    /// the current layers alone, in one query, rather than every tree's history.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if a tree could not be read.
+    fn published_countries(
+        &self,
+        tenant: TenantId,
+        stores: &[StoreId],
+    ) -> impl Future<Output = Result<Vec<(StoreId, CountryCode)>, ConfigStoreError>> + Send {
+        countries_by_loading(self, tenant, stores)
+    }
+}
+
+/// [`ConfigTreeStore::published_countries`] by loading each store's tree in turn: right for a fake,
+/// and for a store with few trees.
+///
+/// # Errors
+///
+/// [`ConfigStoreError`] if a tree could not be read.
+pub async fn countries_by_loading<S: ConfigTreeStore + ?Sized>(
+    trees: &S,
+    tenant: TenantId,
+    stores: &[StoreId],
+) -> Result<Vec<(StoreId, CountryCode)>, ConfigStoreError> {
+    let mut countries = Vec::with_capacity(stores.len());
+    for store in stores {
+        let tree = trees.load(tenant, *store).await?;
+        if let Some(country) = tree.and_then(|tree| tree.record.published_country()) {
+            countries.push((*store, country));
+        }
+    }
+    Ok(countries)
 }
 
 /// A store's current configuration version, as [`ConfigTreeStore::head`] reads it.

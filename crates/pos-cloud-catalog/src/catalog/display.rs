@@ -31,6 +31,11 @@ pub struct DisplayCategory {
     /// ([ADR-0288](../../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
     #[schema(required = true)]
     pub parent_display_category_id: Option<DisplayCategoryId>,
+    /// Where it sits among its siblings, ascending; `0` until somebody orders them. Siblings with
+    /// the same value keep the order their buttons give them
+    /// ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+    /// decision 1).
+    pub sort: i32,
     /// Active or archived.
     pub status: EntityStatus,
 }

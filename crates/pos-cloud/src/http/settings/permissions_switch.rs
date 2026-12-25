@@ -255,7 +255,8 @@ where
             Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
             Err(refusal) => return refusal,
         };
-    let layout = match TenantLayout::load(&inner.registry, &inner.groups, tenant_id).await {
+    let trees = &inner.config_trees;
+    let layout = match TenantLayout::load(&inner.registry, &inner.groups, trees, tenant_id).await {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
