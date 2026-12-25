@@ -756,6 +756,7 @@
   "status.cloud_offline": "Offline — selling normally",
   "status.connected": "Store connected",
   "status.connecting": "Connecting…",
+  "status.device_menu": "Device settings",
   "status.language": "Language",
   "status.no_shift": "No shift open",
   "status.outbox_elevated": "POS Cloud has not had this store's sales for days — check the internet",

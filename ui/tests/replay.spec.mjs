@@ -4480,6 +4480,50 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
   }
 });
 
+/** Opens the device menu (language and theme) under the status bar, if it is not open already. */
+async function openDeviceMenu(page) {
+  if (!(await page.locator("#device-menu").isVisible())) {
+    await page.locator('[data-outcome="device-menu-button"]').click();
+  }
+  await expect(page.locator("#device-menu")).toBeVisible();
+}
+
+// The language and the theme are in the device menu, not the status bar (step 0.9 of the UI plan):
+// on every device class the bar holds one button for them, and the row it opens holds both. They
+// took about 200 px of a terminal's header on every screen for something a till sets once.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the language and the theme are in the device menu`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      const header = page.locator("header");
+      await expect(header.getByRole("button", { name: "Language" })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: "Dark theme" })).toHaveCount(0);
+      const button = page.locator('[data-outcome="device-menu-button"]');
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await openDeviceMenu(page);
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      const menu = page.locator("#device-menu");
+      await menu.getByRole("button", { name: "Dark theme" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await expect(menu.getByRole("button", { name: "Light theme" })).toBeVisible();
+      await menu.getByRole("button", { name: "Language" }).click();
+      await expect(button).toHaveAttribute("aria-label", "Cài đặt thiết bị");
+      await button.click();
+      await expect(menu).toHaveCount(0);
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // Before anyone signs in, the status bar offers no destinations and no sign-out.
 //
 // Every destination only bounced back to sign-in, and a till that offers the kitchen before anyone
@@ -4493,6 +4537,8 @@ test("before anyone signs in, the status bar offers no destinations and no sign-
     await pair(page, edge);
     await expect(page.locator("header nav")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Language" })).toHaveCount(0);
+    await openDeviceMenu(page);
     await expect(page.getByRole("button", { name: "Language" })).toHaveCount(1);
 
     await signIn(page, edge);
@@ -4527,6 +4573,7 @@ test("on a 1024px till the status bar is one row, and the screen shown is in vie
         await expect(shown).toBeInViewport({ ratio: 0.9 });
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+      await openDeviceMenu(page);
       await page.getByRole("button", { name: language === "en" ? "Language" : "Ngôn ngữ" }).click();
     }
   } finally {
@@ -4566,6 +4613,7 @@ test("the Today screen names the shift in the till's language", async ({ page })
     await openShift(page);
     await navigateTo(page, "/today");
     await expect(page.locator('[data-outcome="today-shift"]')).toHaveText("Shift open");
+    await openDeviceMenu(page);
     await page.getByRole("button", { name: "Language" }).click();
     await expect(page.locator('[data-outcome="today-shift"]')).toHaveText("Đang mở ca");
   } finally {
