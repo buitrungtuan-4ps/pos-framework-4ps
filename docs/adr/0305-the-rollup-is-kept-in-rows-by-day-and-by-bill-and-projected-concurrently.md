@@ -45,7 +45,7 @@ Option **C** (owner decisions 1-B and 2-A).
    write conflict; the pass is then redone with all the store's rows loaded, and logged. So the
    rows equal what folding the whole log gives, as ADR-0036 requires; a test holds the two equal
    over the existing fixtures, at several page sizes.
-3. **Settled bills and orders are kept for `rollup_kept_days` business days** (`cloud.toml`,
+3. **Settled bills and orders are kept for `[projector] kept_days` business days** (`cloud.toml`,
    default 7, from 1 to 366), counted back from the store's newest rolled-up business date, not the
    wall clock, so a store catching up after days offline keeps them. After a pass that folded
    events, older kept rows are deleted. This replaces, for these records only, the 4,096-entry caps
@@ -53,7 +53,7 @@ Option **C** (owner decisions 1-B and 2-A).
    `KeptBills`. The till voids a settled bill only on its business date or in its shift (ADR-0184
    decision 7), so the default covers every void a till can make; a void of a bill older than the
    window changes no figure, as a void of a bill the rollup never saw does today.
-4. **Stores are projected concurrently**, at most `projector_concurrency` at a time (`cloud.toml`,
+4. **Stores are projected concurrently**, at most `[projector] concurrency` at a time (`cloud.toml`,
    default 8, from 1 to 64), every `projector_interval_secs` as before. One store's failure is
    still logged and skipped.
 5. **Reads query rows.** A window read selects the day rows in range, newest first, up to the
@@ -70,7 +70,7 @@ Option **C** (owner decisions 1-B and 2-A).
 - Report results are unchanged for the same events, except where a 4,096-entry cap used to drop a
   settled bill or an order before its correction arrived: those are now kept for the configured
   days instead, so the sold, channel and vendor figures and the revenue figures of a void agree.
-- `rollup_kept_days` and `projector_concurrency` are per deployment. A cell serves one country
+- `kept_days` and `concurrency` are per deployment. A cell serves one country
   (ADR-0179), so a country that needs other values sets them in its cell's `cloud.toml`; there is no
   per-store level for the cloud's own processing, and none is added here.
 - Concurrency overlaps database round trips on one task; the folds themselves stay on one thread.
