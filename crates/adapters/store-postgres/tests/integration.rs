@@ -146,7 +146,7 @@ impl EventStoreHarness for StoreHarness {
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
                  catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
-                 employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
+                 employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
@@ -220,7 +220,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
              catalog_tax_rates, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
-             employee_scope_assignments, employee_store_assignments, employees, event_outbox, events, fee_rules, floor_areas, floor_tables, \
+             employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
@@ -544,11 +544,18 @@ fn rls_isolates_rollup_rows_by_tenant() {
 mod pooled_transactions;
 
 // ---------------------------------------------------------------------------
-// The one-statement batch append: a key repeated inside a batch, and outbox order.
+// The one-statement batch append: a key repeated inside a batch, and no outbox row (ADR-0307).
 // ---------------------------------------------------------------------------
 
 #[path = "integration/batched_append.rs"]
 mod batched_append;
+
+// ---------------------------------------------------------------------------
+// Event retention: partitions ahead, a month taken out, policies and the ledger (ADR-0308).
+// ---------------------------------------------------------------------------
+
+#[path = "integration/event_archive.rs"]
+mod event_archive;
 
 // ---------------------------------------------------------------------------
 // The super-admin credential and session store (ADR-0034).
@@ -672,6 +679,13 @@ mod fleet_store;
 
 #[path = "integration/task_health.rs"]
 mod task_health;
+
+// ---------------------------------------------------------------------------
+// Job leases and the boot lock (ADR-0309).
+// ---------------------------------------------------------------------------
+
+#[path = "integration/job_leases.rs"]
+mod job_leases;
 
 // ---------------------------------------------------------------------------
 // Operational alerts: open→resolved lifecycle, partial-unique dedup (ADR-0073, Track O2).
