@@ -2553,6 +2553,7 @@
   "settings.outOfRange": "Giá trị phải là số nguyên từ {min} đến {max}.",
   "settings.outcome.applied": "Đã áp dụng",
   "settings.outcome.failed": "Thất bại",
+  "settings.outcome.held": "Đã lưu, chưa áp dụng",
   "settings.outcome.unchanged": "Không đổi",
   "settings.pair": "“{setting}” đặt là “{value}”",
   "settings.pickBrand": "Chọn thương hiệu",

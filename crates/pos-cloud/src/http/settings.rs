@@ -40,6 +40,7 @@ use pos_cloud_config::package_pin::SettingsPackages;
 // `pub(super)`: the unit tests in `http.rs` and `settings_confirm.rs` reach the catalogue entry.
 pub(super) mod catalogue;
 mod catch_up;
+mod compile;
 mod country_defaults;
 mod country_law;
 mod effective;
@@ -58,6 +59,7 @@ mod wording_catalogue;
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
 pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
+pub use compile::{SettingsCompile, SettingsNodes};
 pub(crate) use country_defaults::__path_admin_apply_country_defaults;
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
@@ -291,6 +293,41 @@ pub fn settings_republish<St, Rg, Grp, Cfg, A, C>(
     clock: C,
     audit: Arc<dyn AuditRecorder>,
 ) -> Arc<dyn SettingsRepublish>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync + 'static,
+    Rg: RegistryStore + Send + Sync + 'static,
+    Grp: StoreGroupStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
+    A: Send + Sync + 'static,
+    C: ClockSource + Send + Sync + 'static,
+{
+    Arc::new(presets::PresetGiver {
+        state: SettingsState::without_grid(
+            countries,
+            settings,
+            registry,
+            groups,
+            config_trees,
+            admin,
+            clock,
+            audit,
+        ),
+    })
+}
+
+/// What `POST /admin/config/preview` compiles its `settings` node through: one store's settings as
+/// a settings publish would write them, over the same stores the settings routes use
+/// ([ADR-0323](../../../docs/adr/0323-settings-are-authored-then-published.md) decision 2).
+pub fn settings_compile<St, Rg, Grp, Cfg, A, C>(
+    countries: &CountryRegistry,
+    settings: St,
+    registry: Rg,
+    groups: Grp,
+    config_trees: Cfg,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+) -> Arc<dyn SettingsCompile>
 where
     St: SettingsStore + SettingsPackages + Send + Sync + 'static,
     Rg: RegistryStore + Send + Sync + 'static,

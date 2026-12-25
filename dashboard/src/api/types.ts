@@ -583,11 +583,15 @@ export type SettingScope =
   | "SETTING_SCOPE_STORE_GROUP"
   | "SETTING_SCOPE_STORE";
 
-/** How one store's settings publish went. Three outcomes, never two. */
+/**
+ * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
+ * saved the value without publishing it (`publish: false`, ADR-0323).
+ */
 export type SettingPublishOutcome =
   | "SETTING_PUBLISH_APPLIED"
   | "SETTING_PUBLISH_UNCHANGED"
-  | "SETTING_PUBLISH_FAILED";
+  | "SETTING_PUBLISH_FAILED"
+  | "SETTING_PUBLISH_HELD";
 
 // --- Fees (ADR-0159) ------------------------------------------------------------------------------
 

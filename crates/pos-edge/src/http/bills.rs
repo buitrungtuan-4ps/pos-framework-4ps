@@ -28,7 +28,7 @@ use pos_proto::money::{Money, Ratio};
 use pos_proto::{Open, PaymentMethod, UnknownEnumValue};
 
 use crate::app::{Approval, BillView, BuyerDetails, DiscountAsked, Edge, TillScope};
-use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines};
+use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines, manual_discount_total};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers};
 
@@ -712,6 +712,10 @@ pub(crate) struct DiscountResponse {
     subtotal: Money,
     discount_total: Money,
     comp_total: Money,
+    /// What the person-given discounts on the bill now come to, this one included: D in
+    /// [ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md),
+    /// from which the till redraws the person's headroom on this bill.
+    manual_discount_total: Money,
     tax_total: Money,
     total_due: Money,
     /// Each fee on the bill once the discount is on it, as the check reads list them: a
@@ -787,6 +791,7 @@ where
                 subtotal: totals.subtotal,
                 discount_total: totals.discount_total,
                 comp_total: totals.comp_total,
+                manual_discount_total: manual_discount_total(&totals),
                 tax_total: totals.tax_total,
                 total_due: totals.total_due,
                 fee_lines: check_fee_lines(&totals, &session),

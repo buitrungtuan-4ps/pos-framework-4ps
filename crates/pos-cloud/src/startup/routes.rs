@@ -361,6 +361,8 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
                 store.fee_rules(),
                 store.registry(),
             ),
+            // The `settings` node, compiled by the settings publish's own code (ADR-0323).
+            super::packages::settings_compile(store, audit),
             store.admin(),
             SystemClock,
         ))

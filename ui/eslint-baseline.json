@@ -3,7 +3,7 @@
     "max-lines-per-function": 201
   },
   "src/components/StatusBar.tsx": {
-    "max-lines-per-function": 149
+    "max-lines-per-function": 137
   },
   "src/screens/Confirm.tsx": {
     "max-lines-per-function": 140
