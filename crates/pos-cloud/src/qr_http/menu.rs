@@ -6,8 +6,11 @@
 //!
 //! The signed table token is the credential, as it is for the intake beside it, and the same
 //! guardrails apply: QR ordering's switch, the store being online, its business hours, and a
-//! per-table rate limit. The limit counts reads on a counter of their own, with the store's
-//! `per_table_limit` and window, so a guest reading the menu never spends the table's order budget.
+//! per-table rate limit. The limit counts reads on a counter of their own, against the store's
+//! `qr.guest_reads_per_window` in its rate window
+//! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)
+//! decision 5), so a guest reading the menu never spends the table's order budget, and a page that
+//! re-reads every `qr.menu_refresh_secs` does not run out of reads.
 //!
 //! The answer is the store's published menu for the QR channel and nothing more: each item's
 //! name in the guest's language, its price, whether it can be sold now, whether it is sold on its
@@ -30,6 +33,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{MenuItemId, ModifierGroupId};
 use pos_proto::menu::{GroupPricingMode, ItemKind, MenuEntry, MenuModifierGroup};
+use pos_proto::qr::{PublishedQr, SoldOutDisplay};
 use pos_proto::text::DisplayName;
 use pos_proto::wire_enum::Open;
 use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel, Timestamp};
@@ -63,6 +67,9 @@ pub(crate) struct GuestMenu {
     items: Vec<GuestItem>,
     /// The modifier groups any item asks about.
     modifier_groups: Vec<GuestModifierGroup>,
+    /// How often the page re-reads the menu, in seconds: the store's `qr.menu_refresh_secs`. `0`
+    /// re-reads only when the page is shown again or a send is refused (ADR-0316 decision 4).
+    refresh_secs: u32,
 }
 
 /// One item as the guest sees it.
@@ -157,7 +164,7 @@ where
             now_ms,
             config.window,
         ),
-        per_table_limit: config.per_table_limit,
+        per_table_limit: qr_node(effective.as_ref()).guest_reads_per_window(),
         staff_confirmation_required: config.staff_confirmation_required,
     };
     if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
@@ -173,6 +180,15 @@ where
         state.clock.now(),
     ))
     .into_response()
+}
+
+/// The `qr` node of a store's effective document, read field by field as the guardrails are; an
+/// absent document or node reads as every default.
+pub(super) fn qr_node(effective: Option<&serde_json::Value>) -> PublishedQr {
+    effective
+        .and_then(|document| document.get(PublishedQr::NODE))
+        .and_then(PublishedQr::guardrails)
+        .unwrap_or_default()
 }
 
 /// The guest's menu from a store's effective document at `now`. A `menu` node that does not parse
@@ -207,6 +223,8 @@ pub(crate) fn guest_menu(
         .and_then(serde_json::Value::as_str)
         .and_then(|name| StoreTimeZone::from_iana_name(name).ok())
         .and_then(|zone| schedule_time(now, &zone).ok());
+    let qr = qr_node(Some(effective));
+    let hide_unavailable = qr.sold_out_display() == SoldOutDisplay::Hide;
     GuestMenu {
         language,
         languages,
@@ -227,6 +245,8 @@ pub(crate) fn guest_menu(
                 modifier_group_ids: entry.modifier_group_ids.clone(),
                 modifier_rules: rules_on(&localized, entry),
             })
+            // `SOLD_OUT_DISPLAY_HIDE` leaves a dish the store cannot sell now off the menu.
+            .filter(|item| item.available || !hide_unavailable)
             .collect(),
         modifier_groups: localized
             .modifier_groups()
@@ -239,6 +259,7 @@ pub(crate) fn guest_menu(
                 member_menu_item_ids: group.member_menu_item_ids.clone(),
             })
             .collect(),
+        refresh_secs: qr.menu_refresh_secs(),
     }
 }
 
@@ -543,6 +564,25 @@ mod tests {
         let mut unknown = lunch_set();
         unknown["locale"]["timezone"] = json!("Mars/Olympus_Mons");
         assert!(guest_menu(&unknown, Some("en"), noon()).items[2].available);
+    }
+
+    #[test]
+    fn a_dish_that_cannot_be_sold_now_is_shown_or_hidden_as_the_store_says() {
+        let shown = guest_menu(&document(), Some("en"), noon());
+        assert_eq!(shown.items.len(), 2);
+        assert!(!shown.items[1].available);
+        assert_eq!(shown.refresh_secs, 30, "the default");
+        let mut hiding = document();
+        hiding["qr"] =
+            json!({ "sold_out_display": "SOLD_OUT_DISPLAY_HIDE", "menu_refresh_secs": 0 });
+        let hidden = guest_menu(&hiding, Some("en"), noon());
+        let offered: Vec<String> = hidden
+            .items
+            .iter()
+            .map(|item| item.menu_item_id.to_string())
+            .collect();
+        assert_eq!(offered, ["01HZ0000000000000000000001"]);
+        assert_eq!(hidden.refresh_secs, 0);
     }
 
     #[test]
