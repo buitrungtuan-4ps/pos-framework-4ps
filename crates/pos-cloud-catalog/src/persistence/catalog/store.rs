@@ -268,6 +268,7 @@ impl CatalogStore for PostgresCatalog {
                 .parent_display_category_id
                 .map(|parent| parent.to_string())
                 .as_deref(),
+            category.sort,
         )
         .await
         .map(Version::new)
@@ -300,6 +301,7 @@ impl CatalogStore for PostgresCatalog {
                 .parent_display_category_id
                 .map(|parent| parent.to_string())
                 .as_deref(),
+            category.sort,
             category.status.as_str(),
             expected.as_str(),
         )

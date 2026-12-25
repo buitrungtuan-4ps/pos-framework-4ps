@@ -153,6 +153,8 @@ mod people_republish_contract;
 mod people_republisher;
 #[path = "cloud/people_scopes.rs"]
 mod people_scopes;
+#[path = "cloud/permission_catalogue.rs"]
+mod permission_catalogue;
 #[path = "cloud/pricing_contract.rs"]
 mod pricing_contract;
 #[path = "cloud/qr_menu.rs"]
@@ -259,8 +261,7 @@ use pos_cloud::people::{
     Assignment, AssignmentId, AssignmentScope, AssignmentStore, AssignmentStoreError, Employee,
     EmployeeId, EmployeeListFilter, EmployeeSort, EmployeeStore, EmployeeStoreError,
     EmployeeUpdate, NewAssignment, NewEmployee, NewRoleTemplate, RoleTemplate, RoleTemplateId,
-    RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate, is_known_permission,
-    permission_catalogue,
+    RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate,
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::qr_router;
@@ -6844,6 +6845,7 @@ impl CatalogStore for FakeCatalog {
                 }
                 row.record.name.clone_from(&category.name);
                 row.record.parent_display_category_id = category.parent_display_category_id;
+                row.record.sort = category.sort;
                 row.record.status = category.status;
                 row.etag = version.clone();
                 return Ok(UpdateOutcome::Updated(version));
@@ -8663,19 +8665,6 @@ impl AssignmentStore for FakeAssignments {
         rows.retain(|row| !(row.tenant_id == tenant && row.assignment_id == assignment_id));
         Ok(rows.len() != before)
     }
-}
-
-#[test]
-fn permission_catalogue_matches_pos_core_and_validates_ids() {
-    let catalogue = permission_catalogue();
-    assert!(!catalogue.is_empty(), "the catalogue is non-empty");
-    // Every catalogue id is accepted, and something outside it is rejected — the check the routes use
-    // so a role template never stores a permission that is not in the pos-core registry (§9).
-    for info in &catalogue {
-        assert!(is_known_permission(info.id), "{} is known", info.id);
-    }
-    assert!(is_known_permission("billing.discount.apply"));
-    assert!(!is_known_permission("not.a.real.permission"));
 }
 
 #[tokio::test]

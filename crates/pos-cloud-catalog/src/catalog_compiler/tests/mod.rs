@@ -683,6 +683,7 @@ fn display_category(n: u128, name: &str, status: EntityStatus) -> DisplayCategor
         tenant_id: tenant(),
         name: name.to_owned(),
         parent_display_category_id: None,
+        sort: 0,
         status,
     }
 }
