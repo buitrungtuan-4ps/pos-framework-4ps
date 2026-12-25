@@ -23,6 +23,7 @@ use pos_cloud::audit::AuditRecorder;
 use pos_cloud::cell::signed::{CellDirectory, Offer};
 use pos_cloud::clock::SystemClock;
 use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
+use pos_cloud::guest_progress::ProgressObserver;
 use pos_cloud::http::CloudApp;
 use pos_cloud::qr_ordering::OneSwitch;
 use pos_cloud::release_source::GithubReleases;
@@ -129,6 +130,8 @@ pub(super) fn cloud(store: &PostgresStore) -> Cloud<PostgresStore> {
         .with_chain_window(Arc::new(store.chain_anchors()))
         // What each store's till sells out, for the guest's QR menu on every replica (ADR-0316).
         .with_observer(Arc::new(SoldOutObserver::new(store.qr_guest())))
+        // What staff do with each guest's QR order, for the guest's order status (ADR-0317).
+        .with_observer(Arc::new(ProgressObserver::new(store.qr_guest())))
 }
 
 /// The cloud's HTTP application state: the application layer, the store's views the routes read
