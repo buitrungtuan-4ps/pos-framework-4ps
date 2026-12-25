@@ -1,0 +1,24 @@
+// The guest page (`guest/`) is plain JavaScript the cloud serves unbuilt, so it is type-checked here,
+// with the till's own TypeScript and no build or dependency of its own (UI standard proposal v2
+// step 5.2). Strict, except that a parameter with no JSDoc type is not an error: every annotation
+// is bytes the page ships, within its 15 kB gzip ceiling (ADR-0324 decision 2). Run by
+// `pnpm typecheck` and `pnpm build`.
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["../guest/*.js"]
+}

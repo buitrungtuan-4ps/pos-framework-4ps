@@ -11,7 +11,7 @@ export const LANGUAGES = ["en", "vi", "ja"];
 // The table's signed token, from the address's `#t=` fragment, which a browser never sends.
 export const token = (() => {
   const match = /^#t=([A-Za-z0-9._-]{1,512})$/.exec(window.location.hash);
-  return match ? match[1] : null;
+  return match ? match[1] : "";
 })();
 
 // A request header, out of logs and history (ADR-0324 decision 5); `EventSource` keeps the query.
@@ -40,7 +40,7 @@ export function el(tagName, props, children) {
 
 // Replaces one region's nodes (`null` skipped), giving focus back to the control that had it.
 export function paint(region, nodes) {
-  const focused = region.contains(document.activeElement) ? document.activeElement.dataset?.focus : null;
+  const focused = region.contains(document.activeElement) ? document.activeElement?.getAttribute("data-focus") : null;
   region.replaceChildren(...nodes.filter((node) => node !== null));
   const again = focused && [...region.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focused);
   if (again && !again.disabled) again.focus();
