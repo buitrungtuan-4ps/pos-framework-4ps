@@ -2105,6 +2105,7 @@
   "permission.sales.ticket.bump": "Báo xong phiếu bếp",
   "picker.noMatch": "Không có kết quả nào khớp",
   "picker.remove": "Bỏ khỏi lựa chọn",
+  "picker.resultCount": "{count, plural, other {# kết quả}}",
   "provider.courier.ahamove": "Ahamove",
   "provider.courier.grabexpress": "Grab Express",
   "provider.erp.sap": "SAP",

@@ -2105,6 +2105,7 @@
   "permission.sales.ticket.bump": "Mark a kitchen ticket done",
   "picker.noMatch": "Nothing matches that search",
   "picker.remove": "Remove from the selection",
+  "picker.resultCount": "{count, plural, one {# result} other {# results}}",
   "provider.courier.ahamove": "Ahamove",
   "provider.courier.grabexpress": "Grab Express",
   "provider.erp.sap": "SAP",

@@ -2105,6 +2105,7 @@
   "permission.sales.ticket.bump": "厨房チケットを完了にする",
   "picker.noMatch": "検索に一致するものはありません",
   "picker.remove": "選択から外す",
+  "picker.resultCount": "{count, plural, other {# 件の結果}}",
   "provider.courier.ahamove": "Ahamove",
   "provider.courier.grabexpress": "Grab Express",
   "provider.erp.sap": "SAP",
