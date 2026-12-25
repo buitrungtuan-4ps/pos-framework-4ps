@@ -47,6 +47,10 @@ const SHARED: &[(&str, &[&str])] = &[
             "dashboard/src/styles/tokens.css",
         ],
     ),
+    // The three files `tokens.css` imports (ADR-0320 decision 2). Never copied into a front end.
+    ("packages/shared/styles/palette.css", &[]),
+    ("packages/shared/styles/scale.css", &[]),
+    ("packages/shared/styles/theme.css", &[]),
     (
         "packages/shared/scripts/wcag-contrast.mjs",
         &[
