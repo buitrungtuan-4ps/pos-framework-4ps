@@ -1,7 +1,7 @@
 // The dashboard's small component kit, built only from the design tokens (ADR-0060 reuses the P6
 // token set): one radius, one border, the token colour roles, the 48px touch minimum. None of these
 // carry user-visible text of their own — every label, placeholder and message is passed in already
-// translated by the caller — so the no-hardcoded-strings lint (ADR-0020) has nothing to flag here.
+// translated by the caller, bar the picker's spoken count, which reads `picker.resultCount`.
 
 import type { JSX, ParentProps } from "solid-js";
 import {
@@ -14,6 +14,7 @@ import {
   splitProps,
 } from "solid-js";
 
+import { t } from "../i18n";
 import { useClickOutside } from "../lib/dismiss";
 import { formatMinor, parseMoney } from "../lib/format";
 import { exponentFor } from "../state/money";
@@ -354,7 +355,7 @@ export function ComboboxField(props: {
   placeholder: string;
   /** Already-translated. Labels the search box, which has no visible label of its own. */
   searchLabel: string;
-  /** Already-translated. Shown in place of the list when nothing matches. */
+  /** Already-translated. Shown, and announced, in place of the list when nothing matches. */
   emptyLabel: string;
   hint?: string;
   disabled?: boolean;
@@ -363,6 +364,9 @@ export function ComboboxField(props: {
    * local filtering — see the note above.
    */
   onSearch?: (query: string) => void;
+  /** Controlled open state (ADR-0320's kit API); left out, the picker keeps its own. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /**
    * The step gate's handle on this control, when a declared flow clicks it
    * (`scripts/step-tasks.mjs`). Forwarded to the element an operator actually presses, so the
@@ -373,74 +377,32 @@ export function ComboboxField(props: {
   const labelId = createUniqueId();
   const hintId = createUniqueId();
   const listId = createUniqueId();
-  const [open, setOpen] = createSignal(false);
-  const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(0);
+  const [ownOpen, setOwnOpen] = createSignal(false);
+  const open = () => props.open ?? ownOpen();
   let root: HTMLDivElement | undefined;
-  let search: HTMLInputElement | undefined;
   let trigger: HTMLButtonElement | undefined;
-  const optionRefs: HTMLLIElement[] = [];
 
-  const shown = createMemo(() => {
-    const needle = query().trim().toLocaleLowerCase();
-    if (props.onSearch !== undefined || needle === "") {
-      return props.options;
+  const setOpen = (next: boolean) => {
+    if (next === open()) {
+      return;
     }
-    return props.options.filter((option) => matchesQuery(option, needle));
-  });
+    setOwnOpen(next);
+    props.onOpenChange?.(next);
+  };
 
   const chosen = () => props.options.find((option) => option.value === props.value);
 
+  // Every way out a person chose (a choice by key or pointer, Escape, Tab) hands focus back to the
+  // trigger. A pointer choice used to leave it on `<body>`, so the next Tab started from the top.
   const close = () => {
     setOpen(false);
-    setQuery("");
-    setActive(0);
-  };
-
-  const choose = (option: PickerOption) => {
-    props.onChange(option.value);
-    close();
+    trigger?.focus();
   };
 
   // Closing on a click elsewhere is what makes this behave like the select it replaces. The helper
   // says why `pointerdown` and why only while open; this was the first of the four and is now the
-  // fourth to read it from one place.
-  useClickOutside(open, () => root, close);
-
-  createEffect(() => {
-    if (open()) {
-      queueMicrotask(() => search?.focus());
-    }
-  });
-
-  createEffect(() => {
-    const idx = active();
-    if (open() && optionRefs[idx]) {
-      optionRefs[idx]?.scrollIntoView?.({ block: "nearest" });
-    }
-  });
-
-  const onSearchKey = (event: KeyboardEvent) => {
-    const items = shown();
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setActive((index) => Math.min(index + 1, items.length - 1));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActive((index) => Math.max(index - 1, 0));
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const option = items[active()];
-      if (option) {
-        choose(option);
-        trigger?.focus();
-      }
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-      trigger?.focus();
-    }
-  };
+  // fourth to read it from one place. Focus stays where that press put it.
+  useClickOutside(open, () => root, () => setOpen(false));
 
   return (
     <div class="block" ref={root}>
@@ -453,69 +415,40 @@ export function ComboboxField(props: {
         // The trigger is where a declared click lands: the budget counts choosing in a picker as
         // one step, so the harness presses this and takes an option rather than counting two.
         data-step={props["data-step"]}
+        data-state={open() ? "open" : "closed"}
         class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-start text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         disabled={props.disabled}
         aria-labelledby={labelId}
         aria-haspopup="listbox"
         aria-expanded={open()}
         aria-describedby={props.hint ? hintId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open())}
+        onKeyDown={(event) => {
+          if (!open() && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
       >
         <Show when={chosen()} fallback={<span class="text-ink-muted">{props.placeholder}</span>}>
           {(option) => <span>{option().label}</span>}
         </Show>
       </button>
       <Show when={open()}>
-        <div class="relative">
-          <div class="absolute z-30 mt-1 w-full overflow-hidden rounded-token border border-line bg-surface shadow-overlay">
-            <input
-              ref={search}
-              type="text"
-              role="combobox"
-              class="w-full border-b border-line bg-surface px-3 py-2 text-base text-ink outline-none"
-              aria-label={props.searchLabel}
-              placeholder={props.searchLabel}
-              aria-expanded={true}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={
-                shown().length > 0 ? `${listId}-option-${active()}` : undefined
-              }
-              value={query()}
-              onInput={(event) => {
-                const next = event.currentTarget.value;
-                setQuery(next);
-                setActive(0);
-                props.onSearch?.(next);
-              }}
-              onKeyDown={onSearchKey}
-            />
-            <Show
-              when={shown().length > 0}
-              fallback={<p class="px-3 py-2 text-sm text-ink-muted">{props.emptyLabel}</p>}
-            >
-              <ul id={listId} role="listbox" aria-labelledby={labelId} class="max-h-64 overflow-auto">
-                <For each={shown()}>
-                  {(option, index) => (
-                    <li
-                      id={`${listId}-option-${index()}`}
-                      ref={(el) => (optionRefs[index()] = el)}
-                      role="option"
-                      aria-selected={option.value === props.value}
-                      class={`cursor-pointer px-3 py-2 text-sm ${
-                        index() === active() ? "bg-surface-raised text-ink" : "text-ink"
-                      }`}
-                      onPointerEnter={() => setActive(index())}
-                      onClick={() => choose(option)}
-                    >
-                      {option.label}
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </Show>
-          </div>
-        </div>
+        <ComboboxPopup
+          listId={listId}
+          labelId={labelId}
+          value={props.value}
+          options={props.options}
+          searchLabel={props.searchLabel}
+          emptyLabel={props.emptyLabel}
+          onSearch={props.onSearch}
+          onChoose={(option) => {
+            props.onChange(option.value);
+            close();
+          }}
+          onClose={close}
+        />
       </Show>
       <Show when={props.hint}>
         {(hint) => (
@@ -524,6 +457,134 @@ export function ComboboxField(props: {
           </span>
         )}
       </Show>
+    </div>
+  );
+}
+
+/**
+ * The search box's keys: arrows, Home and End move, Enter chooses, Escape and Tab close. Tab moves on
+ * from the trigger, where focus returns; Shift+Tab stops on the trigger, the control before it.
+ */
+function onPickerKey(
+  event: KeyboardEvent,
+  active: number,
+  shown: readonly PickerOption[],
+  move: (index: number) => void,
+  to: { onChoose: (option: PickerOption) => void; onClose: () => void },
+): void {
+  const jump: Record<string, number> = {
+    ArrowDown: active + 1,
+    ArrowUp: active - 1,
+    Home: 0,
+    End: shown.length - 1,
+  };
+  const target = jump[event.key];
+  const option = shown[active];
+  if (target !== undefined) {
+    event.preventDefault();
+    move(target);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (option) {
+      to.onChoose(option);
+    }
+  } else if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape" || event.shiftKey) {
+      event.preventDefault();
+    }
+    to.onClose();
+  }
+}
+
+/**
+ * The open half of {@link ComboboxField}. Its own component so the query and the active row live as
+ * long as one opening: re-opening starts clean however it was closed, a caller's `open` included.
+ */
+function ComboboxPopup(props: {
+  listId: string;
+  labelId: string;
+  value: string;
+  options: readonly PickerOption[];
+  searchLabel: string;
+  emptyLabel: string;
+  onSearch?: (query: string) => void;
+  onChoose: (option: PickerOption) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = createSignal("");
+  const [active, setActive] = createSignal(0);
+  const optionRefs: HTMLLIElement[] = [];
+
+  const shown = createMemo(() => {
+    const needle = query().trim().toLocaleLowerCase();
+    if (props.onSearch !== undefined || needle === "") {
+      return props.options;
+    }
+    return props.options.filter((option) => matchesQuery(option, needle));
+  });
+
+  const move = (index: number) => {
+    const last = shown().length - 1;
+    const next = Math.max(0, Math.min(index, last));
+    setActive(next);
+    optionRefs[next]?.scrollIntoView?.({ block: "nearest" });
+  };
+
+  return (
+    <div class="relative">
+      <div class="absolute z-30 mt-1 w-full overflow-hidden rounded-token border border-line bg-surface shadow-overlay">
+        <input
+          ref={(el) => queueMicrotask(() => el.focus())}
+          type="text"
+          role="combobox"
+          class="w-full border-b border-line bg-surface px-3 py-2 text-base text-ink outline-none"
+          aria-label={props.searchLabel}
+          placeholder={props.searchLabel}
+          aria-expanded={true}
+          aria-controls={props.listId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            shown().length > 0 ? `${props.listId}-option-${active()}` : undefined
+          }
+          value={query()}
+          onInput={(event) => {
+            const next = event.currentTarget.value;
+            setQuery(next);
+            setActive(0);
+            props.onSearch?.(next);
+          }}
+          onKeyDown={(event) => onPickerKey(event, active(), shown(), move, props)}
+        />
+        {/* One polite live region: the count while rows match, the empty message (shown too) when none do. */}
+        <p
+          role="status"
+          aria-live="polite"
+          class={shown().length > 0 ? "sr-only" : "px-3 py-2 text-sm text-ink-muted"}
+        >
+          {shown().length > 0 ? t("picker.resultCount", { count: shown().length }) : props.emptyLabel}
+        </p>
+        <Show when={shown().length > 0}>
+          <ul id={props.listId} role="listbox" aria-labelledby={props.labelId} class="max-h-64 overflow-auto">
+            <For each={shown()}>
+              {(option, index) => (
+                <li
+                  id={`${props.listId}-option-${index()}`}
+                  ref={(el) => (optionRefs[index()] = el)}
+                  role="option"
+                  aria-selected={option.value === props.value}
+                  class={`flex min-h-touch cursor-pointer items-center px-3 text-sm ${
+                    index() === active() ? "bg-surface-raised text-ink" : "text-ink"
+                  }`}
+                  onPointerEnter={() => setActive(index())}
+                  onClick={() => props.onChoose(option)}
+                >
+                  {option.label}
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </div>
     </div>
   );
 }
