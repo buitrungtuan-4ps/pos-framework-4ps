@@ -3,7 +3,7 @@
 
 //! The guest QR read models over PostgreSQL: what each store's till has sold out
 //! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md),
-//! migration 0124).
+//! migration 0125).
 //!
 //! This adapter keeps only the SQL and returns plain rows; `pos-cloud` implements its seams over
 //! it. Every query names its tenant, the same posture as the order queue.
