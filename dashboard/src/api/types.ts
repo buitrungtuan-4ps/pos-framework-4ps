@@ -11,8 +11,8 @@ import type {
   TranslationImportReport,
 } from "./schemas";
 
-// Named in `schemas.ts`; re-exported for the screens that still import it from here.
-export type { SettingPublishOutcome } from "./schemas";
+// Named in `schemas.ts`; re-exported for the screens that still import them from here.
+export type { SettingPublishOutcome, SettingScope } from "./schemas";
 
 /** An arbitrary JSON document — a composed config, or one level of the config tree. */
 export type Json =
@@ -476,20 +476,6 @@ export interface ConnectionInput {
   readonly secrets: Record<string, string>;
   readonly clear_secrets: readonly string[];
 }
-
-/**
- * Where a setting may be written ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
- * decision 3): every store of the tenant, every store of one brand, every store of the tenant in one
- * country (its scope id the ISO 3166-1 alpha-2 code, [ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)),
- * every store in one store group, or one store. A store runs the value of the most specific of these
- * that sets one: the store, its groups, its country, its brand, the tenant.
- */
-export type SettingScope =
-  | "SETTING_SCOPE_TENANT"
-  | "SETTING_SCOPE_BRAND"
-  | "SETTING_SCOPE_COUNTRY"
-  | "SETTING_SCOPE_STORE_GROUP"
-  | "SETTING_SCOPE_STORE";
 
 // --- Fees (ADR-0159) ------------------------------------------------------------------------------
 

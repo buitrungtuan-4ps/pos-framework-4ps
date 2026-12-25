@@ -187,3 +187,9 @@ export type ReasonCodePublishResult = Schemas["ReasonCodesPublished"];
  * saved the value without publishing it (`publish: false`, ADR-0323).
  */
 export type SettingPublishOutcome = Schemas["SettingPublishOutcome"];
+/**
+ * Where a setting is written (ADR-0160 decision 3, ADR-0318): `SETTING_SCOPE_TENANT`, `_BRAND`,
+ * `_COUNTRY`, `_STORE_GROUP` or `_STORE`. An open token: the register may name a scope this console
+ * does not ship a label for yet, which `lib/setting-scopes.ts` shows raw.
+ */
+export type SettingScope = Schemas["OpenSettingScope_SettingScope"];
