@@ -3261,6 +3261,43 @@ for (const device of [
   });
 }
 
+// Cash first on the pay screen (step 0.2 of the UI plan). The cash keys and **Take cash** come
+// before the even split and the tip, and **Take cash** is anchored to the bottom of the screen. It
+// used to sit under split and tip: 4 px into view on a 1366x768 terminal and half in view on a
+// phone. Checked without clicking, because a click scrolls to what it clicks, and again with the
+// keypad open, which is the tallest thing the cash block draws.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the pay screen shows cash first with Take cash wholly on screen`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendThenTakePayment(page);
+      const take = page.locator('[data-step="payCash"]');
+      await expect(take).toBeEnabled();
+      await expect(take).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-step="setTender"]').first()).toBeInViewport({ ratio: 1 });
+      const top = async (locator) => (await locator.boundingBox())?.y ?? Number.NaN;
+      const split = page.locator('[data-step="splitEvenly"]').first();
+      if ((await split.count()) > 0) {
+        expect(await top(page.locator('[data-outcome="quick-cash"]'))).toBeLessThan(await top(split));
+      }
+      await page.locator('[data-step="typeTender"]').click();
+      await expect(page.locator('[data-outcome="typed-tender"]')).toBeVisible();
+      await expect(take).toBeInViewport({ ratio: 1 });
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
 //
 // A void, a comp, a discount and a bill's void each open their panel under the button that asked
