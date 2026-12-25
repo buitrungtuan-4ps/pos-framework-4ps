@@ -39,6 +39,7 @@ cargo xtask <check>
   codeowners      CODEOWNERS names an owner for every path AGENTS.md §6 says needs one, and every line
                   names one; --github <owner/repo> [--branch <name>] also reports that branch's
                   protection read-only through `gh api` (a report, never edited; ADR-0284)
+  conflict-markers  no tracked source or document file outside vendor/ holds a merge conflict marker
   countries       every country module is named, wired into the workspace, and selectable
   crates          every workspace crate has a README and a contract card, and both agree with cargo metadata
   guides          every block a guide in docs/guides/ marks is still true to the tree; --run also
@@ -157,6 +158,7 @@ fn main() -> ExitCode {
         "changelog" => checks::changelog::run(&rest),
         "code-stats" => code_stats::ratchet::run(&rest),
         "codeowners" => checks::codeowners::run(&rest),
+        "conflict-markers" => checks::conflict_markers::run(&rest),
         "countries" => checks::countries::run(&rest),
         "crates" => checks::crates::run(&rest),
         "gen-docs" => gen_docs::run(&rest),

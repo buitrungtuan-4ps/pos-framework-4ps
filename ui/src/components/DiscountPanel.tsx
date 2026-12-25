@@ -19,10 +19,10 @@ import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reveal } from "../lib/reveal";
 import { errorMessage } from "../lib/errors";
-import { money } from "../lib/money";
+import { money, parsePercent } from "../lib/money";
 import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
-import { formatAmount, reasonsFor } from "../state/store";
+import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
 import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 import { ApproverFields, type Approver } from "./ApproverFields";
@@ -46,6 +46,13 @@ export function useDiscount(options: {
   due?: Accessor<number | null>;
 }) {
   const [open, setOpen] = createSignal(false);
+  // Whether what is typed is a percentage (ADR-0314): only where the store takes both does the
+  // person choose; a store that takes one form decides it.
+  const [byRate, chooseRate] = createSignal(false);
+  const rateEntry = () =>
+    store.discountEntry === "DISCOUNT_ENTRY_RATE" ||
+    (store.discountEntry === "DISCOUNT_ENTRY_AMOUNT_AND_RATE" && byRate());
+  const choosable = () => store.discountEntry === "DISCOUNT_ENTRY_AMOUNT_AND_RATE";
   // What comes off, as typed. A string, not a number, because a half-typed "1" must stay "1" rather
   // than becoming a figure the screen then reformats under the operator's fingers.
   const [text, setText] = createSignal("");
@@ -53,12 +60,25 @@ export function useDiscount(options: {
   // Minor units, or null while what has been typed is not a number the till can send. Integer the
   // whole way (ADR-0028): the field takes digits and nothing else, so there is no decimal to lose.
   const amount = () => {
+    if (rateEntry()) {
+      return null;
+    }
     const typed = text().trim();
     if (typed === "" || !/^[0-9]+$/.test(typed)) {
       return null;
     }
     const value = Number(typed);
     return value > 0 ? value : null;
+  };
+
+  // What is sent: the amount, or the rate the edge turns into one. Null while neither is typed.
+  const ask = (): DiscountAsk | null => {
+    if (rateEntry()) {
+      const rate = parsePercent(text());
+      return rate === null ? null : { rate };
+    }
+    const value = amount();
+    return value === null ? null : { amount: money(options.currency(), value) };
   };
 
   // The reason buttons stay disabled until there is an amount and a manager, for the reason the
@@ -77,7 +97,7 @@ export function useDiscount(options: {
     return ceiling !== null && value !== null && value > ceiling;
   };
   const ready = () =>
-    amount() !== null &&
+    ask() !== null &&
     (options.approver.typed() ||
       !asks() ||
       (optional() && !overLimit() && options.approver.code().trim() === "" && options.approver.pin() === ""));
@@ -85,6 +105,7 @@ export function useDiscount(options: {
   const closeDiscount = () => {
     setOpen(false);
     setText("");
+    chooseRate(false);
     options.approver.clear();
   };
 
@@ -112,14 +133,15 @@ export function useDiscount(options: {
   );
   const discountReason = (reasonCodeId: string) => {
     const id = options.billId();
-    const value = amount();
-    if (id === null || value === null) {
+    const asked = ask();
+    if (id === null || asked === null) {
       return;
     }
+    const value = amount();
     options.report(null);
     const approver = asks() ? options.approver.approval() : undefined;
     sentWithout = approver === undefined;
-    act.send(id, money(options.currency(), value), reasonCodeId, approver, () =>
+    act.send(id, asked, reasonCodeId, approver, () =>
       discountRefusal({
         amount: value,
         due: options.due?.() ?? null,
@@ -129,7 +151,12 @@ export function useDiscount(options: {
     );
   };
 
-  return { open, text, setText, currency: options.currency, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act };
+  const pickRate = (rate: boolean) => {
+    chooseRate(rate);
+    setText("");
+  };
+
+  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act };
 }
 
 /**
@@ -146,12 +173,29 @@ export function DiscountPanel(props: {
   return (
     <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
       <h2 class="font-semibold">{t("pay.discount_title")}</h2>
+      <Show when={props.state.choosable()}>
+        <div class="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
+          <For each={[false, true]}>
+            {(rate) => (
+              <button
+                type="button"
+                class="min-h-touch rounded-token border border-line px-3"
+                classList={{ "border-accent": props.state.rateEntry() === rate }}
+                aria-pressed={props.state.rateEntry() === rate}
+                onClick={() => props.state.pickRate(rate)}
+              >
+                {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <label class="mt-2 block text-sm">
-        {t("pay.discount_amount")}
+        {t(props.state.rateEntry() ? "pay.discount_rate" : "pay.discount_amount")}
         <input
           id="discount-amount"
           type="text"
-          inputmode="numeric"
+          inputmode={props.state.rateEntry() ? "decimal" : "numeric"}
           class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2 tabular-nums"
           value={props.state.text()}
           onInput={(event) => props.state.setText(event.currentTarget.value)}

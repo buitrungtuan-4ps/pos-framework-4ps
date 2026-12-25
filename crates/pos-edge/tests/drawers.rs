@@ -210,7 +210,8 @@ fn staff() -> StaffRoster {
         .with(Permission::OpenDrawerNoSale);
     let overriding = managing
         .with(Permission::OverrideDrawerAssignment)
-        .with(Permission::ReadShiftX);
+        .with(Permission::ReadShiftX)
+        .with(Permission::ReadExpectedCash);
     let mut staff = StaffRoster::new();
     for (code, seed, direct, approved, pin) in [
         ("CSH-1", CASHIER, shifts, PermissionSet::EMPTY, None),

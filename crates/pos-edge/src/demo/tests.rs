@@ -7,9 +7,9 @@ use pos_proto::shift::DrawerModel;
 use pos_proto::ulid::Ulid;
 
 use super::{
-    DEMO_BAR_FLOAT, DEMO_MANAGER_CODE, DEMO_MANAGER_PIN, DEMO_STAFF_CODE, DEMO_STAFF_PIN,
-    WITH_APPROVAL, config_document, demo_counter, demo_drawers, demo_menu, demo_permissions,
-    demo_stations, demo_tender_keys, demo_tills,
+    DEMO_BAR_FLOAT, DEMO_DISCOUNT_CEILING_MINOR, DEMO_MANAGER_CODE, DEMO_MANAGER_PIN,
+    DEMO_STAFF_CODE, DEMO_STAFF_PIN, WITH_APPROVAL, config_document, demo_counter, demo_drawers,
+    demo_menu, demo_permissions, demo_stations, demo_tender_keys, demo_tills,
 };
 use crate::app::EdgeSession;
 
@@ -46,7 +46,27 @@ fn the_approvals_profile_asks_a_manager_for_voids_and_reductions() {
             .map(Vec::len),
         Some(4)
     );
+    // Taking money off is the employee's own up to the ceiling; only going over it asks a manager.
+    assert!(
+        employee["permissions"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .any(|held| held == "billing.discount.apply"),
+        "a discount within the ceiling needs nobody"
+    );
     let session = session_from_config(&EdgeSession::bootstrap(), &document);
+    let (employee_id, _) = session
+        .staff
+        .credentials(DEMO_STAFF_CODE)
+        .expect("the employee signs in");
+    assert_eq!(
+        session
+            .staff
+            .discount_ceiling_for(employee_id)
+            .map(|ceiling| ceiling.amount_minor),
+        Some(DEMO_DISCOUNT_CEILING_MINOR)
+    );
     assert!(
         session
             .staff

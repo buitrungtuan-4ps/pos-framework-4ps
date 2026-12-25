@@ -311,3 +311,23 @@ fn leaving_a_kiosk_takes_a_pin_and_is_the_manager_and_the_owners_by_default() {
     assert_eq!(exit.default_roles, [Role::Manager, Role::Owner]);
     assert!(!KIOSK_GRANTS.contains(Permission::ExitKiosk));
 }
+
+#[test]
+fn the_expected_cash_is_held_by_default_by_whoever_reads_a_shifts_x() {
+    // ADR-0315 decisions 1 and 4: its own permission, no PIN, and out of the box exactly the roles
+    // that read the X, so a default manager and owner see what they saw before.
+    let expected = Permission::ReadExpectedCash.meta();
+    assert_eq!(expected.id, "reports.shift.read_expected_cash");
+    assert!(!expected.pin_required);
+    assert_eq!(
+        expected.default_roles,
+        Permission::ReadShiftX.meta().default_roles
+    );
+    for role in Role::ALL {
+        assert_eq!(
+            default_grants(*role).contains(Permission::ReadExpectedCash),
+            default_grants(*role).contains(Permission::ReadShiftX),
+            "{role:?}"
+        );
+    }
+}

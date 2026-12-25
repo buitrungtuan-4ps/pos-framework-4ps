@@ -128,6 +128,7 @@ pub mod release_source;
 pub mod releases;
 pub mod retention;
 pub mod scheduling;
+pub mod sold_out;
 pub mod standard_roles;
 pub mod starting_roles;
 pub mod starting_settings;
