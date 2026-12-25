@@ -156,6 +156,7 @@ pub(super) fn cloud_app(
         packages::settings_store(store),
         store.registry(),
         store.store_groups(),
+        store.config_trees(),
     ))
 }
 

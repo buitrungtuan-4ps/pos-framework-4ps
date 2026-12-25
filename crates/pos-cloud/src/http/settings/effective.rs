@@ -17,6 +17,7 @@ use super::publish::TenantLayout;
 use super::{SettingsState, settings_store_error_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::config_tree::ConfigTreeStore;
 use crate::http::{Json, not_found};
 use crate::registry::RegistryStore;
 use crate::settings::SettingValueSchema;
@@ -41,7 +42,7 @@ struct EffectiveSetting {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     scope: Option<&'static str>,
-    /// The tenant, brand, store group or store that set it.
+    /// The tenant, brand, country, store group or store that set it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     scope_id: Option<String>,
@@ -85,7 +86,7 @@ where
     St: SettingsStore + SettingsPackages + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
-    Cfg: Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -106,7 +107,14 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await
+    {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };

@@ -243,6 +243,24 @@ impl PostgresConfigTrees {
         Ok(row.map(|row| (row.get(0), row.get(1))))
     }
 
+    /// Each of a tenant's trees' four current layers, as `(store_id, layers JSON text)`, without the
+    /// history: what reading the stores' published countries needs (ADR-0318 decision 3).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn load_layers(&self, tenant: TenantId) -> Result<Vec<(String, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT store_id, (state->'layers')::text FROM config_trees WHERE tenant_id = $1",
+                &[&tenant.to_string()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
     /// Writes a store's tree state (the raw `ConfigTreeState` JSON) **only if the row is still at
     /// `expected`** ([ADR-0095](../../../../docs/adr/0095-conditional-writes-for-collections.md)).
     ///

@@ -20,12 +20,15 @@ use pos_ports::PortError;
 use store_postgres::{PostgresStoreGroups, StoreGroupRow};
 
 use pos_proto::ids::{ConfigVersionId, DeviceId, StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::settings::SettingScope;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::WireEnum as _;
 
-use crate::config_tree::{ConfigStoreError, ConfigTreeState, ConfigTreeStore, PrintAgentStanding};
+use crate::config_tree::{
+    ConfigStoreError, ConfigTreeState, ConfigTreeStore, PrintAgentStanding, published_country_of,
+};
 use crate::registry::{
     BrandId, BrandRecord, DeviceRecord, EntityStatus, RegistryStore, RegistryStoreError,
     StoreRecord, TenantRecord,
@@ -38,6 +41,29 @@ use crate::store_groups::{
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
 
 impl ConfigTreeStore for PostgresConfigTrees {
+    async fn published_countries(
+        &self,
+        tenant: TenantId,
+        stores: &[StoreId],
+    ) -> Result<Vec<(StoreId, CountryCode)>, ConfigStoreError> {
+        let rows: std::collections::BTreeMap<String, String> = self
+            .load_layers(tenant)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?
+            .into_iter()
+            .collect();
+        // A row whose layers do not decode names no country, as a tree with no `locale` does: one
+        // bad row must not refuse a settings write for every other store.
+        Ok(stores
+            .iter()
+            .filter_map(|store| {
+                let layers = rows.get(&store.to_string())?;
+                let layers: [serde_json::Value; 4] = serde_json::from_str(layers).ok()?;
+                published_country_of(&layers).map(|country| (*store, country))
+            })
+            .collect())
+    }
+
     async fn load(
         &self,
         tenant: TenantId,

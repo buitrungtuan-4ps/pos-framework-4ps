@@ -19,6 +19,7 @@ use pos_cloud_catalog::translations::TranslationStore;
 use pos_country::CountryRegistry;
 use pos_proto::WireEnum;
 use pos_proto::determinism::ClockSource;
+use pos_proto::ids::TenantId;
 use pos_proto::settings::SettingScope;
 use presets::{CountrySettingValues, admin_apply_setting_presets, country_setting_values};
 use publish::{SettingPublishResult, admin_publish_settings};
@@ -110,8 +111,8 @@ pub struct SettingsRules<Tr> {
 /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
 /// decision 3).
 ///
-/// A value is written once, at the tenant, a brand, a store group or one store, and every store it
-/// reaches is republished in the same request: each one's resolved values are composed onto its
+/// A value is written once, at the tenant, a brand, a country, a store group or one store, and every
+/// store it reaches is republished in the same request: each one's resolved values are composed onto its
 /// Tenant layer ([`crate::settings::tenant_layer_nodes`]), so they merge with the nodes the console
 /// publishes on the Store layer. Reads are behind [`ConsolePermission::Read`](crate::auth::console_rbac::ConsolePermission::Read); a write publishes, so
 /// it is behind [`ConsolePermission::PublishConfig`](crate::auth::console_rbac::ConsolePermission::PublishConfig), like every node publish.
@@ -292,6 +293,19 @@ impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C> {
     }
 }
 
+impl<St, Rg, Grp, Cfg, A, C> SettingsState<St, Rg, Grp, Cfg, A, C>
+where
+    Rg: RegistryStore,
+    Grp: StoreGroupStore,
+    Cfg: ConfigTreeStore,
+{
+    /// Where the tenant's stores sit, their countries included (ADR-0318), or the `503` to answer.
+    async fn layout(&self, tenant_id: TenantId) -> Result<publish::TenantLayout, Response> {
+        publish::TenantLayout::load(&self.registry, &self.groups, &self.config_trees, tenant_id)
+            .await
+    }
+}
+
 /// The `200` a write answers: every store it reached and how its publish went.
 fn publish_results_response(results: &[SettingPublishResult]) -> Response {
     (
@@ -308,7 +322,7 @@ fn setting_audit_id(setting_key: &str, scope: SettingScope, scope_id: &str) -> S
     format!("{setting_key} {scope} {scope_id}")
 }
 
-/// Reads a scope token, refusing anything but the four scopes.
+/// Reads a scope token, refusing anything but the five scopes.
 #[expect(
     clippy::result_large_err,
     reason = "the Err is an axum Response by design — it is the refusal the caller returns"

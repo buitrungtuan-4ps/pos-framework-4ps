@@ -32,10 +32,11 @@ pub mod validate;
 
 pub use store::{
     ConfigStoreError, ConfigTreeStore, ConfigWakeBeat, DeviceReadBeat, DiskBeat, PackageBeat,
-    PrintAgentStanding, RefusedBeat, StoreLanBeat,
+    PrintAgentStanding, RefusedBeat, StoreLanBeat, countries_by_loading,
 };
 pub use tree::{
-    ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, DEFAULT_K, PublishedVersion, SyncOutcome,
+    ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, DEFAULT_K, PublishedVersion,
+    SyncOutcome, published_country_of,
 };
 pub use validate::{CapabilityValidator, ConfigValidator, StructuralValidator};
 

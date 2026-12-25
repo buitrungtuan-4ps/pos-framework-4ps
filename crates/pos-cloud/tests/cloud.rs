@@ -11558,7 +11558,8 @@ fn settings_app_with_packages(
         releases,
     );
     // A rollback writes back the setting values it restored, as the binary wires it (ADR-0246).
-    let rollback = http::rollback_settings(settings.clone(), registry.clone(), groups.clone());
+    let held = (registry.clone(), groups.clone(), config_trees.clone());
+    let rollback = http::rollback_settings(settings.clone(), held.0, held.1, held.2);
     let app = app.with_rollback_settings(rollback);
     // The package catch-up over the very same fakes, handed to the OTA report route below
     // (ADR-0189 decision 5); its worker runs on the test's runtime.

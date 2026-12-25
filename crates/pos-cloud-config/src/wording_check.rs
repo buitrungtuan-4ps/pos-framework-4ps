@@ -314,6 +314,7 @@ mod tests {
             brand_id: None,
             store_group_ids: Vec::new(),
             store_id: "store".to_owned(),
+            country_code: None,
         };
         let resolved = resolve_for_store(&values, &placement);
         assert_eq!(resolved.len(), 1);

@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use pos_ports::config_store::{ConfigDelta, ConfigDocument, ConfigSnapshot, ConfigUpdate};
 use pos_proto::ids::{ConfigVersionId, StoreId};
+use pos_proto::locale::CountryCode;
 
 use super::merge::{diff, merge_layers};
 use super::validate::ConfigValidator;
@@ -159,6 +160,26 @@ impl ConfigTreeState {
             &self.layers[3],
         ])
     }
+
+    /// The country the store's composed `locale` node names, or `None` when it names none or one
+    /// that is not two ASCII letters
+    /// ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+    /// decision 3). Read from the composition for the reason [`Self::effective`] gives.
+    #[must_use]
+    pub fn published_country(&self) -> Option<CountryCode> {
+        published_country_of(&self.layers)
+    }
+}
+
+/// [`ConfigTreeState::published_country`] for the four layers alone, for a store that reads the
+/// layers without the published history.
+#[must_use]
+pub fn published_country_of(layers: &[Value; 4]) -> Option<CountryCode> {
+    merge_layers(&[&layers[0], &layers[1], &layers[2], &layers[3]])
+        .get("locale")?
+        .get("country_code")?
+        .as_str()
+        .and_then(|code| CountryCode::parse(code).ok())
 }
 
 /// A store's configuration authority: its four layers, its published history, and its validator.
@@ -823,5 +844,42 @@ mod tests {
             tree.update_for(Some(version(999))),
             SyncOutcome::Deliver(ConfigUpdate::Snapshot(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod country_tests {
+    //! Which country a store's layers name (ADR-0318 decision 3).
+    use pos_proto::locale::CountryCode;
+    use serde_json::json;
+
+    use super::published_country_of;
+
+    #[test]
+    fn the_country_is_read_from_the_layers_composed_and_a_bad_code_is_none() {
+        let store_layer = [
+            json!({}),
+            json!({}),
+            json!({ "locale": { "country_code": "vn" } }),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&store_layer), Some(CountryCode::VN));
+        // A rollback restores a version onto the Tenant layer and empties the others.
+        let restored = [
+            json!({ "locale": { "country_code": "VN" } }),
+            json!({}),
+            json!({}),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&restored), Some(CountryCode::VN));
+        let unpublished = [json!({}), json!({}), json!({}), json!({})];
+        assert_eq!(published_country_of(&unpublished), None);
+        let bad = [
+            json!({}),
+            json!({}),
+            json!({ "locale": { "country_code": "VNM" } }),
+            json!({}),
+        ];
+        assert_eq!(published_country_of(&bad), None);
     }
 }
