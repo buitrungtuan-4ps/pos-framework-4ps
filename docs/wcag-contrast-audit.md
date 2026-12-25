@@ -5,15 +5,15 @@
 This is the numeric backing for the "WCAG AA contrast" exit criterion of P6 (`docs/roadmap.md`) and
 the semantic-colour rule in `docs/ui-ux.md` §1. It records the measured contrast ratio of every
 colour pair the interface actually renders, in both themes, so "AA contrast" is a checked number
-rather than a claim. The palette lives once, in `packages/shared/styles/tokens.css`, which both
-the till and the console import.
+rather than a claim. The palette lives once, in `packages/shared/styles/palette.css`, which both
+the till and the console import through `tokens.css`.
 
 ## How the numbers are produced
 
 The tokens are authored in `oklch(L C H)`. The audit converts each to sRGB with the standard Oklab
 matrix, then applies the WCAG 2.1 relative-luminance and contrast-ratio formulae. It is not a
 hand-estimate: `packages/shared/scripts/wcag-contrast.mjs`, which both front ends run, parses the
-`:root` (light) and `:root[data-theme="dark"]` (explicit dark) blocks straight out of `tokens.css`,
+`:root` (light) and `:root[data-theme="dark"]` (explicit dark) blocks straight out of `palette.css`,
 so the check tracks the tokens and cannot drift. Run it with `pnpm contrast`; the `build` script and
 the `ui`/`dashboard` CI jobs invoke it, and it **exits non-zero if any text pair falls below AA
 4.5:1, or the focus ring below 3:1 or near `danger`'s hue** — so a token edit that breaks either
@@ -80,7 +80,9 @@ even where a token is later reused at a smaller size.
 
 ## The focus ring
 
-The focus ring has its own token, `--focus`, and the gate holds it to two rules in every palette.
+The focus ring has its own token, `--focus`, declared in the shared `tokens.css`, and the gate holds it to
+two rules in every palette. The console also runs `dashboard/scripts/focus-contrast.mjs` after the shared
+gate, over the same two rules for the values its `app.css` restates, and exits non-zero if either fails.
 
 | Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
 |---|---|---|---|---|---|---|

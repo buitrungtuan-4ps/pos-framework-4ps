@@ -7,7 +7,7 @@
 import { test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
-import { expectDialogsInView, tapInView } from "./visibility.mjs";
+import { expectDialogsInView, expectResultInView, tapInView } from "./visibility.mjs";
 
 const DEVICES = [
   { name: "phone", width: 390, height: 844 },
@@ -48,6 +48,13 @@ for (const device of DEVICES) {
         // replay suite does the same).
         for (let line = 0; line < lines; line += 1) {
           await tapInView(page, "onItem", LINE_SHOWN);
+        }
+        // Where the bill is a bar, open it: the sheet's footer must still hold Send and Take
+        // payment, however long the bill (step 0.5), and the newest line must be in view.
+        const bar = page.locator('[data-outcome="bill-bar"]');
+        if (await bar.isVisible()) {
+          await bar.click();
+          await expectResultInView(page, LINE_SHOWN.slice(0, 1), "the opened bill");
         }
         await tapInView(page, "fireOrder", ['[data-outcome="line-fired"]', '[data-outcome="bill-bar"]']);
         await tapInView(page, "takePayment", ['[data-step="setTender"]'], "first");

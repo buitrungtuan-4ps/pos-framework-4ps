@@ -81,8 +81,9 @@ interface Held {
   withApproval: ReadonlySet<string>;
   // What the person's own roles grant directly, whatever the switch says: what `holdsOwn` reads.
   own: ReadonlySet<string>;
-  // The most one discount may take off without a manager, in the store currency's minor units, as
-  // the edge applies it to this person (ADR-0313); null before a read says, or with nobody signed in.
+  // The most a bill's discounts may come to without a manager, in the store currency's minor units,
+  // as the edge applies it to this person (ADR-0313, ADR-0325); null before a read says, or with
+  // nobody signed in.
   discountCeiling: number | null;
 }
 
@@ -129,9 +130,10 @@ export function forgetPermissions(): void {
   }));
 }
 
-// The most one discount may take off before it needs a manager, in minor units, for the signed-in
-// person, as the edge applies it (ADR-0313): zero where their roles set none. Null until a session
-// read says, and from an edge too old to say.
+// The most a bill's discounts may come to before the next one needs a manager, in minor units, for
+// the signed-in person, as the edge applies it (ADR-0313, ADR-0325): zero where their roles set
+// none. The headroom on one bill is `../state/bill-headroom`'s. Null until a session read says, and
+// from an edge too old to say.
 export function discountCeiling(): number | null {
   return held().discountCeiling;
 }
