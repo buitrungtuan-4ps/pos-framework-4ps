@@ -40,6 +40,7 @@ use pos_cloud_config::package_pin::SettingsPackages;
 // `pub(super)`: the unit tests in `http.rs` and `settings_confirm.rs` reach the catalogue entry.
 pub(super) mod catalogue;
 mod catch_up;
+mod country_defaults;
 mod country_law;
 mod effective;
 mod package_pin;
@@ -50,12 +51,14 @@ mod print_bindings;
 mod publish;
 mod receipt;
 mod rollback_hold;
+mod store_countries;
 mod values;
 mod wording_catalogue;
 
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
 pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
+pub(crate) use country_defaults::__path_admin_apply_country_defaults;
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;
 pub(crate) use package_status::__path_admin_store_package;
@@ -67,6 +70,7 @@ pub(crate) use presets::__path_admin_apply_setting_presets;
 pub(crate) use presets::as_node_value;
 pub(crate) use publish::__path_admin_publish_settings;
 pub use rollback_hold::{HeldSettings, HoldFuture, RollbackSettings, rollback_settings};
+pub(crate) use store_countries::__path_admin_store_countries;
 pub(in crate::http) use values::{layer_value_refusal, missing_own_permission_for_layer};
 pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
@@ -174,6 +178,15 @@ where
         .route(
             "/admin/settings/presets",
             post(admin_apply_setting_presets::<St, Rg, Grp, Cfg, A, C>),
+        )
+        // Each store's published country, and a country pack's seed for its country (ADR-0318).
+        .route(
+            "/admin/settings/store-countries",
+            get(store_countries::admin_store_countries::<St, Rg, Grp, Cfg, A, C>),
+        )
+        .route(
+            "/admin/settings/country-defaults",
+            post(country_defaults::admin_apply_country_defaults::<St, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/settings/publish",

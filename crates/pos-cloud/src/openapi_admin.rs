@@ -348,6 +348,8 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_choose_package,
         crate::http::admin_store_package,
         crate::http::admin_apply_setting_presets,
+        crate::http::admin_apply_country_defaults,
+        crate::http::admin_store_countries,
         crate::http::admin_publish_settings,
         pos_cloud_people::routes::admin_permissions_readiness,
         pos_cloud_people::routes::admin_tenant_permissions_readiness,

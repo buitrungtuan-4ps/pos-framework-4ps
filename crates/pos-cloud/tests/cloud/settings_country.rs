@@ -9,6 +9,9 @@ use axum::http::StatusCode;
 use pos_proto::ids::StoreId;
 use tower::ServiceExt;
 
+/// A country's pack seeds the tenant's values for that country, on request (ADR-0318 decision 8).
+#[path = "settings_country/country_defaults.rs"]
+mod country_defaults;
 /// A store that moves country runs its new country's values (ADR-0318 decision 4).
 #[path = "settings_country/country_move.rs"]
 mod country_move;
