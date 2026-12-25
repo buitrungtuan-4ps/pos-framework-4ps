@@ -34,7 +34,7 @@ use crate::{
     FakeCampaigns, FakeCatalog, FakeConfigTrees, FakeFloor, FakeInventory, FakeKeys, FakePeople,
     FakeReasonCodes, FakeRollups, FakeStoreGroups, FakeTaxRates, FakeWebhooks, NOW_MS,
     admin_cookie, app_all, clock, json_body, outcomes, post_with_cookie, provisioned_admin,
-    store_group_app_with_fees, tenant,
+    settings_compile_over, store_group_app_with_fees, tenant,
 };
 
 // --- A menu publish brings the store's fees along (ADR-0159) ------------------------------------
@@ -252,6 +252,7 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
                 rules.clone(),
                 registry.clone(),
             ),
+            settings_compile_over(registry.clone(), config_trees.clone(), admin.clone()),
             admin.clone(),
             clock(),
         ))

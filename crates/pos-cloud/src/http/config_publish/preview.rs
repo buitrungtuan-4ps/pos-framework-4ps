@@ -22,7 +22,8 @@ use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::merge::{diff, merge_layers};
 use crate::config_tree::validate::ConfigValidator;
-use crate::config_tree::{CapabilityValidator, ConfigTreeState, ConfigTreeStore};
+use crate::config_tree::{CapabilityValidator, ConfigLevel, ConfigTreeState, ConfigTreeStore};
+use crate::http::settings::SettingsCompile;
 use crate::http::store_groups::{BatchNode, unknown_batch_node};
 use crate::http::{Json, unprocessable_violations};
 
@@ -56,7 +57,11 @@ pub(in crate::http) fn preview_config_node(
     node_key: &str,
     node_value: serde_json::Value,
 ) -> Result<ConfigPreview, Vec<String>> {
-    preview_config_nodes(state_before, &[(node_key.to_owned(), node_value)])
+    preview_config_nodes(
+        state_before,
+        ConfigLevel::Store,
+        &[(node_key.to_owned(), node_value)],
+    )
 }
 
 /// The same dry-run over *several* nodes at once, which is what a compiled plan hands back.
@@ -70,12 +75,25 @@ pub(in crate::http) fn preview_config_node(
 /// That includes what QR ordering's switch makes follow it: a candidate that sets the switch, the
 /// `qr` node or the `channels` list is previewed with the nodes [`crate::qr_ordering::align`] adds,
 /// exactly as [`publish_config_nodes_with`] would write them.
+///
+/// `level` is the layer the publish writes: the Store layer for every batchable node, the Tenant
+/// layer for the settings ([ADR-0323](../../../docs/adr/0323-settings-are-authored-then-published.md)
+/// decision 2). QR ordering's alignment, like the publish's, is a Store-layer write's only.
 fn preview_config_nodes(
     state_before: Option<&ConfigTreeState>,
+    level: ConfigLevel,
     nodes: &[(String, serde_json::Value)],
 ) -> Result<ConfigPreview, Vec<String>> {
     use serde_json::Value;
-    let nodes = crate::qr_ordering::align(state_before, nodes.to_vec());
+    let nodes = if level == ConfigLevel::Store {
+        crate::qr_ordering::align(state_before, nodes.to_vec())
+    } else {
+        nodes.to_vec()
+    };
+    let index = ConfigLevel::ORDER
+        .iter()
+        .position(|candidate| *candidate == level)
+        .unwrap_or(2);
     let empty = || Value::Object(serde_json::Map::new());
     // The four authored layers as stored (all empty when the store has no tree yet).
     let layers: [Value; 4] = state_before.map_or_else(
@@ -89,19 +107,21 @@ fn preview_config_nodes(
             (Some(v.id.to_string()), v.effective.clone())
         });
 
-    // Set each node on the Store layer, leaving its other keys intact, exactly as the publish route
-    // does before composing.
-    let mut store_layer = layers[2].clone();
-    if !store_layer.is_object() {
-        store_layer = empty();
-    }
-    if let Value::Object(map) = &mut store_layer {
-        for (node_key, node_value) in nodes {
-            map.insert(node_key, node_value);
+    // Set each node on its layer, leaving the layer's other keys intact, exactly as the publish
+    // route does before composing.
+    let mut layers = layers;
+    if let Some(layer) = layers.get_mut(index) {
+        if !layer.is_object() {
+            *layer = empty();
+        }
+        if let Value::Object(map) = layer {
+            for (node_key, node_value) in nodes {
+                map.insert(node_key, node_value);
+            }
         }
     }
 
-    let candidate = merge_layers(&[&layers[0], &layers[1], &store_layer, &layers[3]]);
+    let candidate = merge_layers(&[&layers[0], &layers[1], &layers[2], &layers[3]]);
     CapabilityValidator.validate(&candidate)?;
 
     let patch = diff(&current, &candidate);
@@ -127,6 +147,8 @@ fn preview_config_nodes(
 struct ConfigPreviewState<Cfg, A, C> {
     config_trees: Cfg,
     nodes: Vec<Arc<dyn BatchNode>>,
+    /// The `settings` node's compile, which is `POST /admin/settings/publish`'s (ADR-0323).
+    settings: Arc<dyn SettingsCompile>,
     admin: A,
     clock: C,
 }
@@ -137,7 +159,8 @@ struct ConfigPreviewState<Cfg, A, C> {
 struct PreviewNodeRequest {
     tenant_id: String,
     store_id: String,
-    /// Which node to compile — one of the thirteen the registry knows.
+    /// Which node to compile: one of the thirteen a batch publish knows, or `settings`, a store's
+    /// resolved settings as `POST /admin/settings/publish` would write them (ADR-0323).
     node: String,
     /// That node's own arguments: the single-store publish body minus the `(tenant, store)`.
     /// Nodes compiled from tenant-wide authoring take none, and an object is accepted and ignored.
@@ -167,8 +190,10 @@ struct NodePreview {
     security(("session_cookie" = [])),
     request_body(
         content = PreviewNodeRequest, description = "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can \
-                       compile), and `arguments`, that node's own publish body without the tenant \
-                       and store. Nothing is written",
+                       compile, or `settings`: the store's saved settings as a settings publish \
+                       would write them on its Tenant layer, which takes no arguments), and \
+                       `arguments`, that node's own publish body without the tenant and store. \
+                       Nothing is written",
         content_type = "application/json",
     ),
     responses(
@@ -182,11 +207,14 @@ struct NodePreview {
                                       console.people.read; and shows the priced nodes (`menu`, \
                                       `campaigns`, `fees`) only to a role holding \
                                       console.reports.revenue, so Ops, who may publish, is not \
-                                      shown prices. `unchanged` is computed before redaction. Not \
-                                      audited"),
+                                      shown prices. `unchanged` is computed before redaction. For \
+                                      `settings`, `unchanged: false` means a value saved with \
+                                      publish: false (or a store that moved) is not yet live \
+                                      there. Not audited"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID, node is not one \
                                       the batch publish knows, or the node's own publish would \
                                       refuse the arguments — with that publish's own words", body = crate::openapi_admin::ErrorResponse),
+        (status = 404, description = "For `settings`: the tenant has no such store", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 422, description = "The publish would be refused, with its violations verbatim", body = crate::openapi_admin::ErrorResponse),
@@ -261,6 +289,9 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
+    if request.node == SETTINGS_NODE {
+        return preview_settings(&state, (tenant_id, store_id), context.admin.role).await;
+    }
     let Some(node) = state
         .nodes
         .iter()
@@ -287,13 +318,61 @@ where
     };
     // And what rides along with it, as the publish composes it on this tree: a menu's `fees`.
     let _left_behind = plan.compose_on(store_id, loaded.state.as_ref(), &mut compiled);
-    match preview_config_nodes(loaded.state.as_ref(), &compiled) {
+    preview_response(
+        request.node,
+        preview_config_nodes(loaded.state.as_ref(), ConfigLevel::Store, &compiled),
+        context.admin.role,
+    )
+}
+
+/// The node the preview compiles through the settings publish rather than the batch registry: its
+/// nodes go on the Tenant layer, which no batchable node writes.
+const SETTINGS_NODE: &str = "settings";
+
+/// The `settings` node's preview: what `POST /admin/settings/publish` would write at the store,
+/// compiled by the publish's own code and composed on its Tenant layer
+/// ([ADR-0323](../../../docs/adr/0323-settings-are-authored-then-published.md) decision 2).
+async fn preview_settings<Cfg, A, C>(
+    state: &ConfigPreviewState<Cfg, A, C>,
+    (tenant_id, store_id): (TenantId, StoreId),
+    role: crate::auth::admin::AdminRole,
+) -> Response
+where
+    Cfg: ConfigTreeStore,
+{
+    let loaded = match load_tree_for_write(&state.config_trees, tenant_id, store_id).await {
+        Ok(loaded) => loaded,
+        Err(refusal) => return refusal,
+    };
+    let compiled = match state
+        .settings
+        .compile(tenant_id, store_id, loaded.state.as_ref())
+        .await
+    {
+        Ok(compiled) => compiled,
+        Err(refusal) => return refusal,
+    };
+    preview_response(
+        SETTINGS_NODE.to_owned(),
+        preview_config_nodes(loaded.state.as_ref(), ConfigLevel::Tenant, &compiled),
+        role,
+    )
+}
+
+/// The `200` with the preview, redacted for `role` after it is computed, or the `422` with the
+/// violations a publish would refuse it with.
+fn preview_response(
+    node: String,
+    preview: Result<ConfigPreview, Vec<String>>,
+    role: crate::auth::admin::AdminRole,
+) -> Response {
+    match preview {
         Ok(preview) => (
             StatusCode::OK,
             Json(NodePreview {
-                node: request.node,
+                node,
                 from_version_id: preview.from_version_id,
-                diff: config_redacted_for(&preview.diff, context.admin.role),
+                diff: config_redacted_for(&preview.diff, role),
                 unchanged: preview.unchanged,
             }),
         )
@@ -305,9 +384,13 @@ where
 /// The one-route router for the generic preview. Separate from the publish routers because it holds
 /// the node registry and none of them do — and because a route that writes nothing should not be
 /// reachable only through a state that carries an audit recorder.
+///
+/// `settings` compiles the `settings` node, a store's saved settings as a settings publish would
+/// write them ([`crate::http::settings_compile`], ADR-0323 decision 2).
 pub fn config_preview_router<Cfg, A, C>(
     config_trees: Cfg,
     nodes: Vec<Arc<dyn BatchNode>>,
+    settings: Arc<dyn SettingsCompile>,
     admin: A,
     clock: C,
 ) -> Router
@@ -324,6 +407,7 @@ where
         .with_state(ConfigPreviewState {
             config_trees,
             nodes,
+            settings,
             admin,
             clock,
         })

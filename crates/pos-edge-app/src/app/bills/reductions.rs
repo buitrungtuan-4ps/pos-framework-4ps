@@ -5,7 +5,9 @@
 //! fee.
 
 use pos_core::billing::{BillTotals, ClassBase};
-use pos_core::decision::{Actor, BillCommand, DecisionCtx, decide_bill, over_ceiling};
+use pos_core::decision::{
+    Actor, BillCommand, DecisionCtx, ceiling_excess, decide_bill, over_ceiling,
+};
 use pos_core::discount::discount_from_rate;
 use pos_core::error::DomainError;
 use pos_core::machines::{Bill, BillTrigger};
@@ -21,6 +23,29 @@ use pos_proto::{Open, ReductionKind};
 
 use crate::app::{AppError, Approval, BillRecord, Edge, EdgeSession, OrderSnapshot};
 use crate::fanout::ServerMessage;
+
+/// The person's ceiling and what the bill's person-given discounts already come to: the two
+/// figures a discount is measured against (ADR-0325).
+#[derive(Clone, Copy, Debug)]
+struct Ceiling {
+    /// The person's, from the roster; `None` is zero.
+    ceiling: Option<Money>,
+    /// D: the bill's person-given discounts before this one.
+    discounted: Money,
+}
+
+impl Ceiling {
+    /// The person's `ceiling` against the bill's projected `discount`. That is D as it stands:
+    /// every discount the edge writes is a person's (a campaign reduction is priced into its lines
+    /// before the bill, never written as a bill-level discount), and the projection shares it
+    /// across a split and sums it in a merge.
+    const fn of(ceiling: Option<Money>, discount: Money) -> Self {
+        Self {
+            ceiling,
+            discounted: discount,
+        }
+    }
+}
 
 /// How a person entered a discount
 /// ([ADR-0314](../../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)):
@@ -67,6 +92,15 @@ impl<S: EventStore> Edge<S> {
     /// checked against the person's ceiling, approved, recorded with the rate beside it, and
     /// allocated across tax classes by `billing::assemble`.
     ///
+    /// # The ceiling bounds the bill
+    ///
+    /// The ceiling bounds **the sum of the bill's person-given discounts**, this one included
+    /// ([ADR-0325](../../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md)):
+    /// D, the discounts the projection holds for the bill whoever gave them, plus this amount. A
+    /// discount that would take the bill past it is refused without an approver, never clipped to
+    /// what is left, and the edge never changes the amount it was sent. With an approver the whole amount is applied, and the override records the
+    /// part above the headroom.
+    ///
     /// # The ceiling, and why an absent one is zero
     ///
     /// `billing.discount.apply` is granted to a **server** and is not PIN-flagged — its own
@@ -105,13 +139,14 @@ impl<S: EventStore> Edge<S> {
         let (discount, comp) = bill.reductions(session.currency);
         let applied = discount.checked_add(comp).map_err(DomainError::from)?;
         let (amount, rate) = asked_amount(&session, asked, reducible, applied)?;
-        let discounted = discount.checked_add(amount).map_err(DomainError::from)?;
-        self.refuse_below_paid(bill_id, &bill, (discounted, comp), &bill.waived_fee_ids)?;
+        let after = discount.checked_add(amount).map_err(DomainError::from)?;
+        self.refuse_below_paid(bill_id, &bill, (after, comp), &bill.waived_fee_ids)?;
 
-        // What this person may discount on their own, read from the roster the cloud published. Read
-        // *before* the step-up, because it is what decides whether a step-up was needed at all.
+        // The person's ceiling from the published roster, and D, read *before* the step-up: together
+        // they decide whether a step-up was needed at all.
         let ceiling = session.staff.discount_ceiling_for(actor.employee_id);
-        let approver = self.discount_approver(&mut ctx, amount, ceiling, approval)?;
+        let limit = Ceiling::of(ceiling, discount);
+        let approver = self.discount_approver(&mut ctx, amount, limit, approval)?;
 
         // The decision is the gate, not a value: a reduction moves the bill nowhere and runs no
         // effect, so there is nothing in it to carry forward. What it does is refuse.
@@ -121,6 +156,7 @@ impl<S: EventStore> Edge<S> {
                 kind: ReductionKind::Discount,
                 amount,
                 applied,
+                discounted: discount,
                 reducible,
                 // The acting person's, from their role (ADR-0070's `permissions` node). `None` for a
                 // role that configures none, which the domain reads as zero — see the header.
@@ -131,8 +167,7 @@ impl<S: EventStore> Edge<S> {
         )?;
 
         let applied_event = Self::bill_discount(bill_id, amount, reason_code_id, rate);
-        let (envelopes, messages) =
-            self.discount_events(&ctx, &applied_event, approver, ceiling)?;
+        let (envelopes, messages) = self.discount_events(&ctx, &applied_event, approver, limit)?;
         self.append_and_publish(envelopes, messages).await?;
 
         self.lock_projection()
@@ -167,7 +202,7 @@ impl<S: EventStore> Edge<S> {
         ))?)
     }
 
-    /// Who approved a discount over the person's ceiling, if anybody had to.
+    /// Who approved a discount that takes the bill past the person's ceiling, if anybody had to.
     ///
     /// The step-up is attempted only when the till sent one, exactly as a line void does: the
     /// till does not have to know the ceiling rule, and the domain answers with the permission
@@ -179,10 +214,11 @@ impl<S: EventStore> Edge<S> {
         &self,
         ctx: &mut DecisionCtx,
         amount: Money,
-        ceiling: Option<Money>,
+        limit: Ceiling,
         approval: Option<&Approval>,
     ) -> Result<Option<EmployeeId>, AppError> {
-        let over = over_ceiling(amount, ceiling).map_err(AppError::Domain)?;
+        let over =
+            over_ceiling(amount, limit.discounted, limit.ceiling).map_err(AppError::Domain)?;
         match approval {
             Some(_) if over => {
                 self.resolve_step_up(ctx, Permission::OverrideDiscountCeiling, approval)
@@ -222,21 +258,20 @@ impl<S: EventStore> Edge<S> {
         ctx: &DecisionCtx,
         applied_event: &BillingDiscountApplied,
         approver: Option<EmployeeId>,
-        ceiling: Option<Money>,
+        limit: Ceiling,
     ) -> Result<(Vec<EventEnvelope<RawPayload>>, Vec<ServerMessage>), AppError> {
         let (event_envelope, event_message) = self.prepare(ctx, applied_event)?;
         let mut envelopes = vec![event_envelope];
         let mut messages = vec![event_message];
         if let Some(approver) = approver {
-            // `exceeded_by` carries how far over the ceiling this went: the whole amount when the
-            // role configures none (the ceiling is zero, so all of it is over), and the difference
-            // when it does. A void's override carries no figure at all because a void is not an
-            // amount over anything, and that asymmetry is the point of the field.
-            let amount = applied_event.amount;
-            let exceeded_by = match ceiling {
-                Some(ceiling) => amount.checked_sub(ceiling).map_err(DomainError::from)?,
-                None => amount,
-            };
+            // `exceeded_by` carries how far over the ceiling this went, measured against the bill
+            // (ADR-0325 decision 4): the part of this discount above the headroom, which is all of
+            // it when the role configures none or the bill already met the ceiling. Summed over a
+            // bill it is how far the bill went past, nothing counted twice. A void's override
+            // carries no figure at all because a void is not an amount over anything, and that
+            // asymmetry is the point of the field.
+            let exceeded_by =
+                ceiling_excess(applied_event.amount, limit.discounted, limit.ceiling)?;
             let record = Self::override_record(
                 Permission::OverrideDiscountCeiling,
                 approver,
