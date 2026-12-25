@@ -1,6 +1,7 @@
 {
   "guest.add": "Add",
   "guest.cart": "Your order",
+  "guest.cart_count": "Your order ({count})",
   "guest.cart_empty": "Nothing in your order yet.",
   "guest.cart_full": "Your order is as long as it can be. Send it, then order more.",
   "guest.cart_sold_out": "Something in your order has just sold out. Take it off to send the rest.",
@@ -20,6 +21,7 @@
   "guest.offline": "The restaurant cannot take orders from the table right now. Please ask a member of staff.",
   "guest.order_more": "Order more",
   "guest.pay_at_counter": "You pay a member of staff, at your table or at the counter.",
+  "guest.refused_item": "{name} has just sold out. Take it off to send the rest.",
   "guest.send": "Send order",
   "guest.sending": "Sending…",
   "guest.sent": "Your order is sent. A member of staff will confirm it shortly.",
