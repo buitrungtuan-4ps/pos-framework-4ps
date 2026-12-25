@@ -29,6 +29,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0314](../adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md) A discount may be entered as a rate, and is applied as an amount
 - [ADR-0315](../adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) The cash a drawer should hold is its own permission
 - [ADR-0316](../adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) The guest menu knows what the till ran out of, and is revalidated rather than rebuilt
+- [ADR-0317](../adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) A guest follows their order on a bounded stream, and the table limit can be shared
 - [ADR-0318](../adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md) A setting may be written for a country, and reaches the stores whose published locale names it
 
 ## Citations of ADRs that do not exist
