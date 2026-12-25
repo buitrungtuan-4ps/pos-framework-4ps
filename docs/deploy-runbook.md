@@ -162,6 +162,13 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   says `alert email channel armed`; a failed delivery shows in the alert evaluator's health. **To
   rotate the password:** change it at your mail provider, put the new one in `cloud.toml`, restart
   `pos_cloud`. Stores keep selling through the restart.
+- **How the rollup projector runs** ([ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
+  `projector_interval_secs` (default 30) sets how often a pass starts. `[projector]` in
+  `secrets/cloud.toml` sets `concurrency`, how many stores a pass projects at once (default 8, from
+  1 to 64), and `kept_days`, how many business days each store's settled bills and orders are kept
+  so a later void can take them back (default 7, from 1 to 366, counted back from the store's newest
+  day). A cell serves one country, so a country that needs other values sets them in its cell's
+  file. The boot log says `rollup projector started` with all three.
 - **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
   `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
   deletes alerts resolved earlier than that and console sessions that expired earlier than that,

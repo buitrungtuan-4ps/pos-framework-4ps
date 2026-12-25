@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 Pizza 4P's. All rights reserved.
 -- Proprietary and confidential. Internal use only. See LICENSE.
 --
--- 0124 — what each store's till has sold out, for the guest's QR menu
+-- 0125 — what each store's till has sold out, for the guest's QR menu
 -- ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)
 -- decision 1).
 --
