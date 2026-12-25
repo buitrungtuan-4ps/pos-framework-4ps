@@ -25,8 +25,10 @@
 use crate::wire_enum;
 use crate::wire_enum::WireEnum;
 
+mod config_history_nodes;
 mod correction_nodes;
 mod einvoice_nodes;
+mod guest_nodes;
 mod kitchen_nodes;
 mod legal_nodes;
 mod nodes;
@@ -633,6 +635,7 @@ pub fn register() -> Vec<Setting> {
         print_nodes::document_template_settings(),
         nodes::qr_settings(),
         kitchen_nodes::kitchen_release_settings(),
+        guest_nodes::guest_menu_settings(),
         nodes::locale_settings(),
         nodes::tender_key_settings(),
         nodes::counter_settings(),
@@ -642,6 +645,7 @@ pub fn register() -> Vec<Setting> {
         nodes::kiosk_settings(),
         nodes::tabs_settings(),
         nodes::backup_settings(),
+        config_history_nodes::config_history_settings(),
         nodes::billing_settings(),
         einvoice_nodes::einvoice_settings(),
         legal_nodes::einvoice_combo_rows_settings(),

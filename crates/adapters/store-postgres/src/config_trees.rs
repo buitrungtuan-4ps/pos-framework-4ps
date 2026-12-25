@@ -19,6 +19,8 @@ use pos_proto::ids::{StoreId, TenantId};
 
 use crate::store::{RowUpdate, pool_unavailable, unavailable};
 
+mod layers;
+
 /// The config-tree store over a shared pool. Built by [`PostgresStore::config_trees`](crate::PostgresStore::config_trees).
 #[derive(Clone, Debug)]
 pub struct PostgresConfigTrees {
@@ -243,24 +245,6 @@ impl PostgresConfigTrees {
         Ok(row.map(|row| (row.get(0), row.get(1))))
     }
 
-    /// Each of a tenant's trees' four current layers, as `(store_id, layers JSON text)`, without the
-    /// history: what reading the stores' published countries needs (ADR-0318 decision 3).
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn load_layers(&self, tenant: TenantId) -> Result<Vec<(String, String)>, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let rows = connection
-            .query(
-                "SELECT store_id, (state->'layers')::text FROM config_trees WHERE tenant_id = $1",
-                &[&tenant.to_string()],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
-    }
-
     /// Writes a store's tree state (the raw `ConfigTreeState` JSON) **only if the row is still at
     /// `expected`** ([ADR-0095](../../../../docs/adr/0095-conditional-writes-for-collections.md)).
     ///
@@ -425,6 +409,11 @@ impl PostgresConfigTrees {
     /// through `events_store_event` is an acceptable cost for the one number that keeps a
     /// replacement box from reusing a receipt.
     ///
+    /// A month archived out of the log still counts: the archive ledger keeps each run's highest
+    /// receipt number, and the greater of the two is the answer
+    /// ([ADR-0308](../../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)
+    /// decision 7).
+    ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
@@ -435,8 +424,10 @@ impl PostgresConfigTrees {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_one(
-                "SELECT max((envelope->'data'->>'receipt_number')::bigint) FROM events \
-                 WHERE store_id = $1 AND envelope->>'event_type' = 'billing.bill.settled'",
+                "SELECT GREATEST( \
+                     (SELECT max((envelope->'data'->>'receipt_number')::bigint) FROM events \
+                      WHERE store_id = $1 AND envelope->>'event_type' = 'billing.bill.settled'), \
+                     (SELECT max(max_receipt_number) FROM event_archive_runs WHERE store_id = $1))",
                 &[&store_id.to_string()],
             )
             .await

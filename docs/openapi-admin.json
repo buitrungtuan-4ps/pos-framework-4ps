@@ -37343,6 +37343,10 @@
         "type": "string",
         "description": "A `SoldBy` token: SOLD_BY_UNSPECIFIED, SOLD_BY_UNIT, SOLD_BY_WEIGHT, or one a newer build sent, which is kept as it arrived"
       },
+      "OpenSoldOutDisplay_SoldOutDisplay": {
+        "type": "string",
+        "description": "A `SoldOutDisplay` token: SOLD_OUT_DISPLAY_UNSPECIFIED, SOLD_OUT_DISPLAY_SHOW, SOLD_OUT_DISPLAY_HIDE, or one a newer build sent, which is kept as it arrived"
+      },
       "OpenStepKind_StepKind": {
         "type": "string",
         "description": "A `StepKind` token: STEP_KIND_UNSPECIFIED, STEP_KIND_REQUIRED, STEP_KIND_OPTIONAL, or one a newer build sent, which is kept as it arrived"
@@ -39253,6 +39257,12 @@
             "type": "boolean",
             "description": "QR ordering's switch as the node carries it. The switch itself is the store's\n`qr_ordering_enabled` flag (ADR-0160 decision 5), and a cloud that knows it writes this equal\nto it, so a `false` flag beside a value that is not `false` is the flag from before the\nswitch."
           },
+          "guest_reads_per_window": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many reads one table's guests may make in the rate window (ADR-0316). Read it through\n[`PublishedQr::guest_reads_per_window`].",
+            "minimum": 0
+          },
           "kitchen_release": {
             "$ref": "#/components/schemas/OpenKitchenRelease_KitchenRelease",
             "description": "How a guest's order reaches the kitchen (ADR-0247), a setting beside `table_order`. Read it\nthrough [`PublishedQr::kitchen_release`]: absent or unknown is\n[`KitchenRelease::ConfirmThenSend`]."
@@ -39260,6 +39270,12 @@
           "kitchen_release_outside_hours": {
             "$ref": "#/components/schemas/OpenKitchenRelease_KitchenRelease",
             "description": "How an order arriving outside those minutes reaches the kitchen (ADR-0255). Read it through\n[`PublishedQr::kitchen_release_outside_hours`]."
+          },
+          "menu_refresh_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often the guest page re-reads its menu, in seconds (ADR-0316). Read it through\n[`PublishedQr::menu_refresh_secs`].",
+            "minimum": 0
           },
           "per_table_limit": {
             "type": "integer",
@@ -39272,6 +39288,10 @@
             "format": "int64",
             "description": "The rate window, in seconds. Absent is the guest intake's default.",
             "minimum": 0
+          },
+          "sold_out_display": {
+            "$ref": "#/components/schemas/OpenSoldOutDisplay_SoldOutDisplay",
+            "description": "How the guest page shows a dish the store cannot sell now (ADR-0316). Read it through\n[`PublishedQr::sold_out_display`]."
           },
           "staff_confirmation_required": {
             "type": "boolean",
