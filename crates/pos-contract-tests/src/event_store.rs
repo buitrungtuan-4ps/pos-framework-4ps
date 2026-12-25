@@ -6,7 +6,10 @@
 //! `docs/architecture.md` §5 states this port's contract in one sentence — *"`EventStore` must
 //! return events in order, be idempotent by ULID, and survive a simulated crash
 //! mid-transaction"* — and this module is that sentence made executable, plus the outbox
-//! obligations [ADR-0026](../../../docs/adr/0026-port-shapes.md) §3 adds.
+//! obligations [ADR-0026](../../../docs/adr/0026-port-shapes.md) §3 adds. A store that keeps no
+//! outbox, which is the cloud's, is held instead to an outbox that stays empty, by the same kind of
+//! checked declaration the chain cases use
+//! ([ADR-0307](../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
 //!
 //! Every store the framework ships or will ship runs these cases: `store-sqlite`,
 //! `store-postgres`, and the in-memory fake. That last one matters more than it looks — the
@@ -373,6 +376,56 @@ pub async fn reports_an_unknown_store_as_empty<H: EventStoreHarness>(
     Ok(())
 }
 
+/// Checks the harness's [`keeps_outbox`](crate::harness::EventStoreHarness::keeps_outbox)
+/// declaration after `appended` events were committed, and reports whether the outbox case should
+/// go on ([ADR-0307](../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
+///
+/// A store that declares an outbox goes on to the case as written, which fails it if the outbox is
+/// empty. A store that declares none must show an empty outbox in every outbox call, so a wrong
+/// `false` fails here rather than quietly skipping the case.
+async fn outbox_declaration_holds<H: EventStoreHarness>(
+    harness: &H,
+    store: &H::Store,
+    store_id: StoreId,
+    appended: usize,
+) -> Result<bool, CaseFailure> {
+    if harness.keeps_outbox() {
+        return Ok(true);
+    }
+    let obligation = outbox();
+    let batch = store
+        .outbox_batch(store_id, OutboxPosition::START, page(100))
+        .await?;
+    obligation.require(
+        batch.is_empty(),
+        format!(
+            "this harness declares its store keeps no outbox, but after {appended} committed \
+             events the store handed out {} outbox records",
+            batch.len()
+        ),
+    )?;
+    obligation.require_eq(
+        &store.outbox_depth(store_id).await?,
+        &0,
+        "a store that keeps no outbox has nothing waiting",
+    )?;
+    obligation.require_eq(
+        &store
+            .outbox_depth_of(store_id, EventType::DeviceActivationCompleted)
+            .await?,
+        &0,
+        "a store that keeps no outbox has nothing of any type waiting",
+    )?;
+    obligation.require_eq(
+        &store
+            .acknowledge_outbox(store_id, OutboxPosition::new(u64::MAX))
+            .await?,
+        &0,
+        "a store that keeps no outbox has nothing to acknowledge",
+    )?;
+    Ok(false)
+}
+
 /// The outbox hands events out in commit order and only once.
 ///
 /// # Errors
@@ -390,6 +443,9 @@ pub async fn drains_the_outbox_in_commit_order<H: EventStoreHarness>(
     // the lost-write hazard ADR-0026 §3 describes.
     append_committed(&store, &fixtures::activations(store_id, 100, 2)).await?;
     append_committed(&store, &fixtures::activations(store_id, 1, 2)).await?;
+    if !outbox_declaration_holds(harness, &store, store_id, 4).await? {
+        return Ok(());
+    }
 
     let batch = store
         .outbox_batch(store_id, OutboxPosition::START, page(100))
@@ -420,6 +476,9 @@ pub async fn acknowledges_as_a_high_water_mark<H: EventStoreHarness>(
     let obligation = outbox();
 
     append_committed(&store, &fixtures::activations(store_id, 1, 5)).await?;
+    if !outbox_declaration_holds(harness, &store, store_id, 5).await? {
+        return Ok(());
+    }
     let batch = store
         .outbox_batch(store_id, OutboxPosition::START, page(3))
         .await?;
@@ -473,6 +532,9 @@ pub async fn reports_outbox_depth<H: EventStoreHarness>(harness: &H) -> Result<(
         "a fresh outbox is empty",
     )?;
     append_committed(&store, &fixtures::activations(store_id, 1, 6)).await?;
+    if !outbox_declaration_holds(harness, &store, store_id, 6).await? {
+        return Ok(());
+    }
     obligation.require_eq(
         &store.outbox_depth(store_id).await?,
         &6,
@@ -530,6 +592,9 @@ pub async fn reports_outbox_depth_of_one_type<H: EventStoreHarness>(
     batch.extend(fixtures::activations(store_id, 4, 2));
     batch.push(order_closed(6));
     append_committed(&store, &batch).await?;
+    if !outbox_declaration_holds(harness, &store, store_id, batch.len()).await? {
+        return Ok(());
+    }
     obligation.require_eq(
         &store.outbox_depth_of(store_id, closed).await?,
         &2,

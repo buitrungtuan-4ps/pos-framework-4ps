@@ -1,6 +1,6 @@
 # ADR-0231 — A phone keeps its till token in a store the owner chooses
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-11-24 · Waits on the
+**Status** Superseded by [ADR-0311](0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) (option 4, 2026-12-25) · **Owner** @maintainers-architecture · **Date** 2026-11-24 · Waits on the
 owner's choice among the options below · Extends
 [ADR-0201](0201-the-till-runs-on-every-device-class.md) decision 1 · Relates to
 [ADR-0147](0147-pos-station-is-a-tauri-shell-over-the-edge.md) (Amendment 1, `keyring`),

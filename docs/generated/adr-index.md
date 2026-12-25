@@ -23,6 +23,14 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
+- [ADR-0306](../adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md) Config history lives in its own table, and an up-to-date poll reads only the head
+- [ADR-0308](../adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md) Events stay hot for a configured time, then a month is archived, and nothing is deleted unless configured
+- [ADR-0309](../adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md) The cloud's background jobs run on one node at a time, under a PostgreSQL lease
+- [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
+- [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
+- [ADR-0313](../adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md) The till shows a person their own discount ceiling
+- [ADR-0314](../adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md) A discount may be entered as a rate, and is applied as an amount
+- [ADR-0315](../adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) The cash a drawer should hold is its own permission
 - [ADR-0318](../adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md) A setting may be written for a country, and reaches the stores whose published locale names it
 
 ## Citations of ADRs that do not exist
