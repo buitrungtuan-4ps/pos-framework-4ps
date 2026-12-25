@@ -142,6 +142,8 @@ jobs:
         run: cargo run -q -p xtask -- mirrored-files
       - name: the front ends mirror no more wire types by hand than the baseline allows (ADR-0177)
         run: cargo run -q -p xtask -- hand-types
+      - name: the front ends write no more untokenised values per file than the baseline allows (ADR-0320)
+        run: cargo run -q -p xtask -- token-lint
       - name: no vendor brand name in pos-core / pos-proto production code
         run: cargo run -q -p xtask -- vendor-neutral-core
       - name: the print agent links only the three workspace crates ADR-0112 allows
