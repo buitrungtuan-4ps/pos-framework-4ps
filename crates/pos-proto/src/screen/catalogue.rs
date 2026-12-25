@@ -5,7 +5,7 @@
 //! till first, then its entry here (ADR-0190 decision 2). The screens of the default package add the
 //! components they are drawn from, each with the part of the context it reads (ADR-0203).
 
-use super::PropertyKind::{Action, Field, Int, Token, TranslationKey};
+use super::PropertyKind::{Action, Bool, Field, Int, Token, TranslationKey};
 use super::{Component, Property};
 use crate::devices::DeviceClass;
 use crate::settings::NEXT_RELEASE;
@@ -247,10 +247,16 @@ pub static CATALOGUE: &[Component] = &[
                 tokens: &["compact", "regular", "large"],
                 ..PROPERTY
             },
+            Property {
+                name: "favourites",
+                kind: Bool,
+                ..PROPERTY
+            },
         ],
         summary: "The menu's buttons as the store arranged them, or what the search found, in \
                   `columns` of `tile_size` tiles; without either, as the till drew them before \
-                  for its device class (ADR-0312 decision 2).",
+                  for its device class (ADR-0312 decision 2). Under the store's favourites row \
+                  unless `favourites` is off (decision 3).",
         ..BASE
     },
     Component {

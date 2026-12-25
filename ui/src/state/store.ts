@@ -200,6 +200,10 @@ export interface StoreShape {
   // the console has laid nothing out — the till then draws the flat price book, which is what it drew
   // before the `layout` node had a reader at all.
   layout: LayoutCategory[];
+  // The tab the order screen opens on and the category drawn as its favourites row, from the store's
+  // `menu_screen` node on the same read (ADR-0312 decision 3). `null` for the first tab and no row.
+  layoutOpening: string | null;
+  layoutFavourites: string | null;
   // The store's currency, from the same `GET /api/menu` read as the price book (roadmap-v3 E5). The
   // edge is the authority: it comes from the synced `locale` node (ADR-0074), which a store outside
   // Vietnam sets to its own. `null` until the price book loads — a screen that needs a currency
@@ -359,6 +363,8 @@ const [state, setState] = createStore<StoreShape>({
   seatedAt: {},
   menu: [],
   layout: [],
+  layoutOpening: null,
+  layoutFavourites: null,
   currency: null,
   // Closed until the edge says otherwise: a till that offers a tip the store does not take is worse
   // than one that waits a moment for the price book.
@@ -1571,6 +1577,8 @@ export function applyLocale(response: LocaleResponse): void {
 // console has laid nothing out, and the screen falls back to the flat price book.
 export function applyLayout(response: LayoutResponse): void {
   setState("layout", response.categories);
+  setState("layoutOpening", response.default_category_id ?? null);
+  setState("layoutFavourites", response.favourites_category_id ?? null);
 }
 
 // The reasons a void, a comp or a refund may cite, from the edge's live session (ADR-0115).

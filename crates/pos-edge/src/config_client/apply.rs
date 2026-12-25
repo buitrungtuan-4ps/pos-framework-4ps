@@ -20,6 +20,7 @@ use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
 use pos_proto::scan::PublishedScan;
@@ -501,6 +502,16 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
         Some(value) => {
             if let Ok(kiosk) = serde_json::from_value::<PublishedKiosk>(value.clone()) {
                 session.kiosk = kiosk;
+            }
+        }
+    }
+    // The `menu_screen` node (ADR-0312): the order screen's opening and favourites categories, read
+    // as `scan` is.
+    match document.get(PublishedMenuScreen::NODE) {
+        None => session.menu_screen = PublishedMenuScreen::default(),
+        Some(value) => {
+            if let Ok(menu_screen) = serde_json::from_value::<PublishedMenuScreen>(value.clone()) {
+                session.menu_screen = menu_screen;
             }
         }
     }

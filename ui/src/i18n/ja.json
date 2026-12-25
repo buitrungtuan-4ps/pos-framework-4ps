@@ -332,6 +332,7 @@
   "order.bill_open_locked": "伝票が開いているため、料理を追加できません。追加注文するには「お会計」をタップし、「この伝票を取消」を選んでから注文に戻ってください。",
   "order.bill_summary": "伝票 · {count, plural, =0 {まだありません} other {# 品}} · {total}",
   "order.categories": "メニューのカテゴリー",
+  "order.favourites": "お気に入り",
   "order.choose_add": "注文に追加",
   "order.choose_optional": "{group} — 任意",
   "order.choose_required": "{group} — 1つ選択",

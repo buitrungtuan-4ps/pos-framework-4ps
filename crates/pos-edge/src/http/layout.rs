@@ -42,6 +42,7 @@ use serde::Serialize;
 use pos_ports::event_store::EventStore;
 use pos_proto::display::{DisplayButton, DisplayCategory, DisplayPlan};
 use pos_proto::ids::{DisplayCategoryId, DisplaySubcategoryId, MenuItemId};
+use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::text::DisplayName;
 
 use crate::app::Edge;
@@ -53,6 +54,19 @@ pub(crate) struct LayoutResponse {
     /// The display categories, in the order the console arranged them. Empty when nothing has been
     /// laid out, which the till reads as "draw the flat price book".
     categories: Vec<CategoryResponse>,
+    /// The top-level category the order screen opens on, from the store's `menu_screen` node
+    /// ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+    /// decision 3). Left out where the node names none, or names one that is not a top-level
+    /// category of this plan: the till opens on the first tab.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    default_category_id: Option<DisplayCategoryId>,
+    /// The top-level category whose buttons the till draws as a row above the tabs, and does not
+    /// offer as a tab, from the same node. Left out where it names none, or one this plan does not
+    /// hold at the top: no favourites row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    favourites_category_id: Option<DisplayCategoryId>,
 }
 
 /// One display category: a tab or section on the till.
@@ -149,13 +163,24 @@ impl From<&DisplayCategory> for CategoryResponse {
 }
 
 /// Renders a plan for the wire.
-fn respond_with(plan: &DisplayPlan) -> LayoutResponse {
+fn respond_with(plan: &DisplayPlan, menu_screen: &PublishedMenuScreen) -> LayoutResponse {
+    // Only an id the plan holds at the top: one for an archived or another store's category, or one
+    // under another, is what an unset value is (ADR-0312 decision 3).
+    let at_the_top = |id: Option<DisplayCategoryId>| {
+        id.filter(|id| {
+            plan.categories()
+                .iter()
+                .any(|category| category.display_category_id == *id)
+        })
+    };
     LayoutResponse {
         categories: plan
             .categories()
             .iter()
             .map(CategoryResponse::from)
             .collect(),
+        default_category_id: at_the_top(menu_screen.default_category_id()),
+        favourites_category_id: at_the_top(menu_screen.favourites_category_id()),
     }
 }
 
@@ -183,7 +208,12 @@ pub(crate) async fn layout_plan<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
     S: EventStore + Send + Sync + 'static,
 {
-    (StatusCode::OK, Json(respond_with(&edge.session().layout))).into_response()
+    let session = edge.session();
+    (
+        StatusCode::OK,
+        Json(respond_with(&session.layout, &session.menu_screen)),
+    )
+        .into_response()
 }
 
 #[cfg(test)]
@@ -193,6 +223,7 @@ mod tests {
         DisplayButton, DisplayCategory, DisplayPlan, DisplaySubcategory, GridPosition,
     };
     use pos_proto::ids::{DisplayCategoryId, DisplaySubcategoryId, MenuItemId};
+    use pos_proto::menu_screen::PublishedMenuScreen;
     use pos_proto::text::DisplayName;
     use pos_proto::ulid::Ulid;
 
@@ -208,7 +239,7 @@ mod tests {
     fn a_store_that_has_laid_nothing_out_sends_no_categories() {
         // Not an error and not an empty screen: the till draws the flat price book, which is what it
         // drew before this route existed (C4).
-        let response = respond_with(&DisplayPlan::new());
+        let response = respond_with(&DisplayPlan::new(), &PublishedMenuScreen::default());
         assert!(response.categories.is_empty());
     }
 
@@ -225,7 +256,7 @@ mod tests {
             }],
             children: Vec::new(),
         });
-        let response = respond_with(&plan);
+        let response = respond_with(&plan, &PublishedMenuScreen::default());
         let category = response.categories.first().expect("one category");
         assert_eq!(category.name.as_str(), "Pizza");
         let ids: Vec<String> = category
@@ -260,7 +291,7 @@ mod tests {
             subcategories: Vec::new(),
             children: Vec::new(),
         });
-        let response = respond_with(&plan);
+        let response = respond_with(&plan, &PublishedMenuScreen::default());
         let buttons = &response.categories.first().expect("a category").buttons;
         assert_eq!(buttons[0].column, Some(2));
         assert_eq!(buttons[0].row, Some(3));
@@ -294,7 +325,10 @@ mod tests {
             },
         ];
         drinks.children = vec![wine];
-        let response = respond_with(&DisplayPlan::new().with(drinks));
+        let response = respond_with(
+            &DisplayPlan::new().with(drinks),
+            &PublishedMenuScreen::default(),
+        );
         let category = response.categories.first().expect("one category");
         let names: Vec<&str> = category
             .subcategories
@@ -304,5 +338,28 @@ mod tests {
         assert_eq!(names, ["Soft"], "the mirror is dropped, the real one kept");
         assert_eq!(category.children.len(), 1);
         assert_eq!(category.children[0].buttons.len(), 1);
+    }
+
+    /// The opening and favourites categories reach the till only when the plan holds them at the
+    /// top (ADR-0312 decision 3).
+    #[test]
+    fn the_menu_screens_categories_ride_only_when_the_plan_holds_them_at_the_top() {
+        let top = DisplayCategoryId::new(Ulid::from_u128(1));
+        let unknown = DisplayCategoryId::new(Ulid::from_u128(99));
+        let plan = DisplayPlan::new().with(DisplayCategory::flat(
+            top,
+            DisplayName::new("Pizza"),
+            Vec::new(),
+        ));
+        let chosen = PublishedMenuScreen {
+            default_category_id: Some(top),
+            favourites_category_id: Some(unknown),
+        };
+        let body = serde_json::to_value(respond_with(&plan, &chosen)).unwrap_or_default();
+        assert_eq!(body["default_category_id"], top.to_string());
+        assert!(body.get("favourites_category_id").is_none(), "{body}");
+        let none = serde_json::to_value(respond_with(&plan, &PublishedMenuScreen::default()))
+            .unwrap_or_default();
+        assert!(none.get("default_category_id").is_none(), "{none}");
     }
 }

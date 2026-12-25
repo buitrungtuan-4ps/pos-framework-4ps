@@ -332,6 +332,7 @@
   "order.bill_open_locked": "The bill is open, so no more dishes can be added. To order more: tap Take payment, choose Void this bill, then come back to order.",
   "order.bill_summary": "Bill · {count, plural, =0 {nothing yet} one {# item} other {# items}} · {total}",
   "order.categories": "Menu categories",
+  "order.favourites": "Favourites",
   "order.choose_add": "Add to order",
   "order.choose_optional": "{group} — optional",
   "order.choose_required": "{group} — choose one",

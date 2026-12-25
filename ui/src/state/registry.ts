@@ -122,7 +122,8 @@ const ENTRIES: readonly Entry[] = [
     path: () => "/api/layout",
     apply: (body) => applyLayout(body as LayoutResponse),
     required: false,
-    nodes: ["layout"],
+    // The `menu_screen` node rides this read too (ADR-0312 decision 3).
+    nodes: ["layout", "menu_screen"],
     // Where the buttons sit, and no price: drawn from the snapshot until the edge confirms it.
     drawStale: true,
   },

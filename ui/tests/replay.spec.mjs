@@ -3231,6 +3231,36 @@ for (const device of [
   });
 }
 
+// The store's opening tab and favourites row (ADR-0312 decision 3): the large menu opens on its
+// Drinks tab, and four dishes from other tabs sit in a row above the tabs on every tab, sold in one
+// tap; the favourites category is not offered as a tab of its own.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the order screen opens on the store's tab under its favourites`, async ({ page }) => {
+    const edge = await startEdge("large-menu-favourites");
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await expect(page.getByRole("tab")).toHaveCount(8);
+      await expect(page.getByRole("tab", { name: "Drinks", exact: true })).toHaveAttribute("aria-selected", "true");
+      const row = page.locator('[data-outcome="favourites"]');
+      await expect(row.locator('[data-step="onItem"]')).toHaveCount(4);
+      await row.locator('[data-step="onItem"]').filter({ has: page.getByText("Pizza 1", { exact: true }) }).click();
+      await expectLineAdded(page);
+      await page.getByRole("tab", { name: "Wine", exact: true }).click();
+      await expect(row).toBeVisible();
+      await row.locator('[data-step="onItem"]').filter({ has: page.getByText("Salad 1", { exact: true }) }).click();
+      await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(2);
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
 //
 // A void, a comp, a discount and a bill's void each open their panel under the button that asked

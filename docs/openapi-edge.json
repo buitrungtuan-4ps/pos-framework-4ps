@@ -8059,6 +8059,14 @@
               "$ref": "#/components/schemas/CategoryResponse"
             },
             "description": "The display categories, in the order the console arranged them. Empty when nothing has been\nlaid out, which the till reads as \"draw the flat price book\"."
+          },
+          "default_category_id": {
+            "$ref": "#/components/schemas/DisplayCategoryId",
+            "description": "The top-level category the order screen opens on, from the store's `menu_screen` node\n([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)\ndecision 3). Left out where the node names none, or names one that is not a top-level\ncategory of this plan: the till opens on the first tab."
+          },
+          "favourites_category_id": {
+            "$ref": "#/components/schemas/DisplayCategoryId",
+            "description": "The top-level category whose buttons the till draws as a row above the tabs, and does not\noffer as a tab, from the same node. Left out where it names none, or one this plan does not\nhold at the top: no favourites row."
           }
         }
       },

@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScreenNode } from "../../packages/package-renderer/src/components";
-import { billPlacement, billWidth, menuColumns, tileSize } from "../src/package/order-look";
+import { billPlacement, billWidth, menuColumns, showsFavourites, tileSize } from "../src/package/order-look";
 
 const node = (properties?: ScreenNode["properties"]): ScreenNode =>
     properties === undefined ? { component_id: "order_layout" } : { component_id: "order_layout", properties };
@@ -42,5 +42,11 @@ describe("the order screen's look", () => {
         expect(tileSize(node({ tile_size: "large" }))).toBe("large");
         expect(tileSize(node())).toBe("regular");
         expect(tileSize(node({ tile_size: "giant" }))).toBe("regular");
+    });
+
+    it("draws the favourites row unless the node switches it off", () => {
+        expect(showsFavourites(node())).toBe(true);
+        expect(showsFavourites(node({ favourites: true }))).toBe(true);
+        expect(showsFavourites(node({ favourites: false }))).toBe(false);
     });
 });

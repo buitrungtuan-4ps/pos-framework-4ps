@@ -14,8 +14,9 @@ import { VoidPanel } from "../components/VoidPanel";
 import { OptionSheet } from "../components/OptionSheet";
 import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
+import { FavouritesRow } from "../components/FavouritesRow";
 import { MenuGrid, MenuLookContext } from "../components/MenuGrid";
-import { menuColumns, tileSize } from "../package/order-look";
+import { menuColumns, showsFavourites, tileSize } from "../package/order-look";
 import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
@@ -57,7 +58,7 @@ import { useInFlight } from "../lib/in-flight";
 import { createTableScoped, resetPerTable, useKeptTable } from "../state/kept-table";
 import { createTableCheck } from "../state/table-check";
 import { lineWaits } from "../state/flows";
-import { sellingCategories } from "../state/layout-tree";
+import { sellingCategories, tabsOf } from "../state/layout-tree";
 import { createMenuSearch } from "../state/menu-search";
 import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
@@ -405,15 +406,15 @@ export function Order() {
   // O(M * N) to O(M + N) where M is layout buttons count and N is menu items count.
   // A category may hold children (ADR-0288); one walk per layout and price book says which sell.
   const selling = createMemo(() => sellingCategories(state.layout, priced));
-  const arranged = createMemo(() =>
-    state.layout.filter((category) => selling().has(category.display_category_id)),
-  );
+  // The tabs, the favourites row and the opening tab the store's `menu_screen` node names (ADR-0312).
+  const tabs = createMemo(() => tabsOf(state.layout, selling(), { opening: state.layoutOpening, favourites: state.layoutFavourites }));
+  const arranged = () => tabs().tabs;
 
   // Which category the grid shows, when the console arranged more than one (F15). A large store's
   // plan drew every category at once — 17 categories and 386 items in one column 23,000px tall and
   // ten thousand DOM nodes — so a new server had to scroll a long way or know the name to type. One
-  // category at a time, picked from a row of tabs, is what a cashier scans; the first is shown until
-  // another is picked, and a pick that no longer exists (the plan was republished) falls back to it.
+  // category at a time, picked from a row of tabs, is what a cashier scans; the store's opening tab (or the
+  // first) is shown until another is picked, and a pick that no longer exists falls back to it.
   const [pickedCategory, setPickedCategory] = createSignal<string | null>(null);
   const shownCategories = createMemo(() => {
     const all = arranged();
@@ -421,7 +422,7 @@ export function Order() {
       return all;
     }
     const picked = all.find((category) => category.display_category_id === pickedCategory());
-    return [picked ?? all[0]].filter((category) => category !== undefined);
+    return [picked ?? tabs().opening].filter((category) => category !== undefined);
   });
   const isShown = (category: LayoutCategory) =>
     shownCategories().some((shown) => shown.display_category_id === category.display_category_id);
@@ -1343,6 +1344,7 @@ export function Order() {
             </MenuGrid>
           }
         >
+          <FavouritesRow category={tabs().favourites} shown={showsFavourites(props.node)} button={arrangedButton} />
           <Show when={arranged().length > 1}>
             <div
               class="sticky top-0 z-[1] -mx-1 mb-3 flex gap-2 overflow-x-auto bg-canvas px-1 py-1"
