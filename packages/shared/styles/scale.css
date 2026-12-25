@@ -1,0 +1,33 @@
+/*
+ * The scale: sizes, layers and other non-colour values as plain custom properties on `:root`. No
+ * Tailwind syntax, so any surface can read it, and always present in the built CSS, so code that
+ * must read a value reads it here rather than restating it (ADR-0320 decisions 2 and 3).
+ *
+ * Structural tokens a utility is generated from (`--spacing-touch` is `min-h-touch`) stay Tailwind
+ * theme variables in `theme.css`. What is here is not a utility of its own; a class reaches it as
+ * `z-(--z-bar)` or `max-h-(--size-sheet-max-block)`.
+ *
+ * Every value is what the interface draws today, and nothing uses these yet: screens move onto them
+ * in a later step, one at a time, so each move is a change a reviewer can see.
+ */
+
+:root {
+  /* Stacking: four layers and no more. A sheet or a dialog needs none, because it opens in the
+     browser's top layer, above all of these. */
+  --z-sticky: 1; /* a strip that sticks inside a scrolling region (the order screen's categories) */
+  --z-bar: 10; /* a bar pinned to the frame's edge (the phone bill bar, the floor's action bar) */
+  --z-toast: 50; /* a toast, above every bar (the console's toasts) */
+  --z-lock: 60; /* the idle lock, which covers everything, a toast included */
+
+  /* Layout sizes. The bill column's three widths are the package's `bill_width` (ADR-0312). */
+  --size-bill-narrow: 20rem;
+  --size-bill-medium: 24rem;
+  --size-bill-wide: 28rem;
+  --size-sheet-max-block: 85dvh; /* the tallest a bottom sheet grows */
+  --size-page: 80rem; /* the console's page, 1280px */
+  --size-guest-column: 40rem; /* the guest page's one column */
+
+  /* The device's text size preference, multiplied into the type scale: 1, 1.15 or 1.3
+     (ADR-0160 decision 4). Not a tenant setting. */
+  --text-scale: 1;
+}

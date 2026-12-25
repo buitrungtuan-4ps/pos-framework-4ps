@@ -15,6 +15,7 @@
   "guest.loading": "Đang tải thực đơn…",
   "guest.menu": "Thực đơn",
   "guest.menu_empty": "Hiện chưa có món nào gọi được tại bàn. Vui lòng gọi nhân viên.",
+  "guest.menu_stale": "Thực đơn có thể chưa được cập nhật. Chúng tôi đang thử cập nhật lại.",
   "guest.no_ordering": "Nơi này chưa nhận gọi món tại bàn.",
   "guest.no_table": "Không nhận ra mã bàn này. Vui lòng gọi nhân viên.",
   "guest.not_now": "Có món trong đơn hiện không làm được, hoặc nhà hàng vừa đóng cửa. Vui lòng đổi món hoặc gọi nhân viên.",
