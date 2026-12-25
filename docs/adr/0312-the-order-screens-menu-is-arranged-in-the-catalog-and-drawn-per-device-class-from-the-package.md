@@ -1,7 +1,7 @@
 # ADR-0312 — The order screen's menu is arranged in the catalog and drawn per device class from the package
 
 **Status** Accepted 2026-12-25 under the owner's decision 9 ("A, và cho cấu hình hết": fast ordering
-for real menus, all of it configurable, nothing hard-coded) · **Owner** @maintainers-architecture ·
+for real menus, all of it configurable, nothing hard-coded); decision 2 amended by [ADR-0321](0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) · **Owner** @maintainers-architecture ·
 **Date** 2026-12-25 · Extends [ADR-0066](0066-cloud-catalog.md) (the `layout` node),
 [ADR-0288](0288-a-display-category-may-have-a-parent.md),
 [ADR-0190](0190-a-screen-is-drawn-from-the-package.md) and
