@@ -68,7 +68,7 @@ Option **B**.
    rollback to as little as one busy day, while 100 costs disk only (about 100 compressed documents
    per store) and nothing on the poll. The register has no country scope; a country that needs a
    different figure seeds it for new stores through its pack (ADR-0183).
-7. **Migration `0124`, forward-only and additive.** It creates the table and the columns, copies
+7. **Migration `0125`, forward-only and additive.** It creates the table and the columns, copies
    every version of every row into the table in publish order, fills the three columns, and removes
    the `history` key from `state` in the same transaction, so no row is left large. Nothing is
    deleted that is not first copied. A `pos_cloud` older than this release reads a migrated tree as
