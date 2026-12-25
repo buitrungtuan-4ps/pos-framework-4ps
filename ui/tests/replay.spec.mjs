@@ -224,10 +224,18 @@ async function aWalkInToCharge(page) {
  * and the bar that counts it is what shows; everywhere else the line itself shows.
  */
 async function expectLineAdded(page) {
-  await expect(page.locator('[data-outcome="line-added"]').first()).toBeAttached();
+  await expectOnTheBill(page, "line-added");
+}
+
+/**
+ * Waits for an outcome a line shows: on screen where the bill is a column, and on the page, with
+ * the bar that counts the bill showing, where the bill waits behind its bar (ADR-0312).
+ */
+async function expectOnTheBill(page, outcome) {
+  await expect(page.locator(`[data-outcome="${outcome}"]`).first()).toBeAttached();
   await expect(
     page
-      .locator('[data-outcome="line-added"], [data-outcome="bill-bar"]')
+      .locator(`[data-outcome="${outcome}"], [data-outcome="bill-bar"]`)
       .filter({ visible: true })
       .first(),
   ).toBeVisible();
@@ -305,7 +313,7 @@ async function sendOrder(page) {
     (response) => response.request().method() === "POST" && /\/api\/orders\/[^/]+\/fire$/.test(new URL(response.url()).pathname),
   );
   await page.locator('[data-step="fireOrder"]').click();
-  await expect(page.locator('[data-outcome="line-fired"]').first()).toBeVisible();
+  await expectOnTheBill(page, "line-fired");
   await answered;
   await expect(page.locator('[data-outcome="writes-pending"]')).toHaveCount(0);
 }
@@ -3131,10 +3139,10 @@ test("a paid bill is voided whole from today's bills, and stays voided", async (
 // it asks whether they are on screen the moment the pizza is tapped. A phone on its side is the case
 // the demo's five-dish menu can show failing. Upright, that menu is too short to push the end of
 // the bill out of view, so the upright case guards the sheet itself.
-// A phone on its side is as wide as a tablet, so it gets the tablet's layout, and its bill waits
-// behind the bar at the bottom of the screen until it is tapped.
+// A phone, upright or on its side, draws the bill as the bar at the bottom of the screen (ADR-0312),
+// so it waits there until it is tapped.
 for (const device of [
-  { name: "a phone", width: 390, height: 844, billBar: false },
+  { name: "a phone", width: 390, height: 844, billBar: true },
   { name: "a phone on its side", width: 844, height: 390, billBar: true },
 ]) {
   test(`on ${device.name} a dish's choices open on screen, where the thumb is`, async ({ page }) => {
@@ -3168,6 +3176,61 @@ for (const device of [
   });
 }
 
+// A real menu's size on every device class (ADR-0312): 96 dishes in eight tabs, drawn in the
+// columns the default package gives the device class, with the bill where it puts it. On a phone and
+// a tablet the bill is a bar at the foot of the screen, so the tabs and the dish the waiter taps next
+// stay where they were however many lines the table has; on a terminal it is a column beside a menu
+// that takes the rest of the screen. A dish from a tab other than the first is one tap on its tab and
+// one on the dish, never a scroll or a search.
+for (const device of [
+  { name: "a phone", width: 390, height: 844, columns: 2, bar: true },
+  { name: "a tablet upright", width: 820, height: 1180, columns: 3, bar: true },
+  { name: "a small terminal", width: 1024, height: 768, columns: 3, bar: false },
+  { name: "a terminal", width: 1366, height: 768, columns: 3, bar: false },
+]) {
+  test(`on ${device.name}, a large menu sells from its tabs in ${device.columns} columns`, async ({ page }) => {
+    const edge = await startEdge("large-menu");
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      const tabs = page.getByRole("tab");
+      await expect(tabs).toHaveCount(8);
+      await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+      const grid = page.locator('[data-step="onItem"]').first().locator("xpath=..");
+      const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
+      expect(columns).toBe(device.columns);
+
+      for (const [tab, dish] of [["Pizza", "Pizza 3"], ["Drinks", "Drinks 1"], ["Desserts", "Desserts 2"], ["Drinks", "Drinks 5"], ["Wine", "Wine 4"], ["Pasta", "Pasta 7"]]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+        const button = page.locator('[data-step="onItem"]').filter({ has: page.getByText(dish, { exact: true }) });
+        // Neither the tabs nor the dish moved off screen as the order grew.
+        await expect(button).toBeInViewport();
+        await button.click();
+        await expectLineAdded(page);
+      }
+      await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(6);
+      const bar = page.locator('[data-outcome="bill-bar"]');
+      if (device.bar) {
+        await expect(bar).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Pizza", exact: true })).toBeInViewport();
+        await bar.click();
+        await expect(page.locator('[data-outcome="line-added"]').first()).toBeVisible();
+      } else {
+        await expect(bar).toBeHidden();
+        await expect(page.locator('[data-outcome="line-added"]').first()).toBeVisible();
+        // The menu takes the screen beside the bill's column.
+        const menuWidth = await grid.evaluate((node) => node.getBoundingClientRect().width);
+        expect(menuWidth).toBeGreaterThan(device.width / 2);
+      }
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
 //
 // A void, a comp, a discount and a bill's void each open their panel under the button that asked
@@ -3192,6 +3255,8 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
     }
     await sendOrder(page);
 
+    // The lines wait behind the bill's bar on a phone (ADR-0312); a void starts from the open bill.
+    await page.locator('[data-outcome="bill-bar"]').click();
     await page.locator('[data-step="askVoid"]').first().click();
     await expect(page.locator('[data-step="voidReason"]').first()).toBeInViewport();
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -9363,6 +9428,37 @@ test("a void the store asks a manager for waits for one at the till, and the edg
     await page.locator("#void-bill-approver-pin").fill(edge.managerPin);
     await reason.click();
     await expect(page.locator('[data-outcome="bill-voided"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A discount ceiling (ADR-0158), on the `approvals` store, whose employee may take up to 20,000₫ off
+// alone: a discount within it goes through with no manager typed, and one above it waits for the
+// manager's badge and PIN, which the till offers rather than demands.
+test("a discount within the employee's ceiling needs nobody, and one above it waits for a manager", async ({
+  page,
+}) => {
+  const edge = await startEdge("approvals");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addByName(page, "salad");
+    await sendThenTakePayment(page);
+
+    await page.locator('[data-step="askDiscount"]').click();
+    await page.locator("#discount-amount").fill("20000");
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await page.locator('[data-step="discountReason"]').first().click();
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+
+    // One above the ceiling waits for the manager before it is sent (ADR-0313): the reasons stay
+    // shut until the manager's code and PIN are typed, so nothing reaches the store server.
+    await page.locator('[data-step="askDiscount"]').click();
+    await page.locator("#discount-amount").fill("20001");
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
   } finally {
     await edge.stop();
   }

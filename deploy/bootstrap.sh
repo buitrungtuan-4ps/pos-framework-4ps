@@ -11,16 +11,17 @@
 #   pos.env         POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 #   cloud.toml      pos_cloud config (bind, database_url with the postgres password);
 #                   chowned to uid 10001 so the non-root app container can read it
-#   nats.conf       NATS JetStream + a token, plus TLS on the client port once a certificate
-#                   exists (ADR-0089). Rewritten each run with the existing token carried across —
-#                   the TLS half is derived, and a run that cannot read the token refuses.
+#   nats.conf       NATS JetStream + a token, plus TLS on the client port when the bus is
+#                   published: NATS_PUBLIC=1 and a certificate exists (ADR-0089, ADR-0310).
+#                   Rewritten each run with the existing token carried across — the TLS half is
+#                   derived, and a run that cannot read the token refuses.
 #   garage.toml     Garage single-node config with an rpc_secret. The S3 access keys the cloud
 #                   reads artifacts with are minted from the running server (step 7b) and
 #                   appended to cloud.toml as [artifacts]; Garage generates them, so they are
 #                   the one secret here that is captured rather than pre-generated.
 #   caddy.env       TLS_MODE / DOMAIN / ACME_EMAIL / CF_DNS_API_TOKEN / GUEST_DOMAIN — the only values that
 #                   come from OUTSIDE the box (GitHub secrets in the deploy workflow), plus
-#                   TLS_RELOAD_SERVICES. Unlike the generated secrets above, these are SUPPLIED
+#                   TLS_RELOAD_SERVICES and NATS_PUBLIC (ADR-0310), which a run without it keeps. Unlike the generated secrets above, these are SUPPLIED
 #                   configuration: when the environment provides DOMAIN the file is rewritten,
 #                   so changing a secret and redeploying actually takes effect.
 #   Caddyfile       the per-mode Caddyfile for the selected TLS_MODE, copied from
@@ -51,6 +52,10 @@
 #     CF_DNS_API_TOKEN=xxxx ./bootstrap.sh
 # With no purchased domain, use the sslip.io fallback (the default mode, no Cloudflare token):
 #   DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com ./bootstrap.sh
+#
+# The event bus's port 4222 is opt-in (ADR-0310): stores send their events over HTTPS (ADR-0143)
+# unless the fleet chose NATS. To publish it, run once on the box with NATS_PUBLIC=1 (it is
+# recorded and kept by later runs, the deploy workflow's included); NATS_PUBLIC=0 closes it again.
 #
 # Set POS_BOOTSTRAP_NO_UP=1 to generate secrets without starting the stack.
 set -euo pipefail
@@ -225,6 +230,14 @@ tls_mode_is_valid() {
   esac
 }
 
+# NATS_PUBLIC as this box last recorded it (ADR-0310), read before caddy.env may be rewritten below,
+# so that the rewrite carries it across: the deploy workflow supplies DOMAIN on every run and never
+# NATS_PUBLIC. Step 3 decides the value; this only keeps it.
+RECORDED_NATS_PUBLIC=""
+if [ -e "$SECRETS/caddy.env" ]; then
+  RECORDED_NATS_PUBLIC="$(sed -n 's/^NATS_PUBLIC=//p' "$SECRETS/caddy.env" | tail -1)"
+fi
+
 if [ -n "${DOMAIN:-}" ]; then
   TLS_MODE="${TLS_MODE:-acme-http01}"
   tls_mode_is_valid "$TLS_MODE" ||
@@ -257,6 +270,9 @@ GUEST_DOMAIN=${GUEST_DOMAIN:-}
 # keeps it from serving a stale certificate until expiry and then going dark silently.
 TLS_RELOAD_SERVICES=${TLS_RELOAD_SERVICES:-nats}
 EOF
+  if [ -n "$RECORDED_NATS_PUBLIC" ]; then
+    printf 'NATS_PUBLIC=%s\n' "$RECORDED_NATS_PUBLIC" >> "$SECRETS/caddy.env"
+  fi
   chmod 600 "$SECRETS/caddy.env"
   echo "write  caddy.env (TLS_MODE=$TLS_MODE, DOMAIN=$DOMAIN)"
 elif [ ! -e "$SECRETS/caddy.env" ]; then
@@ -389,19 +405,19 @@ trusted_proxy_hops = $TRUSTED_PROXY_HOPS
 # exactly as written — link-nats lifts it into the connect options, because async-nats itself reads
 # credentials only from there and would otherwise drop it (ADR-0089's correction).
 #
-# The scheme and host are NOT free choices (production-readiness D2). Once secrets/tls holds a
+# The scheme and host are NOT free choices (production-readiness D2, ADR-0310). While the bus is not
+# published (NATS_PUBLIC=0, the default) its port stays on 127.0.0.1 with TLS off, and this container
+# uses the plaintext \`nats://:THE_NATS_TOKEN@nats:4222\`, which is safe only because the port is
+# then reachable from the Docker network alone. Once NATS_PUBLIC=1 and secrets/tls holds a
 # certificate this script puts TLS on the broker's client port for EVERY client, this container
 # included — so \`nats://\` is refused as plaintext, and \`tls://…@nats:4222\` fails hostname
 # verification, because the certificate is issued for DOMAIN and \`nats\` is a Docker network alias
-# that can never appear on it. Use the public name the certificate actually carries:
+# that can never appear on it. Then use the public name the certificate actually carries:
 #
 #   url = "tls://:THE_NATS_TOKEN@YOUR_DOMAIN:4222"
 #
 # which means this container reaches its own host by its public address — an ordinary hairpin on a
-# VPS with a public IP. Where that cannot hairpin, the other working shape is to leave the broker's
-# TLS off (no certificate in secrets/tls, so the port stays on 127.0.0.1) and use the plaintext
-# \`nats://:THE_NATS_TOKEN@nats:4222\`, which is safe only because the port is then closed to the
-# internet and reachable from the Docker network alone. Do not mix the two.
+# VPS with a public IP. Each run of this script warns when the url does not match. Do not mix the two.
 #
 # \`stream\` must be the same name every store publishes into, and the console's new-store wizard
 # generates POS_FLEET / pos.fleet.events into each store's config.toml (ADR-0087 Amendment 1). One
@@ -419,7 +435,7 @@ trusted_proxy_hops = $TRUSTED_PROXY_HOPS
 # each alert tick, and the 80% alert watches the same reading. Raise both when the estate grows;
 # \`-1\` is unlimited, which is a decision about the disk this broker sits on:
 # [nats]
-# url = "tls://:THE_NATS_TOKEN@YOUR_DOMAIN:4222"
+# url = "nats://:THE_NATS_TOKEN@nats:4222"
 # stream = "POS_FLEET"
 # durable = "cloud_ingest"
 # max_messages = 1000000
@@ -657,8 +673,9 @@ if [ -n "${CELL_ID:-}" ]; then
   fi
 fi
 
-# 3. NATS: JetStream, a token, and — once a certificate exists — TLS on a published client port
-#    (ADR-0089). The monitoring port (8222) stays internal for the healthcheck, no token.
+# 3. NATS: JetStream, a token, and — when the deployer opts in and a certificate exists — TLS on a
+#    published client port (ADR-0089, ADR-0310). The monitoring port (8222) stays internal for the
+#    healthcheck, no token.
 #
 #    Unlike every other generated secret, this file is REWRITTEN each run, carrying the existing
 #    token across. It has to be: whether the client port is TLS-wrapped follows from the TLS posture
@@ -676,12 +693,52 @@ else
   NATS_TOKEN_STATE="mint"
 fi
 
-# ADR-0089's invariant, made mechanical: the client port never opens without TLS. Publishing 4222
+# 3a. Whether the bus is published at all (ADR-0310). Since ADR-0143 a store sends its events over
+#     HTTPS and needs no broker port, so 4222 opens only for a fleet that chose NATS: NATS_PUBLIC=1.
+#     The environment's value wins and is recorded; a run without one keeps the recorded value. A box
+#     upgraded from before ADR-0310 has none recorded, and keeps the posture it is observed to use: a
+#     bus it already published stays published when cloud.toml arms the ingest cursor (the cloud reads
+#     the bus, so stores publish to it) and closes when it does not (nothing would read a store's
+#     events there). A cloud.toml that cannot be read keeps the port as it was, and says so.
+nats_public_is_valid() {
+  case "$1" in
+    0 | 1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+if [ -n "${NATS_PUBLIC:-}" ]; then
+  nats_public_is_valid "$NATS_PUBLIC" ||
+    { echo "NATS_PUBLIC='$NATS_PUBLIC' must be 1 (publish the event bus on 4222) or 0 (keep it closed)" >&2; exit 1; }
+  NATS_PUBLIC_WHY="set from the environment"
+elif [ -n "$RECORDED_NATS_PUBLIC" ]; then
+  NATS_PUBLIC="$RECORDED_NATS_PUBLIC"
+  nats_public_is_valid "$NATS_PUBLIC" ||
+    { echo "NATS_PUBLIC='$NATS_PUBLIC' in $SECRETS/caddy.env must be 0 or 1" >&2; exit 1; }
+  NATS_PUBLIC_WHY="kept"
+elif [ -e "$SECRETS/nats.conf" ] && grep -q '^tls {' "$SECRETS/nats.conf"; then
+  case "$(cloud_toml_state '^\[nats\]')" in
+    present) NATS_PUBLIC=1; NATS_PUBLIC_WHY="upgraded: the bus was published and cloud.toml arms the ingest cursor, so it stays published" ;;
+    absent) NATS_PUBLIC=0; NATS_PUBLIC_WHY="upgraded: the bus was published but cloud.toml does not arm the ingest cursor, so nothing read it; closed" ;;
+    *) NATS_PUBLIC=1; NATS_PUBLIC_WHY="upgraded: the bus was published and cloud.toml could not be read, so it stays published; check it and set NATS_PUBLIC" ;;
+  esac
+else
+  NATS_PUBLIC=0
+  NATS_PUBLIC_WHY="the default: stores send their events over HTTPS"
+fi
+if grep -q '^NATS_PUBLIC=' "$SECRETS/caddy.env"; then
+  sed -i "s/^NATS_PUBLIC=.*/NATS_PUBLIC=$NATS_PUBLIC/" "$SECRETS/caddy.env"
+else
+  printf 'NATS_PUBLIC=%s\n' "$NATS_PUBLIC" >> "$SECRETS/caddy.env"
+fi
+echo "set    caddy.env NATS_PUBLIC=$NATS_PUBLIC ($NATS_PUBLIC_WHY)"
+
+# 3b. ADR-0089's invariant, made mechanical: the client port never opens without TLS. Publishing 4222
 # makes the broker internet-facing — no proxy, no Cloudflare, no firewall in front of it by default
 # — so its TLS and its token are the only things protecting the fleet's event stream. The certificate
 # comes from secrets/tls (ADR-0090), and on the ACME modes tls-export.sh puts it there *after* the
-# first bring-up, so a first deploy legitimately has none: leave the port closed and say why.
-if [ -s "$SECRETS/tls/fullchain.pem" ] && [ -s "$SECRETS/tls/privkey.pem" ]; then
+# first bring-up, so a first deploy legitimately has none: leave the port closed and say why. And it
+# opens only where the deployer opted in (3a).
+if [ "$NATS_PUBLIC" = 1 ] && [ -s "$SECRETS/tls/fullchain.pem" ] && [ -s "$SECRETS/tls/privkey.pem" ]; then
   NATS_PUBLISH="0.0.0.0:4222"
   NATS_TLS_BLOCK=$(cat <<'EOF'
 
@@ -706,7 +763,8 @@ fi
 
 cat > "$SECRETS/nats.conf" <<EOF
 # NATS server config (generated by bootstrap.sh on every run; the token is carried across). Never
-# commit. The client port is TLS-wrapped and published only when secrets/tls holds a certificate.
+# commit. The client port is TLS-wrapped and published only when NATS_PUBLIC=1 (ADR-0310) and
+# secrets/tls holds a certificate.
 http_port: 8222
 jetstream {
   store_dir: "/data"
@@ -717,7 +775,9 @@ authorization {
 EOF
 chmod 600 "$SECRETS/nats.conf"
 echo "write  nats.conf ($NATS_TOKEN_STATE token, client port $NATS_PUBLISH$([ -n "$NATS_TLS_BLOCK" ] && echo ", TLS on" || echo ", TLS off"))"
-if [ -z "$NATS_TLS_BLOCK" ]; then
+if [ "$NATS_PUBLIC" = 0 ]; then
+  echo "note   the event bus is not published (NATS_PUBLIC=0, ADR-0310): stores send their events over HTTPS. A fleet on NATS runs this once with NATS_PUBLIC=1."
+elif [ -z "$NATS_TLS_BLOCK" ]; then
   echo "note   the event bus stays closed to the internet: no certificate in $SECRETS/tls yet."
   case "$CADDY_TLS_MODE" in
     acme-http01 | acme-dns01)
@@ -727,6 +787,15 @@ if [ -z "$NATS_TLS_BLOCK" ]; then
     external) echo "note   TLS_MODE=external issues no certificate here, so the bus needs one brought to secrets/tls/ before it can open (ADR-0090)." ;;
     *) ;;
   esac
+fi
+# The cloud's own ingest cursor must use the shape that matches (ADR-0310 decision 4,
+# production-readiness D2): a TLS port refuses plaintext, and a closed port has no public name.
+if [ -n "$NATS_TLS_BLOCK" ]; then
+  if [ "$(cloud_toml_state '^url = "nats://')" = present ]; then
+    echo "warn   the bus speaks TLS on 4222 now, so cloud.toml's [nats] url must be tls://:TOKEN@$CADDY_DOMAIN:4222; its nats:// url is refused as plaintext"
+  fi
+elif [ "$(cloud_toml_state '^url = "tls://')" = present ]; then
+  echo "warn   the bus is not published, so cloud.toml's [nats] url must be nats://:TOKEN@nats:4222 over the compose network; its tls:// url cannot connect"
 fi
 
 # The bucket OTA release artifacts live in, and the name of the key that reaches it (ADR-0088).
@@ -800,8 +869,9 @@ esac
   echo "# Compose reads this automatically, so a hand-typed \`docker compose up -d\` keeps this posture."
   echo "CADDY_HTTP_PUBLISH=$CADDY_HTTP_PUBLISH"
   echo "CADDY_HTTPS_PUBLISH=$CADDY_HTTPS_PUBLISH"
-  # The event bus's client port, decided in step 3: internet-facing only when TLS is on, loopback
-  # otherwise. compose.yml defaults to loopback, so a tree with no ./.env keeps the port closed.
+  # The event bus's client port, decided in step 3: internet-facing only when NATS_PUBLIC=1 and TLS
+  # is on, loopback otherwise. compose.yml defaults to loopback, so a tree with no ./.env keeps the
+  # port closed.
   echo "NATS_PUBLISH=$NATS_PUBLISH"
   # Pin the images the deploy just loaded, when it told us which. Without this a manual bring-up
   # falls back to `:local` tags that may not exist and Compose rebuilds from source on the box.

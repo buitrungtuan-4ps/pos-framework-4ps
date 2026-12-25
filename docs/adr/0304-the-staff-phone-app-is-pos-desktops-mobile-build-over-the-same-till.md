@@ -1,6 +1,6 @@
 # ADR-0304 — The staff phone app is POS Desktop's mobile build, over the same till
 
-**Status** Accepted 2026-12-24 under the owner's request for a staff ordering app on Tauri v2 with
+**Status** Accepted 2026-12-24; superseded in part by [ADR-0311](0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) (decision 4's token store, decision 6's cleartext) · under the owner's request for a staff ordering app on Tauri v2 with
 the till's full business ("app mobile đặt món cho nhân viên với đầy đủ nghiệp vụ tương đương bản POS",
 "sử dụng Tauri v2"); where the token rests stays
 [ADR-0231](0231-a-phone-keeps-its-till-token-in-a-store-the-owner-chooses.md)'s owner choice ·

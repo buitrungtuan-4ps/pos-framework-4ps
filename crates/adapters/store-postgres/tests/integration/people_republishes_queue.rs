@@ -80,12 +80,12 @@ fn the_stores_whose_people_were_published_are_queued_once() {
                  VALUES ('0084_roles_can_manage_another_tills_drawer'), \
                         ('0086_roles_can_override_an_assigned_drawer'), \
                         ('0087_roles_can_void_a_paid_bill'), \
-                        ('0088_roles_can_read_a_shifts_x'), \
-                        ('0104_roles_can_leave_a_kiosk')",
+                        ('0088_roles_can_read_a_shifts_x'), ('0104_roles_can_leave_a_kiosk'), \
+                        ('0126_roles_can_see_a_drawers_expected_cash')",
                 &[],
             )
             .await
-            .expect("0084, 0086, 0087, 0088 and 0104 have already run");
+            .expect("0084, 0086, 0087, 0088, 0104 and 0126 have already run");
         let trees = postgres.config_trees();
         for (tenant_id, store_id, state) in &seeded {
             trees
@@ -145,7 +145,7 @@ fn the_stores_whose_people_were_published_are_queued_once() {
 
 /// Every marker-gated migration that grants roles a permission, and the queue's: a test of one
 /// writes the others' markers before its boot, so the boot runs that one alone.
-const MARKED: [&str; 10] = [
+const MARKED: [&str; 11] = [
     "0073_roles_keep_every_till_action",
     "0074_role_permissions_with_approval",
     "0076_roles_can_waive_a_fee",
@@ -156,6 +156,7 @@ const MARKED: [&str; 10] = [
     "0087_roles_can_void_a_paid_bill",
     "0088_roles_can_read_a_shifts_x",
     "0104_roles_can_leave_a_kiosk",
+    "0126_roles_can_see_a_drawers_expected_cash",
 ];
 
 /// Every role that exists is given, once, `cash.shift.manage_other_till` on the terms it grants
@@ -619,6 +620,166 @@ fn reading_a_shifts_x_is_granted_once_to_the_roles_that_run_the_store() {
         assert_eq!(
             list(&role(MANAGER).await.permissions_json),
             ["admin.config.edit", "menu.item.edit"],
+            "a later boot does not hand back what the owner took away"
+        );
+    });
+}
+
+/// Every role that grants `reports.shift.read_x` directly is given, once,
+/// `reports.shift.read_expected_cash` directly (migration 0126, ADR-0315 decision 4), an archived one
+/// included, so no role sees less than it did; a role holding `read_x` only with approval, and every
+/// with-approval list, are left as they were. The same statement queues every store holding a roster,
+/// and a later boot does not hand back what an owner took away.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one boot over three roles and two stores, and the boot after it"
+)]
+fn the_expected_cash_is_granted_once_to_every_role_that_read_it() {
+    const GRANT: &str = "0126_roles_can_see_a_drawers_expected_cash";
+    const MANAGER: &str = "01ROLE000000000000000000MC";
+    const LEAD: &str = "01ROLE000000000000000000LC";
+    const RETIRED: &str = "01ROLE000000000000000000RC";
+    let tenant = TenantId::new(Ulid::from_u128(0x0126_7E11));
+    let tenant_id = tenant.to_string();
+    let store = |n: u128| StoreId::new(Ulid::from_u128(0x0126_0000 + n));
+    let people_node = serde_json::json!({ "permissions": { "staff": [] } });
+    let list = |json: &str| -> Vec<String> {
+        serde_json::from_str(json).expect("a permission list is JSON")
+    };
+    block_on(async {
+        let (postgres, admin) = prepared().await.expect("prepare the database");
+        for marker in MARKED.into_iter().filter(|marker| *marker != GRANT) {
+            admin
+                .execute("INSERT INTO data_migrations (name) VALUES ($1)", &[&marker])
+                .await
+                .expect("every other grant and the queue have already run");
+        }
+        let people = postgres.people();
+        let roles = [
+            (
+                MANAGER,
+                r#"["reports.shift.read_x","admin.config.edit"]"#,
+                r#"["billing.comp.apply"]"#,
+            ),
+            (
+                LEAD,
+                r#"["cash.shift.close"]"#,
+                r#"["reports.shift.read_x"]"#,
+            ),
+            (RETIRED, r#"["reports.shift.read_x"]"#, "[]"),
+        ];
+        for (id, direct, approved) in roles {
+            people
+                .insert_role_template(id, &tenant_id, id, direct, approved, None)
+                .await
+                .expect("a role");
+        }
+        let retired = people
+            .fetch_role_template(&tenant_id, RETIRED)
+            .await
+            .expect("fetch")
+            .expect("present");
+        people
+            .set_role_template(
+                &tenant_id,
+                RETIRED,
+                RETIRED,
+                r#"["reports.shift.read_x"]"#,
+                "[]",
+                "archived",
+                None,
+                &retired.version,
+            )
+            .await
+            .expect("archive it");
+        let trees = postgres.config_trees();
+        trees
+            .save_state(
+                tenant,
+                store(1),
+                &tree(&serde_json::json!({}), &people_node),
+                None,
+            )
+            .await
+            .expect("a store whose people were published");
+        trees
+            .save_state(
+                tenant,
+                store(2),
+                &tree(&serde_json::json!({}), &serde_json::json!({})),
+                None,
+            )
+            .await
+            .expect("a store with none");
+
+        postgres
+            .migrate()
+            .await
+            .expect("the boot that runs 0126 first");
+        let role = |id: &'static str| {
+            let people = postgres.people();
+            let tenant_id = tenant_id.clone();
+            async move {
+                people
+                    .fetch_role_template(&tenant_id, id)
+                    .await
+                    .expect("fetch")
+                    .expect("present")
+            }
+        };
+        let manager = role(MANAGER).await;
+        assert_eq!(
+            list(&manager.permissions_json),
+            [
+                "admin.config.edit",
+                "reports.shift.read_expected_cash",
+                "reports.shift.read_x"
+            ],
+            "directly, in byte order"
+        );
+        assert_eq!(
+            list(&manager.permissions_with_approval_json),
+            ["billing.comp.apply"]
+        );
+        let lead = role(LEAD).await;
+        assert_eq!(list(&lead.permissions_json), ["cash.shift.close"]);
+        assert_eq!(
+            list(&lead.permissions_with_approval_json),
+            ["reports.shift.read_x"]
+        );
+        assert_eq!(
+            list(&role(RETIRED).await.permissions_json),
+            ["reports.shift.read_expected_cash", "reports.shift.read_x"]
+        );
+
+        let queue = postgres.people_republishes();
+        let queued = queue.pending(None, 100).await.expect("read the queue");
+        let keys: Vec<(String, String)> = queued
+            .iter()
+            .filter(|row| row.reason == GRANT)
+            .map(|row| (row.tenant_id.clone(), row.store_id.clone()))
+            .collect();
+        assert_eq!(keys, vec![(tenant_id.clone(), store(1).to_string())]);
+
+        // The owner takes it off the manager; the next boot does not hand it back.
+        people
+            .set_role_template(
+                &tenant_id,
+                MANAGER,
+                MANAGER,
+                r#"["admin.config.edit","reports.shift.read_x"]"#,
+                r#"["billing.comp.apply"]"#,
+                "active",
+                None,
+                &manager.version,
+            )
+            .await
+            .expect("the owner edits the role");
+        postgres.migrate().await.expect("the next boot");
+        assert_eq!(
+            list(&role(MANAGER).await.permissions_json),
+            ["admin.config.edit", "reports.shift.read_x"],
             "a later boot does not hand back what the owner took away"
         );
     });

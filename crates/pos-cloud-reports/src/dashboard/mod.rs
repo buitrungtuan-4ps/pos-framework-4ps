@@ -15,6 +15,7 @@ pub mod handovers;
 pub mod mix;
 pub mod projection;
 pub mod rollup;
+pub mod rows;
 pub mod sold;
 pub mod tenders;
 pub mod vendors;
