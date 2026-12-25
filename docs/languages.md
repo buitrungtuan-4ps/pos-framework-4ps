@@ -91,19 +91,23 @@ list names its items the same way. A receipt follows its own language rule (`pri
 ## When a message is missing
 
 - **A key a catalogue lacks** falls back to the English message for that key, never to a blank or the
-  raw key (`messageIn` in each front end's `src/i18n/index.ts`; `dashboard/tests/i18n-fallback.test.ts`).
+  raw key. The till does it at run time (`messageIn` in `ui/src/i18n/index.ts`); the console does it
+  when it is built, writing English into each language's catalogue for every key it lacks
+  (`dashboard/scripts/filled-catalogues.mjs`; `dashboard/tests/i18n-fallback.test.ts`).
   A supported catalogue lacks none, which `cargo xtask i18n` and each build's `i18n:parity` hold.
 - **A language the front end has no catalogue for**, such as a store whose display language is `ko`,
   leaves the device in the language it already shows: English, unless its operator chose
   another (`adoptStoreLanguage` in `ui/src/i18n/index.ts`).
 - **A key the server names at run time** that this front end does not ship yet (`tFromServer`) shows
   its fallback, usually the key or token itself.
-- **A catalogue the console has not fetched yet.** The console ships only `en` in its entry chunk;
-  `vi` and `ja` are chunks of their own, fetched once when first wanted (`loadCatalogue` in
-  `dashboard/src/i18n/index.ts`). The remembered language's catalogue is fetched before the first
+- **A catalogue the console has not fetched yet.** The console's entry chunk carries no catalogue:
+  each language, `en` included, is a filled chunk of its own (`virtual:catalogue/<code>`), fetched
+  once when first wanted (`loadCatalogue` in `dashboard/src/i18n/index.ts`), so a Vietnamese manager
+  downloads Vietnamese only, and the entry is 74.5 kB gzip (74,521 bytes, measured 2026-12-25). The remembered language's catalogue is fetched before the first
   render, and a switch to one not yet held keeps the current language on screen until it arrives,
-  so neither flashes English; a fetch that fails shows the `en` floor
-  (`dashboard/tests/i18n-lazy.test.ts`). The till holds all three, because it must switch language
+  so neither flashes English; a fetch that fails falls to the `en` catalogue, and with that
+  unreachable too, to the one already on screen (`dashboard/tests/i18n-lazy.test.ts`). English
+  alone is fetched where HQ's wording corrections are checked against it (`state/wording.ts`). The till holds all three, because it must switch language
   with the edge out of reach.
 
 ## Right to left, and what a language needs before it ships
