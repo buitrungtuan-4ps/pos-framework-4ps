@@ -68,7 +68,7 @@ export function Keypad(props: {
   // 56px keys and 8px gaps, the floor `docs/ui-ux.md` §2 sets for a cash keypad — above the 48px
   // touch minimum because this one is pressed repeatedly and under time pressure.
   const key =
-    "min-h-[56px] rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+    "min-h-[56px] rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
   // Pressing a key must not take the caret out of the field it is filling. `pointerdown` is where a
   // button steals focus, so that is where it is refused — `click` still fires and still types.
