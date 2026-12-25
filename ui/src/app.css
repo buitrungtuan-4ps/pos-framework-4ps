@@ -9,12 +9,28 @@
 @custom-variant bill-bar (&:where([data-bill="bar"] *));
 
 /*
- * A bill wide enough to keep each line on one row: the bill's own box, not the screen, since the
- * package decides how wide its column is. `bill-wide:` styles an element in a bill 36rem or wider.
+ * The bill beside the menu (`side`) from a terminal's width, where the two are columns: the order
+ * screen is bounded to the space under the status bar, and each column scrolls inside itself, so no
+ * length of bill puts its Send and Take payment below the screen. `bill-side:` styles an element
+ * of that screen. The shell around the screen gives it a height only while such a screen is drawn,
+ * so every other screen scrolls as it always has.
  */
-@custom-variant bill-wide {
-  @container bill (min-width: 36rem) {
-    @slot;
+@custom-variant bill-side {
+  @media (width >= theme(--breakpoint-terminal)) {
+    &:where([data-bill="side"] *) {
+      @slot;
+    }
+  }
+}
+
+@media (width >= theme(--breakpoint-terminal)) {
+  :where(:has(> main [data-bill="side"])) {
+    height: 100%;
+  }
+
+  :where(main:has([data-bill="side"])) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
   }
 }
 

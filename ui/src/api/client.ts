@@ -299,8 +299,9 @@ export interface SessionState {
   // variant and a role's home (ADR-0213). Empty when nobody is signed in; absent from an edge too
   // old to send them, which reads as no role: the base.
   role_ids?: string[];
-  // The most one discount may take off before it needs a manager, for the signed-in person, in the
-  // store's currency (ADR-0313): zero where their roles set none. Absent when nobody is signed in,
+  // The most a bill's discounts may come to before the next one needs a manager, for the signed-in
+  // person, in the store's currency (ADR-0313, ADR-0325): zero where their roles set none. What is
+  // left on a bill is this less the bill's `manual_discount_total`. Absent when nobody is signed in,
   // and from an edge too old to send it, where the edge's answer to a discount decides.
   discount_ceiling?: Money;
   // The store's display language (a BCP 47 tag), sent whoever is signed in, so a device that has

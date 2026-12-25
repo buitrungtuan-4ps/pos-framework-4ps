@@ -30,6 +30,7 @@ mod fonts;
 mod jobs;
 mod language;
 mod layout;
+mod money_vectors;
 mod order_check;
 mod plan;
 mod receipts;
