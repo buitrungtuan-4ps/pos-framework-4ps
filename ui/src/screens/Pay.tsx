@@ -907,6 +907,7 @@ export function Pay() {
             state, so the window is not only the first load's.
           */}
           <Show when={can("billing.payment.take")}>
+          <DrawerOwner own approver />
           <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
           <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
           <fieldset class="grid min-w-0 grid-cols-2 gap-2" disabled={check() === null} data-outcome="quick-cash">
@@ -951,26 +952,19 @@ export function Pay() {
               )}
             </Show>
           </Show>
-          <p class="mt-2 text-sm text-ink-muted">
-            {t("pay.change")}: <span class="tabular-nums">{formatAmount(money(currency(), change()))}</span>
-          </p>
-          </Show>
-          <DrawerOwner own approver />
+          <p class="mt-2 text-sm text-ink-muted">{t("pay.change")}: <span class="tabular-nums">{formatAmount(money(currency(), change()))}</span></p>
           {/* The cash confirm is anchored to the bottom of the screen: with fees, a typed tender or a
-              split open above it, it stays one tap away rather than below the fold. Sticky, a
+              split open above it, it stays one tap away rather than below the fold. Sticky (`app.css`), a
               direct child of the flow, so it keeps its place in the flow and the reading order. */}
-          <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-            <div class="sticky bottom-0 mt-4 bg-canvas py-2" data-outcome="pay-cash-anchor">
-              <button
-                type="button"
-                class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
-                disabled={check() === null || typedTenderInvalid() || paying.busy() !== null}
-                data-step="payCash"
-                onClick={() => payCash()}
-              >
-                {t(paying.busy() === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
-              </button>
-            </div>
+          <div class="sticky bottom-0 mt-4 bg-canvas py-2" data-anchor="bottom">
+            <button
+              type="button" data-step="payCash" onClick={() => payCash()}
+              class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
+              disabled={check() === null || typedTenderInvalid() || paying.busy() !== null}
+            >
+              {t(paying.busy() === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
+            </button>
+          </div>
           </Show>
           </Show>
 
