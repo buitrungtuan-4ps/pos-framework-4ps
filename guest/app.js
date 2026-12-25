@@ -13,8 +13,6 @@
 "use strict";
 
 (() => {
-  const MAX_LINES = 30;
-  const MAX_QUANTITY = 20;
   const LANGUAGES = ["en", "vi", "ja"];
   const app = document.getElementById("app");
 
@@ -23,6 +21,8 @@
   let cart = [];
   let reference = null;
   let sending = false;
+  // What went wrong with the last send, drawn in the bar above Send, where the guest's thumb is.
+  let notice = null;
   // The order this tab sent last and follows, and where it stands (ADR-0317).
   let followed = null;
   let standing = null;
@@ -97,15 +97,53 @@
     show(el("p", { class: isError ? "error" : "muted", role: isError ? "alert" : "status", text: t(key) }));
   }
 
-  // Display only: the integer minor units the server sent, shown in the currency's own digits.
-  function price(money) {
+  // The bounds the intake holds an order to, as the menu answer says them (ADR-0324 decision 3):
+  // the page restates none. A menu without them leaves the bound to the store, which checks it.
+  function limit(name) {
+    const value = menu?.limits?.[name];
+    return Number.isInteger(value) && value > 0 ? value : Infinity;
+  }
+
+  // How many decimals the currency has: the store's published figure, else the browser's currency
+  // data, read as a count of digits and never used to divide.
+  function exponentOf(code) {
+    const published = menu?.currency_exponent;
+    if (Number.isInteger(published) && published >= 0 && published <= 9) return published;
     try {
-      const format = new Intl.NumberFormat(uiLanguage, { style: "currency", currency: money.currency_code });
-      const digits = format.resolvedOptions().maximumFractionDigits;
-      return format.format(money.amount_minor / 10 ** digits);
+      return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
     } catch {
-      return String(money.amount_minor);
+      return 0;
     }
+  }
+
+  // Display only: the integer minor units the server sent, written with the store's published
+  // number format (ADR-0136, ADR-0322) by working on the integer's decimal digits: split at the
+  // exponent, grouped with the published marks. No amount is ever divided (ADR-0324 decision 4).
+  // TODO(ADR-0322): switch to `packages/shared/format/money.js` and its shared test vectors once it
+  // is on main and served to this page; this is the guest page's own copy until then.
+  function price(money) {
+    const amount = money.amount_minor;
+    if (!Number.isSafeInteger(amount)) return String(amount);
+    const format = menu?.number_format || {};
+    const mark = (value, fallback) => (typeof value === "string" && [...value].length === 1 ? value : fallback);
+    const decimal = mark(format.decimal_separator, ".");
+    const group = mark(format.group_separator, ",");
+    const size = Number.isInteger(format.digits_per_group) && format.digits_per_group > 0 ? format.digits_per_group : 3;
+    const exponent = exponentOf(money.currency_code);
+    const digits = String(Math.abs(amount)).padStart(exponent + 1, "0");
+    const whole = digits.slice(0, digits.length - exponent);
+    const groups = [];
+    for (let end = whole.length; end > 0; end -= size) groups.unshift(whole.slice(Math.max(0, end - size), end));
+    const number = groups.join(group) + (exponent > 0 ? decimal + digits.slice(digits.length - exponent) : "");
+    const symbol = typeof format.currency_symbol === "string" && format.currency_symbol ? format.currency_symbol : null;
+    const written = {
+      SYMBOL_POSITION_BEFORE: `${symbol}${number}`,
+      SYMBOL_POSITION_BEFORE_SPACED: `${symbol} ${number}`,
+      SYMBOL_POSITION_AFTER: `${number}${symbol}`,
+      SYMBOL_POSITION_AFTER_SPACED: `${number} ${symbol}`,
+    }[format.symbol_position];
+    // Fallback: the ISO code before the amount with a space, never a symbol guessed from the code.
+    return (amount < 0 ? "-" : "") + (symbol && written ? written : `${money.currency_code} ${number}`);
   }
 
   function itemById(id) {
@@ -126,7 +164,12 @@
     if (prices.length === 0) return 0;
     const sum = prices.reduce((total, each) => total + each, 0);
     if (mode === "GROUP_PRICING_MODE_MAX") return Math.max(...prices);
-    if (mode === "GROUP_PRICING_MODE_AVERAGE_ROUND_UP") return Math.ceil(sum / prices.length);
+    if (mode === "GROUP_PRICING_MODE_AVERAGE_ROUND_UP") {
+      // An integer ceiling division: the exact quotient, plus one when there is a remainder.
+      const remainder = sum % prices.length;
+      const quotient = (sum - remainder) / prices.length;
+      return remainder > 0 ? quotient + 1 : quotient;
+    }
     return sum;
   }
 
@@ -166,6 +209,19 @@
     return unit * line.quantity;
   }
 
+  // A reference for an order, which makes a repeated send the same order. A browser without
+  // `crypto.randomUUID` (an older one, or a page not served over HTTPS) still gets a random one.
+  function newReference() {
+    if (typeof window.crypto?.randomUUID === "function") return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    if (typeof window.crypto?.getRandomValues === "function") window.crypto.getRandomValues(bytes);
+    else for (let at = 0; at < bytes.length; at += 1) bytes[at] = Math.floor(Math.random() * 256);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
   function saveCart() {
     try {
       window.sessionStorage.setItem(`cart:${token}`, JSON.stringify({ cart, reference, followed }));
@@ -181,9 +237,9 @@
         // A line whose dish has left the menu stays, marked, until the guest takes it off.
         cart = saved.cart
           .filter((line) => typeof line.menu_item_id === "string" && Number.isInteger(line.quantity))
-          .filter((line) => line.quantity >= 1 && line.quantity <= MAX_QUANTITY)
+          .filter((line) => line.quantity >= 1 && line.quantity <= limit("max_line_quantity"))
           .filter((line) => Array.isArray(line.modifier_menu_item_ids))
-          .slice(0, MAX_LINES);
+          .slice(0, limit("max_lines"));
         reference = typeof saved.reference === "string" ? saved.reference : null;
         followed = typeof saved.followed === "string" ? saved.followed : null;
       }
@@ -195,8 +251,9 @@
   function add(item, modifiers) {
     const key = JSON.stringify([item.menu_item_id, [...modifiers].sort()]);
     const same = cart.find((line) => JSON.stringify([line.menu_item_id, [...line.modifier_menu_item_ids].sort()]) === key);
-    if (same) same.quantity = Math.min(MAX_QUANTITY, same.quantity + 1);
-    else if (cart.length < MAX_LINES) cart.push({ menu_item_id: item.menu_item_id, quantity: 1, modifier_menu_item_ids: modifiers });
+    if (same) same.quantity = Math.min(limit("max_line_quantity"), same.quantity + 1);
+    else if (cart.length < limit("max_lines")) cart.push({ menu_item_id: item.menu_item_id, quantity: 1, modifier_menu_item_ids: modifiers });
+    notice = null;
     saveCart();
     render();
   }
@@ -283,8 +340,14 @@
     window.clearTimeout(pollTimer);
   }
 
-  function statusQuery() {
-    return new URLSearchParams({ table_token: token, reference: followed, lang: menuLanguage });
+  // The table token rides a request header, which no proxy log or history keeps (ADR-0324
+  // decision 5). The stream keeps it in the query: `EventSource` cannot send a header.
+  const tokenHeaders = () => ({ "pos-table-token": token });
+
+  function statusQuery(withToken) {
+    const query = new URLSearchParams({ reference: followed, lang: menuLanguage });
+    if (withToken) query.set("table_token", token);
+    return query;
   }
 
   // A new answer: draw it where the guest is, and stop once it can no longer change.
@@ -305,7 +368,7 @@
   async function poll() {
     window.clearTimeout(pollTimer);
     if (!followed) return;
-    const response = await fetch(`/v1/qr/order_status?${statusQuery()}`, { cache: "no-store" }).catch(() => null);
+    const response = await fetch(`/v1/qr/order_status?${statusQuery(false)}`, { cache: "no-store", headers: tokenHeaders() }).catch(() => null);
     if (response?.status === 404) {
       followed = null;
       standing = null;
@@ -324,7 +387,7 @@
     stopFollowing();
     if (!followed) return;
     if (typeof window.EventSource !== "function") return poll();
-    const stream = new window.EventSource(`/v1/qr/order_status/stream?${statusQuery()}`);
+    const stream = new window.EventSource(`/v1/qr/order_status/stream?${statusQuery(true)}`);
     follower = stream;
     stream.addEventListener("status", (event) => {
       try {
@@ -362,7 +425,7 @@
         el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
       ]);
       const button = el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}`, onClick: () => choices(item, row) });
-      button.disabled = !item.available || cart.length >= MAX_LINES;
+      button.disabled = !item.available || cart.length >= limit("max_lines");
       row.appendChild(button);
       return row;
     });
@@ -373,39 +436,71 @@
       const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name }), onClick: () => {
         line.quantity -= 1;
         if (line.quantity < 1) cart.splice(index, 1);
+        notice = null;
         saveCart();
         render();
       } });
       const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name }), onClick: () => {
-        line.quantity = Math.min(MAX_QUANTITY, line.quantity + 1);
+        line.quantity = Math.min(limit("max_line_quantity"), line.quantity + 1);
+        notice = null;
         saveCart();
         render();
       } });
-      more.disabled = gone;
+      more.disabled = gone || line.quantity >= limit("max_line_quantity");
       const label = gone ? `${line.quantity} × ${names} — ${t("guest.sold_out")}` : `${line.quantity} × ${names}`;
       return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
     });
-    const blocked = cart.some((line) => !lineAvailable(line));
-    const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
-    const currency = menu.items[0]?.unit_price.currency_code;
-    const send = el("button", { class: "primary", focusKey: "send", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
-    send.disabled = sending || cart.length === 0 || blocked;
     // `null` stands for a part not shown, and is left out: `replaceChildren` would draw it as text.
     show(...[
       languages,
       ...statusLines(),
       el("h1", { text: t("guest.menu") }),
       ...(list.length ? list : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
-      el("h2", { text: t("guest.cart") }),
+      el("h2", { id: "cart", text: t("guest.cart") }),
       ...(lines.length ? lines : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
-      cart.length >= MAX_LINES ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
-      blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
+      cart.length >= limit("max_lines") ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
       el("p", { class: "muted", text: `${t("guest.total_note")} ${t("guest.pay_at_counter")}` }),
-      el("div", { class: "bar" }, [el("div", {}, [
-        el("span", { text: currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: total })}` : "" }),
-        send,
-      ])]),
+      bar(),
     ].filter((node) => node !== null));
+  }
+
+  // The bar pinned to the bottom of the screen: what went wrong, right above Send; how many dishes
+  // the order holds, which takes the guest to it; the estimated total; and Send.
+  function bar() {
+    const blocked = cart.some((line) => !lineAvailable(line));
+    const count = cart.reduce((sum, line) => sum + line.quantity, 0);
+    const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
+    const currency = menu.items[0]?.unit_price.currency_code;
+    const send = el("button", { class: "primary", focusKey: "send", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
+    send.disabled = sending || cart.length === 0 || blocked;
+    const toCart = el("button", { class: "count", focusKey: "count", "aria-live": "polite", text: t("guest.cart_count", { count }),
+      onClick: () => document.getElementById("cart")?.scrollIntoView({ block: "start" }) });
+    const said = notice ? el("p", { class: "error", role: "alert", text: t(notice.key, notice.values) })
+      : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null;
+    return el("div", { class: "bar" }, [
+      said ? el("div", { class: "notice" }, [said]) : null,
+      el("div", {}, [
+        toCart,
+        el("span", { class: "total", text: currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: total })}` : "" }),
+        send,
+      ]),
+    ]);
+  }
+
+  // Names joined as the page's language joins a list ("A, B and C").
+  function listOf(names) {
+    try {
+      return new Intl.ListFormat(uiLanguage, { type: "conjunction" }).format(names);
+    } catch {
+      return names.join(", ");
+    }
+  }
+
+  // After a refused send has read the menu again, the line it now shows as sold out names what the
+  // store refused; otherwise the refusal's own words stand.
+  function noticeOf(key) {
+    const gone = cart.filter((line) => !lineAvailable(line)).map((line) => nameOf(line.menu_item_id));
+    return key === "guest.not_now" && gone.length > 0 ? { key: "guest.refused_item", values: { name: listOf(gone) } } : { key };
   }
 
   const REFUSALS = {
@@ -435,7 +530,8 @@
   async function submit() {
     if (sending || cart.length === 0) return;
     sending = true;
-    reference = reference || window.crypto.randomUUID();
+    reference = reference || newReference();
+    notice = null;
     saveCart();
     render();
     try {
@@ -459,8 +555,8 @@
         // A dish the till ran out of since the last read is the likely cause: read again, so the
         // order shows which line it was.
         if (key === "guest.not_now") await refresh();
+        notice = noticeOf(key);
         render();
-        app.prepend(el("p", { class: "error", role: "alert", text: t(key) }));
         return;
       }
       followed = reference;
@@ -476,16 +572,16 @@
       follow();
     } catch {
       sending = false;
+      notice = { key: "guest.offline" };
       render();
-      app.prepend(el("p", { class: "error", role: "alert", text: t("guest.offline") }));
     }
   }
 
   // The menu as the cloud answers it now. The browser keeps the last answer and its tag, so an
   // unchanged menu costs a `304` with no body (ADR-0316 decision 3).
   async function fetchMenu() {
-    const query = new URLSearchParams({ table_token: token, lang: menuLanguage });
-    return fetch(`/v1/qr/menu?${query}`).catch(() => null);
+    const query = new URLSearchParams({ lang: menuLanguage });
+    return fetch(`/v1/qr/menu?${query}`, { headers: tokenHeaders() }).catch(() => null);
   }
 
   function take(next) {

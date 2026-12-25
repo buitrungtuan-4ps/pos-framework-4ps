@@ -79,17 +79,17 @@
   /* The button ink, and the fork's brand — two roles that were one token until Wave 4 (D1).
      `--primary` is what a primary button is painted in: a neutral ink, because this is a framework
      and the button that means "do the thing" should not be anybody's brand colour. `--accent` is
-     the one token a fork sets for itself, and it is used where brand belongs — the logo, the focus
-     ring, the selected nav tint, a link — never on a button. Keeping them apart is what makes
-     per-tenant branding a token change rather than a component change, which `docs/ui-ux.md` has
-     promised since P6 and could not deliver while the two were the same value. */
+     the one token a fork sets for itself, and it is used where brand belongs — the logo, the selected
+     nav tint, a link — never on a button, and no longer the focus ring (`--focus` below). Keeping
+     them apart is what makes per-tenant branding a token change rather than a component change,
+     which `docs/ui-ux.md` has promised since P6 and could not deliver while the two were the same value. */
   --color-primary: var(--primary);
   --color-primary-ink: var(--primary-ink);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   /* Selection: the ground under the thing you are looking at, and the ink that sits on it. A
-     separate role from `accent`, because the accent is the brand at full strength — the logo, the
-     focus ring — and a whole nav row painted in it would shout. `selected` is that hue taken down
+     separate role from `accent`, because the accent is the brand at full strength — the logo, a
+     link — and a whole nav row painted in it would shout. `selected` is that hue taken down
      to a tint a row can wear all day, and `selected-ink` is the one foreground proven against it
      (scripts/wcag-contrast.mjs gates the pair). Kept apart from `surface-raised`, which is
      elevation: a card is raised whether or not you chose it. */
@@ -97,6 +97,13 @@
   --color-selected-ink: var(--selected-ink);
   --color-danger: var(--danger);
   --color-danger-ink: var(--danger-ink);
+  /* The focus ring, and nothing else. It used to be the accent — the brand red, at the same
+     lightness and hue as `danger` — so a focused field looked like a field in error. A blue sits
+     as far from `danger` as the wheel allows, and it is **not** a token a fork overrides: the ring
+     is how a keyboard or switch user finds their place, and it has to keep meaning "here" whatever
+     brand is painted around it. `scripts/wcag-contrast.mjs` gates it at 3:1 (WCAG 2.2 SC 1.4.11)
+     against every ground it is drawn over, and keeps its hue clear of `danger`. */
+  --color-focus: var(--focus);
   --color-ok: var(--ok);
 
   /* Table-state colours, kept semantic so a state is never conveyed by hue alone (a label rides with it). */
@@ -126,8 +133,8 @@
      framework's "save" button belongs to the operator, not to a brand. */
   --primary: oklch(0.32 0.02 260);
   --primary-ink: oklch(0.99 0 0);
-  /* The fork's brand. Unchanged in value — what changed is where it may be used: the logo, the focus
-     ring, the selected nav tint, a link. Never a button. A fork overrides these two and nothing
+  /* The fork's brand. Unchanged in value — what changed is where it may be used: the logo, the
+     selected nav tint, a link. Never a button, and not the focus ring (`--focus`). A fork overrides these two and nothing
      else. */
   --accent: oklch(0.55 0.16 25); /* the brand red, muted for long shifts */
   --accent-ink: oklch(0.99 0 0);
@@ -135,6 +142,7 @@
   --selected-ink: oklch(0.42 0.16 25);
   --danger: oklch(0.55 0.19 25);
   --danger-ink: oklch(0.99 0 0);
+  --focus: oklch(0.5 0.17 255);
   --ok: oklch(0.52 0.13 155); /* darkened from 0.6 so `text-ok` clears AA 4.5:1 on surface/canvas (see docs/wcag-contrast-audit.md) */
 
   --free: oklch(0.7 0.03 260);
@@ -167,6 +175,7 @@
     --selected-ink: oklch(0.88 0.07 25);
     --danger: oklch(0.64 0.18 25);
     --danger-ink: oklch(0.15 0.01 260);
+    --focus: oklch(0.72 0.13 250);
     --ok: oklch(0.68 0.13 155);
 
     --free: oklch(0.55 0.03 260);
@@ -201,6 +210,7 @@
   --selected-ink: oklch(0.88 0.07 25);
   --danger: oklch(0.64 0.18 25);
   --danger-ink: oklch(0.15 0.01 260);
+  --focus: oklch(0.72 0.13 250);
   --ok: oklch(0.68 0.13 155);
 
   --free: oklch(0.55 0.03 260);

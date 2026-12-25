@@ -35,6 +35,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -63,8 +64,17 @@ pub mod status;
 
 pub use cache::DEFAULT_MENU_CACHE_ENTRIES;
 
-/// The most lines one guest order may carry: what the guest page lets a basket hold.
+/// The most lines one guest order may carry: what the guest page lets a basket hold. The menu
+/// answer publishes it as `limits.max_lines` (ADR-0324 decision 3).
 const MAX_GUEST_LINES: usize = 30;
+
+/// The most of one item one guest line may carry: what the guest page let a line hold before the
+/// menu answer published it as `limits.max_line_quantity` (ADR-0324 decision 3).
+const MAX_GUEST_LINE_QUANTITY: i64 = 20;
+
+/// The request header a guest read carries the table token in (ADR-0324 decision 5). The query
+/// parameter `table_token` is still read after it, for an open tab of an older page.
+const TABLE_TOKEN_HEADER: &str = "pos-table-token";
 
 /// The longest reference a guest may send: what is left of the intake's 128 bytes once the token's
 /// table (a 26-character ULID) and a `:` are put in front of it.
@@ -425,7 +435,11 @@ fn to_inbound_qr_order(
     let mut lines = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
         line.guest_shaped()?;
-        lines.push(to_inbound_line(line)?);
+        let line = to_inbound_line(line)?;
+        if line.quantity.as_milli() > MAX_GUEST_LINE_QUANTITY.saturating_mul(1_000) {
+            return Err("a guest's line carries 1 to 20 of an item");
+        }
+        lines.push(line);
     }
     Ok(InboundOrder {
         external_reference,
@@ -477,6 +491,26 @@ async fn store_published<T: ConfigTreeStore>(
     };
     let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
     (tree.current_version(), tree.current_effective().cloned())
+}
+
+/// The table token a guest read carries: the `pos-table-token` header first, then the deprecated
+/// `table_token` query parameter (ADR-0324 decision 5). Neither reads as an empty token, which
+/// does not verify.
+fn table_token<'a>(headers: &'a HeaderMap, query: Option<&'a str>) -> &'a str {
+    headers
+        .get(TABLE_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .or(query)
+        .unwrap_or_default()
+}
+
+/// `response` marked as depending on the table token's header, so a cache never hands one table's
+/// answer to a request carrying another token at the same URL (ADR-0324 decision 5).
+fn varies_on_token(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .append(header::VARY, HeaderValue::from_static(TABLE_TOKEN_HEADER));
+    response
 }
 
 /// A guest read let through the guardrails: the token's table and the store's published document.

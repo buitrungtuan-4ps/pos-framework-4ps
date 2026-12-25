@@ -1,6 +1,6 @@
 # Glossary
 
-**Status** Accepted · **Owner** @maintainers-domain · **Last reviewed** 2026-12-16
+**Status** Accepted · **Owner** @maintainers-domain · **Last reviewed** 2026-12-25
 
 ## Product names
 
@@ -21,6 +21,20 @@ POS is a community framework with no brand ([ADR-0274](adr/0274-pos-is-a-communi
 **Device roles** in POS App, named for the job: Quầy thu ngân / Till / レジ (`DEVICE_CLASS_TERMINAL`) · Máy cầm tay / Handheld / ハンディ (`DEVICE_CLASS_TABLET`, `DEVICE_CLASS_PHONE`) · Màn hình bếp / Kitchen Display / キッチンディスプレイ (`/kds`) · Màn hình ra món / Pass Display / デシャップ (`/expo`) · Kiosk tự gọi món / Self-order Kiosk / セルフオーダー端末 (`/kiosk`) · Màn hình khách / Customer Display / カスタマーディスプレイ (specified).
 
 **One word, one meaning:** **Terminal** is a card payment terminal (Máy quẹt thẻ / 決済端末, `terminal_reference`), never a till. **Station** is a kitchen station (Trạm bếp / キッチンステーション, `StationId`), never the desktop app. **Edge** is a code word only. `cargo xtask i18n` refuses the retired words and any brand in the till's and the console's catalogues.
+
+## Screen words
+
+One concept has one word on every screen: the till, the console and the guest page. Vietnamese is written in the new tone-mark style, with the mark on the main vowel of an open `oa`, `oe` or `uy` (**hóa**, **xóa**, **khóa**, **thủy**, **tùy**; never *hoá*, *xoá*), and *qu* keeps its own (**quý**).
+
+| Concept | en | vi | ja | Not |
+|---|---|---|---|---|
+| A dish that has run out | Sold out | **Hết món** | 品切れ | Out of stock, Hết hàng, 売り切れ |
+| Send to the kitchen, and its done state | Send to kitchen → Sent to kitchen | **Gửi bếp → Đã gửi bếp** | 厨房へ送信 → 厨房へ送信済み | Báo bếp, Đã báo bếp, Fired |
+| The list of dishes | Menu | **Thực đơn** | メニュー | Menu (in vi) |
+| The till's nav overflow on a phone | More | **Khác** | その他 | Menu, Thêm (*Thêm* means add, nothing else) |
+| A bill | bill | **hóa đơn** | (no rule) | hoá đơn |
+
+The terms register, [`packages/shared/i18n/terms.json`](../packages/shared/i18n/terms.json), holds these words and the tone-mark style, and `cargo xtask i18n` fails a catalogue that drifts from them ([languages](languages.md#words-used-the-same-way-everywhere)).
 
 ## Terms
 

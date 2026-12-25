@@ -39,17 +39,21 @@ use pos_proto::wire_enum::Open;
 use pos_proto::{MenuBook, MenuCatalog, Money, SalesChannel, Timestamp};
 
 use super::cache::{Built, MenuKey};
-use super::{QrState, admit_read};
+use super::{
+    MAX_GUEST_LINE_QUANTITY, MAX_GUEST_LINES, QrState, admit_read, table_token, varies_on_token,
+};
 use crate::config_tree::ConfigTreeStore;
 
 /// The longest language tag a guest may ask for: BCP 47's own ceiling for a well-formed tag.
 const MAX_LANGUAGE_LEN: usize = 35;
 
-/// The guest's query: the table token printed in the QR code, and the language they read.
+/// The guest's query: the language they read, and the table token where an older page still sends
+/// it here rather than in the `pos-table-token` header (ADR-0324 decision 5).
 #[derive(Debug, Deserialize)]
 pub(super) struct MenuQuery {
-    /// The HMAC-signed table token.
-    table_token: String,
+    /// The HMAC-signed table token. Deprecated: the header carries it, and is read first.
+    #[serde(default)]
+    table_token: Option<String>,
     /// A BCP 47 language tag. Absent or malformed, the store's display language answers.
     #[serde(default)]
     lang: Option<String>,
@@ -69,6 +73,27 @@ pub(crate) struct GuestMenu {
     /// How often the page re-reads the menu, in seconds: the store's `qr.menu_refresh_secs`. `0`
     /// re-reads only when the page is shown again or a send is refused (ADR-0316 decision 4).
     refresh_secs: u32,
+    /// The bounds the intake holds a guest order to, so the page restates none of them
+    /// (ADR-0324 decision 3).
+    limits: GuestLimits,
+    /// How the store writes a number: the `locale` node's `number_format` as published
+    /// (ADR-0136), passed through whole, so a field the node gains reaches the page unchanged.
+    /// Absent where the store publishes none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number_format: Option<serde_json::Value>,
+    /// How many decimals the store's currency has, as the `locale` node publishes it (ADR-0134).
+    /// Absent where the store publishes none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_exponent: Option<u8>,
+}
+
+/// The input bounds of a guest order: the intake's own constants, not store preferences.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct GuestLimits {
+    /// The most lines one order may carry.
+    max_lines: usize,
+    /// The most of one item one line may carry.
+    max_line_quantity: i64,
 }
 
 /// One item as the guest sees it.
@@ -132,8 +157,9 @@ struct GuestModifierGroup {
     member_menu_item_ids: Vec<MenuItemId>,
 }
 
-/// `GET /v1/qr/menu?table_token=…&lang=…`, answered `304` when the guest's page already holds the
-/// same menu (ADR-0316 decision 3).
+/// `GET /v1/qr/menu?lang=…` with the table token in the `pos-table-token` header (or, deprecated,
+/// in the query), answered `304` when the guest's page already holds the same menu (ADR-0316
+/// decision 3).
 pub(super) async fn read_qr_menu<X, T, C>(
     State(state): State<QrState<X, T, C>>,
     headers: HeaderMap,
@@ -144,9 +170,10 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let admitted = match admit_read(&state, &query.table_token).await {
+    let token = table_token(&headers, query.table_token.as_deref());
+    let admitted = match admit_read(&state, token).await {
         Ok(admitted) => admitted,
-        Err(refused) => return refused,
+        Err(refused) => return varies_on_token(refused),
     };
     let table = admitted.table;
     // A set that cannot be read leaves the menu as published: the till still refuses a sold-out
@@ -176,7 +203,7 @@ where
         // A menu always serialises; an empty body would read as no menu rather than a wrong one.
         Built::new(serde_json::to_vec(&menu).unwrap_or_default())
     });
-    built.respond(&headers, "application/json")
+    varies_on_token(built.respond(&headers, "application/json"))
 }
 
 /// The `qr` node of a store's effective document, read field by field as the guardrails are; an
@@ -202,8 +229,8 @@ pub(crate) fn guest_menu(
         .and_then(|node| serde_json::from_value(node.clone()).ok())
         .unwrap_or_default();
     let catalog = book.catalog_for(SalesChannel::Qr);
-    let store_language = effective
-        .get("locale")
+    let locale = effective.get("locale");
+    let store_language = locale
         .and_then(|locale| locale.get("display_language"))
         .and_then(serde_json::Value::as_str)
         .filter(|tag| well_formed(tag));
@@ -216,8 +243,7 @@ pub(crate) fn guest_menu(
     let localized = catalog.localized(&language);
     // The store's own clock, as the edge reads it to refuse a line outside its windows. A store
     // whose zone does not parse is taken as always selling, which the edge still checks.
-    let local_now = effective
-        .get("locale")
+    let local_now = locale
         .and_then(|locale| locale.get("timezone"))
         .and_then(serde_json::Value::as_str)
         .and_then(|name| StoreTimeZone::from_iana_name(name).ok())
@@ -264,6 +290,18 @@ pub(crate) fn guest_menu(
             })
             .collect(),
         refresh_secs: qr.menu_refresh_secs(),
+        limits: GuestLimits {
+            max_lines: MAX_GUEST_LINES,
+            max_line_quantity: MAX_GUEST_LINE_QUANTITY,
+        },
+        number_format: locale
+            .and_then(|locale| locale.get("number_format"))
+            .filter(|format| format.is_object())
+            .cloned(),
+        currency_exponent: locale
+            .and_then(|locale| locale.get("currency_exponent"))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|exponent| u8::try_from(exponent).ok()),
     }
 }
 
@@ -646,6 +684,34 @@ mod tests {
                 .iter()
                 .all(|item| item["menu_item_id"] != "01HZ0000000000000000000011")
         );
+    }
+
+    /// ADR-0324 decision 3: the intake's bounds always, and the store's format and exponent as
+    /// published, or left off where it publishes none or something that is not one.
+    #[test]
+    fn the_menu_says_the_bounds_and_the_published_format() {
+        let plain =
+            serde_json::to_value(guest_menu(&document(), None, noon(), &none())).expect("encode");
+        assert_eq!(
+            plain["limits"],
+            json!({ "max_lines": 30, "max_line_quantity": 20 })
+        );
+        assert!(plain.get("number_format").is_none(), "{plain}");
+        assert!(plain.get("currency_exponent").is_none(), "{plain}");
+        let mut published = document();
+        published["locale"]["currency_exponent"] = json!(2);
+        published["locale"]["number_format"] =
+            json!({ "decimal_separator": ".", "group_separator": ",", "digits_per_group": 3 });
+        let menu =
+            serde_json::to_value(guest_menu(&published, None, noon(), &none())).expect("encode");
+        assert_eq!(menu["currency_exponent"], 2);
+        assert_eq!(menu["number_format"]["group_separator"], ",");
+        published["locale"]["currency_exponent"] = json!(300);
+        published["locale"]["number_format"] = json!("dot");
+        let menu =
+            serde_json::to_value(guest_menu(&published, None, noon(), &none())).expect("encode");
+        assert!(menu.get("number_format").is_none(), "{menu}");
+        assert!(menu.get("currency_exponent").is_none(), "{menu}");
     }
 
     #[test]

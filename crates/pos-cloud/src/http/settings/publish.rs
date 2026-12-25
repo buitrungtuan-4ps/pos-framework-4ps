@@ -140,17 +140,37 @@ pub(super) enum SettingPublishOutcome {
     /// The publish could not be written; it is retried with `POST /admin/settings/publish`.
     #[serde(rename = "SETTING_PUBLISH_FAILED")]
     Failed,
+    /// The value was saved and not published: the write asked for `publish: false`. The store runs
+    /// what it ran until a settings publish reaches it
+    /// ([ADR-0323](../../../../../docs/adr/0323-settings-are-authored-then-published.md) decision 1).
+    #[serde(rename = "SETTING_PUBLISH_HELD")]
+    Held,
 }
 
 /// How one store's settings publish went.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub(super) struct SettingPublishResult {
-    store_id: String,
+    pub(super) store_id: String,
     /// How it went.
     pub(super) outcome: SettingPublishOutcome,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
-    config_version_id: Option<String>,
+    pub(super) config_version_id: Option<String>,
+}
+
+impl SettingPublishResult {
+    /// Each store a write saved for and published nothing to
+    /// ([ADR-0323](../../../../../docs/adr/0323-settings-are-authored-then-published.md) decision 1).
+    pub(super) fn held(stores: &[StoreId]) -> Vec<Self> {
+        stores
+            .iter()
+            .map(|store_id| Self {
+                store_id: store_id.to_string(),
+                outcome: SettingPublishOutcome::Held,
+                config_version_id: None,
+            })
+            .collect()
+    }
 }
 
 /// Republishes each store's resolved settings onto its Tenant layer.
@@ -193,11 +213,9 @@ where
     // named ([`crate::settings::switch_without_people`]).
     let mut switch_only = 0_usize;
     for store_id in stores {
-        let resolved = layout
-            .placement(*store_id)
-            .map(|placement| crate::settings::resolve_for_store(&values, &placement))
-            .unwrap_or_default();
-        let published = publish_settings_to_store(state, tenant_id, *store_id, &resolved).await;
+        let compiled =
+            StoreSettings::compile(&state.settings, tenant_id, layout, &values, *store_id).await;
+        let published = publish_settings_to_store(state, tenant_id, *store_id, &compiled).await;
         if published.switch_without_people {
             switch_only = switch_only.saturating_add(1);
         }
@@ -239,7 +257,51 @@ struct StorePublish {
     switch_without_people: bool,
 }
 
-/// Writes one store's resolved settings onto its Tenant layer: the new version, or `None` when the
+/// What a settings publish writes at one store: its resolved values and what happens to its
+/// package content, compiled before its tree is read.
+///
+/// The publish and `POST /admin/config/preview`'s `settings` node both compile through this, so
+/// the preview cannot drift from the publish
+/// ([ADR-0323](../../../../../docs/adr/0323-settings-are-authored-then-published.md) decision 2).
+pub(super) struct StoreSettings {
+    resolved: Vec<crate::settings::ResolvedSetting>,
+    change: ContentChange,
+}
+
+impl StoreSettings {
+    /// Compiles `store_id`'s settings from the tenant's `values`, resolved where the store sits in
+    /// `layout`. A store the layout does not place resolves to the defaults.
+    pub(super) async fn compile<St: SettingsPackages>(
+        settings: &St,
+        tenant_id: TenantId,
+        layout: &TenantLayout,
+        values: &[crate::settings::SettingValue],
+        store_id: StoreId,
+    ) -> Self {
+        let resolved = layout
+            .placement(store_id)
+            .map(|placement| crate::settings::resolve_for_store(values, &placement))
+            .unwrap_or_default();
+        let change = content_change(settings, tenant_id, store_id, &resolved).await;
+        Self { resolved, change }
+    }
+
+    /// The nodes the publish writes on `tree`'s Tenant layer.
+    pub(super) fn nodes_on(
+        &self,
+        tree: Option<&ConfigTreeState>,
+    ) -> Vec<(String, serde_json::Value)> {
+        let layer = tree.map_or(serde_json::Value::Null, |tree| {
+            tree.layer(ConfigLevel::Tenant).clone()
+        });
+        with_content(
+            crate::settings::tenant_layer_nodes(&layer, &self.resolved),
+            &self.change,
+        )
+    }
+}
+
+/// Writes one store's compiled settings onto its Tenant layer: the new version, or `None` when the
 /// layer already holds them.
 #[expect(
     clippy::result_large_err,
@@ -250,19 +312,12 @@ async fn publish_settings_to_store<St, Rg, Grp, Cfg, A, C>(
     state: &SettingsState<St, Rg, Grp, Cfg, A, C>,
     tenant_id: TenantId,
     store_id: StoreId,
-    resolved: &[crate::settings::ResolvedSetting],
+    compiled: &StoreSettings,
 ) -> StorePublish
 where
-    St: SettingsPackages,
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    let change = content_change(&state.settings, tenant_id, store_id, resolved).await;
-    let tenant_layer = |tree: Option<&ConfigTreeState>| {
-        tree.map_or(serde_json::Value::Null, |tree| {
-            tree.layer(ConfigLevel::Tenant).clone()
-        })
-    };
     let Ok(loaded) = load_tree_for_write(&state.config_trees, tenant_id, store_id).await else {
         tracing::error!(%store_id, "a store's configuration could not be read for a settings publish");
         return StorePublish {
@@ -270,23 +325,18 @@ where
             switch_without_people: false,
         };
     };
-    let layer = tenant_layer(loaded.state.as_ref());
-    let nodes = with_content(
-        crate::settings::tenant_layer_nodes(&layer, resolved),
-        &change,
-    );
+    let tree = loaded.state.as_ref();
+    let nodes = compiled.nodes_on(tree);
     let switch_without_people = crate::settings::switch_without_people(
         &nodes,
-        loaded
-            .state
-            .as_ref()
-            .map_or(&serde_json::Value::Null, |tree| {
-                tree.layer(ConfigLevel::Store)
-            }),
+        tree.map_or(&serde_json::Value::Null, |tree| {
+            tree.layer(ConfigLevel::Store)
+        }),
     );
+    let layer = tree.map(|tree| tree.layer(ConfigLevel::Tenant));
     if nodes
         .iter()
-        .all(|(node, value)| layer.get(node) == Some(value))
+        .all(|(node, value)| layer.and_then(|layer| layer.get(node)) == Some(value))
     {
         return StorePublish {
             version: Ok(None),
@@ -298,12 +348,7 @@ where
         &state.clock,
         (tenant_id, store_id, ConfigLevel::Tenant),
         ConfirmCheck::SettingsRepublish,
-        |tree| {
-            Ok(with_content(
-                crate::settings::tenant_layer_nodes(&tenant_layer(tree), resolved),
-                &change,
-            ))
-        },
+        |tree| Ok(compiled.nodes_on(tree)),
     )
     .await
     {
@@ -365,6 +410,7 @@ mod outcome_tests {
                 "SETTING_PUBLISH_UNCHANGED",
             ),
             (SettingPublishOutcome::Failed, "SETTING_PUBLISH_FAILED"),
+            (SettingPublishOutcome::Held, "SETTING_PUBLISH_HELD"),
         ];
         for (outcome, token) in tokens {
             assert_eq!(

@@ -16,7 +16,8 @@ hand-estimate: `packages/shared/scripts/wcag-contrast.mjs`, which both front end
 `:root` (light) and `:root[data-theme="dark"]` (explicit dark) blocks straight out of `tokens.css`,
 so the check tracks the tokens and cannot drift. Run it with `pnpm contrast`; the `build` script and
 the `ui`/`dashboard` CI jobs invoke it, and it **exits non-zero if any text pair falls below AA
-4.5:1** — so a token edit that breaks text contrast fails the build.
+4.5:1, or the focus ring below 3:1 or near `danger`'s hue** — so a token edit that breaks either
+fails the build.
 
 WCAG AA thresholds used: **4.5:1** for normal-size text, **3.0:1** for large text (≥ 24 px, or
 ≥ 18.66 px bold) and for non-text UI components (WCAG 1.4.11). The audit gates on the strict 4.5:1
@@ -76,6 +77,26 @@ even where a token is later reused at a smaller size.
   (`text-sm` on the fired-line badge, the shift-variance line, the paired/settled confirmations). It
   was darkened to **`oklch(0.52 0.13 155)`**, giving 5.16:1 / 4.88:1 — comfortably AA. The dark-theme
   `ok` already passed (6.51:1) and is unchanged.
+
+## The focus ring
+
+The focus ring has its own token, `--focus`, and the gate holds it to two rules in every palette.
+
+| Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
+|---|---|---|---|---|---|---|
+| Light | `oklch(0.5 0.17 255)` | 5.74:1 | 6.08:1 | 5.99:1 | 4.85:1 | 130° |
+| Dark | `oklch(0.72 0.13 250)` | 7.75:1 | 7.18:1 | 6.48:1 | 5.44:1 | 135° |
+
+- **3:1 against each ground the ring is drawn over** (WCAG 2.2 SC 1.4.11, the non-text minimum).
+  The ring sits 2 px outside the control (`outline-offset`), so what touches it is the page, a card,
+  or a selected row's tint, never the control's own fill. These four pairs are gated, not reported.
+- **At least 90° of hue from `danger`.** The ring used to be `--accent`, the brand red, at the same
+  lightness and hue as `danger`, so a focused field looked like a field in error. A contrast ratio
+  cannot catch that: two reds of one lightness pass against the page equally well. The hue check
+  does.
+
+`--focus` is not a token a fork overrides, unlike `--accent`: the ring tells a keyboard or switch
+user where they are, and it keeps that meaning whatever brand surrounds it.
 
 ## Why the non-text tokens are exempt, not failures
 
