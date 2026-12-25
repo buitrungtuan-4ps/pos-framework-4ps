@@ -4914,7 +4914,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The shift's X: sales, bills, tenders, discounts, voids after payment, paid in and out, dropped to safe, and the expected cash except in a blind-close store for a reader without reports.shift.read_x. Resets nothing",
+            "description": "The shift's X: sales, bills, tenders, discounts, voids after payment, paid in and out, dropped to safe, and the expected cash except in a blind-close store for a reader without reports.shift.read_expected_cash before the count. Resets nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -12261,7 +12261,7 @@
           },
           "expected_amount": {
             "$ref": "#/components/schemas/Money",
-            "description": "The cash the drawer should hold. Absent in a blind-close store for a reader without\n`reports.shift.read_x`."
+            "description": "The cash the drawer should hold. Absent in a blind-close store for a reader without\n`reports.shift.read_expected_cash` until the shift's blind count is in (ADR-0315)."
           },
           "paid_in_amount": {
             "$ref": "#/components/schemas/Money"

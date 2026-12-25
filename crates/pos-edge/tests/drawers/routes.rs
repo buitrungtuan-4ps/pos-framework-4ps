@@ -1069,7 +1069,7 @@ async fn an_x_reads_the_drawers_without_closing_them_and_prints_as_no_close() {
     assert_eq!(
         figures["expected_amount"],
         json!(vnd(500_000 + sales)),
-        "a holder of reports.shift.read_x sees what the drawer should hold"
+        "a holder of reports.shift.read_expected_cash sees what the drawer should hold"
     );
     let x = get(&tills, &tills.bar, &format!("/api/shifts/{bar}/x")).await;
     assert_eq!(

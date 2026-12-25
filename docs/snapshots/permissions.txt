@@ -213,6 +213,12 @@ menu.item.edit	default_role=OWNER
 menu.item.edit	group=MENU_AND_INVENTORY
 menu.item.edit	pin_required=false
 menu.item.edit	risk=MEDIUM
+reports.shift.read_expected_cash
+reports.shift.read_expected_cash	default_role=MANAGER
+reports.shift.read_expected_cash	default_role=OWNER
+reports.shift.read_expected_cash	group=REPORTS
+reports.shift.read_expected_cash	pin_required=false
+reports.shift.read_expected_cash	risk=MEDIUM
 reports.shift.read_x
 reports.shift.read_x	default_role=MANAGER
 reports.shift.read_x	default_role=OWNER

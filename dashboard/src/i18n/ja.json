@@ -2091,6 +2091,8 @@
   "permission.inventory.stocktake.perform": "棚卸し",
   "permission.inventory.waste.record": "廃棄を記録",
   "permission.menu.item.edit": "メニュー商品と価格の編集",
+  "permission.reports.shift.read_expected_cash": "ブラインド精算の前に、ドロワー予定額を見る",
+  "permission.reports.shift.read_x": "レジでシフトのXレポートを見る",
   "permission.reports.takings.view": "店舗の本日の売上を見る",
   "permission.sales.item.mark_unavailable": "商品を品切れ・販売再開にする",
   "permission.sales.item.open": "名前と価格を指定した自由商品を追加",
