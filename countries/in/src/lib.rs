@@ -36,11 +36,12 @@ use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_proto::SalesChannel;
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, TaxComponent, TaxRate, TaxRateTable,
+    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxComponent, TaxRate, TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
 use pos_proto::text::TranslationKey;
+use pos_proto::wire_enum::Open;
 
 /// Restaurant service GST: 5 %, without input tax credit, under Notification 11/2017 as amended.
 ///
@@ -86,7 +87,14 @@ impl CountryModule for India {
             // (the lakh–crore system). `digits_per_group` is a single number and cannot say that, so
             // this renders the Western way: wrong-looking rather than wrong. ADR-0105 records why the
             // fix is a group *pattern* and a separate change rather than a constant here.
-            number_format: NumberFormat::default(),
+            // No currency symbol is chosen yet, so money keeps the ISO code before the amount with
+            // a space, as the till draws it today (ADR-0322 decision 2). The pack's owner picks a
+            // symbol in its own change.
+            number_format: NumberFormat {
+                currency_symbol: None,
+                symbol_position: Open::from_known(SymbolPosition::Unspecified),
+                ..NumberFormat::default()
+            },
             // English, which is what an Indian tax invoice is written in and what the console and the
             // receipt default to. A store serving guests in Hindi, Tamil or Kannada publishes that as
             // its display language; `en` is the fallback the catalogue always carries.

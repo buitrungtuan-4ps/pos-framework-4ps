@@ -170,6 +170,7 @@ fn vietnam() -> (EdgeSession, Vec<LineDraft>) {
             decimal_separator: ',',
             group_separator: '.',
             digits_per_group: 3,
+            ..NumberFormat::default()
         },
         cash_rounding_increment: Some(1_000),
         devices: PublishedDevices::new(vec![counter_printer()]),

@@ -10,7 +10,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 
 import { api } from "../../api/client";
-import type { ItemImportReport, ItemSort } from "../../api/types";
+import type { ItemSort } from "../../api/queries";
 import { LOCALES, localeName, t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { actingAdmin, tenantId } from "../../state/session";
@@ -28,7 +28,7 @@ import {
 import { toast } from "../../components/Toast";
 import { ImagePicker } from "../../components/ImagePicker";
 import { cleanTranslations, errorMessage, isStale, StatusCell } from "./shared";
-import type { CatalogItem, ItemCodesBody, TaxRate } from "../../api/schemas";
+import type { CatalogItem, ItemCodesBody, TaxRate, ItemImportReport } from "../../api/schemas";
 import { ItemCodesFields, createCodesDraft } from "./ItemCodes";
 import { ItemPriceFields, createPriceDraft } from "./ItemPrice";
 import { taxPercent } from "../../lib/item-price";

@@ -13,9 +13,9 @@
 //
 // Nothing here is personal data: a fee's code, its names, its figures and the items it counts.
 
-import type { Json, Ratio } from "../api/types";
+import type { Json } from "../api/types";
 import type { KnownSalesChannel } from "./channels";
-import type { Money, FeeRuleFields } from "../api/schemas";
+import type { FeeRuleFields, Money, Ratio } from "../api/schemas";
 
 /** A rule as the form edits it. */
 export interface FeeDraft {

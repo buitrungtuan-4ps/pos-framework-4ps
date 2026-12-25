@@ -36,7 +36,7 @@
     "max-lines-per-function": 190
   },
   "src/components/ui.tsx": {
-    "max-lines-per-function": 156
+    "max-lines-per-function": 119
   },
   "src/installers.mjs": {
     "max-lines": 1178,
