@@ -2553,6 +2553,7 @@
   "settings.outOfRange": "{min} から {max} までの整数を指定してください。",
   "settings.outcome.applied": "適用済み",
   "settings.outcome.failed": "失敗",
+  "settings.outcome.held": "保存済み・未適用",
   "settings.outcome.unchanged": "変更なし",
   "settings.pair": "「{setting}」を「{value}」に設定",
   "settings.pickBrand": "ブランドを選択",

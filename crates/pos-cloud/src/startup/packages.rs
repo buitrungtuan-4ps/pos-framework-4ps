@@ -48,6 +48,25 @@ pub(super) fn settings_store(
     )
 }
 
+/// What the generic preview compiles its `settings` node through: a store's saved settings as a
+/// settings publish would write them, over the same stores the settings routes use (ADR-0323
+/// decision 2).
+pub(super) fn settings_compile(
+    store: &PostgresStore,
+    audit: &Arc<dyn AuditRecorder>,
+) -> Arc<dyn http::SettingsCompile> {
+    http::settings_compile(
+        &countries::registry(),
+        settings_store(store),
+        store.registry(),
+        store.store_groups(),
+        store.config_trees(),
+        store.admin(),
+        SystemClock,
+        Arc::clone(audit),
+    )
+}
+
 /// What a store created through the registry starts with (ADR-0266 decision 1), written and
 /// published through the same stores the settings routes use.
 pub(super) fn starting_settings(
