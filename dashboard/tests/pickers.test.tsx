@@ -193,6 +193,116 @@ describe("the single-choice picker", () => {
   });
 });
 
+// The kit's accessibility checklist (ADR-0320): the six cases the Kobalte spike ran against both
+// controls. Each is something a keyboard, screen-reader or touch user does.
+describe("the single-choice picker's accessibility checklist", () => {
+  function mount(extra: { open?: () => boolean; onOpenChange?: (open: boolean) => void } = {}) {
+    const [value, setValue] = createSignal("");
+    const onChange = vi.fn((next: string) => setValue(next));
+    render(() => (
+      <ComboboxField
+        label="Item"
+        value={value()}
+        options={ITEMS}
+        onChange={onChange}
+        placeholder="Choose an item"
+        searchLabel={LABELS.searchLabel}
+        emptyLabel={LABELS.emptyLabel}
+        open={extra.open?.()}
+        onOpenChange={extra.onOpenChange}
+      />
+    ));
+    return { onChange };
+  }
+  const trigger = () => screen.getByRole("button", { name: "Item" });
+  const search = () => screen.getByRole("combobox", { name: LABELS.searchLabel });
+
+  it("1. names every part and gives each option a finger-sized row", () => {
+    mount();
+    expect(trigger().getAttribute("aria-haspopup")).toBe("listbox");
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger());
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(search().getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
+    expect(screen.getByRole("listbox", { name: "Item" })).toBeTruthy();
+    // 48 px from the touch token, not a literal: jsdom has no layout, so the class is the check.
+    for (const option of screen.getAllByRole("option")) {
+      expect(option.classList.contains("min-h-touch")).toBe(true);
+    }
+  });
+
+  it("2. opens on ArrowDown and moves with arrows, Home and End, then chooses on Enter", async () => {
+    const { onChange } = mount();
+    fireEvent.keyDown(trigger(), { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    await waitFor(() => expect(document.activeElement).toBe(search()));
+    const activeId = () => search().getAttribute("aria-activedescendant");
+    fireEvent.keyDown(search(), { key: "End" });
+    expect(activeId()).toBe(options[3]?.id);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(activeId()).toBe(options[3]?.id);
+    fireEvent.keyDown(search(), { key: "Home" });
+    expect(activeId()).toBe(options[0]?.id);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("i2");
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it("3. filters on a fragment or a keyword and says politely how many rows match, or none", () => {
+    mount();
+    fireEvent.click(trigger());
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("4 results");
+    fireEvent.input(search(), { target: { value: "cà chua" } });
+    expect(screen.getAllByRole("option").map((node) => node.textContent)).toEqual(["Marinara"]);
+    expect(status.textContent).toBe("1 result");
+    fireEvent.input(search(), { target: { value: "phở" } });
+    expect(screen.getByRole("status").textContent).toBe(LABELS.emptyLabel);
+  });
+
+  it("4. closes on Escape or Tab and leaves focus on the trigger", () => {
+    const { onChange } = mount();
+    fireEvent.click(trigger());
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    fireEvent.click(trigger());
+    fireEvent.keyDown(search(), { key: "Tab" });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("5. hands focus back to the trigger after a touch choice, not to the page", () => {
+    const { onChange } = mount();
+    fireEvent.click(trigger());
+    const option = screen.getByRole("option", { name: "Margherita" });
+    fireEvent.pointerDown(option, { pointerType: "touch" });
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledWith("i3");
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it("6. reports every open and close to a caller that controls it, and obeys `open`", () => {
+    const [open, setOpen] = createSignal(false);
+    const onOpenChange = vi.fn((next: boolean) => setOpen(next));
+    mount({ open, onOpenChange });
+    fireEvent.click(trigger());
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.input(search(), { target: { value: "mari" } });
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    // The caller opens it on its own; the query from the last opening is gone.
+    setOpen(true);
+    expect(screen.getAllByRole("option")).toHaveLength(ITEMS.length);
+    setOpen(false);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("the multi-choice picker", () => {
   function mount(initial: string[] = []) {
     const [values, setValues] = createSignal<readonly string[]>(initial);

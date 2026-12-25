@@ -45,6 +45,9 @@ use pos_proto::reason_codes::{
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
 
+/// The ceiling bounds the sum of a bill's discounts (ADR-0325), over this file's store.
+#[path = "reductions/bill_ceiling.rs"]
+mod bill_ceiling;
 /// A discount entered as a rate (ADR-0314), over this file's store.
 #[path = "reductions/rate.rs"]
 mod rate;

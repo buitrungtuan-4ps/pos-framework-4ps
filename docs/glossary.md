@@ -34,6 +34,8 @@ One concept has one word on every screen: the till, the console and the guest pa
 | The till's nav overflow on a phone | More | **Khác** | その他 | Menu, Thêm (*Thêm* means add, nothing else) |
 | A bill | bill | **hóa đơn** | (no rule) | hoá đơn |
 
+The terms register, [`packages/shared/i18n/terms.json`](../packages/shared/i18n/terms.json), holds these words and the tone-mark style, and `cargo xtask i18n` fails a catalogue that drifts from them ([languages](languages.md#words-used-the-same-way-everywhere)).
+
 ## Terms
 
 | Term | Meaning |

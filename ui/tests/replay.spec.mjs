@@ -457,7 +457,6 @@ const PRECONDITIONS = {
   // and the note has exactly one line to land on.
   "Add a dish with a note for the kitchen": async (page) => {
     await seatTable(page);
-    await page.locator("#line-note").fill("No ice, please");
     await page.locator("#menu-search").fill("iced tea");
     await expect(page.locator('[data-step="onItem"]')).toHaveCount(1);
   },
@@ -563,6 +562,7 @@ const PRECONDITIONS = {
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
 };
 
@@ -3261,6 +3261,43 @@ for (const device of [
   });
 }
 
+// Cash first on the pay screen (step 0.2 of the UI plan). The cash keys and **Take cash** come
+// before the even split and the tip, and **Take cash** is anchored to the bottom of the screen. It
+// used to sit under split and tip: 4 px into view on a 1366x768 terminal and half in view on a
+// phone. Checked without clicking, because a click scrolls to what it clicks, and again with the
+// keypad open, which is the tallest thing the cash block draws.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the pay screen shows cash first with Take cash wholly on screen`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendThenTakePayment(page);
+      const take = page.locator('[data-step="payCash"]');
+      await expect(take).toBeEnabled();
+      await expect(take).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-step="setTender"]').first()).toBeInViewport({ ratio: 1 });
+      const top = async (locator) => (await locator.boundingBox())?.y ?? Number.NaN;
+      const split = page.locator('[data-step="splitEvenly"]').first();
+      if ((await split.count()) > 0) {
+        expect(await top(page.locator('[data-outcome="quick-cash"]'))).toBeLessThan(await top(split));
+      }
+      await page.locator('[data-step="typeTender"]').click();
+      await expect(page.locator('[data-outcome="typed-tender"]')).toBeVisible();
+      await expect(take).toBeInViewport({ ratio: 1 });
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
 //
 // A void, a comp, a discount and a bill's void each open their panel under the button that asked
@@ -3312,6 +3349,61 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
     await edge.stop();
   }
 });
+
+// The discount panel on every device class (step 0.7 of the UI plan). It opens with its heading on
+// screen, as the phone's did (ADR-0304 decision 3) and the terminal's and tablet's did not; the
+// entry mode chosen is filled and checked, not a border a shade different; a percentage is typed on
+// a pad with no `000`; and who may take it off is said once. Then a percentage is taken off. Checked
+// without clicking first, because a click scrolls to what it clicks.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the discount panel opens in view, marks its mode and takes a percentage`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendThenTakePayment(page);
+      await page.locator('[data-step="askDiscount"]').click();
+      const panel = page.locator('[data-outcome="discount-panel"]');
+      await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#discount-amount")).toBeInViewport({ ratio: 1 });
+
+      const byAmount = panel.getByRole("button", { name: "Amount", exact: true });
+      const byRate = panel.getByRole("button", { name: "Percentage", exact: true });
+      const pad = panel.locator('[data-step="discountKeypad"]');
+      await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+      await expect(byAmount.locator("svg")).toHaveCount(1);
+      await expect(byRate.locator("svg")).toHaveCount(0);
+      await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(1);
+      await expect(panel.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
+
+      await byRate.click();
+      await expect(byRate).toHaveAttribute("aria-pressed", "true");
+      await expect(byRate.locator("svg")).toHaveCount(1);
+      await expect(byAmount.locator("svg")).toHaveCount(0);
+      await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(0);
+
+      await pad.getByRole("button", { name: "1", exact: true }).click();
+      await pad.getByRole("button", { name: "0", exact: true }).click();
+      await expect(page.locator("#discount-amount")).toHaveValue("10");
+      const code = page.locator("#discount-approver-code");
+      if ((await code.count()) > 0) {
+        await code.fill(edge.staffCode);
+        await page.locator("#discount-approver-pin").fill(edge.staffPin);
+      }
+      await page.locator('[data-step="discountReason"]').first().click();
+      await expect(page.locator('[data-outcome="bill-discounted"]')).toBeVisible();
+    } finally {
+      await edge.stop();
+    }
+  });
+}
 
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //
@@ -4098,6 +4190,8 @@ test("a line is repriced before the bill opens, and another is comped on the bil
     await addItem(page);
     await addItem(page);
 
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     for (const digit of ["5", "0", "0", "0", "0"]) {
@@ -4165,6 +4259,8 @@ test("a live read that lands while a price is typed keeps the keypad open", asyn
       await route.continue();
     });
     await page.locator('[data-step="onItem"]').first().click();
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     await keypad.getByRole("button", { name: "5", exact: true }).click();
@@ -4480,6 +4576,50 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
   }
 });
 
+/** Opens the device menu (language and theme) under the status bar, if it is not open already. */
+async function openDeviceMenu(page) {
+  if (!(await page.locator("#device-menu").isVisible())) {
+    await page.locator('[data-outcome="device-menu-button"]').click();
+  }
+  await expect(page.locator("#device-menu")).toBeVisible();
+}
+
+// The language and the theme are in the device menu, not the status bar (step 0.9 of the UI plan):
+// on every device class the bar holds one button for them, and the row it opens holds both. They
+// took about 200 px of a terminal's header on every screen for something a till sets once.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the language and the theme are in the device menu`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      const header = page.locator("header");
+      await expect(header.getByRole("button", { name: "Language" })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: "Dark theme" })).toHaveCount(0);
+      const button = page.locator('[data-outcome="device-menu-button"]');
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await openDeviceMenu(page);
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      const menu = page.locator("#device-menu");
+      await menu.getByRole("button", { name: "Dark theme" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await expect(menu.getByRole("button", { name: "Light theme" })).toBeVisible();
+      await menu.getByRole("button", { name: "Language" }).click();
+      await expect(button).toHaveAttribute("aria-label", "Cài đặt thiết bị");
+      await button.click();
+      await expect(menu).toHaveCount(0);
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // Before anyone signs in, the status bar offers no destinations and no sign-out.
 //
 // Every destination only bounced back to sign-in, and a till that offers the kitchen before anyone
@@ -4493,6 +4633,8 @@ test("before anyone signs in, the status bar offers no destinations and no sign-
     await pair(page, edge);
     await expect(page.locator("header nav")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Language" })).toHaveCount(0);
+    await openDeviceMenu(page);
     await expect(page.getByRole("button", { name: "Language" })).toHaveCount(1);
 
     await signIn(page, edge);
@@ -4527,6 +4669,7 @@ test("on a 1024px till the status bar is one row, and the screen shown is in vie
         await expect(shown).toBeInViewport({ ratio: 0.9 });
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+      await openDeviceMenu(page);
       await page.getByRole("button", { name: language === "en" ? "Language" : "Ngôn ngữ" }).click();
     }
   } finally {
@@ -4566,6 +4709,7 @@ test("the Today screen names the shift in the till's language", async ({ page })
     await openShift(page);
     await navigateTo(page, "/today");
     await expect(page.locator('[data-outcome="today-shift"]')).toHaveText("Shift open");
+    await openDeviceMenu(page);
     await page.getByRole("button", { name: "Language" }).click();
     await expect(page.locator('[data-outcome="today-shift"]')).toHaveText("Đang mở ca");
   } finally {
@@ -5336,10 +5480,13 @@ test("a note typed at the till is on the kitchen board, under that dish only", a
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No ice, please");
     await addByName(page, "iced tea");
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
-    await expect(page.locator("#line-note")).toHaveValue("");
+    // The note went with that dish: its field closes, and the button no longer carries it.
+    await expect(page.locator("#line-note")).toHaveCount(0);
+    await expect(page.locator('[data-step="openNote"]')).toHaveText("Note for the next item");
     await addItem(page);
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
     await sendOrder(page);
@@ -5368,6 +5515,7 @@ test("a counter order paid before the kitchen made it stays on the board until i
     await pair(page, edge);
     await signIn(page, edge);
     await startWalkIn(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No peanuts");
     await addItem(page);
     await sendOrder(page);
@@ -9479,7 +9627,10 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
 
     await page.locator('[data-step="askDiscount"]').click();
     await page.locator("#discount-amount").fill("20000");
-    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    // The limit is said once, and says the manager approves more (step 0.7 of the UI plan): the
+    // second sentence that repeated it is gone.
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText(/^Your limit: .+ per discount\. A manager approves more\.$/);
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toHaveCount(0);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
 
@@ -9487,7 +9638,7 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     // shut until the manager's code and PIN are typed, so nothing reaches the store server.
     await page.locator('[data-step="askDiscount"]').click();
     await page.locator("#discount-amount").fill("20001");
-    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
     await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
   } finally {
     await edge.stop();
