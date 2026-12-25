@@ -1,0 +1,9 @@
+/*
+ * The scale: sizes, layers and other non-colour values as plain custom properties on `:root`. No
+ * Tailwind syntax, so any surface can read it, and always present in the built CSS, so code that
+ * must read a value reads it here rather than restating it (ADR-0320 decisions 2 and 3).
+ *
+ * Empty for now. Every structural token that exists today is a Tailwind theme variable that a
+ * utility is generated from (`--spacing-touch` is `min-h-touch`), so it lives in `theme.css`. The
+ * groups ADR-0320 adds that are not utilities land here.
+ */
