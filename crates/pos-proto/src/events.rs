@@ -27,13 +27,9 @@ use crate::ids::{
     StockLedgerEntryId, SubjectId, SupplierId, TableId, TaxClassId, VendorId, VoucherId,
 };
 use crate::money::{Money, Ratio};
-use crate::package::DataObject;
-use crate::quantity::Quantity;
-use crate::sale_channel::SaleToken;
 use crate::text::{ActionKey, DisplayName, PermissionKey, ReleaseTag, TerminalReference};
-use crate::time::Timestamp;
-use crate::ulid::Ulid;
-use crate::wire_enum::Open;
+use crate::{package::DataObject, quantity::Quantity, sale_channel::SaleToken, time::Timestamp};
+use crate::{ulid::Ulid, wire_enum::Open};
 
 #[macro_use]
 mod catalogue;
@@ -515,6 +511,9 @@ event_catalogue! {
         amount: Money,
         /// The mandatory reason for a manual reduction.
         reason_code_id: Option<ReasonCodeId>,
+        /// The rate it was entered as, where it was (ADR-0314 decision 6); `amount` is what came off.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate: Option<Ratio>,
     },
     /// An item was given away.
     ///
