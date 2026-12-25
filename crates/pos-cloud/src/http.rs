@@ -279,9 +279,9 @@ pub(crate) use settings::{
     __path_admin_store_countries, __path_admin_store_package, __path_admin_till_catalogue,
 };
 pub use settings::{
-    CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,
-    SwitchStores, package_catch_up, permissions_switch_router, rollback_settings,
-    settings_republish, settings_router, starting_settings,
+    CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsCompile,
+    SettingsNodes, SettingsRules, SwitchStores, package_catch_up, permissions_switch_router,
+    rollback_settings, settings_compile, settings_republish, settings_router, starting_settings,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{

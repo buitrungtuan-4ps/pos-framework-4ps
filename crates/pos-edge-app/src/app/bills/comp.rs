@@ -75,6 +75,7 @@ impl<S: EventStore> Edge<S> {
                 kind: ReductionKind::Comp,
                 amount,
                 applied,
+                discounted: discount,
                 reducible,
                 // A comp is manager-only by its own permission; the discount ceiling is not read.
                 ceiling: None,

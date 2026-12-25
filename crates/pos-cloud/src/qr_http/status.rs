@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::Frame;
 use serde::{Deserialize, Serialize};
@@ -42,7 +42,7 @@ use pos_proto::ids::{OrderId, StoreId, TableId, TenantId};
 use pos_proto::qr::PublishedQr;
 use pos_proto::reason_codes::PublishedReasonCodes;
 
-use super::{Admitted, QrState, admit_read, menu::qr_node};
+use super::{Admitted, QrState, admit_read, menu::qr_node, table_token, varies_on_token};
 use crate::config_tree::ConfigTreeStore;
 use crate::guest_progress::{Progress, ProgressStore};
 use crate::http::api_error;
@@ -58,8 +58,11 @@ const STREAM_BUFFER: usize = 4;
 /// The guest's query.
 #[derive(Debug, Deserialize)]
 pub(super) struct StatusQuery {
-    /// The HMAC-signed table token.
-    table_token: String,
+    /// The HMAC-signed table token. The JSON route reads the `pos-table-token` header first and
+    /// this, deprecated there, after it; the stream reads only this, as `EventSource` sends no
+    /// header (ADR-0324 decision 5).
+    #[serde(default)]
+    table_token: Option<String>,
     /// The reference the page sent the order under.
     reference: String,
     /// A BCP 47 language tag for the reason's name. Absent or malformed, the store's.
@@ -300,6 +303,7 @@ const fn reference_shaped(reference: &str) -> bool {
 /// `GET /v1/qr/order_status`: the order's stage, once.
 pub(super) async fn read_order_status<X, T, C>(
     State(state): State<QrState<X, T, C>>,
+    headers: HeaderMap,
     Query(query): Query<StatusQuery>,
 ) -> Response
 where
@@ -307,10 +311,24 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    let token = table_token(&headers, query.table_token.as_deref());
+    varies_on_token(read_order_status_for(&state, token, &query).await)
+}
+
+/// [`read_order_status`] for the token the request carries.
+async fn read_order_status_for<X, T, C>(
+    state: &QrState<X, T, C>,
+    token: &str,
+    query: &StatusQuery,
+) -> Response
+where
+    T: ConfigTreeStore,
+    C: ClockSource,
+{
     if !reference_shaped(&query.reference) {
         return unknown_order();
     }
-    let admitted = match admit_read(&state, &query.table_token).await {
+    let admitted = match admit_read(state, token).await {
         Ok(admitted) => admitted,
         Err(refused) => return refused,
     };
@@ -437,7 +455,8 @@ where
     if !reference_shaped(&query.reference) {
         return unknown_order();
     }
-    let admitted = match admit_read(&state, &query.table_token).await {
+    let token = query.table_token.as_deref().unwrap_or_default();
+    let admitted = match admit_read(&state, token).await {
         Ok(admitted) => admitted,
         Err(refused) => return refused,
     };

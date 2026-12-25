@@ -171,8 +171,13 @@ mod registry;
 mod sealing_keys;
 #[path = "cloud/settings.rs"]
 mod settings;
+#[path = "cloud/settings_apps.rs"]
+mod settings_apps;
 #[path = "cloud/settings_country.rs"]
 mod settings_country;
+#[path = "cloud/settings_held.rs"]
+mod settings_held;
+use settings_apps::{settings_compile_over, settings_preview_app, settings_registry};
 #[path = "cloud/settings_law.rs"]
 mod settings_law;
 #[path = "cloud/settings_nodes.rs"]
@@ -10635,11 +10640,12 @@ fn store_group_app_with_fees(
                 FakeCampaigns,
                 FakeInventory::default(),
                 FakeReasonCodes::default(),
-                (FakePeople::default(), config_trees),
+                (FakePeople::default(), config_trees.clone()),
                 FakeFloor::default(),
                 fee_rules,
-                registry,
+                registry.clone(),
             ),
+            settings_compile_over(registry, config_trees, admin.clone()),
             admin,
             clock(),
         ))
@@ -10736,6 +10742,7 @@ fn people_preview_app(
             InMemoryFeeRules::new(),
             FakeRegistry::default(),
         ),
+        settings_compile_over(FakeRegistry::default(), config.clone(), admin.clone()),
         admin.clone(),
         clock(),
     ))
@@ -11484,33 +11491,8 @@ fn settings_app_with_packages(
 ) -> (axum::Router, FakeConfigTrees, FakeStoreGroups, FakeAdmin) {
     let admin = provisioned_admin();
     let config_trees = FakeConfigTrees::default();
-    let registry = FakeRegistry::default();
+    let registry = settings_registry();
     let [first, second, third] = settings_stores();
-    registry.brands.lock().expect("lock").push(Versioned::new(
-        BrandRecord {
-            brand_id: settings_brand(),
-            tenant_id: tenant(),
-            name: "Brand".to_owned(),
-            status: EntityStatus::Active,
-        },
-        Version::new("1"),
-    ));
-    for (store_id, brand_id) in [
-        (first, Some(settings_brand())),
-        (second, Some(settings_brand())),
-        (third, None),
-    ] {
-        registry.stores.lock().expect("lock").push(Versioned::new(
-            StoreRecord {
-                store_id,
-                tenant_id: tenant(),
-                brand_id,
-                name: format!("Store {}", store_id.as_ulid()),
-                status: EntityStatus::Active,
-            },
-            Version::new("1"),
-        ));
-    }
     let groups = FakeStoreGroups::default();
     groups.seed(
         StoreGroup {
@@ -11560,6 +11542,12 @@ fn settings_app_with_packages(
         Arc::clone(&audit),
     );
     tokio::spawn(worker);
+    let preview = settings_preview_app(
+        settings.clone(),
+        (registry.clone(), groups.clone()),
+        config_trees.clone(),
+        admin.clone(),
+    );
     let router = http::router(app)
         .merge(http::settings_router(
             translations::settings_rules(),
@@ -11571,6 +11559,7 @@ fn settings_app_with_packages(
             clock(),
             audit,
         ))
+        .merge(preview)
         .merge(http::ota_report_router(
             FakeOtaReports::default(),
             clock(),
