@@ -15,6 +15,7 @@ pub use card::{CardAsk, CardOutcome, CardRefusal, CardResolution, ParkedCard};
 pub use checks::CheckPrinted;
 pub use correction_request::CorrectionRequested;
 pub use payments::{PaymentTaken, TakenPayment};
+pub use reductions::DiscountAsked;
 pub use void::VoidedBill;
 mod open;
 mod paid_in_app;

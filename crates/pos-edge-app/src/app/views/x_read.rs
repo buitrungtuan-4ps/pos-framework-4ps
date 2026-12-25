@@ -99,7 +99,8 @@ pub struct XFigures {
     /// Cash dropped to the safe (ADR-0186).
     pub dropped: Money,
     /// The cash the drawer should hold now, or held at its close: `None` where the store counts
-    /// blind and the reader does not hold `reports.shift.read_x`.
+    /// blind, the reader does not hold `reports.shift.read_expected_cash`, and the shift's blind
+    /// count has not been submitted (ADR-0315).
     pub expected_cash: Option<Money>,
     /// The settled bills by channel and order type, in order of source, app and type; they sum to
     /// `bills` and `sales` (ADR-0259 decision 4).

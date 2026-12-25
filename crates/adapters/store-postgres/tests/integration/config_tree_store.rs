@@ -633,7 +633,7 @@ fn an_empty_print_agent_report_replaces_the_list_and_an_absent_one_leaves_it() {
 }
 
 /// The stores' countries are read from each tree's current layers alone, one row per store of the
-/// tenant, never another tenant's and never the history
+/// tenant, never another tenant's and never a version (which ADR-0306 keeps in its own table)
 /// ([ADR-0318](../../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
 /// decision 3).
 #[test]
@@ -649,7 +649,7 @@ fn the_layers_of_every_tree_of_a_tenant_are_read_without_their_history() {
         );
         let state = |country: &str| {
             format!(
-                r#"{{"k":20,"layers":[{{}},{{}},{{"locale":{{"country_code":"{country}"}}}},{{}}],"history":[{{"big":"history"}}]}}"#
+                r#"{{"k":20,"layers":[{{}},{{}},{{"locale":{{"country_code":"{country}"}}}},{{}}],"history":[]}}"#
             )
         };
         for (tenant, store_id, country) in [

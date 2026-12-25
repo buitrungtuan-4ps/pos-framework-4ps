@@ -679,9 +679,11 @@ fn placeable_buttons<'a>(
 /// One channel's plan: its buttons by sort, then item id, under their categories as a tree
 /// ([ADR-0288](../../../docs/adr/0288-a-display-category-may-have-a-parent.md)).
 ///
-/// Siblings come in ascending order of the smallest `(sort, item id)` among the buttons in their
-/// subtree, which for a tenant whose categories are all at the top is exactly the order a category's
-/// first button gave before. A category with no button anywhere below it is left out.
+/// Siblings come in ascending order of their own `sort`
+/// ([ADR-0312](../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+/// decision 1), then of the smallest `(sort, item id)` among the buttons in their subtree, which for
+/// a tenant that orders no category, and whose categories are all at the top, is exactly the order a
+/// category's first button gave before. A category with no button anywhere below it is left out.
 ///
 /// The tree is read from the roots down, so a category whose parent is archived or unknown, or that
 /// sits on a cycle, is never reached and is skipped with its buttons, as an archived one is. The walk
@@ -754,8 +756,11 @@ struct LayoutTree<'a> {
     children: &'a BTreeMap<DisplayCategoryId, Vec<DisplayCategoryId>>,
 }
 
-/// The order key of a compiled category: the smallest `(sort, item id)` in its subtree.
-type OrderKey = (i32, MenuItemId);
+/// The smallest `(sort, item id)` among the buttons in a category's subtree.
+type ButtonKey = (i32, MenuItemId);
+
+/// The order key of a compiled category: its own `sort`, then its subtree's [`ButtonKey`].
+type OrderKey = (i32, ButtonKey);
 
 impl LayoutTree<'_> {
     /// `ids` compiled at `level`, the empty ones left out, in display order with their keys.
@@ -790,10 +795,11 @@ impl LayoutTree<'_> {
         let own_key = group
             .first()
             .map(|button| (button.sort, button.menu_item_id));
-        let key = own_key
+        let buttons_key = own_key
             .into_iter()
-            .chain(children.iter().map(|(key, _child)| *key))
+            .chain(children.iter().map(|((_sort, key), _child)| *key))
             .min()?;
+        let key = (category.sort, buttons_key);
         let mut compiled = display_category(category, group, self.subcategories);
         compiled.children = children.into_iter().map(|(_key, child)| child).collect();
         Some((key, compiled))
