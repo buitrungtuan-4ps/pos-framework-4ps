@@ -3,7 +3,7 @@
 **Status** Accepted 2026-12-25 under the owner's decision 4 ("check who reads it; nobody → stop
 writing (A); someone → read the events table by position instead (C)") · **Owner**
 @maintainers-cloud · **Date** 2026-12-25 · Amends [ADR-0026](0026-port-shapes.md) §3 and §4 (who
-keeps an outbox) and the comment on `event_outbox` in `store-postgres` migration `0001` · Relates to
+keeps an outbox) · Relates to
 [ADR-0131](0131-a-chained-event-log.md), [ADR-0264](0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)
 
 ## Context
@@ -59,7 +59,8 @@ The owner's rule picks between A and C by whether anyone reads it. Nobody does, 
    hands out any record. `store-sqlite` and the in-memory fake answer `true`, and `store-postgres`
    answers `false`.
 4. **Nothing is dropped.** The `event_outbox` table, its index and migration `0001` stay as they
-   are. A cloud that upgrades still holds the rows written before this change, and nothing reads
+   are; migrations are not edited once released, so its comment ("present for EventStore port
+   conformance") is superseded by this record rather than rewritten. A cloud that upgrades still holds the rows written before this change, and nothing reads
    them. The upgrade note says that an operator may run `TRUNCATE event_outbox` to reclaim the space.
    It is safe because nothing reads the table. It is not automatic, because deleting data is the
    operator's call.
