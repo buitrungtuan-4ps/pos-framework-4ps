@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 
 use pos_ports::dynamic::BoxFuture;
 use pos_proto::ids::{MenuItemId, StoreId, TenantId};
-use store_postgres::{PostgresQrGuest, SoldOutMarkRow};
+use store_postgres::{PostgresQrGuest, SoldOutMarkRow, TableCountKey};
 
+use crate::qr_http::limit::{TableBudget, WindowCounterStore, WindowCounts};
 use crate::sold_out::{SoldOutMark, SoldOutStore};
 
 impl SoldOutStore for PostgresQrGuest {
@@ -52,5 +53,64 @@ impl SoldOutStore for PostgresQrGuest {
             // A row whose id does not parse was not written by this code; it marks nothing.
             Ok(ids.iter().filter_map(|id| id.parse().ok()).collect())
         })
+    }
+}
+
+impl WindowCounterStore for PostgresQrGuest {
+    fn read<'a>(
+        &'a self,
+        key: &'a TableBudget,
+    ) -> BoxFuture<'a, Result<Option<WindowCounts>, String>> {
+        Box::pin(async move {
+            let (tenant, store, table) = ids_of(key);
+            let row = self
+                .table_count(&count_key(key, &tenant, &store, &table))
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(row.map(|row| WindowCounts {
+                window_ms: row.window_ms,
+                current_start_ms: row.current_start_ms,
+                current: u32::try_from(row.current_count).unwrap_or(0),
+                previous: u32::try_from(row.previous_count).unwrap_or(0),
+            }))
+        })
+    }
+
+    fn add<'a>(
+        &'a self,
+        key: &'a TableBudget,
+        now_ms: i64,
+        window_ms: i64,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let (tenant, store, table) = ids_of(key);
+            self.add_table_count(&count_key(key, &tenant, &store, &table), now_ms, window_ms)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+/// The key's ids as the table keeps them.
+fn ids_of(key: &TableBudget) -> (String, String, String) {
+    (
+        key.tenant.to_string(),
+        key.store.to_string(),
+        key.table.to_string(),
+    )
+}
+
+/// The adapter's key over those ids.
+fn count_key<'a>(
+    key: &TableBudget,
+    tenant: &'a str,
+    store: &'a str,
+    table: &'a str,
+) -> TableCountKey<'a> {
+    TableCountKey {
+        tenant_id: tenant,
+        store_id: store,
+        table_id: table,
+        budget: key.budget.as_str(),
     }
 }

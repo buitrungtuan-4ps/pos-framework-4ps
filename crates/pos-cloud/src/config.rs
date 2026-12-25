@@ -17,7 +17,7 @@ use crate::webhook::sign::SigningSecret;
 mod alert_email;
 mod guest_qr;
 pub use alert_email::{AlertEmail, SmtpTls};
-pub use guest_qr::GuestQrConfig;
+pub use guest_qr::{GuestQrConfig, TableLimit};
 
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {

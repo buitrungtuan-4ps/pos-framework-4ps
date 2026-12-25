@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use pos_cloud::clock::SystemClock;
+use pos_cloud::config::TableLimit;
 use pos_cloud::qr::TableTokenSecret;
+use pos_cloud::qr_http::limit::{ProcessLimits, SharedLimits, TableLimiter};
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::{http, qr_http};
 
@@ -43,6 +45,7 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                 qr_http::GuestServices {
                     sold_out: Arc::new(store.qr_guest()),
                     menu_cache_entries: config.guest_qr.menu_cache_entries,
+                    table_limits: table_limits(config, store),
                 },
             ))
             // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
@@ -56,5 +59,19 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     } else {
         tracing::warn!("no table_token_secret configured; the QR ordering endpoint is off");
         service
+    }
+}
+
+/// Each table's counters, where `[guest_qr] table_limit` says (ADR-0317 decision 6).
+fn table_limits(
+    config: &pos_cloud::CloudConfig,
+    store: &store_postgres::PostgresStore,
+) -> Arc<dyn TableLimiter> {
+    match config.guest_qr.table_limit {
+        TableLimit::Process => Arc::new(ProcessLimits::new()),
+        TableLimit::Shared => {
+            tracing::info!("QR table limits are shared by every replica (PostgreSQL)");
+            Arc::new(SharedLimits::new(store.qr_guest()))
+        }
     }
 }

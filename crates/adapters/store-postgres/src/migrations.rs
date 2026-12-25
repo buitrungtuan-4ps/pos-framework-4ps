@@ -323,4 +323,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0123_role_discount_ceilings"),
     // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
     migration!("0124_qr_sold_out"),
+    // Each QR table's order and read counters, shared by every replica ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 6).
+    migration!("0125_qr_table_counts"),
 ];

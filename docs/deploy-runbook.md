@@ -171,8 +171,14 @@ curl -X POST https://<your DOMAIN>/admin/setup \
 - **The guest QR page's limits** ([ADR-0316](adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
   The `[guest_qr]` table in `secrets/cloud.toml`: `menu_cache_entries` (default 1,024, from 0 to
   100,000) is how many built guest menus each replica keeps; past it the oldest goes, and `0`
-  builds every read. What a store decides (how often its page re-reads the menu, its read budget,
-  whether a sold-out dish is shown) is its published `qr` settings, not this file.
+  builds every read. `table_limit` ([ADR-0317](adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
+  decision 6) is where each table's order and read counters live: `"process"` (the default) keeps
+  them in each replica's memory, exact and right for one replica; `"shared"` keeps them in
+  PostgreSQL (`qr_table_counts`, two rows per table) at one read and one write per counted
+  request. **Any deployment running more than one `pos_cloud` replica sets `"shared"`**, or each
+  table gets its limit once per replica. What a store decides (how often its page re-reads the
+  menu, its read budget, its order limit, whether a sold-out dish is shown) is its published `qr`
+  settings, not this file.
 - **The guest page on a host of its own** (before a pilot; [ADR-0283](adr/0283-the-guest-page-gets-its-own-host-a-kiosk-is-locked-to-its-address-and-vendor-webhooks-are-limited-after-the-signature.md)
   decision 1, security finding G1). Point a second DNS name you own at the box, such as
   `order.example.com`, and re-run the workflow with `GUEST_DOMAIN` set to it (beside `DOMAIN`).

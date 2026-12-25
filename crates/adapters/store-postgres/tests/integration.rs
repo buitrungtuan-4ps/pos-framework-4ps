@@ -737,6 +737,8 @@ mod employees_store;
 
 #[path = "integration/qr_sold_out.rs"]
 mod qr_sold_out;
+#[path = "integration/qr_table_counts.rs"]
+mod qr_table_counts;
 #[path = "integration/role_ceilings.rs"]
 mod role_ceilings;
 #[path = "integration/role_templates_and_assignments.rs"]
