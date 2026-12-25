@@ -43,14 +43,16 @@ Option **B**.
    yet, numbers them after `head_seq`, folds their node names into `node_versions`, moves the head
    and writes the layers, in **one transaction** that still applies only if the row is at the
    `xmin` the caller read (ADR-0095). The ADR-0195 wake still fires after commit, and only then.
-3. **What a load returns.** `ConfigTreeStore::load` returns the layers, *K* and the **newest K + 1
-   versions** in `history`. That is every version the snapshot-or-delta rule can diff against, so a
-   store's answer is unchanged: within *K* of current it gets a delta, further back a snapshot.
+3. **What a load returns.** `ConfigTreeStore::load` returns the layers, *K* and, in `history`,
+   **the current version alone**: every write composes on the layers and reads only the current
+   version, so a publish reads one document, not the history.
 4. **The store poll reads the head first.** The cloud reads `head_version_id`; when it equals the
    `held_version` the store sent (or nothing is published yet) the answer is `up_to_date`, and no
-   document is read. Only a store that is behind causes a load. Nothing on the wire changes:
-   `held_version` already is the conditional read, so `pos-proto`, the edge and `PROTOCOL_VERSION`
-   are untouched.
+   document is read. A store that is behind is answered from `load_for_sync`, whose `history`
+   holds the current version and, when the table still keeps it within *K* of current, the held
+   one: the engine's unchanged snapshot-or-delta rule then sends a delta from it, or a snapshot when
+   it is absent, exactly as before. Nothing on the wire changes: `held_version` already is the
+   conditional read, so `pos-proto`, the edge and `PROTOCOL_VERSION` are untouched.
 5. **The console reads history from the table.** The version list, one version's document, the
    node dates and a rollback each have their own read on `ConfigTreeStore` (default methods built
    on `load`, so an in-memory store needs nothing new). A rollback restores the version it reads,
@@ -77,13 +79,13 @@ Option **B**.
 ## Consequences accepted
 
 - The poll's cost is one primary-key read of a small row whatever the history length; a behind store
-  costs one load of K + 1 versions, as at ADR-0033's intended depth.
+  costs a load of at most two documents.
 - A publish to *N* stores writes *N* tree rows (layers only) and *N* version rows; the rows no longer
   grow with every publish.
 - Console history is bounded by `versions_kept`; a version older than that can no longer be listed,
   diffed or rolled back to. Its audit entries stay in the audit log.
-- `ConfigTreeState.history` now means "the newest versions", not "all versions"; code that needs all
-  of them uses the store's history reads.
+- `ConfigTreeState.history`, as a store loads it, now holds the current version (and, for a poll,
+  the held one), not all versions; code that needs more uses the store's history reads.
 - *K* itself is still `DEFAULT_K` per tree, as ADR-0033 left it; making it a setting is a separate
   decision.
 - The `ConfigTreeStore` seam (in `pos-cloud-config`, not `pos-ports`) gains default methods; its
