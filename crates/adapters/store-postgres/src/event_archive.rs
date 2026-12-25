@@ -370,6 +370,58 @@ impl PostgresStore {
         tx.commit().await.map_err(unavailable)
     }
 
+    /// Every month whose partition a run detached and has not dropped, oldest first. A crash
+    /// between the detach and the drop leaves one, and the next run picks it up.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn detached_months(&self) -> Result<Vec<ArchiveMonth>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT substr(c.relname, 10, 4)::int, substr(c.relname, 15, 2)::int \
+                 FROM pg_class c \
+                 WHERE c.relkind = 'r' AND c.relname ~ '^events_p_[0-9]{4}_[0-9]{2}$' \
+                   AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid) \
+                 ORDER BY c.relname",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        rows.iter()
+            .map(|row| {
+                let year: i32 = row.get(0);
+                let month: i32 = row.get(1);
+                ArchiveMonth::new(
+                    u16::try_from(year).unwrap_or(0),
+                    u8::try_from(month).unwrap_or(0),
+                )
+            })
+            .collect()
+    }
+
+    /// How many rows of the month `table` holds, across every store. The job compares it with what
+    /// it exported before dropping a partition, so a row of a store the registry does not list is
+    /// never dropped unarchived.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn month_row_count(&self, table: MonthTable) -> Result<i64, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let sql = format!(
+            "SELECT count(*) FROM {} WHERE business_date >= to_date($1, 'YYYY-MM-DD') \
+               AND business_date < to_date($1, 'YYYY-MM-DD') + interval '1 month'",
+            table.table()
+        );
+        let row = connection
+            .query_one(&sql, &[&table.month().first_day()])
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get(0))
+    }
+
     /// Drops `month`'s partition once it is detached. Refuses an attached one, so a mistaken call
     /// can never take a live month out of the log.
     ///

@@ -453,6 +453,7 @@ mod full_boot {
         "rollup_projector",
         "retention",
         "operational_retention",
+        "event_archive",
         "webhook_dispatcher",
         "alert_evaluator",
         "scheduled_publish",
