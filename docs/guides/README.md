@@ -8,7 +8,6 @@ The first is for someone **outside** this system calling it; the rest are for so
 
 | I want to… | Guide |
 |---|---|
-| **Go from an empty server to a first sale, on one page** (the person setting up a deployment) | [Quickstart](quickstart.md) |
 | **Open a test store and make a first sale in 30 minutes** (partner) | [The first 30 minutes](first-30-minutes.md) |
 | **Call the API from another system** (marketplace, ERP, analytics) | [Integrate with the API](integrate-with-the-api.md) |
 | Clone the repo and see a sale happen | [Start from zero](start-from-zero.md) |

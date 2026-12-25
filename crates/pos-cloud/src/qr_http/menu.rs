@@ -13,8 +13,7 @@
 //! re-reads every `qr.menu_refresh_secs` does not run out of reads.
 //!
 //! The answer is the store's published menu for the QR channel and nothing more: each item's
-//! name in the guest's language, its price, whether it can be sold now (which includes what the
-//! store's till has sold out, [`crate::sold_out`]), whether it is sold on its
+//! name in the guest's language, its price, whether it can be sold now, whether it is sold on its
 //! own, and the modifier groups it asks about with the rules and option prices as they stand on that
 //! item (ADR-0291), so the page asks what the store will check and estimates what it will charge.
 //! Tax classes, codes and courses are the store's business and stay off the guest's wire.
@@ -119,9 +118,6 @@ struct GuestOption {
     preselected: bool,
     /// How many of it one line may take.
     max_quantity: u16,
-    /// Whether it can be chosen now: not 86'd in the published menu and not sold out at the till
-    /// (ADR-0316 decision 2).
-    available: bool,
 }
 
 /// One modifier group as the guest sees it.
@@ -177,23 +173,11 @@ where
     state
         .menu_limiter
         .record(table.store_id, table.table_id, now_ms);
-    // A set that cannot be read leaves the menu as published: the till still refuses a sold-out
-    // line on send, so a guest is never sold what the kitchen cannot make.
-    let sold_out = state
-        .services
-        .sold_out
-        .sold_out(table.tenant_id, table.store_id)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(store = %table.store_id, %error, "the till's sold-out set could not be read");
-            BTreeSet::new()
-        });
     let document = effective.unwrap_or_default();
     Json(guest_menu(
         &document,
         query.lang.as_deref(),
         state.clock.now(),
-        &sold_out,
     ))
     .into_response()
 }
@@ -207,14 +191,12 @@ pub(super) fn qr_node(effective: Option<&serde_json::Value>) -> PublishedQr {
         .unwrap_or_default()
 }
 
-/// The guest's menu from a store's effective document at `now`, with the items in `sold_out`
-/// marked as the store's till has them. A `menu` node that does not parse reads as an empty book,
-/// which offers nothing rather than guessing a price.
+/// The guest's menu from a store's effective document at `now`. A `menu` node that does not parse
+/// reads as an empty book, which offers nothing rather than guessing a price.
 pub(crate) fn guest_menu(
     effective: &serde_json::Value,
     asked: Option<&str>,
     now: Timestamp,
-    sold_out: &BTreeSet<MenuItemId>,
 ) -> GuestMenu {
     let book: MenuBook = effective
         .get("menu")
@@ -242,10 +224,7 @@ pub(crate) fn guest_menu(
         .and_then(|name| StoreTimeZone::from_iana_name(name).ok())
         .and_then(|zone| schedule_time(now, &zone).ok());
     let qr = qr_node(Some(effective));
-    let shown = Shown {
-        sold_out,
-        hide: qr.sold_out_display() == SoldOutDisplay::Hide,
-    };
+    let hide_unavailable = qr.sold_out_display() == SoldOutDisplay::Hide;
     GuestMenu {
         language,
         languages,
@@ -260,16 +239,14 @@ pub(crate) fn guest_menu(
                 menu_item_id: entry.menu_item_id,
                 name: entry.display_name.clone(),
                 unit_price: entry.unit_price,
-                available: entry.available
-                    && !sold_out.contains(&entry.menu_item_id)
-                    && local_now.is_none_or(|at| sold_at(entry, at)),
+                available: entry.available && local_now.is_none_or(|at| sold_at(entry, at)),
                 standalone: entry.standalone,
                 combo: entry.kind.known() == ItemKind::Combo,
                 modifier_group_ids: entry.modifier_group_ids.clone(),
-                modifier_rules: rules_on(&localized, entry, &shown),
+                modifier_rules: rules_on(&localized, entry),
             })
             // `SOLD_OUT_DISPLAY_HIDE` leaves a dish the store cannot sell now off the menu.
-            .filter(|item| item.available || !shown.hide)
+            .filter(|item| item.available || !hide_unavailable)
             .collect(),
         modifier_groups: localized
             .modifier_groups()
@@ -286,27 +263,10 @@ pub(crate) fn guest_menu(
     }
 }
 
-/// What the guest is shown of a dish the store cannot sell now (ADR-0316 decision 2).
-struct Shown<'a> {
-    /// What the store's till has sold out.
-    sold_out: &'a BTreeSet<MenuItemId>,
-    /// Whether such a dish is left off (`SOLD_OUT_DISPLAY_HIDE`) rather than greyed.
-    hide: bool,
-}
-
-impl Shown<'_> {
-    /// Whether the option `id` can be chosen now: its item is not 86'd in the published menu, nor
-    /// sold out at the till.
-    fn option_available(&self, catalog: &MenuCatalog, id: MenuItemId) -> bool {
-        !self.sold_out.contains(&id) && catalog.get(id).is_none_or(|member| member.available)
-    }
-}
-
 /// The groups `entry` asks about, each with `entry`'s own counts and option prices, resolved as the
 /// store prices a line (`pos_core::menu`): an item's override, else the group's option, else, for a
-/// group authored before options, the member's own price. An option that cannot be chosen now is
-/// marked, or left off where the store hides such dishes.
-fn rules_on(catalog: &MenuCatalog, entry: &MenuEntry, shown: &Shown<'_>) -> Vec<GuestModifierRule> {
+/// group authored before options, the member's own price.
+fn rules_on(catalog: &MenuCatalog, entry: &MenuEntry) -> Vec<GuestModifierRule> {
     catalog
         .groups_for(entry.menu_item_id)
         .into_iter()
@@ -331,7 +291,6 @@ fn rules_on(catalog: &MenuCatalog, entry: &MenuEntry, shown: &Shown<'_>) -> Vec<
                             price: option.price,
                             preselected: option.preselected,
                             max_quantity: option.max_quantity,
-                            available: shown.option_available(catalog, *id),
                         });
                     }
                     every_option_priced = false;
@@ -340,10 +299,8 @@ fn rules_on(catalog: &MenuCatalog, entry: &MenuEntry, shown: &Shown<'_>) -> Vec<
                         price: member.unit_price,
                         preselected: false,
                         max_quantity: 1,
-                        available: shown.option_available(catalog, *id),
                     })
                 })
-                .filter(|option| option.available || !shown.hide)
                 .collect();
             GuestModifierRule {
                 modifier_group_id: group.modifier_group_id,
@@ -395,17 +352,9 @@ fn well_formed(tag: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::{guest_menu, well_formed};
     use pos_proto::Timestamp;
-    use pos_proto::ids::MenuItemId;
     use serde_json::json;
-
-    /// Nothing sold out at the till.
-    fn none() -> BTreeSet<MenuItemId> {
-        BTreeSet::new()
-    }
 
     /// 2026-11-18 (a Wednesday) 12:00 in Ho Chi Minh City, 05:00 UTC.
     fn noon() -> Timestamp {
@@ -450,8 +399,8 @@ mod tests {
 
     #[test]
     fn the_guest_reads_names_in_their_language_and_nothing_the_store_keeps() {
-        let menu = serde_json::to_value(guest_menu(&document(), Some("ja"), noon(), &none()))
-            .expect("encode");
+        let menu =
+            serde_json::to_value(guest_menu(&document(), Some("ja"), noon())).expect("encode");
         assert_eq!(menu["language"], "ja");
         assert_eq!(menu["languages"], json!(["en", "ja", "vi"]));
         assert_eq!(menu["items"][0]["name"], "マルゲリータ");
@@ -488,7 +437,7 @@ mod tests {
                 "codes": codes
             }));
         }
-        let menu = guest_menu(&effective, None, noon(), &none());
+        let menu = guest_menu(&effective, None, noon());
         let offered: Vec<String> = menu
             .items
             .iter()
@@ -503,11 +452,10 @@ mod tests {
     #[test]
     fn a_malformed_or_absent_language_reads_the_stores() {
         for asked in [None, Some(""), Some("<script>"), Some(&*"x".repeat(36))] {
-            let menu = guest_menu(&document(), asked, noon(), &none());
+            let menu = guest_menu(&document(), asked, noon());
             assert_eq!(menu.language, "vi", "{asked:?}");
         }
-        let menu =
-            serde_json::to_value(guest_menu(&document(), None, noon(), &none())).expect("encode");
+        let menu = serde_json::to_value(guest_menu(&document(), None, noon())).expect("encode");
         assert_eq!(menu["items"][0]["name"], "Bánh Margherita");
         assert_eq!(menu["modifier_groups"][0]["name"], "Thêm");
     }
@@ -515,7 +463,7 @@ mod tests {
     #[test]
     fn a_store_with_no_menu_or_a_broken_one_offers_nothing() {
         for effective in [json!({}), json!({ "menu": 7 }), json!(null)] {
-            let menu = guest_menu(&effective, Some("en"), noon(), &none());
+            let menu = guest_menu(&effective, Some("en"), noon());
             assert!(menu.items.is_empty());
             assert_eq!(menu.language, "en");
         }
@@ -571,8 +519,8 @@ mod tests {
 
     #[test]
     fn a_combos_slot_reads_as_the_set_prices_it_on_the_set() {
-        let menu = serde_json::to_value(guest_menu(&lunch_set(), Some("en"), noon(), &none()))
-            .expect("encode");
+        let menu =
+            serde_json::to_value(guest_menu(&lunch_set(), Some("en"), noon())).expect("encode");
         let rule = &menu["items"][0]["modifier_rules"][0];
         // The set's own counts, not the group's.
         assert_eq!(
@@ -592,8 +540,8 @@ mod tests {
 
     #[test]
     fn a_group_authored_before_options_adds_each_members_own_price() {
-        let menu = serde_json::to_value(guest_menu(&document(), Some("en"), noon(), &none()))
-            .expect("encode");
+        let menu =
+            serde_json::to_value(guest_menu(&document(), Some("en"), noon())).expect("encode");
         let rule = &menu["items"][0]["modifier_rules"][0];
         assert_eq!(
             (rule["min_select"].clone(), rule["max_select"].clone()),
@@ -606,28 +554,28 @@ mod tests {
     #[test]
     fn an_item_outside_its_windows_on_the_stores_clock_is_not_available() {
         // Noon in Ho Chi Minh City is past the salad's 11:00.
-        let menu = guest_menu(&lunch_set(), Some("en"), noon(), &none());
+        let menu = guest_menu(&lunch_set(), Some("en"), noon());
         assert!(!menu.items[2].available);
         // 09:00 there, 02:00 UTC.
         let morning =
             Timestamp::from_milliseconds_since_epoch(1_794_967_200_000).expect("a valid instant");
-        assert!(guest_menu(&lunch_set(), Some("en"), morning, &none()).items[2].available);
+        assert!(guest_menu(&lunch_set(), Some("en"), morning).items[2].available);
         // A store whose zone is unknown is not second-guessed: the edge still checks.
         let mut unknown = lunch_set();
         unknown["locale"]["timezone"] = json!("Mars/Olympus_Mons");
-        assert!(guest_menu(&unknown, Some("en"), noon(), &none()).items[2].available);
+        assert!(guest_menu(&unknown, Some("en"), noon()).items[2].available);
     }
 
     #[test]
     fn a_dish_that_cannot_be_sold_now_is_shown_or_hidden_as_the_store_says() {
-        let shown = guest_menu(&document(), Some("en"), noon(), &none());
+        let shown = guest_menu(&document(), Some("en"), noon());
         assert_eq!(shown.items.len(), 2);
         assert!(!shown.items[1].available);
         assert_eq!(shown.refresh_secs, 10, "the default (ADR-0319)");
         let mut hiding = document();
         hiding["qr"] =
             json!({ "sold_out_display": "SOLD_OUT_DISPLAY_HIDE", "menu_refresh_secs": 0 });
-        let hidden = guest_menu(&hiding, Some("en"), noon(), &none());
+        let hidden = guest_menu(&hiding, Some("en"), noon());
         let offered: Vec<String> = hidden
             .items
             .iter()
@@ -635,36 +583,6 @@ mod tests {
             .collect();
         assert_eq!(offered, ["01HZ0000000000000000000001"]);
         assert_eq!(hidden.refresh_secs, 0);
-    }
-
-    /// ADR-0316 decision 2: a dish sold out at the till is unavailable as an item and as an
-    /// option, and the store's display hides both.
-    #[test]
-    fn what_the_till_sold_out_is_marked_on_the_item_and_its_options() {
-        let rice: MenuItemId = "01HZ0000000000000000000011".parse().expect("an id");
-        let set = BTreeSet::from([rice]);
-        let menu = serde_json::to_value(guest_menu(&lunch_set(), Some("en"), noon(), &set))
-            .expect("encode");
-        assert_eq!(menu["items"][1]["available"], false, "the dish itself");
-        let options = &menu["items"][0]["modifier_rules"][0]["options"];
-        assert_eq!(options[0]["available"], false, "the set's slot");
-        assert_eq!(options[1]["available"], true);
-        assert_eq!(menu["items"][0]["available"], true, "the set is still sold");
-
-        let mut hiding = lunch_set();
-        hiding["qr"] = json!({ "sold_out_display": "SOLD_OUT_DISPLAY_HIDE" });
-        let menu =
-            serde_json::to_value(guest_menu(&hiding, Some("en"), noon(), &set)).expect("encode");
-        let options = &menu["items"][0]["modifier_rules"][0]["options"];
-        assert_eq!(options.as_array().map(Vec::len), Some(1), "{options}");
-        assert_eq!(options[0]["menu_item_id"], "01HZ0000000000000000000012");
-        assert!(
-            menu["items"]
-                .as_array()
-                .expect("items")
-                .iter()
-                .all(|item| item["menu_item_id"] != "01HZ0000000000000000000011")
-        );
     }
 
     #[test]

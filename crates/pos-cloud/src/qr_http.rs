@@ -55,7 +55,6 @@ use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
 use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
 use crate::qr::{QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_table_token};
-use crate::sold_out::{MemorySoldOut, SoldOutStore};
 
 mod menu;
 mod page;
@@ -211,26 +210,6 @@ struct QrState<X, T, C> {
     limiter: Arc<TableRateLimiter>,
     /// Menu reads, counted apart from orders so reading the menu never spends the order budget.
     menu_limiter: Arc<TableRateLimiter>,
-    /// What the guest routes read beside the config tree.
-    services: GuestServices,
-}
-
-/// What the guest routes read beside the store's configuration
-/// ([ADR-0316](../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
-#[derive(Clone, Debug)]
-pub struct GuestServices {
-    /// What each store's till has sold out ([`crate::sold_out`]), the same set the ingest
-    /// observer writes.
-    pub sold_out: Arc<dyn SoldOutStore>,
-}
-
-impl Default for GuestServices {
-    /// Everything in memory: what a test, and a composition without a database, wants.
-    fn default() -> Self {
-        Self {
-            sold_out: Arc::new(MemorySoldOut::new()),
-        }
-    }
 }
 
 impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
@@ -243,7 +222,6 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             clock: self.clock.clone(),
             limiter: self.limiter.clone(),
             menu_limiter: self.menu_limiter.clone(),
-            services: self.services.clone(),
         }
     }
 }
@@ -316,31 +294,6 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    qr_router_serving(
-        secret,
-        previous,
-        intake,
-        config_trees,
-        clock,
-        GuestServices::default(),
-    )
-}
-
-/// [`qr_router_rotating`] over the given [`GuestServices`]: the shipped composition, whose
-/// sold-out set is the one ingest keeps in PostgreSQL.
-pub fn qr_router_serving<X, T, C>(
-    secret: TableTokenSecret,
-    previous: Option<PreviousTableSecret>,
-    intake: X,
-    config_trees: T,
-    clock: C,
-    services: GuestServices,
-) -> Router
-where
-    X: OrderIn + Clone + Send + Sync + 'static,
-    T: ConfigTreeStore + Clone + Send + Sync + 'static,
-    C: ClockSource + Clone + Send + Sync + 'static,
-{
     Router::new()
         .route("/v1/qr/orders", post(submit_qr_order::<X, T, C>))
         .route("/v1/qr/menu", get(menu::read_qr_menu::<X, T, C>))
@@ -353,7 +306,6 @@ where
             clock,
             limiter: Arc::new(TableRateLimiter::new()),
             menu_limiter: Arc::new(TableRateLimiter::new()),
-            services,
         })
 }
 

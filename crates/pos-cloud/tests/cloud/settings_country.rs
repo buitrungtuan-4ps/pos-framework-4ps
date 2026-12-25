@@ -9,6 +9,9 @@ use axum::http::StatusCode;
 use pos_proto::ids::StoreId;
 use tower::ServiceExt;
 
+/// A store that moves country runs its new country's values (ADR-0318 decision 4).
+#[path = "settings_country/country_move.rs"]
+mod country_move;
 /// Values written for a country (ADR-0318).
 #[path = "settings_country/scope.rs"]
 mod scope;

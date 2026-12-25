@@ -5,16 +5,7 @@
 //! menu in their language, under the intake's guardrails, and reading it never spends the table's
 //! order budget.
 
-use std::sync::Arc;
-
 use axum::http::StatusCode;
-use pos_cloud::Cloud;
-use pos_cloud::qr_http::{GuestServices, qr_router_serving};
-use pos_cloud::sold_out::{MemorySoldOut, SoldOutObserver};
-use pos_contract_tests::fixtures;
-use pos_fakes::FakeStore;
-use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
-use pos_proto::ids::MenuItemId;
 use tower::ServiceExt;
 
 use crate::{
@@ -285,68 +276,4 @@ async fn a_code_signed_before_a_rotation_works_until_the_overlap_ends() {
             .expect("route the menu read");
         assert_eq!(response.status(), expected, "overlap until {until_time}");
     }
-}
-
-/// ADR-0316 decision 1: a dish the till 86es reaches the guest's menu through ingest, and comes back
-/// when the till restores it, whichever replica answers the read (they share the store).
-#[tokio::test]
-async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
-    let secret = TableTokenSecret::new("qr-endpoint-secret");
-    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
-    let marks = Arc::new(MemorySoldOut::new());
-    let cloud = Cloud::new(FakeStore::new())
-        .with_observer(Arc::new(SoldOutObserver::new(Arc::clone(&marks))));
-    let replica = || {
-        qr_router_serving(
-            secret.clone(),
-            None,
-            FakeIntake::new(),
-            store_trees(10),
-            clock(),
-            GuestServices {
-                sold_out: marks.clone(),
-            },
-        )
-    };
-    let item: MenuItemId = "01HZ0000000000000000000001".parse().expect("an id");
-    let event = |seed, sold_out: bool| {
-        let mut event = if sold_out {
-            fixtures::envelope(
-                order_store(),
-                seed,
-                &InventoryItemSoldOut {
-                    menu_item_id: item,
-                    automatic: false,
-                },
-            )
-        } else {
-            fixtures::envelope(
-                order_store(),
-                seed,
-                &InventoryItemRestored { menu_item_id: item },
-            )
-        };
-        event.tenant_id = tenant();
-        event
-    };
-    let available = |router: axum::Router| {
-        let uri = menu_uri(&token, "en");
-        async move {
-            let response = router
-                .oneshot(get(&uri, None))
-                .await
-                .expect("route the menu read");
-            assert_eq!(response.status(), StatusCode::OK);
-            json_body(response).await["items"][0]["available"].clone()
-        }
-    };
-    assert_eq!(available(replica()).await, true);
-    cloud.ingest(&[event(1, true)]).await.expect("ingest");
-    assert_eq!(
-        available(replica()).await,
-        false,
-        "a second replica reads it too"
-    );
-    cloud.ingest(&[event(2, false)]).await.expect("ingest");
-    assert_eq!(available(replica()).await, true);
 }
