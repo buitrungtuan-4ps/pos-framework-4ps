@@ -184,7 +184,7 @@ function LanguageButton() {
     <>
       <button
         type="button"
-        class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-label={t("status.language")}
         onClick={() => setLocale(nextLocale(locale()))}
       >
@@ -259,7 +259,7 @@ export function StatusBar() {
     <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-sm terminal:flex-nowrap">
       <A
         href="/"
-        class="inline-flex min-h-touch min-w-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="inline-flex min-h-touch min-w-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         {t("app.brand")}
       </A>
@@ -317,7 +317,7 @@ export function StatusBar() {
       */}
       <button
         type="button"
-        class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-expanded={menuOpen()}
         aria-controls="status-menu"
         onClick={() => setMenuOpen(!menuOpen())}
@@ -338,7 +338,7 @@ export function StatusBar() {
             {(item) => (
               <A
                 href={item.href}
-                class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token px-2 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token px-2 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 activeClass="text-ink"
                 onClick={() => setMenuOpen(false)}
                 end
@@ -352,7 +352,7 @@ export function StatusBar() {
         <LanguageButton />
         <button
           type="button"
-          class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           aria-label={theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
           onClick={cycleTheme}
         >
@@ -361,7 +361,7 @@ export function StatusBar() {
         <Show when={!beforeSignIn()}>
           <button
             type="button"
-            class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={() => void signOut()}
           >
             {t("nav.signout")}

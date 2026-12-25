@@ -44,9 +44,10 @@ body {
   overflow-x: hidden;
 }
 
-/* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety. */
+/* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety.
+   `--focus`, not the brand accent: the accent is red like `danger`, and a ring in it read as an error. */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
