@@ -59,3 +59,14 @@ body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/*
+ * A screen that anchors an action to the foot of the screen (`data-anchor="bottom"`: the pay
+ * screen's Take cash) bounds the shell to the viewport while it is drawn, so `main` is what scrolls
+ * and a `sticky bottom-0` inside it sticks. Unbounded, `main` grows with its content, and an
+ * element sticky inside a box that never scrolls never moves. Every other screen scrolls as it
+ * always has.
+ */
+:where(:has(> main [data-anchor="bottom"])) {
+  height: 100%;
+}
