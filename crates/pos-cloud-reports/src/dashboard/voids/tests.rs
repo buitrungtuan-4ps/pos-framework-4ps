@@ -113,6 +113,7 @@ fn folded(
     BTreeMap<String, DailyCash>,
     KeptBills,
 ) {
+    crate::dashboard::rows::tests::assert_rows_agree(events);
     let (mut revenue, mut cash, mut kept) =
         (BTreeMap::new(), BTreeMap::new(), KeptBills::default());
     for event in events {
