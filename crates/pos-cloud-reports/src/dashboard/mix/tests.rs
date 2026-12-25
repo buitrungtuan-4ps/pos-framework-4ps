@@ -94,6 +94,7 @@ impl RollupStore for OneRollup {
 
 /// Projects `log`, in two passes split at `split`, and returns the day's mix of `item`.
 async fn mix_after(log: &[EventEnvelope<RawPayload>], split: usize, item: u128) -> ItemMix {
+    crate::dashboard::rows::tests::assert_rows_agree(log);
     let events = FakeStore::new();
     let rollups = OneRollup::default();
     let tenant = TenantId::new(Ulid::from_u128(0x7E));

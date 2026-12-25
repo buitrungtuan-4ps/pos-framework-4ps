@@ -26,6 +26,8 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0309](../adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md) The cloud's background jobs run on one node at a time, under a PostgreSQL lease
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
+- [ADR-0313](../adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md) The till shows a person their own discount ceiling
+- [ADR-0314](../adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md) A discount may be entered as a rate, and is applied as an amount
 
 ## Citations of ADRs that do not exist
 
