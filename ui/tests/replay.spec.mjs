@@ -457,7 +457,6 @@ const PRECONDITIONS = {
   // and the note has exactly one line to land on.
   "Add a dish with a note for the kitchen": async (page) => {
     await seatTable(page);
-    await page.locator("#line-note").fill("No ice, please");
     await page.locator("#menu-search").fill("iced tea");
     await expect(page.locator('[data-step="onItem"]')).toHaveCount(1);
   },
@@ -563,6 +562,7 @@ const PRECONDITIONS = {
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
 };
 
@@ -4190,6 +4190,8 @@ test("a line is repriced before the bill opens, and another is comped on the bil
     await addItem(page);
     await addItem(page);
 
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     for (const digit of ["5", "0", "0", "0", "0"]) {
@@ -4257,6 +4259,8 @@ test("a live read that lands while a price is typed keeps the keypad open", asyn
       await route.continue();
     });
     await page.locator('[data-step="onItem"]').first().click();
+    // Price is in the line's own menu, which keeps the line on one row.
+    await page.getByRole("button", { name: /^More for / }).first().click();
     await page.locator('[data-step="askReprice"]').first().click();
     const keypad = page.locator('[data-step="repriceKeypad"]');
     await keypad.getByRole("button", { name: "5", exact: true }).click();
@@ -5476,10 +5480,13 @@ test("a note typed at the till is on the kitchen board, under that dish only", a
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No ice, please");
     await addByName(page, "iced tea");
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
-    await expect(page.locator("#line-note")).toHaveValue("");
+    // The note went with that dish: its field closes, and the button no longer carries it.
+    await expect(page.locator("#line-note")).toHaveCount(0);
+    await expect(page.locator('[data-step="openNote"]')).toHaveText("Note for the next item");
     await addItem(page);
     await expect(page.locator('[data-outcome="line-note"]')).toHaveCount(1);
     await sendOrder(page);
@@ -5508,6 +5515,7 @@ test("a counter order paid before the kitchen made it stays on the board until i
     await pair(page, edge);
     await signIn(page, edge);
     await startWalkIn(page);
+    await page.locator('[data-step="openNote"]').click();
     await page.locator("#line-note").fill("No peanuts");
     await addItem(page);
     await sendOrder(page);
@@ -9621,7 +9629,7 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     await page.locator("#discount-amount").fill("20000");
     // The limit is said once, and says the manager approves more (step 0.7 of the UI plan): the
     // second sentence that repeated it is gone.
-    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText(/^Your limit: .+ per discount\. A manager approves more\.$/);
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText(/^Your limit 20,000.* · Left on this bill 20,000.*$/);
     await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toHaveCount(0);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
@@ -9632,6 +9640,105 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     await page.locator("#discount-amount").fill("20001");
     await expect(page.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
     await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The ceiling bounds the sum of a bill's discounts (ADR-0325), on the `approvals` store, whose
+// employee may take 20,000₫ off a bill alone, on every device class. A first discount of 15,000₫ goes
+// through alone and leaves 5,000₫; a second of 10,000₫ would cross the ceiling, so the panel says what
+// is left, asks for the manager before sending, and offers what is left instead. Taking it sends
+// exactly 5,000₫, with no manager, and the bill's discounts come to the ceiling.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, a second discount past the bill's ceiling offers what is left, and takes exactly that`, async ({
+    page,
+  }) => {
+    const edge = await startEdge("approvals");
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addByName(page, "salad");
+      await sendThenTakePayment(page);
+      const sent = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/discount")) sent.push(request.postDataJSON());
+      });
+      const limit = page.locator('[data-outcome="discount-limit"]');
+      const offer = page.locator('[data-outcome="discount-headroom"]');
+
+      await page.locator('[data-step="askDiscount"]').click();
+      await page.locator("#discount-amount").fill("15000");
+      await expect(offer).toHaveCount(0);
+      await page.locator('[data-step="discountReason"]').first().click();
+      await expect(page.locator("#discount-amount")).toHaveCount(0);
+
+      await page.locator('[data-step="askDiscount"]').click();
+      await expect(limit).toHaveText(/^Your limit 20,000.* · Left on this bill 5,000.*$/);
+      await page.locator("#discount-amount").fill("10000");
+      await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
+      await expect(offer).toHaveText(/^Apply 5,000.* instead$/);
+      await offer.click();
+      await expect(page.locator("#discount-amount")).toHaveValue("5000");
+      await expect(offer).toHaveCount(0);
+      await page.locator('[data-step="discountReason"]').first().click();
+      await expect(page.locator("#discount-amount")).toHaveCount(0);
+
+      expect(sent.map((body) => body.amount?.amount_minor)).toEqual([15000, 5000]);
+      expect(sent.every((body) => body.approver_code === undefined)).toBe(true);
+      await expect(page.locator('[data-outcome="bill-discounted"] span.tabular-nums').last()).toHaveText(/^\D*20,000\D*$/);
+
+      // Nothing is left: every discount on this bill needs a manager, and nothing is offered.
+      await page.locator('[data-step="askDiscount"]').click();
+      await expect(limit).toHaveText("Every discount on this bill needs a manager.");
+      await page.locator("#discount-amount").fill("1000");
+      await expect(offer).toHaveCount(0);
+      await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
+// A percentage cannot be judged before sending, because the edge works out its amount (ADR-0325
+// decision 5): 30% of the salad crosses the employee's 20,000₫ ceiling, so the edge refuses it for want
+// of a manager. The panel then offers what is left, and taking it sends exactly 20,000₫ at once, as an
+// amount, with the refused discount's reason and no manager.
+test("a percentage the edge refuses past the ceiling offers what is left, and sends exactly that at once", async ({ page }) => {
+  const edge = await startEdge("approvals");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addByName(page, "salad");
+    await sendThenTakePayment(page);
+    const sent = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/discount")) sent.push(request.postDataJSON());
+    });
+    await page.locator('[data-step="askDiscount"]').click();
+    const panel = page.locator('[data-outcome="discount-panel"]');
+    await panel.getByRole("button", { name: "Percentage", exact: true }).click();
+    await page.locator("#discount-amount").fill("30");
+    const offer = page.locator('[data-outcome="discount-headroom"]');
+    await expect(offer).toHaveCount(0);
+    await page.locator('[data-step="discountReason"]').first().click();
+    await expect(page.getByText("This needs a manager's PIN.")).toBeVisible();
+    await expect(offer).toHaveText(/^Apply 20,000.* instead$/);
+    await offer.click();
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[0].rate).toBeDefined();
+    expect(sent[1].amount?.amount_minor).toBe(20000);
+    expect(sent[1].reason_code_id).toBe(sent[0].reason_code_id);
+    expect(sent[1].approver_code).toBeUndefined();
+    await expect(page.locator('[data-outcome="bill-discounted"] span.tabular-nums').last()).toHaveText(/^\D*20,000\D*$/);
   } finally {
     await edge.stop();
   }

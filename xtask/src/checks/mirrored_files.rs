@@ -80,6 +80,10 @@ const SHARED: &[(&str, &[&str])] = &[
         ],
     ),
     ("packages/shared/eslint/size.mjs", &[]),
+    // The one money formatter the till, the console and the guest page draw with (ADR-0322
+    // decision 4), and the vectors the receipt's test reads beside it (decision 5).
+    ("packages/shared/format/money.js", &[]),
+    ("packages/shared/format/money-vectors.json", &[]),
     // The package renderer's core (ADR-0209): the till drew from these, and the console kept its
     // own copy of the two catalogues `pos-proto` writes.
     (

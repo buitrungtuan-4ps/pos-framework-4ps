@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Settings } from "../src/screens/Settings";
 import { setLocale } from "../src/i18n";
+import { setApplyScope } from "../src/lib/apply-scope";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza" };
@@ -63,9 +64,8 @@ function control(label: string): HTMLSelectElement {
 async function chooseVietnam() {
   render(() => <Settings />);
   await screen.findByText("Selling with no shift open");
-  fireEvent.change(control("Set for"), { target: { value: "SETTING_SCOPE_COUNTRY" } });
-  fireEvent.click(screen.getByRole("button", { name: "Country" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Vietnam" }));
+  // An owner picks the country in the pending-changes bar's "Apply to" (ADR-0262 decision 4).
+  setApplyScope({ level: "country", id: "VN" });
 }
 
 describe("the country scope", () => {
