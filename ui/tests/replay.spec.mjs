@@ -392,6 +392,7 @@ async function pickShiftCard(page, step) {
 // the kitchen already has, because the till asks before taking money for unsent food (pilot U1).
 const PRECONDITIONS = {
   "Add an item to an open order": seatTable,
+  "Two of the same dish on one line": seatTable,
   // A counter order used to arrive only over the relay, which the on-fakes example does not run, so
   // the three counter charges were skipped. The counter now starts its own (ADR-0146), so each one
   // sets its order up the way a cashier would.
@@ -564,6 +565,8 @@ const PRECONDITIONS = {
 const TYPED_AFTER = {
   "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
+  // Not typing but the real precondition: the second tap raises a line the edge has answered for.
+  "Two of the same dish on one line": { 0: (page) => expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0) },
 };
 
 const replayed = TASKS.filter((declared) => declared.unreplayable === undefined);
@@ -605,6 +608,55 @@ for (const declared of replayed) {
     }
   });
 }
+
+// Not a flow: what the declared "Two of the same dish on one line" counts (ADR-0321 decision 6). On a
+// phone, where the bill is a bar, two of a dish was a tap on the dish, a tap to open the bill and a
+// tap on the line's +, three taps; now it is the dish tapped twice. Both ways end at one line of two,
+// and the second tap brings that line forward as the one changed. A dish with a note added, or one
+// already sent, gets a line of its own.
+test("on a phone two of a dish takes two taps, not three, and stays one line", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const lines = page.locator('[data-outcome="line-added"]');
+    const bar = page.locator('[data-outcome="bill-bar"]');
+    let taps = 0;
+    const tap = async (locator) => {
+      await locator.click();
+      taps += 1;
+      await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
+    };
+
+    // The way it was: the dish, then the bill opened, then +.
+    await page.locator("#menu-search").fill("salad");
+    await tap(page.locator('[data-step="onItem"]'));
+    await tap(bar);
+    await tap(page.locator('[data-step="setQuantity"]'));
+    await expect(lines).toHaveCount(1);
+    await expect(lines.locator('[data-outcome="line-quantity"]')).toHaveText("2");
+    expect(taps).toBe(3);
+    await bar.click();
+
+    // The way it is: the dish, twice, with the bill closed throughout.
+    taps = 0;
+    await page.locator("#menu-search").fill("iced");
+    await tap(page.locator('[data-step="onItem"]'));
+    await tap(page.locator('[data-step="onItem"]'));
+    expect(taps).toBe(2);
+    await expect(lines).toHaveCount(2);
+    await expect(page.locator('[data-changed] [data-outcome="line-quantity"]')).toHaveText("2");
+
+    // Sent, a line is never raised: the same dish after Send is a line of its own.
+    await sendOrder(page);
+    await page.locator('[data-step="onItem"]').click();
+    await expect(lines).toHaveCount(3);
+  } finally {
+    await edge.stop();
+  }
+});
 
 // Not a flow: what the declared "Fire one course" cannot say.
 //
@@ -4187,8 +4239,9 @@ test("a line is repriced before the bill opens, and another is comped on the bil
     await pair(page, edge);
     await signIn(page, edge);
     await seatTable(page);
+    // Two different dishes: the same one twice is one line of two (ADR-0321 decision 6).
     await addItem(page);
-    await addItem(page);
+    await addByName(page, "iced");
 
     // Price is in the line's own menu, which keeps the line on one row.
     await page.getByRole("button", { name: /^More for / }).first().click();
@@ -4258,6 +4311,8 @@ test("a live read that lands while a price is typed keeps the keypad open", asyn
       await released;
       await route.continue();
     });
+    // A different dish, so the tap adds a line rather than raising the first (ADR-0321 decision 6).
+    await page.locator("#menu-search").fill("iced");
     await page.locator('[data-step="onItem"]').first().click();
     // Price is in the line's own menu, which keeps the line on one row.
     await page.getByRole("button", { name: /^More for / }).first().click();
@@ -5717,7 +5772,8 @@ test("a new counter order is opened by its first item, and leaving before then l
     await addItem(page);
     await expect(page).toHaveURL(/\/order\/[0-9A-Z]{26}$/);
     await expect.poll(() => opened).toBe(1);
-    await addItem(page);
+    // A different dish: the same one again would raise the first line (ADR-0321 decision 6).
+    await addByName(page, "iced");
     await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(2);
     await expect.poll(() => opened).toBe(1);
     await sendOrder(page);
@@ -8678,6 +8734,8 @@ test("a line refused because a bill is already open is taken back off, with no g
     // the stub too and both are refused.
     await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
     await refusePost(page, "**/api/tables/*/lines", "BILL_ALREADY_OPEN");
+    // A different dish, so the tap is a line add rather than raising the first (ADR-0321 decision 6).
+    await page.locator("#menu-search").fill("iced");
     await page.locator('[data-step="onItem"]').first().click();
     await expect(page.getByText("A bill is already open for this order.")).toBeVisible();
     await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(1);
