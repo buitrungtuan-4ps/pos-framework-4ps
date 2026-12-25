@@ -1,4 +1,4 @@
-# ADR-0327 — The gallery is photographed in a pinned Playwright image, against committed baselines
+# ADR-0329 — The gallery is photographed in a pinned Playwright image, against committed baselines
 
 **Status** Accepted 2026-12-25 under the owner's approval of the UI standard proposal v2 (step 2.2)
 and the owner's choice of committed baselines · **Owner** @maintainers-architecture · **Date**
