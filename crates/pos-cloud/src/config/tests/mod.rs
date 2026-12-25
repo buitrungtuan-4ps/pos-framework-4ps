@@ -527,3 +527,27 @@ fn a_malformed_webhook_allow_list_refuses_the_boot() {
     let error = config.validate().expect_err("a URL is not a host");
     assert!(error.contains("webhook_allowed_hosts"), "{error}");
 }
+
+/// `[job_lease]` (ADR-0309): absent runs on the defaults, and a lease shorter than two heartbeats
+/// is a boot refusal, because one late heartbeat would then stop every job.
+#[test]
+fn job_lease_defaults_and_its_one_rule() {
+    let config = valid();
+    assert_eq!(config.job_lease.heartbeat_secs, 5);
+    assert_eq!(config.job_lease.lease_secs, 20);
+    assert!(config.validate().is_ok());
+
+    let set = CloudConfig::from_toml(&format!(
+        "{MINIMAL_TOML}[job_lease]\nheartbeat_secs = 2\nlease_secs = 10\n"
+    ))
+    .expect("parses");
+    assert_eq!(set.job_lease.timings().lease.as_secs(), 10);
+
+    for (heartbeat, lease) in [(0_u64, 20_u64), (5, 9), (5, 3_601)] {
+        let mut config = valid();
+        config.job_lease.heartbeat_secs = heartbeat;
+        config.job_lease.lease_secs = lease;
+        let error = config.validate().expect_err("refused");
+        assert!(error.contains("[job_lease]"), "names the table: {error}");
+    }
+}
