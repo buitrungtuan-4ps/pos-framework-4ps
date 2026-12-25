@@ -30,6 +30,7 @@ config.toml
 # What the browser step gate leaves behind: traces and reports for a failed
 # replay (ADR-0109). Diagnostic output, regenerated on every run.
 /ui/test-results/
+/ui/kit-baselines/
 /ui/playwright-report/
 
 # What the screen walk leaves behind: a PNG of every screen at every device size,
