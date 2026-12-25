@@ -133,4 +133,14 @@ What the model reproduces from the formulas, checked against the tables: **event
 
 ## 9. The rollup projector at fleet scale (measured)
 
-Every `projector_interval_secs` (30 s), the projector visits every active store one after another. For each it loads that store's rollup, a single jsonb blob, folds the new events in, and writes the blob back. A pass that folded nothing does not write the blob back, because nothing in it changed. Between sales, that is most stores. **The blob grows with the store's trading days**, because the void-after-payment fold keeps every settled bill (`KeptBills`, ADR-0184). Measured against PostgreSQL 16 for one store selling 500 bills a day: about 130 KB a day, or 5.5 MB after 30 days. An idle pass then costs about 130 ms, nearly all of it loading the blob (about 390 ms when idle passes also wrote it back). Over 1,000 stores, one after another, that is minutes per pass, not 30 s. Bounding what the blob keeps is an open owner decision.
+Every `projector_interval_secs` (30 s), the projector visits every active store. Since [ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md) a store's rollup is kept in rows: a head with the cursor in its own column, a row per business day, and a row per settled bill and per order a later event may correct. A pass reads the cursor column, then the events after it; a store with nothing new costs those two reads. Otherwise it loads the head, the kept rows its new events name and the days they touch, folds, and writes back only what changed, with the cursor, in one transaction.
+
+Measured against PostgreSQL 16 for one store selling 500 bills a day (synthetic full-service data, one void in fifty bills), debug build, loopback:
+
+| Trading days | One blob (before): idle pass | One blob: pass with one new bill, WAL written | Rows: idle pass | Rows: pass with one new bill, WAL written |
+|---|---|---|---|---|
+| 1 | 30 ms | 89 ms, 25 KB | 14 ms | 24 ms, 3.6 KB |
+| 10 | 207 ms | 506 ms, 197 KB | 6 ms | 11 ms, 4.3 KB |
+| 30 | 390 ms | 1,000 ms, 300 KB | 3 ms | 20 ms, 3.6 KB |
+
+The blob was 7.5 MB at day 30 and grew every day. The head stays a few kilobytes (2.5 KB at day 30) and a day row about 2 KB, whatever the store's age. Kept rows average about 650 bytes a bill and 360 bytes an order; they are not loaded unless an event names them.
