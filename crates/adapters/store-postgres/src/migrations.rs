@@ -330,4 +330,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // queued for the cloud to publish them again
     // ([ADR-0315](../../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) decision 4).
     migration!("0126_roles_can_see_a_drawers_expected_cash"),
+    // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
+    migration!("0127_qr_sold_out"),
 ];
