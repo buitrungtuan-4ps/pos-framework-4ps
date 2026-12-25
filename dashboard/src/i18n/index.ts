@@ -8,8 +8,6 @@ import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
-import ja from "./ja.json";
-import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
 export type Locale = "en" | "vi" | "ja";
@@ -25,7 +23,30 @@ export const AI_DRAFTED: readonly Locale[] = ["ja"];
 // The AI-drafted languages the chain marked reviewed (ADR-0273 decision 3), from its settings.
 const [reviewed, setReviewed] = createSignal<readonly string[]>([]);
 
-const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
+// The catalogues this page holds. Only `en` ships in the entry chunk: it is the floor every key
+// falls back to and the key list `MessageKey` is typed from. The others are their own chunks, fetched
+// when they are first wanted — the console's entry chunk was 1.16 MB, more than two thirds of it the
+// two catalogues an operator was not reading (measured, docs/capacity-and-reliability.md). A signal,
+// so a catalogue that arrives re-renders whatever drew from the floor.
+const [catalogues, setCatalogues] = createSignal<Partial<Record<Locale, Record<string, string>>>>({ en });
+
+// Each catalogue's chunk. A literal `import()` per language, so the bundler can see and split each.
+const FETCH: Record<Exclude<Locale, "en">, () => Promise<{ default: Record<string, string> }>> = {
+  vi: () => import("./vi.json"),
+  ja: () => import("./ja.json"),
+};
+
+/**
+ * Fetches `code`'s catalogue once; resolves when it is held. A failed fetch rejects and leaves the
+ * page on the `en` floor for that language, as a missing key would.
+ */
+export async function loadCatalogue(code: Locale): Promise<void> {
+  if (code === "en" || catalogues()[code] !== undefined) {
+    return;
+  }
+  const { default: catalogue } = await FETCH[code]();
+  setCatalogues((held) => ({ ...held, [code]: catalogue }));
+}
 
 // A language's own name, shown in the switcher. An endonym is written in that language and is never
 // itself translated — "Tiếng Việt" reads the same whatever the active locale — so it lives here, not
@@ -71,6 +92,11 @@ function loadLocale(): Locale {
 const [locale, setLocaleSignal] = createSignal<Locale>(loadLocale());
 export { locale };
 
+// The starting language's catalogue before anything renders, so a Vietnamese operator's first paint
+// is Vietnamese, not English and then Vietnamese. A failed fetch starts on the `en` floor instead of
+// failing the page.
+await loadCatalogue(locale()).catch(() => undefined);
+
 // The languages written right to left, for a browser whose `Intl.Locale` cannot say (ADR-0271).
 const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["ar", "fa", "he", "ur"]);
 
@@ -94,15 +120,39 @@ export function directionOf(tag: string): "ltr" | "rtl" {
   return RIGHT_TO_LEFT.has(tag.toLowerCase().split("-")[0] ?? "") ? "rtl" : "ltr";
 }
 
-export function setLocale(next: Locale): void {
+// The language most recently asked for, which a catalogue arriving late checks it still is.
+let wanted: Locale = locale();
+
+function apply(next: Locale): void {
   setLocaleSignal(next);
   document.documentElement.lang = next;
   document.documentElement.dir = directionOf(next);
+}
+
+/**
+ * Switches to `next` and remembers it. A held catalogue switches at once; one not yet fetched keeps
+ * the current language on screen until it arrives, so the page never flashes English between the
+ * two. A fetch that fails switches anyway, onto the `en` floor.
+ */
+export function setLocale(next: Locale): void {
+  wanted = next;
   try {
     localStorage.setItem(LOCALE_KEY, next);
   } catch {
     // Persistence is a convenience; a failure to store is not an error worth surfacing.
   }
+  if (next === "en" || catalogues()[next] !== undefined) {
+    apply(next);
+    return;
+  }
+  // Only the last language asked for is applied: a slow fetch for one the operator has since moved
+  // past must not switch the page back to it.
+  const settle = (): void => {
+    if (wanted === next) {
+      apply(next);
+    }
+  };
+  loadCatalogue(next).then(settle, settle);
 }
 
 /**
@@ -138,7 +188,7 @@ export function isReviewed(code: string): boolean {
 
 /** The text a key shows in `active`: the chain's correction, else the catalogue's, else English. */
 function textOf(active: Locale, key: MessageKey): string {
-  return overrides()[active]?.[key] ?? messageIn(CATALOGUES[active], key);
+  return overrides()[active]?.[key] ?? messageIn(catalogues()[active] ?? en, key);
 }
 
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {

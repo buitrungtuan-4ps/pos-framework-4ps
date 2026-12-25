@@ -24,12 +24,20 @@ const FILES = {
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],
+  "/qr/i18n/ja.json": ["i18n/ja.json", "application/json"],
 };
 
 const PIZZA = "01J000000000000000000000P1";
 const CHEESE = "01J000000000000000000000C1";
 const TEA = "01J000000000000000000000T1";
 const TOPPINGS = "01J000000000000000000000G1";
+const SET = "01J000000000000000000000S1";
+const RICE = "01J000000000000000000000R1";
+const SALAD = "01J000000000000000000000L1";
+const MAIN = "01J000000000000000000000G2";
+
+const vnd = (amount_minor) => ({ currency_code: "VND", amount_minor });
+const option = (menu_item_id, amount, extra = {}) => ({ menu_item_id, price: vnd(amount), preselected: false, max_quantity: 1, ...extra });
 
 function menu(language) {
   const vi = language === "vi";
@@ -37,9 +45,10 @@ function menu(language) {
     language,
     languages: ["en", "vi"],
     items: [
-      { menu_item_id: PIZZA, name: vi ? "Bánh Demo A" : "Demo Pizza A", unit_price: { currency_code: "VND", amount_minor: 150000 }, available: true, modifier_group_ids: [TOPPINGS] },
-      { menu_item_id: CHEESE, name: vi ? "Thêm phô mai" : "Extra cheese", unit_price: { currency_code: "VND", amount_minor: 20000 }, available: true, modifier_group_ids: [] },
-      { menu_item_id: TEA, name: vi ? "Trà Demo B" : "Demo Tea B", unit_price: { currency_code: "VND", amount_minor: 15000 }, available: false, modifier_group_ids: [] },
+      { menu_item_id: PIZZA, name: vi ? "Bánh Demo A" : "Demo Pizza A", unit_price: vnd(150000), available: true, standalone: true, combo: false, modifier_group_ids: [TOPPINGS],
+        modifier_rules: [{ modifier_group_id: TOPPINGS, min_select: 0, max_select: 1, pricing_mode: "GROUP_PRICING_MODE_SUM", options: [option(CHEESE, 20000)] }] },
+      { menu_item_id: CHEESE, name: vi ? "Thêm phô mai" : "Extra cheese", unit_price: vnd(20000), available: true, standalone: true, combo: false, modifier_group_ids: [], modifier_rules: [] },
+      { menu_item_id: TEA, name: vi ? "Trà Demo B" : "Demo Tea B", unit_price: vnd(15000), available: false, standalone: true, combo: false, modifier_group_ids: [], modifier_rules: [] },
     ],
     modifier_groups: [
       { modifier_group_id: TOPPINGS, name: vi ? "Thêm" : "Toppings", min_select: 0, max_select: 1, member_menu_item_ids: [CHEESE] },
@@ -70,6 +79,18 @@ async function serve(page, orders, answer = menu) {
   });
 }
 
+test.describe("guest page in Japanese", () => {
+  test.use({ locale: "ja-JP" });
+
+  test("a Japanese browser reads the page in Japanese", async ({ page }) => {
+    await serve(page, [], (language) => ({ ...menu(language), languages: ["en", "ja", "vi"] }));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
+    await expect(page.getByText("売り切れ")).toBeVisible();
+    await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
 test.describe("guest page", () => {
   test.use({ locale: "en-US" });
 
@@ -85,8 +106,8 @@ test.describe("guest page", () => {
     await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible();
     await expect(page.getByText("Sold out")).toBeVisible();
     // The menu answers in `en-US`; its language's button is the pressed one, and nothing stray is drawn.
-    await expect(page.getByRole("button", { name: "en", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "vi", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: "English", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Tiếng Việt", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("main")).not.toContainText("null");
     const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
     await pizza.getByRole("button", { name: "Add" }).click();
@@ -95,6 +116,8 @@ test.describe("guest page", () => {
     await expect(page.getByText("1 × Demo Pizza A + Extra cheese")).toBeVisible();
     await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
     await expect(page.getByText("2 × Demo Pizza A + Extra cheese")).toBeVisible();
+    // The redraw gives the tapped control its focus back.
+    await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeFocused();
 
     await page.getByRole("button", { name: "Send order" }).click();
     await expect(page.getByText("Your order is sent.")).toBeVisible();
@@ -104,6 +127,49 @@ test.describe("guest page", () => {
     expect(sent.lines).toEqual([{ menu_item_id: PIZZA, quantity_milli: 2000, modifier_menu_item_ids: [CHEESE] }]);
     expect(Object.keys(sent).sort()).toEqual(["external_reference", "lines", "placed_at_ms", "table_token"]);
     expect(violations).toEqual([]);
+  });
+
+  test("a combo's dishes add what the set says, and a dish also sold alone stays on the menu", async ({ page }) => {
+    const orders = [];
+    await serve(page, orders, (language) => ({
+      language,
+      languages: ["en"],
+      items: [
+        { menu_item_id: SET, name: "Demo Set C", unit_price: vnd(99000), available: true, standalone: true, combo: true, modifier_group_ids: [MAIN],
+          modifier_rules: [{ modifier_group_id: MAIN, min_select: 1, max_select: 1, pricing_mode: "GROUP_PRICING_MODE_SUM", options: [option(RICE, 0), option(SALAD, 10000)] }] },
+        { menu_item_id: RICE, name: "Demo Rice D", unit_price: vnd(79000), available: true, standalone: false, combo: false, modifier_group_ids: [], modifier_rules: [] },
+        { menu_item_id: SALAD, name: "Demo Salad E", unit_price: vnd(59000), available: true, standalone: true, combo: false, modifier_group_ids: [], modifier_rules: [] },
+      ],
+      modifier_groups: [{ modifier_group_id: MAIN, name: "Main", min_select: 0, max_select: 3, member_menu_item_ids: [RICE, SALAD] }],
+    }));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    // The dish sold only in the set is not on the menu; the salad also sold alone is.
+    await expect(page.locator(".item")).toHaveText([/Demo Set C/, /Demo Salad E/]);
+    await page.locator(".item", { hasText: "Demo Set C" }).getByRole("button", { name: "Add" }).click();
+    // One to choose is a radio group, at the set's own counts, and a free dish shows no price.
+    await expect(page.getByText("Main · Choose 1 to 1")).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Demo Rice D", exact: true })).toBeVisible();
+    await page.getByRole("radio", { name: /Demo Salad E/ }).check();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await expect(page.getByText("Estimated total: ₫109,000")).toBeVisible();
+    await page.getByRole("button", { name: "Send order" }).click();
+    expect(orders[0].lines).toEqual([{ menu_item_id: SET, quantity_milli: 1000, modifier_menu_item_ids: [SALAD] }]);
+  });
+
+  test("an order the store refuses for a dish it has run out of does not say the restaurant is closed", async ({ page }) => {
+    await serve(page, []);
+    // Registered last, so it answers the send: the store refused the order as `FAILED_PRECONDITION`.
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) =>
+      route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByRole("alert")).toHaveText(/cannot be made right now, or the restaurant has just closed/);
+    await expect(page.getByText("The restaurant is closed right now.")).toHaveCount(0);
+    // The order stays, so the guest can change it.
+    await expect(page.getByText("1 × Demo Pizza A")).toBeVisible();
   });
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
@@ -117,8 +183,10 @@ test.describe("guest page", () => {
   test("a guest switches the menu's language, and a page with no table code says so", async ({ page }) => {
     await serve(page, []);
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
-    await page.getByRole("button", { name: "vi", exact: true }).click();
+    await page.getByRole("button", { name: "Tiếng Việt", exact: true }).click();
     await expect(page.getByText("Bánh Demo A")).toBeVisible();
+    // The page's own words follow the menu's language.
+    await expect(page.getByRole("heading", { name: "Thực đơn" })).toBeVisible();
 
     await page.goto(`${ORIGIN}/qr/`);
     await page.reload();

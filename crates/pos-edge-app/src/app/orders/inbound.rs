@@ -20,6 +20,7 @@ use pos_proto::qr::TableOrder;
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::{ClockSource, Open, SalesChannel};
 
+use super::combo::{PricedBy, record_combo};
 use crate::app::records::attach_note;
 use crate::app::{AppError, Edge, EdgeSession, InboundOrderOpened, IntakeIntent, LineRecord};
 use crate::fanout::ServerMessage;
@@ -71,17 +72,17 @@ impl<S: EventStore> Edge<S> {
         // dropped because the shop swapped a machine.
         self.refuse_if_superseded()?;
         let now = self.clock.now();
-        let session = self.session();
-        let stamp = system_stamp(device_id, now, &session)?;
+        let own = self.session();
+        let session: &EdgeSession = intake.and_then(|intent| intent.priced_on).unwrap_or(&own);
+        let stamp = system_stamp(device_id, now, session)?;
 
         // Read the channel out before the event takes ownership: the projection needs it too, so
         // the bill is taxed at this order's rate rather than the session's (B1.2).
         let order_channel = channel.require().ok();
 
-        // Asked once, here, from the session snapshot this order was priced against — and handed
-        // back to the caller below rather than recomputed there. The caller holds its own snapshot
-        // taken microseconds earlier, and the config-pull loop can swap the session between the
-        // two; recomputing would reintroduce the disagreement this replaces, just more rarely.
+        // Asked once, here, of the snapshot this order was priced against, and handed back to the
+        // caller rather than recomputed there: the config-pull loop can swap the session between
+        // the two, and recomputing would reintroduce the disagreement this replaces.
         let vendor_id = intake.as_ref().and_then(|intent| intent.vendor_id);
         let price_differs = intake.as_ref().is_some_and(|intent| intent.repriced);
         // Minted first: its time is the minute the order arrived, which the store's hours for an
@@ -89,8 +90,7 @@ impl<S: EventStore> Edge<S> {
         let order_id = self.next_order_id();
         let holds_for_staff =
             session.holds_for_staff_confirmation(order_channel, table_id, vendor_id, order_id);
-        let joins =
-            self.order_joined_on_arrival(&session, order_channel, table_id, holds_for_staff);
+        let joins = self.order_joined_on_arrival(session, order_channel, table_id, holds_for_staff);
 
         let package_version_id = self.opening_package_version();
         let opened = SalesOrderOpened {
@@ -107,7 +107,7 @@ impl<S: EventStore> Edge<S> {
             order_type: session.intake_order_type(order_channel, table_id, vendor_id),
             sale_source: None,
         };
-        let mut prepared = self.prepare_inbound(stamp, &opened, lines, joins, intake)?;
+        let mut prepared = self.prepare_inbound(session, stamp, &opened, lines, joins, intake)?;
         // What the bill will open at, tax and fees included, is what the caller is answered with and
         // what the ledger keeps for its retries (ADR-0248 decision 4).
         let total = self.inbound_total(order_channel, &prepared.records);
@@ -277,6 +277,7 @@ impl<S: EventStore> Edge<S> {
     /// priced it.
     fn prepare_inbound(
         &self,
+        session: &EdgeSession,
         stamp: SystemStamp,
         opened: &SalesOrderOpened,
         lines: &[(PricedLine, Option<NoteText>)],
@@ -298,18 +299,24 @@ impl<S: EventStore> Edge<S> {
         };
         let opened_event = self.system_prepare(device_id, now, business_date, opened)?;
         prepared.events.push(opened_event);
-        // The book the lines were priced from, on the order's own channel.
-        let session = self.session();
+        // The book the lines were priced from, on the order's own channel, of the snapshot that
+        // priced them.
         let channel = Some(opened.channel.known())
             .filter(|channel| *channel != SalesChannel::Unspecified)
             .unwrap_or(session.sales_channel);
+        let priced_by = PricedBy {
+            session,
+            menu: session.menu_for_order(channel, opened.vendor_id),
+            channel,
+            // The list the caller priced the line from, never asked again of a snapshot a config
+            // pull may have swapped since (ADR-0302 decision 4).
+            price_list_code: intake.and_then(|intent| intent.price_list_code).cloned(),
+        };
         for (priced, note) in lines {
             let order_line_id = OrderLineId::new(self.next_ulid());
             let mut added = line_added(order_id, order_line_id, priced, note.is_some());
-            super::combo::record_combo(&session, channel, opened.vendor_id, &mut added)?;
-            // The list the caller priced the line from, never asked again of this snapshot, which a
-            // config pull may have swapped since (ADR-0302 decision 4).
-            added.price_list_code = intake.and_then(|intent| intent.price_list_code).cloned();
+            record_combo(&priced_by, &mut added)?;
+            added.price_list_code.clone_from(&priced_by.price_list_code);
             let (envelope, mut message) =
                 self.system_prepare(device_id, now, business_date, &added)?;
             if let Some(note) = note {
