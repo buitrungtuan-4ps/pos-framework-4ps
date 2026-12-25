@@ -16,8 +16,9 @@ Read the root [`AGENTS.md`](../AGENTS.md) first. This file adds to it and never 
   scripts live once, in [`packages/shared`](../packages/shared/README.md). Never copy one here
   (`xtask mirrored-files`).
 - A wire type is an alias in `src/api/schemas.ts` of a schema in `src/api/generated/admin.d.ts`.
-  `src/api/types.ts` lists at its top what the document cannot say, with the reason; nothing checks
-  a type there against Rust, so read the handler before changing one. An open wire
+  `src/api/types.ts` keeps only what the document cannot say, each listed with its reason at its
+  top; nothing checks a type there against Rust, so read the handler before changing one. A query
+  or path parameter's type is in `src/api/queries.ts`. An open wire
   token's known values live in `src/lib/` and are labelled through `src/lib/tokens.ts`.
 - A behaviour change has a vitest test in `tests/*.test.ts(x)`; `pnpm build` runs them.
 - `src/installers.mjs` generates the Windows installers under `deploy/edge/`. Change the generator,

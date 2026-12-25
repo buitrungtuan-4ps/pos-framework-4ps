@@ -5,7 +5,8 @@
 //! ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md) decision 2).
 //!
 //! A small front end in the repository's `guest/`, compiled into the binary and served as it is: an
-//! HTML shell, one script, one stylesheet and its English, Vietnamese and Japanese strings. It reads the menu
+//! HTML shell, its scripts (one ES module per region and the few they share, ADR-0324 decision 1),
+//! one stylesheet and its English, Vietnamese and Japanese strings. It reads the menu
 //! from `GET /v1/qr/menu` and sends through `POST /v1/qr/orders`, with the table's token from the
 //! address's fragment, which no request carries. It asks for nothing personal.
 //!
@@ -30,7 +31,17 @@ use super::cache::{entity_tag, still_fresh};
 
 /// The page's files, compiled in.
 const INDEX: &str = include_str!("../../../../guest/index.html");
-const SCRIPT: &str = include_str!("../../../../guest/app.js");
+/// The page's scripts, each served at `/qr/<name>`: the entry, the store and what the regions
+/// share, then one module per region.
+const SCRIPTS: [(&str, &str); 7] = [
+    ("app.js", include_str!("../../../../guest/app.js")),
+    ("store.js", include_str!("../../../../guest/store.js")),
+    ("ui.js", include_str!("../../../../guest/ui.js")),
+    ("lang.js", include_str!("../../../../guest/lang.js")),
+    ("menu.js", include_str!("../../../../guest/menu.js")),
+    ("cart.js", include_str!("../../../../guest/cart.js")),
+    ("status.js", include_str!("../../../../guest/status.js")),
+];
 const STYLE: &str = include_str!("../../../../guest/style.css");
 const STRINGS_EN: &str = include_str!("../../../../guest/i18n/en.json");
 const STRINGS_VI: &str = include_str!("../../../../guest/i18n/vi.json");
@@ -48,12 +59,36 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
             get(|headers: HeaderMap| async move { file(&headers, &PAGE[0]) }),
         )
         .route(
-            "/qr/app.js",
+            "/qr/style.css",
             get(|headers: HeaderMap| async move { file(&headers, &PAGE[1]) }),
         )
         .route(
-            "/qr/style.css",
-            get(|headers: HeaderMap| async move { file(&headers, &PAGE[2]) }),
+            "/qr/app.js",
+            get(|h: HeaderMap| async move { script(&h, 0) }),
+        )
+        .route(
+            "/qr/store.js",
+            get(|h: HeaderMap| async move { script(&h, 1) }),
+        )
+        .route(
+            "/qr/ui.js",
+            get(|h: HeaderMap| async move { script(&h, 2) }),
+        )
+        .route(
+            "/qr/lang.js",
+            get(|h: HeaderMap| async move { script(&h, 3) }),
+        )
+        .route(
+            "/qr/menu.js",
+            get(|h: HeaderMap| async move { script(&h, 4) }),
+        )
+        .route(
+            "/qr/cart.js",
+            get(|h: HeaderMap| async move { script(&h, 5) }),
+        )
+        .route(
+            "/qr/status.js",
+            get(|h: HeaderMap| async move { script(&h, 6) }),
         )
         .route("/qr/i18n/{file}", get(strings))
 }
@@ -79,22 +114,37 @@ impl PageFile {
     }
 }
 
-/// The shell, the script, the stylesheet, then the strings in English, Vietnamese and Japanese.
-static PAGE: [PageFile; 6] = [
+/// The shell, the stylesheet, then the strings in English, Vietnamese and Japanese.
+static PAGE: [PageFile; 5] = [
     PageFile::new("text/html; charset=utf-8", INDEX),
-    PageFile::new("text/javascript; charset=utf-8", SCRIPT),
     PageFile::new("text/css; charset=utf-8", STYLE),
     PageFile::new("application/json", STRINGS_EN),
     PageFile::new("application/json", STRINGS_VI),
     PageFile::new("application/json", STRINGS_JA),
 ];
 
+/// The scripts, in [`SCRIPTS`]' order.
+static SCRIPT_FILES: [PageFile; 7] = {
+    const fn js(index: usize) -> PageFile {
+        PageFile::new("text/javascript; charset=utf-8", SCRIPTS[index].1)
+    }
+    [js(0), js(1), js(2), js(3), js(4), js(5), js(6)]
+};
+
+/// The script at `index` in [`SCRIPTS`].
+fn script(headers: &HeaderMap, index: usize) -> Response {
+    SCRIPT_FILES.get(index).map_or_else(
+        || StatusCode::NOT_FOUND.into_response(),
+        |page| file(headers, page),
+    )
+}
+
 /// `GET /qr/i18n/{file}`: `en.json`, `vi.json` or `ja.json`, and nothing else.
 async fn strings(headers: HeaderMap, Path(name): Path<String>) -> Response {
     match name.as_str() {
-        "en.json" => file(&headers, &PAGE[3]),
-        "vi.json" => file(&headers, &PAGE[4]),
-        "ja.json" => file(&headers, &PAGE[5]),
+        "en.json" => file(&headers, &PAGE[2]),
+        "vi.json" => file(&headers, &PAGE[3]),
+        "ja.json" => file(&headers, &PAGE[4]),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -148,7 +198,18 @@ fn file(request: &HeaderMap, page: &PageFile) -> Response {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{SCRIPT, STRINGS_EN, STRINGS_JA, STRINGS_VI};
+    use std::io::Write as _;
+
+    use super::{INDEX, SCRIPTS, STRINGS_EN, STRINGS_JA, STRINGS_VI, STYLE};
+
+    /// Every script of the page, one after the other.
+    fn script() -> String {
+        SCRIPTS
+            .iter()
+            .map(|(_, body)| *body)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 
     fn catalogue(text: &str) -> BTreeMap<String, String> {
         serde_json::from_str(text).expect("a string catalogue is a flat JSON object")
@@ -171,7 +232,8 @@ mod tests {
     fn every_key_the_page_names_is_in_its_strings() {
         let en = catalogue(STRINGS_EN);
         let mut named = 0;
-        for piece in SCRIPT.split("\"guest.").skip(1) {
+        let script = script();
+        for piece in script.split("\"guest.").skip(1) {
             let key = format!(
                 "guest.{}",
                 piece.split('"').next().expect("a key ends at a quote")
@@ -182,7 +244,7 @@ mod tests {
         assert!(named > 10, "the page names its strings");
         for key in en.keys() {
             assert!(
-                SCRIPT.contains(&format!("\"{key}\"")),
+                script.contains(&format!("\"{key}\"")),
                 "{key} is never shown"
             );
         }
@@ -197,7 +259,38 @@ mod tests {
             "eval(",
             "document.write",
         ] {
-            assert!(!SCRIPT.contains(forbidden), "{forbidden}");
+            assert!(!script().contains(forbidden), "{forbidden}");
+        }
+    }
+
+    /// ADR-0324 decision 2: the page's own files (its shell, scripts and styles) stay within 15 kB
+    /// gzip, each file compressed as a browser fetches it.
+    #[test]
+    fn the_page_stays_within_fifteen_kilobytes_gzip() {
+        let gzip = |body: &str| {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+            encoder.write_all(body.as_bytes()).expect("compress");
+            encoder.finish().expect("compress").len()
+        };
+        let total: usize = [INDEX, STYLE]
+            .into_iter()
+            .chain(SCRIPTS.iter().map(|(_, body)| *body))
+            .map(gzip)
+            .sum();
+        assert!(total <= 15 * 1024, "{total} bytes gzip");
+    }
+
+    /// Every script the shell and the modules import is one the page serves.
+    #[test]
+    fn every_module_imported_is_served() {
+        let served: Vec<&str> = SCRIPTS.iter().map(|(name, _)| *name).collect();
+        assert!(INDEX.contains("src=\"app.js\""));
+        for (name, body) in SCRIPTS {
+            for piece in body.split("from \"./").skip(1) {
+                let module = piece.split('"').next().unwrap_or_default();
+                assert!(served.contains(&module), "{name} imports {module}");
+            }
         }
     }
 }

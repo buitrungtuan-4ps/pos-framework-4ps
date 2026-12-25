@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, onMount } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 
 import { ApiError, api } from "../api/client";
-import { ApproverFields, createApprover } from "../components/ApproverFields";
+import { createApprover } from "../components/ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "../components/DiscountPanel";
 import { VOID_BILL, VoidBillPanel, useVoidBill } from "../components/VoidBillPanel";
 import { BillEnded } from "../components/BillEnded";
@@ -12,12 +12,17 @@ import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
-import { invoiceLine, receiptLine, taxCodeLooksValid } from "../state/settle-act";
+import { invoiceLine, receiptLine } from "../state/settle-act";
 import { usePayActs } from "../state/pay-acts";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
 import { CheckRow } from "../components/ui";
 import { Keypad } from "../components/Keypad";
+import { BuyerFields } from "../components/BuyerFields";
+import { FeeWaivePanel } from "../components/FeeWaivePanel";
+import { SplitByItem, SplitPicker } from "../components/SplitByItem";
+import { SplitEvenly } from "../components/SplitEvenly";
+import { TipKeys } from "../components/TipKeys";
 import type {
   BillResponse,
   BuyerRequest,
@@ -25,9 +30,8 @@ import type {
   FeeLine,
   PaymentRequest,
   ReprintResponse,
-  VoidBillResponse,
 } from "../api/schemas";
-import { t, type MessageKey } from "../i18n";
+import { t } from "../i18n";
 import { WhyNoReason } from "../components/StoreData";
 import {
   formatQuantity,
@@ -35,7 +39,6 @@ import {
   parseWhole,
   percentOf,
   quickCashFor,
-  roundToIncrement,
 } from "../lib/money";
 import {
   cashDenominations,
@@ -48,10 +51,8 @@ import {
   openBillsFor,
   reasonsFor,
   seatsEnabled,
-  splitWays,
   tenderAccepted,
   tipPercents,
-  tipsEnabled,
   formatAmount,
 } from "../state/store";
 import { errorMessage } from "../lib/errors";
@@ -64,48 +65,15 @@ import { RegionsContext, type Regions } from "../../../packages/package-renderer
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { asksApprover, can } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
-
-// The action waiving a fee cites (ADR-0159 decision 5), its own again: a reason for forgiving a
-// service charge is not necessarily one for taking money off the food.
-const WAIVE_FEE = "REASON_ACTION_WAIVE_FEE";
-
-// How many guest counts fit the even split's row as five equal columns: two to six, the row every
-// store had before it could set its own most (ADR-0160 decision 2). More than that and the row
-// scrolls sideways instead, like the kitchen board's station tabs. A second row for the rarer larger
-// party would push the tenders below the fold on a phone for every bill, split or not.
-const SPLIT_COLUMNS = 5;
-
-// Whether the bill was reduced — a discount or a comp — when the screen spells out its arithmetic.
-function reduced(totals: CheckResponse): boolean {
-  return totals.discount_total.amount_minor > 0 || totals.comp_total.amount_minor > 0;
-}
-
-// What voiding a part-paid bill gave back, as the voided panel says it: the cash from the drawer
-// and what other tenders reverse. Null where the void gave nothing back, as an unpaid bill's does.
-function givenBackLine(voided: VoidBillResponse): string | null {
-  const cash = voided.cash_returned;
-  const other = voided.other_reversed;
-  if ((cash?.amount_minor ?? 0) === 0 && (other?.amount_minor ?? 0) === 0) {
-    return null;
-  }
-  const none = { currency_code: cash?.currency_code ?? other?.currency_code ?? "", amount_minor: 0 };
-  return t("pay.void_gave_back", { cash: formatAmount(cash ?? none), other: formatAmount(other ?? none) });
-}
-
-// Whether a set of tip keys is still worth offering: every key positive, and no two the same.
-//
-// The guard on the cash snap below. On a bill of 8,000₫ a 1,000₫ increment turns 5/10/15% into 0,
-// 1,000 and 1,000 — a dead button and a duplicate, on a row whose buttons carry an amount and
-// nothing else, so a cashier cannot tell which is which or why one of them does nothing. The exact
-// figures are less tidy and strictly more useful, so the snap stands down rather than degrading the
-// row it was meant to improve. Asked of the keys in the store's order, which need not be ascending
-// (ADR-0160), so it compares each key with every other rather than with the one before it.
-//
-// The counter's pay pad (`Takeaway.tsx`) keeps a copy of this guard and of `tipKeys` below, in step
-// by hand until a third screen needs them (`docs/design-principles.md`, rule of three).
-function distinctAndSpendable(keys: readonly number[]): boolean {
-  return keys.every((amount, index) => amount > 0 && keys.indexOf(amount) === index);
-}
+import {
+  WAIVE_FEE,
+  givenBackLine,
+  receiptPrintKey,
+  reduced,
+  seatPartition,
+  shareOf,
+  spendableTipKeys,
+} from "../state/pay-figures";
 
 // The pay screen: the amount owed large, a cash pad with this currency's quick-cash denominations
 // and its change, an optional tip, or card for the exact amount. On settlement it shows the gapless
@@ -118,17 +86,6 @@ function distinctAndSpendable(keys: readonly number[]): boolean {
 // budget would fail the build, correctly. So the tip row sits in the flow already visible: a
 // cashier who takes no tip taps nothing extra, and the tip's own taps are declared as their own
 // task in `ui/scripts/step-tasks.mjs`.
-
-/**
- * What the till says about the receipt (ADR-0100). An edge built before C2 sends no
- * `receipt_print`, so the old "Printing receipt…" wording is the fallback — the one case where the
- * till genuinely does not know whether paper came out.
- */
-function receiptPrintKey(outcome: string | undefined): MessageKey {
-  return outcome === undefined
-    ? "pay.printing"
-    : printOutcomeKey(outcome, "pay.printed", "pay.print_unavailable");
-}
 
 export function Pay() {
   const params = useParams<{ id: string }>();
@@ -278,16 +235,7 @@ export function Pay() {
   // one minor unit off another. Counted with a remainder, not a division rounded up (ADR-0028).
   const due = () => {
     const n = ways();
-    if (n === null) {
-      return total();
-    }
-    const left = n - taken().length;
-    const rest = remaining();
-    if (left <= 1) {
-      return rest;
-    }
-    const whole = (rest - (rest % left)) / left;
-    return rest % left === 0 ? whole : whole + 1;
+    return n === null ? total() : shareOf(remaining(), n - taken().length);
   };
   // What the guest handed over: the typed figure while "other amount" is open, otherwise the key the
   // cashier tapped. Null is "nothing chosen", which the settle reads as the exact amount; a typed
@@ -347,15 +295,8 @@ export function Pay() {
   // between 5% and 15% and the row collapses onto one amount; `distinctAndSpendable` catches that
   // and the exact figures are used instead. Better a key of 400₫ a cashier rounds in their head
   // than three identical buttons they cannot choose between.
-  const tipKeys = () => {
-    const exact = tipPercents().map((percent) => percentOf(total(), percent));
-    const increment = cashRoundingIncrement();
-    if (increment === null) {
-      return exact;
-    }
-    const snapped = exact.map((amount) => roundToIncrement(amount, increment));
-    return distinctAndSpendable(snapped) ? snapped : exact;
-  };
+  const tipKeys = () =>
+    spendableTipKeys(tipPercents().map((percent) => percentOf(total(), percent)), cashRoundingIncrement());
 
   // The exact amount, plus this bill's own currency's banknotes that would cover it (roadmap E5).
   // These were VND's three notes regardless of where the store was, so a store on any other
@@ -549,22 +490,7 @@ export function Pay() {
     if (ids === null || !seatsEnabled()) {
       return null;
     }
-    const seatOf = new Map(linesForTable(params.id).map((line) => [line.orderLineId, line.seat]));
-    const bySeat = new Map<number, string[]>();
-    const tables: string[] = [];
-    for (const lineId of ids) {
-      const seat = seatOf.get(lineId);
-      if (seat === undefined) {
-        tables.push(lineId);
-      } else {
-        bySeat.set(seat, [...(bySeat.get(seat) ?? []), lineId]);
-      }
-    }
-    const parts = [...bySeat.entries()].sort(([a], [b]) => a - b).map(([, lines]) => lines);
-    if (tables.length > 0) {
-      parts.push(tables);
-    }
-    return parts.length > 1 ? parts : null;
+    return seatPartition(ids, new Map(linesForTable(params.id).map((line) => [line.orderLineId, line.seat])));
   };
   // Splitting and putting back as money acts (`../state/split-acts`): the first part goes on screen
   // once the edge commits the split, and the bill is read again once it commits the merge.
@@ -645,7 +571,7 @@ export function Pay() {
     report: setError,
     voidWith: acts.voidBill,
   });
-  const discount = useDiscount({ billId, currency, approver, report: setError, onApplied: setCheck, due: () => (check() === null ? null : total()) });
+  const discount = useDiscount({ billId, currency, approver, report: setError, onApplied: setCheck, due: () => (check() === null ? null : total()), discounted: () => check()?.manual_discount_total?.amount_minor ?? null });
 
   // Waiving a fee (ADR-0159 decision 5): offered on a fee whose rule allows it, on a bill nothing
   // has been taken against yet, to a person who may waive and where the store publishes a reason to
@@ -781,56 +707,16 @@ export function Pay() {
               </>
             )}
           </Show>
-          {/*
-            Waiving a fee (ADR-0159 decision 5): the reasons the store publishes for a waive, and
-            the manager's badge and PIN where the person needs an approver, typed rather than
-            tapped, so the act is three taps from the order screen — pay, waive, reason — as the
-            discount is. The reasons stay disabled until the approver is typed.
-          */}
-          <Show when={waiving()}>
-            {(fee) => (
-              <div class="mt-3 rounded-token border border-line bg-surface p-3">
-                <h2 class="font-semibold">{t("pay.waive_title", { fee: fee().display_name })}</h2>
-                <Show when={waiveAsks()}>
-                  <p class="mt-1 text-sm text-ink-muted">{t("pay.waive_manager")}</p>
-                  <ApproverFields
-                    id="waive-fee-approver"
-                    code={approver.code()}
-                    pin={approver.pin()}
-                    onCode={approver.setCode}
-                    onPin={approver.setPin}
-                    codeLabel={t("pay.approver_code")}
-                    pinLabel={t("pay.approver_pin")}
-                  />
-                </Show>
-                <p class="mt-3 text-sm text-ink-muted">{t("pay.waive_reason")}</p>
-                <div class="mt-2 grid grid-cols-2 gap-2">
-                  <For each={reasonsFor(WAIVE_FEE)}>
-                    {(reason) => (
-                      <button
-                        type="button"
-                        class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                        disabled={!readyToWaive() || waiveAct.phase() !== "idle" || waiveAct.refusal() !== null}
-                        data-step="waiveFeeReason"
-                        onClick={() => waiveFeeReason(reason.reason_code_id)}
-                      >
-                        {reason.display_name}
-                      </button>
-                    )}
-                  </For>
-                </div>
-                <Show when={waiveAct.phase() !== "idle"}><PendingSettle act="waive" phase={waiveAct.phase()} amount="" onLeave={closeWaive} /></Show>
-                <RefusalPanel message={waiveAct.refusal()} onDismiss={waiveAct.dismiss} />
-                <button
-                  type="button"
-                  class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-                  onClick={() => closeWaive()}
-                >
-                  {t("common.cancel")}
-                </button>
-              </div>
-            )}
-          </Show>
+          {/* Waiving a fee (ADR-0159 decision 5), its own panel. */}
+          <FeeWaivePanel
+            fee={waiving()}
+            asks={waiveAsks()}
+            ready={readyToWaive()}
+            approver={approver}
+            act={waiveAct}
+            waiveFeeReason={waiveFeeReason}
+            closeWaive={closeWaive}
+          />
           <Show when={waivedFee()}>
             {(name) => (
               <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="fee-waived">
@@ -968,198 +854,42 @@ export function Pay() {
           </Show>
           </Show>
 
-          {/*
-            Splitting the bill evenly (the till review's first gap). A row of guest counts rather
-            than a button that opens one, so a split costs one tap before the guests' own: a
-            screen that asked "split?" first would make every split a tap longer and every other
-            settle no shorter.
-          */}
-          <Show when={can("billing.payment.take") && splitWays().length > 0}>
-          <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.split")}</h2>
-          <div
-            class={
-              splitWays().length > SPLIT_COLUMNS
-                ? "-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
-                : "grid grid-cols-5 gap-2"
-            }
-          >
-            <For each={splitWays()}>
-              {(n) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50"
-                  classList={{
-                    "border-accent": ways() === n,
-                    "min-w-touch shrink-0": splitWays().length > SPLIT_COLUMNS,
-                  }}
-                  aria-pressed={ways() === n}
-                  aria-label={t("pay.split_ways", { count: n })}
-                  disabled={taken().length > 0 || picking()}
-                  data-step="splitEvenly"
-                  onClick={() => splitEvenly(n)}
-                >
-                  {n}
-                </button>
-              )}
-            </For>
-          </div>
-          </Show>
+          {/* Splitting the bill evenly, then by item or by seat (ADR-0220, ADR-0128): each its own part. */}
+          <SplitEvenly ways={ways()} takenCount={taken().length} picking={picking()} splitEvenly={splitEvenly} />
           <PartPayments check={check()} ways={ways()} due={due()} change={shareChange()} onCancel={cancelSplit} />
-
-          {/*
-            Splitting by item (ADR-0128): pick the lines one guest is paying for and split them off
-            into a bill of their own, and what is left stays open as the next bill. Behind a button
-            rather than a list on every bill, because the list would push the tenders below the fold
-            on a phone for every settle that never splits.
-          */}
-          <Show when={(covered()?.length ?? 0) > 1 && !picking() && can("billing.bill.split")}>
-            <div class="mt-2 flex gap-2">
-              <button
-                type="button"
-                class="min-h-touch flex-1 rounded-token border border-line bg-surface disabled:opacity-50"
-                disabled={ways() !== null || taken().length > 0}
-                data-step="splitByItem"
-                onClick={() => splitByItem()}
-              >
-                {t("pay.split_by_item")}
-              </button>
-              {/* By seat, where the store assigns them: the partition is already written on the
-                  lines, so it costs one tap and no picking. */}
-              <Show when={seatParts()}>
-                {(parts) => (
-                  <button
-                    type="button"
-                    class="min-h-touch flex-1 rounded-token border border-line bg-surface disabled:opacity-50"
-                    disabled={ways() !== null || taken().length > 0}
-                    data-step="splitBySeat"
-                    onClick={() => splitBySeat()}
-                  >
-                    {t("pay.split_by_seat", { count: parts().length })}
-                  </button>
-                )}
-              </Show>
-            </div>
-          </Show>
-          <Show when={picking()}>
-            <div class="mt-3 rounded-token border border-line bg-surface p-3">
-              <p class="text-sm text-ink-muted">{t("pay.split_pick")}</p>
-              <ul class="mt-2 flex list-none flex-col gap-2 p-0">
-                <For each={coveredLines()}>
-                  {(line) => (
-                    <li>
-                      <button
-                        type="button"
-                        class="flex min-h-touch w-full items-center justify-between gap-2 rounded-token border border-line px-3 text-left"
-                        classList={{ "border-2 border-accent font-semibold": picked().has(line.orderLineId) }}
-                        aria-pressed={picked().has(line.orderLineId)}
-                        data-step="pickLine"
-                        onClick={() => pickLine(line.orderLineId)}
-                      >
-                        <span>{`${formatQuantity(line.quantityMilli)} × ${line.name}`}</span>
-                        <span class="tabular-nums">{formatAmount(line.lineTotal)}</span>
-                      </button>
-                    </li>
-                  )}
-                </For>
-              </ul>
-              <button
-                type="button"
-                class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                disabled={!canSplitOff()}
-                data-step="splitOff"
-                onClick={() => splitOff()}
-              >
-                {t("pay.split_off", { count: picked().size })}
-              </button>
-              <button
-                type="button"
-                class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
-                onClick={() => setPicking(false)}
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
-          </Show>
+          <SplitByItem
+            coveredCount={covered()?.length ?? null}
+            picking={picking()}
+            ways={ways()}
+            takenCount={taken().length}
+            seatParts={seatParts()}
+            splitByItem={splitByItem}
+            splitBySeat={splitBySeat}
+          />
+          <SplitPicker
+            picking={picking()}
+            lines={coveredLines()}
+            picked={picked()}
+            canSplitOff={canSplitOff()}
+            pickLine={pickLine}
+            splitOff={splitOff}
+            setPicking={setPicking}
+          />
 
           {/* The tip, the buyer and the tenders are taking payment (ADR-0158). */}
           <Show when={can("billing.payment.take")}>
-          {/*
-            No tip key left to offer, and the row is not drawn: with no amount to type, a lone
-            "No tip" would offer nothing (ADR-0160 decision 2).
-          */}
-          <Show when={tipsEnabled() && ways() === null && tipPercents().length > 0}>
-            <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.tip")}</h2>
-            <div class="grid grid-cols-4 gap-2">
-              <button
-                type="button"
-                class="min-h-touch rounded-token border border-line bg-surface"
-                classList={{ "border-accent": tip() === 0 }}
-                onClick={() => setTip(0)}
-              >
-                {t("pay.tip_none")}
-              </button>
-              <For each={tipKeys()}>
-                {(amount) => (
-                  <button
-                    type="button"
-                    class="min-h-touch rounded-token border border-line bg-surface tabular-nums"
-                    classList={{ "border-accent": tip() === amount && amount > 0 }}
-                    data-step="setTip"
-                    onClick={() => setTip(amount)}
-                  >
-                    {formatAmount(money(currency(), amount))}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
+          <TipKeys ways={ways()} tip={tip()} keys={tipKeys()} currency={currency()} setTip={setTip} />
 
-          <details class="mt-6 rounded-token border border-line bg-surface px-3 py-2">
-            <summary class="min-h-touch content-center cursor-pointer text-sm font-semibold text-ink-muted">
-              {t("pay.buyer")}
-            </summary>
-            <p class="mt-1 text-sm text-ink-muted">{t("pay.buyer_hint")}</p>
-            <label class="mt-3 block text-sm">
-              {t("pay.buyer_name")}
-              <input
-                type="text"
-                class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
-                value={buyerName()}
-                onInput={(event) => setBuyerName(event.currentTarget.value)}
-              />
-            </label>
-            <label class="mt-2 block text-sm">
-              {t("pay.buyer_tax_code")}
-              <input
-                type="text"
-                class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
-                value={buyerTaxCode()}
-                onInput={(event) => setBuyerTaxCode(event.currentTarget.value)}
-              />
-            </label>
-            <Show when={!taxCodeLooksValid(buyerTaxCode())}>
-              <p class="mt-1 text-sm text-danger" data-outcome="buyer-tax-code-shape">{t("pay.buyer_tax_code_shape")}</p>
-            </Show>
-            <label class="mt-2 block text-sm">
-              {t("pay.buyer_address")}
-              <input
-                type="text"
-                class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
-                value={buyerAddress()}
-                onInput={(event) => setBuyerAddress(event.currentTarget.value)}
-              />
-            </label>
-            <label class="mt-2 block text-sm">
-              {t("pay.buyer_email")}
-              <input
-                type="email"
-                class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
-                value={buyerEmail()}
-                onInput={(event) => setBuyerEmail(event.currentTarget.value)}
-              />
-            </label>
-          </details>
-
+          <BuyerFields
+            name={buyerName()}
+            taxCode={buyerTaxCode()}
+            address={buyerAddress()}
+            email={buyerEmail()}
+            setName={setBuyerName}
+            setTaxCode={setBuyerTaxCode}
+            setAddress={setBuyerAddress}
+            setEmail={setBuyerEmail}
+          />
 
           <div class="mt-4 flex flex-col gap-2">
             {/* Through the card terminal where the edge has one, by hand where it has none (ADR-0230). */}

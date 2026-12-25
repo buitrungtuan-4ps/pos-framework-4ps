@@ -554,7 +554,7 @@ export function Modal(
             <button
               type="button"
               aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={() => props.onClose()}
             >
               <span aria-hidden="true">✕</span>
@@ -603,7 +603,7 @@ export function Drawer(
             <button
               type="button"
               aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={() => props.onClose()}
             >
               <span aria-hidden="true">✕</span>
@@ -934,7 +934,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.upLabel(item)}
                 disabled={index() === 0}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-30"
+                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() - 1)}
               >
                 <span aria-hidden="true">▲</span>
@@ -943,7 +943,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.downLabel(item)}
                 disabled={index() === props.items.length - 1}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-30"
+                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() + 1)}
               >
                 <span aria-hidden="true">▼</span>

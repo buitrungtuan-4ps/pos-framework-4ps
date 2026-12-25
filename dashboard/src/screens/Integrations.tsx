@@ -14,12 +14,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { ApiError, api } from "../api/client";
-import type {
-  ConnectionInput,
-  ConnectionScopeLevel,
-  IntegrationFamily,
-  SettingValue,
-} from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
@@ -48,9 +42,27 @@ import { processingHint } from "../lib/cell-country";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { PublishIntegrations } from "./integrations/PublishIntegrations";
-import type { Connection, Provider } from "../api/schemas";
+import type {
+  Connection,
+  Provider,
+  ConnectionInput,
+  ConnectionScopeLevel,
+  SettingValue,
+} from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 import { createHealth, healthColumn } from "./integrations/health";
+
+/**
+ * A kind of external system the store works with (ADR-0153), as this screen groups providers. The
+ * wire's `family` is a plain string; a provider of a family not listed here is not shown in a group.
+ */
+type IntegrationFamily =
+  | "INTEGRATION_FAMILY_E_INVOICE"
+  | "INTEGRATION_FAMILY_QR_PAYMENT"
+  | "INTEGRATION_FAMILY_CARD_TERMINAL"
+  | "INTEGRATION_FAMILY_DELIVERY"
+  | "INTEGRATION_FAMILY_COURIER"
+  | "INTEGRATION_FAMILY_ERP";
 
 /** The families in the order the screen lists them, each with its name and what it is for. */
 const FAMILIES: readonly {
@@ -273,8 +285,8 @@ export function Integrations() {
     const typedSecrets = Object.fromEntries(
       Object.entries(secrets()).filter(([, value]) => value !== ""),
     );
-    // The processing country rides beside the hand-typed input: the server reads it (ADR-0179 C7).
-    const input: ConnectionInput & { readonly processing_country?: string } = {
+    // The processing country is where the provider handles the data (ADR-0179 C7).
+    const input: ConnectionInput = {
       provider_id: providerId(),
       scope_level: scope(),
       ...(scopeId() ? { scope_id: scopeId() } : {}),
