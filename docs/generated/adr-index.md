@@ -23,7 +23,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0278](../adr/0278-personal-fields-on-a-store-server-are-encrypted-under-a-sealed-key.md) Personal fields on a store server are encrypted under a sealed key
 - [ADR-0279](../adr/0279-console-sign-in-goes-through-the-organisations-identity-provider.md) POS Console sign-in goes through the organisation's identity provider
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
-- [ADR-0308](../adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md) Events stay hot for a configured time, then a month is archived, and nothing is deleted unless configured
 
 ## Citations of ADRs that do not exist
 
