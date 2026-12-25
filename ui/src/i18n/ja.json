@@ -351,6 +351,7 @@
   "order.mark_sold_out_hint": "商品をタップすると全レジで品切れになります。もう一度タップすると元に戻ります。",
   "order.menu": "メニュー",
   "order.menu_empty": "この店舗にはまだメニューが適用されていません。",
+  "order.line_menu": "{item} のその他の操作",
   "order.more": "{item} を1つ増やす",
   "order.move_hint": "注文もお客様と一緒に移動します。移動元のテーブルは片付け待ちになります。",
   "order.move_none_free": "移動できる空きテーブルがありません。",
