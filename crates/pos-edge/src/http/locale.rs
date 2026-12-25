@@ -62,7 +62,10 @@ pub(crate) struct LocaleResponse {
     prices_include_tax: bool,
     /// How this store writes a number
     /// ([ADR-0136](../../../../docs/adr/0136-a-store-publishes-how-it-writes-numbers.md)): the decimal
-    /// mark, the group mark, and how many digits go in a group.
+    /// mark, the group mark, and how many digits go in a group — and, where the country pack chose
+    /// one, the currency symbol and where it goes
+    /// ([ADR-0322](../../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)),
+    /// both optional so a newer till under an older edge falls back to the ISO code.
     ///
     /// Sent for the reason `currency_exponent` is — a till cannot work it out, and the one it
     /// invented was `en-US` for every store in every country. Nothing on the screen reads it yet;

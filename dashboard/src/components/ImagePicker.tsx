@@ -160,7 +160,7 @@ export function ImagePicker(props: {
                           n: index() + 1,
                           total: loaded().length,
                         })}
-                        class="rounded-token border border-line p-1 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        class="rounded-token border border-line p-1 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         onClick={() => {
                           props.onChange(asset.media_id);
                           setOpen(false);
