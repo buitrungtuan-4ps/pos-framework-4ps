@@ -25,7 +25,7 @@ pub(super) fn store_lan_routes(deps: &RouteDeps<'_>) -> Router {
         store.api_keys(),
         store.settings(),
         store.registry(),
-        store.store_groups(),
+        (store.store_groups(), store.config_trees()),
         store.admin(),
         SystemClock,
     )

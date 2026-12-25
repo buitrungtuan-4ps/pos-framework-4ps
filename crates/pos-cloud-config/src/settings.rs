@@ -6,8 +6,11 @@
 //! decision 3).
 //!
 //! A setting is a field of a published node, listed in `pos_proto::settings`. The console writes a
-//! value at one scope: the tenant, a brand, a store group or one store. Each store then runs the
-//! value from the most specific scope that sets one, and the default where none does. This module
+//! value at one scope: the tenant, a brand, a country, a store group or one store. Each store then
+//! runs the value from the most specific scope that sets one, and the default where none does: the
+//! store, then its store groups, then its country, then its brand, then the tenant
+//! ([ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+//! decision 2). This module
 //! holds the three pure steps between a written value and a store's document, and the store the
 //! values live in:
 //!
@@ -111,7 +114,8 @@ pub struct SettingValue {
     pub setting_key: String,
     /// The scope the value was written at.
     pub scope: Open<SettingScope>,
-    /// The tenant, brand, store group or store it was written for.
+    /// The tenant, brand, country (its ISO 3166-1 alpha-2 code), store group or store it was written
+    /// for.
     pub scope_id: String,
     /// The value, as the node carries it.
     #[schema(value_type = SettingValueSchema)]
@@ -360,6 +364,9 @@ pub struct StorePlacement {
     pub store_group_ids: Vec<String>,
     /// The store.
     pub store_id: String,
+    /// The country the store's published `locale` names, or `None` when it has published none, so
+    /// no country value reaches it (ADR-0318 decision 3).
+    pub country_code: Option<CountryCode>,
 }
 
 /// The value one setting resolves to for one store, and where it came from.
@@ -373,12 +380,13 @@ pub struct ResolvedSetting {
     pub value: serde_json::Value,
     /// The scope that set it.
     pub scope: SettingScope,
-    /// The tenant, brand, store group or store that set it.
+    /// The tenant, brand, country, store group or store that set it.
     pub scope_id: String,
 }
 
 /// Which written values reach one store: for each setting, the value of the most specific scope
-/// that sets one — the store, then its store groups, then its brand, then the tenant.
+/// that sets one — the store, then its store groups, then its country, then its brand, then the
+/// tenant.
 ///
 /// A value for a setting the register does not have, at a scope the setting does not allow, or that
 /// the setting does not take, reaches nobody: [`validate`] refuses it at write time, and this does
@@ -438,22 +446,39 @@ pub fn resolve_for_store(
         .collect()
 }
 
-/// How specific a value written at `scope` for `scope_id` is to the store at `placement`: 0 for the
-/// store, 1 for one of its store groups, 2 for its brand, 3 for its tenant, and `None` when the value
-/// does not reach it.
+/// How specific a value written at `scope` is, whichever store it reaches: 0 for a store, 1 for a
+/// store group, 2 for a country, 3 for a brand, 4 for the tenant, and `None` for no scope. The one
+/// place the order of ADR-0318 decision 2 is written down.
+#[must_use]
+pub const fn scope_rank(scope: SettingScope) -> Option<u8> {
+    match scope {
+        SettingScope::Store => Some(0),
+        SettingScope::StoreGroup => Some(1),
+        SettingScope::Country => Some(2),
+        SettingScope::Brand => Some(3),
+        SettingScope::Tenant => Some(4),
+        SettingScope::Unspecified => None,
+    }
+}
+
+/// How specific a value written at `scope` for `scope_id` is to the store at `placement`, as
+/// [`scope_rank`] counts it, or `None` when the value does not reach it.
 #[must_use]
 pub fn rank_at(placement: &StorePlacement, scope: SettingScope, scope_id: &str) -> Option<u8> {
-    match scope {
-        SettingScope::Store => (scope_id == placement.store_id).then_some(0),
+    let reaches = match scope {
+        SettingScope::Store => scope_id == placement.store_id,
         SettingScope::StoreGroup => placement
             .store_group_ids
             .iter()
-            .any(|group| group == scope_id)
-            .then_some(1),
-        SettingScope::Brand => (placement.brand_id.as_deref() == Some(scope_id)).then_some(2),
-        SettingScope::Tenant => (scope_id == placement.tenant_id).then_some(3),
-        SettingScope::Unspecified => None,
-    }
+            .any(|group| group == scope_id),
+        SettingScope::Country => placement
+            .country_code
+            .is_some_and(|country| country.as_str() == scope_id),
+        SettingScope::Brand => placement.brand_id.as_deref() == Some(scope_id),
+        SettingScope::Tenant => scope_id == placement.tenant_id,
+        SettingScope::Unspecified => false,
+    };
+    if reaches { scope_rank(scope) } else { None }
 }
 
 /// The settings nodes to write onto one store's Tenant layer, given what that layer holds now.

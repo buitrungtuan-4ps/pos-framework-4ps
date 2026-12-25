@@ -108,6 +108,8 @@ jobs:
         with:
           cache-key: rules
 
+      - name: no merge conflict marker in a tracked file
+        run: cargo run -q -p xtask -- conflict-markers
       - name: dependency rule
         run: cargo run -q -p xtask -- deps-rule
       - name: per-crate clippy.toml restates the baseline
@@ -980,6 +982,12 @@ jobs:
         # Single-threaded: every case shares the one database and truncates
         # between cases (see the crate's tests/integration.rs).
         run: cargo test -p store-postgres --features integration --locked -- --test-threads=1
+      - name: pos-cloud boots, serves and stops against a real PostgreSQL
+        # The real binary migrates this database, serves `/health` and the routes the test probes,
+        # and stops on an interrupt, in the order an operator reads in its log (tests/boot.rs).
+        # After store-postgres, on the same database: it migrates whatever is already there, which
+        # is what a deploy does. Single-threaded, because each case boots on the one database.
+        run: cargo test -p pos-cloud --features integration --locked --test boot -- --test-threads=1
 
   # ---------------------------------------------------------------------------
   # Documentation gates. Deliberately escapable with an explicit sentence: the
