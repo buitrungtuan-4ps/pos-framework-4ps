@@ -127,6 +127,16 @@ pub enum DomainError {
         ceiling_minor: i64,
     },
 
+    /// A discount's rate is not above 0% and at most 100%: its numerator is not above zero, its
+    /// denominator is not above zero, or the numerator exceeds the denominator
+    /// ([ADR-0314](../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
+    /// decision 1).
+    DiscountRateOutOfRange,
+
+    /// A discount entered as a rate comes to nothing once it is rounded to the currency's minor unit
+    /// by the store's mode (ADR-0314 decision 3). Nothing off is not a discount.
+    DiscountRoundsToNothing,
+
     /// The acting role's [`PermissionSet`](crate::permission::PermissionSet) does not grant the
     /// permission the action needs. Deny by default: every gated action fails this way unless the
     /// set explicitly carries the permission
@@ -195,6 +205,12 @@ impl core::fmt::Display for DomainError {
             Self::CorrectionNotNeeded => {
                 f.write_str("the bill needs no correction request: void it, or it has no invoice")
             }
+            Self::DiscountRateOutOfRange => {
+                f.write_str("a discount's rate is above 0% and at most 100%")
+            }
+            Self::DiscountRoundsToNothing => {
+                f.write_str("the discount's rate comes to nothing on this bill")
+            }
             Self::PermissionDenied { permission } => {
                 write!(f, "permission denied: {permission}")
             }
@@ -223,6 +239,8 @@ impl core::error::Error for DomainError {
             | Self::SettledVoidWindowClosed { .. }
             | Self::EInvoiceIssued
             | Self::CorrectionNotNeeded
+            | Self::DiscountRateOutOfRange
+            | Self::DiscountRoundsToNothing
             | Self::PermissionDenied { .. }
             | Self::CapabilityDisabled { .. } => None,
         }

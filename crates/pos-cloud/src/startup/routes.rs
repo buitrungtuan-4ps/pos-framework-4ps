@@ -408,6 +408,7 @@ fn people_routes(deps: &RouteDeps<'_>) -> Router {
             store.settings(),
             store.registry(),
             store.store_groups(),
+            store.config_trees(),
             store.admin(),
             SystemClock,
         ))

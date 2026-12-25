@@ -272,3 +272,40 @@ async fn the_menu_read_tells_the_till_whether_a_check_comes_before_payment() {
     let (_, _, menu) = send(&app, &token, "GET", "/api/menu", None).await;
     assert_eq!(menu["check_before_payment"], true, "{menu}");
 }
+
+/// ADR-0314: the discount route takes exactly one of an amount and a rate, a rate above 0% and at
+/// most 100%; anything else is malformed before any bill is read. And the menu read tells the till
+/// which entries the store offers.
+#[tokio::test]
+async fn a_discount_is_one_amount_or_one_rate_and_the_menu_says_which_the_store_offers() {
+    let (app, token) = till(PublishedBilling::default()).await;
+    let bill = format!("/api/bills/{}/discount", Ulid::from_u128(0xB1));
+    let reason = Ulid::from_u128(0xC1).to_string();
+    let ten = json!({ "numerator": 10, "denominator": 100 });
+    for body in [
+        json!({ "reason_code_id": reason }),
+        json!({ "reason_code_id": reason, "amount": vnd(1_000), "rate": ten }),
+        json!({ "reason_code_id": reason, "amount": vnd(0) }),
+        json!({ "reason_code_id": reason, "rate": { "numerator": 0, "denominator": 100 } }),
+        json!({ "reason_code_id": reason, "rate": { "numerator": 101, "denominator": 100 } }),
+        json!({ "reason_code_id": reason, "rate": { "numerator": -5, "denominator": -100 } }),
+    ] {
+        let (status, _, _) = send(&app, &token, "POST", &bill, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (_, _, menu) = send(&app, &token, "GET", "/api/menu", None).await;
+    assert_eq!(
+        menu["discount_entry"], "DISCOUNT_ENTRY_AMOUNT_AND_RATE",
+        "{menu}"
+    );
+
+    let (app, token) = till(PublishedBilling {
+        discount_entry: pos_proto::wire_enum::Open::from_known(
+            pos_proto::billing::DiscountEntry::Rate,
+        ),
+        ..PublishedBilling::default()
+    })
+    .await;
+    let (_, _, menu) = send(&app, &token, "GET", "/api/menu", None).await;
+    assert_eq!(menu["discount_entry"], "DISCOUNT_ENTRY_RATE", "{menu}");
+}

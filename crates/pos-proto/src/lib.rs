@@ -34,6 +34,7 @@ pub mod billing;
 pub mod campaign;
 pub mod chain;
 pub mod channels;
+pub mod config_history;
 pub mod counter;
 pub mod determinism;
 pub mod devices;

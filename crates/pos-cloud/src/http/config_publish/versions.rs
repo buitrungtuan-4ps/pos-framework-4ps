@@ -18,7 +18,9 @@ use super::redaction::config_redacted_for;
 use super::{load_tree_for_write, strip_tree_version};
 use crate::auth::admin::{AdminRole, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::config_tree::{
+    CapabilityValidator, ConfigTree, ConfigTreeStore, PublishedVersion, VersionLookup,
+};
 use crate::http::setting_refusal::save_if_confirmed;
 use crate::http::{
     CloudApp, HeldSettings, Json, PublishedConfig, config_store_error_response, mint_version_id,
@@ -149,9 +151,15 @@ where
                 .last()
                 .and_then(|version| version.effective.get("menu")?.get("menu_id")?.as_str())
                 .map(str::to_owned);
+            // Each node's date comes from the store's own record, which reaches past the newest
+            // versions a load carries (ADR-0306 decision 5).
+            let dated = match app.config_trees.node_versions(tenant_id, store_id).await {
+                Ok(dated) => dated.unwrap_or_default(),
+                Err(error) => return config_store_error_response(&error),
+            };
             let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
             let nodes = tree
-                .published_nodes()
+                .published_nodes_dated(&dated)
                 .into_iter()
                 .map(|(node, version)| ConfigNodeView {
                     menu_id: (node == "menu").then(|| menu_id.clone()).flatten(),
@@ -224,17 +232,11 @@ where
             Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
             Err(refusal) => return refusal,
         };
-    match app
-        .config_trees
-        .load(tenant_id, store_id)
-        .await
-        .map(strip_tree_version)
-    {
-        Ok(Some(state)) => {
-            let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-            let current = tree.current_version();
-            let mut views: Vec<ConfigVersionView> = tree
-                .version_ids()
+    // The whole retained history, which a load no longer carries (ADR-0306 decision 5).
+    match app.config_trees.version_ids(tenant_id, store_id).await {
+        Ok(Some(ids)) => {
+            let current = ids.last().copied();
+            let mut views: Vec<ConfigVersionView> = ids
                 .into_iter()
                 .map(|id| ConfigVersionView {
                     version_id: id.to_string(),
@@ -310,24 +312,18 @@ where
     };
     match app
         .config_trees
-        .load(tenant_id, store_id)
+        .version(tenant_id, store_id, version_id)
         .await
-        .map(strip_tree_version)
     {
-        Ok(Some(state)) => {
-            let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-            match tree.effective_at(version_id) {
-                // The diff view reads a past version, and a past version holds past PIN hashes (S7),
-                // past staff names (ADR-0158) and past prices (S8) — none is less sensitive for
-                // being last month's.
-                Some(effective) => {
-                    let document = config_redacted_for(effective, context.admin.role);
-                    (StatusCode::OK, Json(document)).into_response()
-                }
-                None => not_found("config version"),
-            }
+        // The diff view reads a past version, and a past version holds past PIN hashes (S7), past
+        // staff names (ADR-0158) and past prices (S8) — none is less sensitive for being last
+        // month's.
+        Ok(VersionLookup::Found(version)) => {
+            let document = config_redacted_for(&version.effective, context.admin.role);
+            (StatusCode::OK, Json(document)).into_response()
         }
-        Ok(None) => no_published_configuration(),
+        Ok(VersionLookup::Missing) => not_found("config version"),
+        Ok(VersionLookup::NoTree) => no_published_configuration(),
         Err(error) => config_store_error_response(&error),
     }
 }
@@ -430,17 +426,13 @@ where
         tracing::error!("could not read OS entropy to mint a config version id");
         return service_unavailable("configuration");
     };
-    // A version from before QR ordering had one switch comes back with the switch it ran, and
-    // `qr.enabled` and the channel list agreeing with it (ADR-0160 decision 5).
-    let from_before_the_switch = crate::qr_ordering::predates(version_id, app.qr_switch_since);
-    let before = tree.effective();
-    let Some(new_id) = tree.restore_with(version_id, new_version_id, |document| {
-        if from_before_the_switch {
-            crate::qr_ordering::settle(document);
-        }
-    }) else {
-        return not_found("config version");
+    let restored = (tenant_id, store_id, version_id);
+    let restored = match restorable(&app.config_trees, restored, app.qr_switch_since).await {
+        Ok(version) => version,
+        Err(refusal) => return refusal,
     };
+    let before = tree.effective();
+    let new_id = tree.restore_version(&restored, new_version_id, |_| {});
     // A version that ran a value needing a recorded confirmation, which the store no longer runs,
     // comes back only once it is confirmed on Settings (ADR-0169 decision 3): `save_if_confirmed`.
     let saved = (tenant_id, store_id, loaded.version.as_ref());
@@ -510,4 +502,26 @@ fn rollback_detail(
         "settings_held": held.written,
         "settings_not_held": held.not_held,
     })
+}
+
+/// The version a rollback restores, read from the store's history, which reaches past the newest
+/// versions a load carries (ADR-0306 decision 5); `404` when the store keeps no such version.
+///
+/// A version from before QR ordering had one switch comes back with the switch it ran, and
+/// `qr.enabled` and the channel list agreeing with it (ADR-0160 decision 5).
+async fn restorable<T: ConfigTreeStore + Sync>(
+    config_trees: &T,
+    (tenant_id, store_id, version_id): (TenantId, StoreId, ConfigVersionId),
+    qr_switch_since: Option<pos_proto::time::Timestamp>,
+) -> Result<PublishedVersion, Response> {
+    match config_trees.version(tenant_id, store_id, version_id).await {
+        Ok(VersionLookup::Found(mut version)) => {
+            if crate::qr_ordering::predates(version_id, qr_switch_since) {
+                crate::qr_ordering::settle(&mut version.effective);
+            }
+            Ok(version)
+        }
+        Ok(VersionLookup::Missing | VersionLookup::NoTree) => Err(not_found("config version")),
+        Err(error) => Err(config_store_error_response(&error)),
+    }
 }

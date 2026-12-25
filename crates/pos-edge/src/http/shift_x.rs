@@ -10,8 +10,11 @@
 //! is open the business date's closed shifts, which is the store's end of day, and
 //! `POST /api/shifts:print_x` prints either as "X - not a close". A person reads an X by their own
 //! role's `reports.takings.view` or `reports.shift.read_x`, as the takings read is asked, and
-//! anybody else is answered `403 PERMISSION_DENIED`. In a blind-close store the expected cash is
-//! there only for a holder of `reports.shift.read_x`. No person is named.
+//! anybody else is answered `403 PERMISSION_DENIED`. In a blind-close store a shift's expected cash
+//! is there for a holder of `reports.shift.read_expected_cash`, and for anybody else only once that
+//! shift's blind count is in
+//! ([ADR-0315](../../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md)).
+//! No person is named.
 //!
 //! A holder of `reports.shift.read_x` also prints a handover's slip again,
 //! `POST /api/shifts/{id}/handover-slip/print`, from the drawer list (decision 3).
@@ -124,7 +127,7 @@ struct XFiguresResponse {
     /// Cash dropped to the safe (ADR-0186).
     dropped_amount: Money,
     /// The cash the drawer should hold. Absent in a blind-close store for a reader without
-    /// `reports.shift.read_x`.
+    /// `reports.shift.read_expected_cash` until the shift's blind count is in (ADR-0315).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     expected_amount: Option<Money>,
@@ -285,7 +288,7 @@ fn not_a_reader() -> Response {
     responses(
         (status = 200, body = ShiftXResponse, description = "The shift's X: sales, bills, tenders, discounts, voids after \
                                       payment, paid in and out, dropped to safe, and the expected cash \
-                                      except in a blind-close store for a reader without reports.shift.read_x. \
+                                      except in a blind-close store for a reader without reports.shift.read_expected_cash before the count. \
                                       Resets nothing"),
         (status = 400, description = "The id is not a ULID"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
