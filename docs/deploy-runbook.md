@@ -323,16 +323,29 @@ curl -X POST https://<your DOMAIN>/admin/setup \
 
 ## 6. The store event bus
 
-Stores publish their committed events to NATS JetStream, and the cloud's rollups, revenue reports,
-X/Z aggregation and reconciliation all read what arrives there
-([ADR-0089](adr/0089-edge-event-bus-transport.md)). The broker's client port is **published only
-when a certificate exists** — `bootstrap.sh` decides that, not a runbook step:
+An activated store sends its committed events to the cloud over HTTPS with its device credential
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), and needs no
+broker port. **This whole section is only for a fleet that chose NATS JetStream** for its events
+(`POS_EDGE_NATS_URL` set on its stores, [ADR-0089](adr/0089-edge-event-bus-transport.md)); the
+cloud's rollups, revenue reports, X/Z aggregation and reconciliation read the same events either way.
 
-- **certificate in `deploy/secrets/tls/`** → `4222` published on `0.0.0.0`, TLS on.
-- **no certificate** → `4222` bound to loopback, TLS off, and the bootstrap log says why.
+**The port is opt-in** ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)).
+Run `bootstrap.sh` once on the box with `NATS_PUBLIC=1`; the value is recorded in
+`deploy/secrets/caddy.env` and kept by every later run, the deploy workflow's included, until a run
+with `NATS_PUBLIC=0` closes it again. Then `bootstrap.sh` decides the rest, not a runbook step:
 
-On the two ACME modes that means a **first deploy leaves the bus closed** — Caddy has not issued yet
-when bootstrap runs. Add the `tls-export.sh` cron line above, then redeploy (or wait for cron and
+- **`NATS_PUBLIC=1` and a certificate in `deploy/secrets/tls/`** → `4222` published on `0.0.0.0`, TLS on.
+- **`NATS_PUBLIC=1` and no certificate** → `4222` bound to loopback, TLS off, and the bootstrap log says why.
+- **`NATS_PUBLIC=0`** (the default) → `4222` bound to loopback, TLS off, whatever certificate exists.
+
+A box that published the port before ADR-0310 keeps it published on its first run after the upgrade
+when `cloud.toml` arms the ingest cursor (an active `[nats]` table), and closes it when it does not;
+the bootstrap log says which. The cloud's own cursor uses `tls://:<token>@<your DOMAIN>:4222` while
+the port is published and `nats://:<token>@nats:4222` while it is not, and each run warns when
+`cloud.toml` has the other.
+
+With `NATS_PUBLIC=1` on the two ACME modes, a **first deploy leaves the bus closed** — Caddy has not
+issued yet when bootstrap runs. Add the `tls-export.sh` cron line above, then redeploy (or wait for cron and
 re-run the deploy): the second bootstrap finds the certificate and opens the port. Under
 `TLS_MODE=external` nothing on the box issues a certificate, so the bus needs one placed in
 `secrets/tls/` before it can open at all.
