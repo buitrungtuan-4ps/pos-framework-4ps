@@ -246,19 +246,22 @@ mod full_boot {
     /// The routes this boot answers `404`: the OTA artifact and store-archive routes need an
     /// object store, and the console's table QR sheet a table-token secret, none of which the
     /// default boot configures. The vendor webhook is mounted but answers one `404` for a
-    /// connection it does not know, so a prober learns nothing from it. The guest page's files and
-    /// the guest `/v1/qr/*` routes are not listed: the page is served whatever the configuration,
-    /// and without a secret the guest routes refuse rather than answer `404`.
+    /// connection it does not know, so a prober learns nothing from it. The guest `/v1/qr/*`
+    /// routes are mounted only with a table-token secret (an absent one leaves ordering off), so
+    /// the default boot answers them `404` too. The guest page's files are not listed: the page is
+    /// served whatever the configuration.
     const UNSERVED_BY_DEFAULT: &[&str] = &[
         "GET /admin/floor/qr",
         "GET /admin/ota/releases/{release}",
         "GET /admin/ota/releases/{release}/installer",
+        "GET /v1/qr/menu",
         "POST /admin/ota/releases",
         "POST /admin/ota/releases/fetch",
         "POST /connectors/{tenant_id}/{connection_id}/orders",
         "POST /sync/stores/{store_id}/archive",
         "POST /sync/stores/{store_id}/archive-key",
         "POST /sync/stores/{store_id}/artifact",
+        "POST /v1/qr/orders",
     ];
 
     /// Every `.route(` registered in the cloud's router sources, as `METHOD /path`, read from the
