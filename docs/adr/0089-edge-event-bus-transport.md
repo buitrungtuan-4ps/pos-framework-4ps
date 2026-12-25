@@ -1,6 +1,6 @@
 # ADR-0089 — The edge reaches the event bus directly, over TLS on its own port
 
-**Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-02
+**Status** Accepted; superseded in part by [ADR-0310](0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) (the port is published only when the deployer sets `NATS_PUBLIC=1`) · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-02
 **Relates to** [ADR-0001](0001-offline-first-store-autonomy.md) (the store is outbound-only) · [ADR-0031](0031-cloud-adapter-transports.md) (hand-rolled transports, no SDKs) · [ADR-0044](0044-fork-and-deploy.md) (what runs on the VPS) · [ADR-0087](0087-edge-relay-and-event-publish.md) (the outbox publish this transports) · `docs/roadmap-v3.md` (slice E7, debates D23/D25)
 
 > **Correction, found while implementing (2026-09-02): the URL does not carry the token.** This
