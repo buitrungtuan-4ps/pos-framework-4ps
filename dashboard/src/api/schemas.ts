@@ -236,3 +236,16 @@ export type ETag = Schemas["Version"];
 export type Page<T> = Omit<Schemas["PagedBody_AuditEntryView"], "items"> & {
   readonly items: readonly T[];
 };
+
+// Fees (ADR-0159). A rule is written as `FeeRuleBody` and read back as the published fee plus the
+// item categories an include or exclude list names, which the cloud compiles into items.
+/** Where a fee rule is written: every store of the tenant, every store of one brand, or one store. */
+export type FeeScope = Schemas["FeeScope"];
+export type FeeRuleFields = Schemas["FeeRuleBody"];
+export type FeeRule = Schemas["FeeRuleView"];
+export type FeeWritten = Schemas["FeeWritten"];
+export type FeePublishOutcome = Schemas["FeePublishOutcome"];
+export type EffectiveFee = Schemas["EffectiveFee"];
+export type EffectiveFees = Schemas["EffectiveFees"];
+export type PreviewFeeRule = Schemas["PreviewFeeRule"];
+export type SampleLineInput = Schemas["SampleLineRequest"];

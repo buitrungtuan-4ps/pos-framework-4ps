@@ -16,12 +16,6 @@ import type {
   ReasonCode,
   ReasonCodeInput,
   ReasonCodePublishResult,
-  EffectiveFees,
-  FeeRule,
-  FeeRuleFields,
-  FeeScope,
-  PreviewFeeRule,
-  SampleLineInput,
   SettingScope,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
@@ -140,6 +134,12 @@ import type {
   Voucher,
   AdminStatus,
   Page,
+  EffectiveFees,
+  FeeRule,
+  FeeRuleFields, FeeWritten,
+  FeeScope,
+  PreviewFeeRule,
+  SampleLineInput,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */
@@ -1872,7 +1872,7 @@ export const api = {
     ),
   // A new fee: the cloud mints its id and answers it with the publish report.
   createFee: (tenantId: string, scope: FeeScope, scopeId: string, rule: FeeRuleFields) =>
-    requestJson<FeePublishReport>("POST", "/admin/fees", {
+    requestJson<FeeWritten>("POST", "/admin/fees", {
       tenant_id: tenantId,
       scope,
       scope_id: scopeId,
@@ -1881,7 +1881,7 @@ export const api = {
   // A fee at one scope: where it is written, it replaces the rule; at a narrower scope, it
   // overrides the broader one for the stores that scope reaches.
   putFee: (tenantId: string, scope: FeeScope, scopeId: string, rule: FeeRuleFields) =>
-    requestJson<FeePublishReport>("PUT", "/admin/fees", {
+    requestJson<FeeWritten>("PUT", "/admin/fees", {
       tenant_id: tenantId,
       scope,
       scope_id: scopeId,
