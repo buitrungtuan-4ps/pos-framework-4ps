@@ -62,22 +62,24 @@ infrastructure dependency) or sticky routing (a balancer feature every deploymen
    `GET /v1/qr/order_status/stream` with the same query answers `text/event-stream`: a `status`
    event now and at each change, a keep-alive comment between, and the end of the stream at a final
    stage (sent or refused), or after `qr.status_stream_idle_secs` (default 300) with no change. The
-   server re-reads every `qr.status_poll_secs` (default 5), and at once when the relay records the
-   store's answer in this process (ADR-0062's wake). Both routes check the token, the switch and the
-   guest read budget (ADR-0316 decision 5); opening a stream counts once.
+   server re-reads every `qr.status_poll_secs` (default 5); a cross-process wake (ADR-0062) is not
+   needed for a latency of seconds. Both routes check the token, the switch and the guest read
+   budget (ADR-0316 decision 5); opening a stream counts once.
 5. **Bounds.** Each replica holds at most `qr.status_streams_per_store` streams for one store
-   (default 50) and `qr_status_streams_max` in all (`cloud.toml`, default 2,000). Past either, the
+   (default 50) and `status_streams_max` in all (the `[guest_qr]` table of `cloud.toml`, default
+   2,000). Past either, the
    stream route answers `429` with `retry_secs`, and the page reads the JSON route every
    `qr.status_poll_secs` instead, as it does when `EventSource` is missing or the stream drops.
    The per-store bound is per replica, and says so in `docs/configuration.md`: a crashed replica's
    streams cannot hold a shared count, and the process bound is what protects a replica.
-6. **The table limit can be shared.** `qr_rate_limit` in `cloud.toml`: `process` (default; the
+6. **The table limit can be shared.** `table_limit` in the `[guest_qr]` table of `cloud.toml`:
+   `process` (default; the
    exact sliding window in memory, correct for one replica) or `shared` (one PostgreSQL row per
    store, table and budget holding the previous and current window's counts, the sliding-window
    estimate; correct for any number of replicas, at one read and one upsert per counted request).
    Every deployment with more than one replica must set `shared`; the deployment guide says so.
-   Rows stay bounded by the tables printed, and the operational sweep removes those idle past the
-   retention window.
+   Rows stay bounded by the tables printed: two per table. Both choices fail open: a counter that
+   cannot be read counts nothing, as a restart already does.
 7. **The page.** After a send the page opens the stream for that reference, shows the stage in
    words (en, vi, ja), keeps it after a reload (the reference is already in `sessionStorage`), and
    falls back as decision 5 says. Nothing new is asked of the guest.
