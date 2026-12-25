@@ -185,3 +185,17 @@ Selling never waits on any of these: stores trade without the cloud.
 **What the connection needs.** The lease connection must reach PostgreSQL directly, or through a pooler in session mode; a transaction-mode pooler would hand a lock to whichever client used the connection next. The cell ships no pooler. Each node holds one extra connection.
 
 **Measured.** Two `pos-cloud` binaries started at the same moment over one PostgreSQL 16 (`crates/pos-cloud/tests/boot.rs`, `[job_lease]` 1 s / 2 s) boot without racing on the migration, run each of the default jobs exactly once between them, and when the leading process is killed with `SIGKILL` the other runs every job within the test's 30-second limit. The lease rules themselves (no two copies at once when a session is ended or goes silent) are tested against an in-memory server in `crates/pos-cloud/src/job_lease/tests.rs` and against PostgreSQL in `crates/pos-cloud/tests/job_lease_store_postgres.rs` and `crates/adapters/store-postgres/tests/integration/job_leases.rs`.
+
+## 11. Configuration polls and publishes at fleet scale (measured)
+
+Every store polls `GET /sync/stores/{id}/config` every 30 s with the version it holds, which is about 33 polls a second for 1,000 stores. The cloud reads only the tree's head and answers *up to date* without reading a document; a store that is behind reads the current version and the one it holds, and a publish reads the current version and writes one version row ([ADR-0306](adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)). Each store keeps its newest `config_history.versions_kept` versions (default 100).
+
+Measured end to end through the `ConfigTreeStore` (SQL, decode and the snapshot-or-delta decision), single-threaded, release build, PostgreSQL 16 on loopback, with menu-shaped documents of about 31 KB (about 2.3 KB each once PostgreSQL compresses them; real menus compress less), on a shared 4-vCPU box under load. Before is the layout where the row held every version:
+
+| Versions a store has published | Up-to-date poll, before | Up-to-date poll, after | Poll one version behind, before | Poll one version behind, after |
+|---|---|---|---|---|
+| 20 | 6.0 ms | 0.35 ms | 5.2 ms | 2.9 ms |
+| 100 | 28 ms | 0.30 ms | 24 ms | 2.7 ms |
+| 500 | 172 ms | 0.32 ms | 140 ms | 2.7 ms |
+
+A publish to 1,000 stores holding 20 versions each (load, compose, conditional save, one after another) took 18.5 s before (17.9 ms a store) and 5.6 s after (5.5 ms a store). The up-to-date poll no longer depends on how much a store has published; the liveness write each poll also makes is unchanged and not included.
