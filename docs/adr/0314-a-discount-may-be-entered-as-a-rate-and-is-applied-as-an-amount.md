@@ -38,7 +38,7 @@ Option **B**.
    its pre-tax base (`reducible`, what `refuse_reductions_past` already bounds) less every discount
    and comp already on it. So 100% takes off everything that is left, a rate can never take the bill
    below nothing, and two 10% discounts are 10% and then 10% of the rest.
-3. **Conversion, once.** `pos_core::billing::discount_from_rate` computes `remaining × rate` through
+3. **Conversion, once.** `pos_core::discount::discount_from_rate` computes `remaining × rate` through
    `div_round` in 128-bit integers and rounds it to the minor unit by the store's mode. The result is
    then an ordinary amount: the same validation, the same ceiling check (ADR-0303, ADR-0313), the same
    approver step, the same event and allocation over tax classes. The amount is fixed when it is
