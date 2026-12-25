@@ -60,6 +60,17 @@ pub(super) struct PutSettingRequest {
     #[serde(default)]
     #[schema(example = "VN")]
     pack_country_code: Option<String>,
+    /// Whether the stores the value reaches are published in the same request (default `true`).
+    /// With `false` the value is saved and checked as any write, and each store it reaches is
+    /// answered `SETTING_PUBLISH_HELD` until a settings publish reaches it (ADR-0323 decision 1).
+    #[serde(default = "publish_by_default")]
+    #[schema(default = true)]
+    publish: bool,
+}
+
+/// A write publishes unless it asks not to, so a client that sends no `publish` behaves as before.
+const fn publish_by_default() -> bool {
+    true
 }
 
 #[utoipa::path(
@@ -73,14 +84,17 @@ pub(super) struct PutSettingRequest {
                        notice_confirmed (default false), true when the person confirmed the \
                        notice of a value its catalogue entry's confirm names, and \
                        pack_country_code, the country whose pack the value was taken from, \
-                       recorded only when that pack gives this setting this value",
+                       recorded only when that pack gives this setting this value, and publish \
+                       (default true), false to save the value without publishing it",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Written, and every store it reaches republished. The body \
                                       lists each store with SETTING_PUBLISH_APPLIED and the new \
                                       config version, SETTING_PUBLISH_UNCHANGED, or \
-                                      SETTING_PUBLISH_FAILED"),
+                                      SETTING_PUBLISH_FAILED. With publish: false, the value is \
+                                      saved after the same checks and each store it reaches is \
+                                      SETTING_PUBLISH_HELD: nothing is published"),
         (status = 400, description = "An id is not a ULID, the scope is not a scope, the setting \
                                       is not in the register, the setting cannot be set at that \
                                       scope, the value is not one it takes, the value needs its \
@@ -107,7 +121,8 @@ pub(super) struct PutSettingRequest {
     ),
     tag = "settings",
 )]
-/// `PUT /admin/settings` — writes one value and republishes every store it reaches.
+/// `PUT /admin/settings` — writes one value and republishes every store it reaches, or with
+/// `publish: false` saves it for a later settings publish (ADR-0323 decision 1).
 pub(super) async fn admin_put_setting<St, Rg, Grp, Cfg, A, C>(
     State(state): State<SettingsState<St, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
@@ -183,13 +198,8 @@ where
     if let Err(error) = state.settings.put(tenant_id, &value).await {
         return settings_store_error_response(&error);
     }
-    let results = publish_settings_to(
-        &state,
-        tenant_id,
-        &layout,
-        &layout.reached_by(scope, &scope_id),
-    )
-    .await;
+    let reached = layout.reached_by(scope, &scope_id);
+    let results = publish_or_hold(&state, tenant_id, &layout, &reached, request.publish).await;
     audit_action(
         &state.audit,
         &state.clock,
@@ -199,7 +209,10 @@ where
         "setting",
         &setting_audit_id(&request.setting_key, scope, &scope_id),
         before.map(|value| serde_json::json!({ "value": value })),
-        Some(settings_confirm::audit_after(&request.value, notice)),
+        Some(held_marked(
+            settings_confirm::audit_after(&request.value, notice),
+            request.publish,
+        )),
     )
     .await;
     publish_results_response(&results)
@@ -299,6 +312,38 @@ pub(super) struct ClearSettingQuery {
     setting_key: String,
     scope: String,
     scope_id: String,
+    #[serde(default = "publish_by_default")]
+    publish: bool,
+}
+
+/// Publishes the stores a write `reached`, or, when the write asked not to publish, answers each
+/// one `SETTING_PUBLISH_HELD` (ADR-0323 decision 1).
+async fn publish_or_hold<St, Rg, Grp, Cfg, A, C>(
+    state: &SettingsState<St, Rg, Grp, Cfg, A, C>,
+    tenant_id: TenantId,
+    layout: &TenantLayout,
+    reached: &[pos_proto::ids::StoreId],
+    publish: bool,
+) -> Vec<SettingPublishResult>
+where
+    St: SettingsStore + SettingsPackages,
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+{
+    if publish {
+        publish_settings_to(state, tenant_id, layout, reached).await
+    } else {
+        SettingPublishResult::held(reached)
+    }
+}
+
+/// The audit's `after`, marked `published: false` when the write saved without publishing, so the
+/// settings history can say a value was saved and not yet applied.
+fn held_marked(mut after: serde_json::Value, publish: bool) -> serde_json::Value {
+    if !publish && let Some(fields) = after.as_object_mut() {
+        fields.insert("published".to_owned(), serde_json::Value::Bool(false));
+    }
+    after
 }
 
 #[utoipa::path(
@@ -311,10 +356,12 @@ pub(super) struct ClearSettingQuery {
         ("setting_key" = String, Query, description = "The setting's key, node.field"),
         ("scope" = String, Query, description = "SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE"),
         ("scope_id" = String, Query, description = "The tenant, brand, country code, store group or store the value was written for"),
+        ("publish" = Option<bool>, Query, description = "Whether the stores it reached are published in the same request (default true); false clears the value and publishes nothing, answering each store SETTING_PUBLISH_HELD (ADR-0323)"),
     ),
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Cleared, and every store it reached republished, with the \
-                                      same per-store outcomes as a write"),
+                                      same per-store outcomes as a write, SETTING_PUBLISH_HELD \
+                                      included"),
         (status = 400, description = "An id is not a ULID, the scope is not a scope, or the \
                                       setting is written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
@@ -393,13 +440,8 @@ where
         Ok(_) => {}
         Err(error) => return settings_store_error_response(&error),
     }
-    let results = publish_settings_to(
-        &state,
-        tenant_id,
-        &layout,
-        &layout.reached_by(scope, &scope_id),
-    )
-    .await;
+    let reached = layout.reached_by(scope, &scope_id);
+    let results = publish_or_hold(&state, tenant_id, &layout, &reached, query.publish).await;
     audit_action(
         &state.audit,
         &state.clock,
@@ -409,7 +451,7 @@ where
         "setting",
         &setting_audit_id(&query.setting_key, scope, &scope_id),
         Some(serde_json::json!({ "value": held.value })),
-        None,
+        (!query.publish).then(|| serde_json::json!({ "published": false })),
     )
     .await;
     publish_results_response(&results)

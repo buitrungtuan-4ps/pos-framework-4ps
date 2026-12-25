@@ -10162,7 +10162,7 @@
         "description": "# Why this exists when `/admin/config/campaigns/preview` already did\n\nIt did, for one node out of sixteen. Every other publish button in the console committed\nblind: the operator pressed **Publish** and found out afterwards, from the store, whether the\ndocument was what they meant (roadmap-v3 **F11**). Writing fifteen more preview routes by hand\nwould have been fifteen more chances for a preview to compile its node differently from the\npublish it previews — a dry run that lies is worse than none.\n\nSo this route compiles through [`BatchNode`], the same registry ADR-0122's batch publish fans\nout, which delegates to the very `*_nodes` function each single-store route calls. A preview\ncannot drift from its publish because it is not a second copy of it. The nodes the registry does\nnot carry have no preview here, and deliberately: `locale` and `store_profile` are per-store by\ndefinition (ADR-0122 §4), so there is no tenant-wide document to compile.\n\n# Whom the diff names\n\nA `permissions` preview carries the store's roster: each member's name, staff code and PIN\nhash. Publishing that node shows nobody any of them, and `PublishConfig` is Ops's permission\ntoo, so the diff gets a config read's treatment ([`config_redacted_for`]): never a PIN hash, and\na name or code only for a role holding [`ConsolePermission::ReadPeople`]\n([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md)). Every\nnode's preview is redacted, not only that one's: a store with layers and no published version\nhas nothing to diff against, so the diff of any node is the whole document, staff included.\n\n# Whom the diff prices\n\nA `menu` preview carries the store's price book, and a `campaigns` or `fees` one the promotions'\nand fees' amounts. `PublishConfig` is Ops's, `ReadRevenue` is not, and the config read already\nwithholds those nodes from Ops (S8) — so the diff withholds them too ([`config_redacted_for`]).\n\nIt is redacted *after* it is computed, never before. Diffing redacted documents would answer\n`unchanged: true` to a PIN reset or a rename, and an operator told that nothing would change\nwould not publish the change the till is waiting for.\n\nMints no version, saves nothing, audits nothing. `422` carries the violations a real publish\nwould refuse the candidate with, verbatim.",
         "operationId": "admin_preview_config_node",
         "requestBody": {
-          "description": "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can compile), and `arguments`, that node's own publish body without the tenant and store. Nothing is written",
+          "description": "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can compile, or `settings`: the store's saved settings as a settings publish would write them on its Tenant layer, which takes no arguments), and `arguments`, that node's own publish body without the tenant and store. Nothing is written",
           "content": {
             "application/json": {
               "schema": {
@@ -10174,7 +10174,7 @@
         },
         "responses": {
           "200": {
-            "description": "What publishing the node would change: `node`; `from_version_id`, the version the diff is against, or `null` for a store never published to; `diff`, the merge patch (RFC 7386) the publish would apply; and `unchanged`. The node is compiled by the publish's own code, so the preview cannot differ from it. The diff never shows a staff PIN hash; shows a name or staff code only to a role holding console.people.read; and shows the priced nodes (`menu`, `campaigns`, `fees`) only to a role holding console.reports.revenue, so Ops, who may publish, is not shown prices. `unchanged` is computed before redaction. Not audited",
+            "description": "What publishing the node would change: `node`; `from_version_id`, the version the diff is against, or `null` for a store never published to; `diff`, the merge patch (RFC 7386) the publish would apply; and `unchanged`. The node is compiled by the publish's own code, so the preview cannot differ from it. The diff never shows a staff PIN hash; shows a name or staff code only to a role holding console.people.read; and shows the priced nodes (`menu`, `campaigns`, `fees`) only to a role holding console.reports.revenue, so Ops, who may publish, is not shown prices. `unchanged` is computed before redaction. For `settings`, `unchanged: false` means a value saved with publish: false (or a store that moved) is not yet live there. Not audited",
             "content": {
               "application/json": {
                 "schema": {
@@ -10205,6 +10205,16 @@
           },
           "403": {
             "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "For `settings`: the tenant has no such store",
             "content": {
               "application/json": {
                 "schema": {
@@ -22948,10 +22958,10 @@
         "tags": [
           "settings"
         ],
-        "summary": "`PUT /admin/settings` — writes one value and republishes every store it reaches.",
+        "summary": "`PUT /admin/settings` — writes one value and republishes every store it reaches, or with\n`publish: false` saves it for a later settings publish (ADR-0323 decision 1).",
         "operationId": "admin_put_setting",
         "requestBody": {
-          "description": "The tenant, the setting's key, the scope (SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE), the id it is for, the value, and notice_confirmed (default false), true when the person confirmed the notice of a value its catalogue entry's confirm names, and pack_country_code, the country whose pack the value was taken from, recorded only when that pack gives this setting this value",
+          "description": "The tenant, the setting's key, the scope (SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE), the id it is for, the value, and notice_confirmed (default false), true when the person confirmed the notice of a value its catalogue entry's confirm names, and pack_country_code, the country whose pack the value was taken from, recorded only when that pack gives this setting this value, and publish (default true), false to save the value without publishing it",
           "content": {
             "application/json": {
               "schema": {
@@ -22963,7 +22973,7 @@
         },
         "responses": {
           "200": {
-            "description": "Written, and every store it reaches republished. The body lists each store with SETTING_PUBLISH_APPLIED and the new config version, SETTING_PUBLISH_UNCHANGED, or SETTING_PUBLISH_FAILED",
+            "description": "Written, and every store it reaches republished. The body lists each store with SETTING_PUBLISH_APPLIED and the new config version, SETTING_PUBLISH_UNCHANGED, or SETTING_PUBLISH_FAILED. With publish: false, the value is saved after the same checks and each store it reaches is SETTING_PUBLISH_HELD: nothing is published",
             "content": {
               "application/json": {
                 "schema": {
@@ -23082,11 +23092,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "publish",
+            "in": "query",
+            "description": "Whether the stores it reached are published in the same request (default true); false clears the value and publishes nothing, answering each store SETTING_PUBLISH_HELD (ADR-0323)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Cleared, and every store it reached republished, with the same per-store outcomes as a write",
+            "description": "Cleared, and every store it reached republished, with the same per-store outcomes as a write, SETTING_PUBLISH_HELD included",
             "content": {
               "application/json": {
                 "schema": {
@@ -38512,7 +38531,7 @@
           },
           "node": {
             "type": "string",
-            "description": "Which node to compile — one of the thirteen the registry knows."
+            "description": "Which node to compile: one of the thirteen a batch publish knows, or `settings`, a store's\nresolved settings as `POST /admin/settings/publish` would write them (ADR-0323)."
           },
           "store_id": {
             "type": "string"
@@ -39847,6 +39866,11 @@
             ],
             "description": "The country whose pack the console took the value from (ADR-0183), recorded on the value\nonly when that pack gives the setting exactly this value. Absent for a person's own value,\nwhich clears any pack the value came from before.",
             "example": "VN"
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "Whether the stores the value reaches are published in the same request (default `true`).\nWith `false` the value is saved and checked as any write, and each store it reaches is\nanswered `SETTING_PUBLISH_HELD` until a settings publish reaches it (ADR-0323 decision 1).",
+            "default": true
           },
           "scope": {
             "type": "string",
@@ -41714,7 +41738,8 @@
         "enum": [
           "SETTING_PUBLISH_APPLIED",
           "SETTING_PUBLISH_UNCHANGED",
-          "SETTING_PUBLISH_FAILED"
+          "SETTING_PUBLISH_FAILED",
+          "SETTING_PUBLISH_HELD"
         ]
       },
       "SettingPublishResult": {

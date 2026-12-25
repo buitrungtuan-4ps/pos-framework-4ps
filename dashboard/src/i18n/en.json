@@ -2546,6 +2546,7 @@
   "settings.outOfRange": "This takes a whole number from {min} to {max}.",
   "settings.outcome.applied": "Published",
   "settings.outcome.failed": "Failed",
+  "settings.outcome.held": "Saved, not published",
   "settings.outcome.unchanged": "Unchanged",
   "settings.pair": "“{setting}” set to “{value}”",
   "settings.pickBrand": "Choose a brand",

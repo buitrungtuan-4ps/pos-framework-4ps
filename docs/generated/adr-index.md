@@ -28,7 +28,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0320](../adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md) One UI standard: independent regions, CSS tokens, a kit grown in slices, and the gates that hold it
 - [ADR-0321](../adr/0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
 - [ADR-0322](../adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md) The currency symbol and its position join the published number format, drawn by one integer formatter
-- [ADR-0323](../adr/0323-settings-are-authored-then-published.md) Settings are authored, then published
 - [ADR-0324](../adr/0324-the-guest-page-is-independent-regions-on-a-static-shell.md) The guest page is independent regions on a static shell, and a server-rendered menu waits for a number
 - [ADR-0325](../adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md) The discount ceiling bounds the sum of the discounts on one bill
 
