@@ -1,0 +1,58 @@
+// The bill line a tap last added or changed, kept in view (`docs/ui-ux.md` §1 principle 9).
+//
+// Once a bill scrolls inside its own column, a dish added to a long bill lands below the column's
+// edge: the tap worked and showed nothing, which is a silent tap. So the line whose quantity moved,
+// or which is new, is marked `data-changed` and brought into view by the least distance, in the
+// frame it is drawn (`./reveal.ts`). A bill already in view does not move.
+
+import { createEffect, createSignal, on, type Accessor } from "solid-js";
+
+import { reveal } from "./reveal";
+
+/** What a line is compared by: its id and how many there are of it. */
+type Counted = { readonly orderLineId: string; readonly quantityMilli: number };
+
+/**
+ * The id of the line in `lines` last added or changed, for the bill that `scope` names. Nothing is
+ * marked when a bill is first drawn, or when `scope` moves to another bill: what was already on it
+ * was not changed by this tap.
+ */
+export function createChangedLine(lines: Accessor<readonly Counted[]>, scope: Accessor<string>): Accessor<string | undefined> {
+  // Told every time, so a second change to the same line brings it into view again.
+  const [changed, setChanged] = createSignal<string | undefined>(undefined, { equals: false });
+  let seen: Map<string, number> | undefined;
+  createEffect(
+    on(scope, () => {
+      seen = undefined;
+      setChanged(undefined);
+    }),
+  );
+  createEffect(
+    on(lines, (now) => {
+      const before = seen;
+      seen = new Map(now.map((line) => [line.orderLineId, line.quantityMilli]));
+      if (before === undefined) {
+        return;
+      }
+      for (let index = now.length - 1; index >= 0; index -= 1) {
+        const line = now[index];
+        if (line !== undefined && before.get(line.orderLineId) !== line.quantityMilli) {
+          setChanged(line.orderLineId);
+          return;
+        }
+      }
+    }),
+  );
+  return changed;
+}
+
+/** Brings `element` into view each time `when` turns true. For a `ref`, inside its owner. */
+export function keepInView(element: HTMLElement, when: Accessor<boolean>): void {
+  createEffect(
+    on(when, (now) => {
+      if (now) {
+        reveal(element);
+      }
+    }),
+  );
+}

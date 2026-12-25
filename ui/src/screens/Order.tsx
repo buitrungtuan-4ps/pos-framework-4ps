@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
 import { reveal } from "../lib/reveal";
+import { createChangedLine, keepInView } from "../lib/changed-line";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
@@ -47,7 +48,7 @@ import {
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
 import { writesPending } from "../state/edge-write";
-import { fireCourse, fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
+import { fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
 import { LineChoices } from "../components/ComboDishes";
 import type { ComboDish } from "../state/combo";
 import { releaseTable, setItemSoldOut } from "../state/floor-writes";
@@ -69,6 +70,7 @@ import { PrintedCheck } from "../components/PrintedCheck";
 import { OpenPricePrompt } from "../components/OpenPricePrompt";
 import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell";
 import { RepriceLine } from "../components/RepriceLine";
+import { CourseSends } from "../components/CourseSends";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
@@ -100,6 +102,7 @@ export function Order() {
   // unchanged; only the header, the way back and the way to pay differ.
   const walkIn = () => location.pathname.startsWith("/order/");
   const key = () => (walkIn() ? walkInKey(params.id) : params.id);
+  const changedLine = createChangedLine(() => linesForTable(key()), key);
   // What a kept screen keeps per table (`../state/kept-table.ts`). A walk-in's screen is the
   // router's own, and its draft becoming an order is the same screen going on: one scope.
   const scope = kept === undefined ? () => "" : key;
@@ -694,7 +697,7 @@ export function Order() {
     // of the screen: closed, it shows the bar saying what is on it, the seat row, and the two buttons
     // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
     // the menu, with the bar at its top to close it. `bill-bar:` is the bar's variant (`app.css`).
-    order_bill: () => <div class="@container/bill bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:max-h-[85dvh] bill-bar:overflow-y-auto bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
+    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:max-h-[85dvh] bill-bar:overflow-y-auto bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
         <button
           type="button"
           class="mb-3 hidden min-h-touch w-full items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:sticky bill-bar:top-0 bill-bar:flex"
@@ -710,6 +713,9 @@ export function Order() {
           <span aria-hidden="true">{billOpen() ? "▾" : "▴"}</span>
         </button>
 
+        {/* Beside the menu on a terminal, everything between the bar and the two buttons scrolls
+            inside the column, and the buttons stay under it (`bill-side:`, `app.css`). */}
+        <div class="bill-side:min-h-0 bill-side:flex-1 bill-side:overflow-y-auto">
         {/* A refusal, directly under the table's header on a phone and a terminal, where the bar
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
             is open or closed: the open bill covers the top of a tablet's screen. While a dish's
@@ -728,8 +734,10 @@ export function Order() {
           >
             {(line) => (
               <li
+                ref={(element) => keepInView(element, () => changedLine() === line.orderLineId)}
                 class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3 bill-wide:flex-nowrap"
                 data-outcome="line-added"
+                data-changed={changedLine() === line.orderLineId ? "" : undefined}
               >
                 {/* A voided line stays on the order, struck through. Removing the row would make a
                     mis-tapped void invisible to the person who made it — the guest is not charged
@@ -1128,6 +1136,7 @@ export function Order() {
           )}
         </Show>
 
+        </div>
         {/*
           The two acts that end this screen, anchored to the bottom of a phone.
 
@@ -1137,54 +1146,14 @@ export function Order() {
           ordered. A server taking a large table's order had to scroll to send it.
 
           Sticky rather than fixed: fixed would take the buttons out of the flow and float them over
-          the last line of the order, and the line under your thumb is the one you were reading. In a
-          terminal's column the whole bill fits, and in the bar they sit under it, so the anchor is
-          released there (`terminal:static`, `bill-bar:static`) rather than a media query asking
-          the phone for something special.
+          the last line of the order, and the line under your thumb is the one you were reading. In
+          the bar they sit under the bill, so the anchor is released there (`bill-bar:static`). In a
+          terminal's column they are the column's last row, under the part that scrolls, so no
+          length of bill puts them below the screen (`bill-side:`).
         */}
-        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 terminal:static terminal:mx-0 terminal:border-0 terminal:bg-transparent terminal:p-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
-          {/*
-            Send one course at a time, above the button that sends everything (ADR-0130).
-
-            Only the courses that still have food waiting: a "Send desserts" button on a table whose
-            desserts have already gone is a control that does nothing, and an operator who presses a
-            few of those stops trusting the row. Drawn in the store's published service order and
-            never re-sorted here — the sequence is the whole meaning of a course, and a screen that
-            rebuilt it from what it happened to be showing is how one till ends up disagreeing with
-            another about what comes first.
-
-            Absent entirely on a store with courses off, because the edge refuses a fire-by-course
-            there: offering it would be an act the store will not honour, which is the rule
-            `tips_enabled` and `seats_enabled` already follow.
-          */}
-          <Show when={unsentCourses().length > 0 && can("sales.line.fire")}>
-            <div
-              class="mb-3 bill-bar:col-span-2"
-              classList={{ "bill-bar:hidden": !billOpen() }}
-            >
-              <h3 class="mb-2 text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
-              <div class="flex flex-wrap gap-2">
-                <For each={unsentCourses()}>
-                  {(course) => {
-                    const waiting = () => courseWaitingCounts().get(course.course_id) ?? 0;
-                    return (
-                      <button
-                        type="button"
-                        class="min-h-touch flex-1 rounded-token border border-primary px-3 text-base font-semibold text-ink"
-                        data-step="fireCourse"
-                        onClick={() => void guard(() => fireCourse(key(), course.course_id))}
-                      >
-                        {t("order.send_course_count", {
-                          course: course.display_name,
-                          count: waiting(),
-                        })}
-                      </button>
-                    );
-                  }}
-                </For>
-              </div>
-            </div>
-          </Show>
+        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
+          {/* Send one course at a time, above the button that sends everything (ADR-0130). */}
+          <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
 
           <Show when={can("sales.line.fire")}>
           <button
