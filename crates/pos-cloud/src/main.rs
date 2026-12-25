@@ -55,18 +55,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let audit: Arc<dyn AuditRecorder> = Arc::new(AuditSink::new(store.audit()));
     let app = startup::cloud_app(&cloud, &store, &config, &audit, &one_switch);
 
-    let loops = startup::loops::Loops::spawn(&config, &cloud, &store, &audit, wakes).await?;
-    let reseal_task =
-        startup::keys::reseal_loop(startup::keys::keys(&config, &store)?, &store, &audit);
+    let artifacts = startup::artifact_store(&config);
+    let inputs = startup::loops::LoopInputs {
+        audit: &audit,
+        wakes,
+        artifacts: artifacts.as_ref(),
+        keys: startup::keys::keys(&config, &store)?,
+    };
+    let loops = startup::loops::Loops::spawn(&config, &cloud, &store, inputs).await?;
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "pos_cloud listening");
 
     let expected_tasks = startup::expected_tasks(&config);
-    let artifacts = startup::artifact_store(&config);
     let release_source = startup::release_source(&config);
-    let archive_retention_task =
-        startup::loops::archive_retention_sweep(&config, &store, artifacts.as_ref());
 
     // Pulled out before `router` takes ownership: the intake sub-router and the `/sync` throttle
     // layer both need a handle, and the whole point of one process holding one limiter each is that
@@ -116,11 +118,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    loops.wind_down(archive_retention_task).await;
+    loops.wind_down().await;
     catch_up_task.abort();
-    if let Some(task) = reseal_task {
-        task.abort();
-    }
     if let Some(task) = directory_reload {
         task.abort();
     }

@@ -273,7 +273,11 @@ metadata:
   name: pos-cloud
   namespace: pos-cloud
 spec:
-  replicas: 1
+  # More than one is supported (ADR-0309): every replica serves HTTP, and each background job runs
+  # on the one replica holding its PostgreSQL lease. Two give failover and rolling updates; what
+  # stays per replica (rate limits, the relay wake) is listed in
+  # docs/capacity-and-reliability.md §10. The database connection must be direct or session-pooled.
+  replicas: 1 # ADAPT: 2 for failover
   selector:
     matchLabels:
       app: pos-cloud

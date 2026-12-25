@@ -81,6 +81,9 @@ interface Held {
   withApproval: ReadonlySet<string>;
   // What the person's own roles grant directly, whatever the switch says: what `holdsOwn` reads.
   own: ReadonlySet<string>;
+  // The most one discount may take off without a manager, in the store currency's minor units, as
+  // the edge applies it to this person (ADR-0313); null before a read says, or with nobody signed in.
+  discountCeiling: number | null;
 }
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -90,6 +93,7 @@ const [held, setHeld] = createSignal<Held>({
   direct: NOTHING,
   withApproval: NOTHING,
   own: NOTHING,
+  discountCeiling: null,
 });
 
 // Takes what a session read says. The two lists `can` reads are kept only where the store enforces
@@ -103,6 +107,7 @@ export function adoptSession(session: SessionState): void {
     direct: enforced ? new Set(session.permissions ?? []) : NOTHING,
     withApproval: enforced ? new Set(session.permissions_with_approval ?? []) : NOTHING,
     own: new Set(session.permissions ?? []),
+    discountCeiling: session.discount_ceiling?.amount_minor ?? null,
   });
 }
 
@@ -120,7 +125,15 @@ export function forgetPermissions(): void {
     direct: NOTHING,
     withApproval: NOTHING,
     own: NOTHING,
+    discountCeiling: null,
   }));
+}
+
+// The most one discount may take off before it needs a manager, in minor units, for the signed-in
+// person, as the edge applies it (ADR-0313): zero where their roles set none. Null until a session
+// read says, and from an edge too old to say.
+export function discountCeiling(): number | null {
+  return held().discountCeiling;
 }
 
 // Whether the store decides with each person's own set.

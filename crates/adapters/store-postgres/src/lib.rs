@@ -39,6 +39,7 @@ mod devices;
 mod einvoice_correction_requests;
 mod einvoice_submissions;
 mod einvoice_symbols;
+mod event_archive;
 mod fee_rules;
 mod fleet;
 mod floor;
@@ -114,6 +115,10 @@ pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
+pub use event_archive::{
+    ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
+    StoredEvent,
+};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
 pub use fleet::{FleetStoreRow, PostgresFleet};
 pub use floor::{
