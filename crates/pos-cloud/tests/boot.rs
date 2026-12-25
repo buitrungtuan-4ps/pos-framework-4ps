@@ -255,6 +255,8 @@ mod full_boot {
         "GET /admin/ota/releases/{release}",
         "GET /admin/ota/releases/{release}/installer",
         "GET /v1/qr/menu",
+        "GET /v1/qr/order_status",
+        "GET /v1/qr/order_status/stream",
         "POST /admin/ota/releases",
         "POST /admin/ota/releases/fetch",
         "POST /connectors/{tenant_id}/{connection_id}/orders",

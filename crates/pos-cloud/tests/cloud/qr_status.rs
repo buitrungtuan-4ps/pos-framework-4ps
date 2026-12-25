@@ -1,0 +1,301 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+//! `GET /v1/qr/order_status` and its stream (ADR-0317): a guest with a signed table token follows
+//! the order they sent, from the relay's row and what staff did with it, on a bounded stream.
+
+use std::sync::{Arc, Mutex};
+
+use axum::http::StatusCode;
+use http_body_util::BodyExt;
+use pos_cloud::Cloud;
+use pos_cloud::guest_progress::{MemoryProgress, ProgressObserver};
+use pos_cloud::qr_http::status::RelayLookup;
+use pos_cloud::qr_http::{GuestServices, qr_router_serving};
+use pos_cloud::relay::{AcceptanceRecord, MoneyPayload, OrderStatus, StoreOutcome};
+use pos_contract_tests::fixtures;
+use pos_fakes::FakeStore;
+use pos_ports::dynamic::BoxFuture;
+use pos_proto::SalesChannel;
+use pos_proto::events::{SalesOrderOpened, SalesOrderRejectedByStaff};
+use pos_proto::ids::{OrderId, ReasonCodeId, StoreId, TenantId};
+use pos_proto::wire_enum::Open;
+use tower::ServiceExt;
+
+use crate::{
+    FakeConfigTrees, FakeIntake, NOW_MS, TableTokenSecret, clock, get, json_body, mint_table_token,
+    order_store, qr_table, seed_versions, tenant,
+};
+
+const ORDER: &str = "01J00000000000000000000RD1";
+const REASON: &str = "01J0000000000000000000RSN1";
+
+/// The relay's row for one reference, set by the test.
+#[derive(Debug, Default)]
+struct ScriptedRelay {
+    row: Mutex<Option<OrderStatus>>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl ScriptedRelay {
+    fn set(&self, row: OrderStatus) {
+        if let Ok(mut held) = self.row.lock() {
+            *held = Some(row);
+        }
+    }
+}
+
+impl RelayLookup for ScriptedRelay {
+    fn outcome<'a>(
+        &'a self,
+        _tenant: TenantId,
+        _store: StoreId,
+        external_reference: &'a str,
+    ) -> BoxFuture<'a, Result<Option<OrderStatus>, String>> {
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.push(external_reference.to_owned());
+        }
+        let row = self.row.lock().map(|row| row.clone()).unwrap_or_default();
+        Box::pin(async move { Ok(row) })
+    }
+}
+
+fn accepted() -> OrderStatus {
+    OrderStatus::Reported(StoreOutcome::Accepted(AcceptanceRecord {
+        order_id: ORDER.to_owned(),
+        created: true,
+        queue_number: None,
+        total: MoneyPayload {
+            currency_code: "VND".to_owned(),
+            amount_minor: 150_000,
+        },
+        repriced: false,
+        awaiting_staff_confirmation: true,
+    }))
+}
+
+/// A store with QR ordering on, a one-second status read, at most one stream, and a reason list
+/// whose refusal reason has a Vietnamese name.
+fn trees() -> FakeConfigTrees {
+    let trees = FakeConfigTrees::default();
+    seed_versions(
+        &trees,
+        tenant(),
+        order_store(),
+        &[(
+            NOW_MS,
+            serde_json::json!({
+                "qr_ordering_enabled": true,
+                "qr": { "status_poll_secs": 1, "status_streams_per_store": 1 },
+                "locale": { "display_language": "en" },
+                "reason_codes": { "codes": [{
+                    "id": REASON,
+                    "code": "KITCHEN_CLOSED",
+                    "display_name": "Kitchen closed",
+                    "display_name_translations": { "vi": "Bếp đã đóng" },
+                    "applies_to": ["REASON_ACTION_REJECT_ORDER"],
+                    "active": true
+                }] }
+            }),
+        )],
+    );
+    trees
+}
+
+struct Guest {
+    router: axum::Router,
+    relay: Arc<ScriptedRelay>,
+    cloud: Cloud<FakeStore>,
+    token: String,
+}
+
+fn guest() -> Guest {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let relay = Arc::new(ScriptedRelay::default());
+    let progress = Arc::new(MemoryProgress::new());
+    let cloud = Cloud::new(FakeStore::new())
+        .with_observer(Arc::new(ProgressObserver::new(Arc::clone(&progress))));
+    let router = qr_router_serving(
+        secret,
+        None,
+        FakeIntake::new(),
+        trees(),
+        clock(),
+        GuestServices {
+            relay: relay.clone(),
+            progress,
+            ..GuestServices::default()
+        },
+    );
+    Guest {
+        router,
+        relay,
+        cloud,
+        token,
+    }
+}
+
+fn status_uri(token: &str, lang: &str) -> String {
+    format!("/v1/qr/order_status?table_token={token}&reference=basket-1&lang={lang}")
+}
+
+async fn status(guest: &Guest, lang: &str) -> (StatusCode, serde_json::Value) {
+    let response = guest
+        .router
+        .clone()
+        .oneshot(get(&status_uri(&guest.token, lang), None))
+        .await
+        .expect("route the status read");
+    let code = response.status();
+    (code, json_body(response).await)
+}
+
+fn event<P>(
+    seed: u32,
+    payload: &P,
+) -> pos_proto::envelope::EventEnvelope<pos_proto::envelope::RawPayload>
+where
+    P: pos_proto::envelope::EventPayload + serde::Serialize,
+{
+    let mut event = fixtures::envelope(order_store(), seed, payload);
+    event.tenant_id = tenant();
+    event
+}
+
+fn opened() -> SalesOrderOpened {
+    SalesOrderOpened {
+        order_id: ORDER.parse::<OrderId>().expect("an id"),
+        channel: Open::from_known(SalesChannel::Qr),
+        table_id: Some(qr_table()),
+        guest_count: None,
+        package_version_id: None,
+        vendor_id: None,
+        subject_id: None,
+        tab_number: None,
+        opened_by_action_id: None,
+        order_type: None,
+        sale_source: None,
+    }
+}
+
+#[tokio::test]
+async fn a_guest_reads_the_stage_of_the_order_they_sent_and_why_it_was_refused() {
+    let guest = guest();
+    assert_eq!(
+        status(&guest, "en").await.0,
+        StatusCode::NOT_FOUND,
+        "nothing sent yet"
+    );
+    guest.relay.set(OrderStatus::Pending);
+    let (code, body) = status(&guest, "en").await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(body["stage"], "GUEST_ORDER_STAGE_RECEIVED", "{body}");
+    assert_eq!(body["poll_secs"], 1);
+    // The relay is asked for the token's table's reference, never another table's.
+    let asked = guest
+        .relay
+        .asked
+        .lock()
+        .map(|asked| asked.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        asked.last().map(String::as_str),
+        Some(&*format!("{}:basket-1", qr_table()))
+    );
+
+    guest.relay.set(accepted());
+    assert_eq!(
+        status(&guest, "en").await.1["stage"],
+        "GUEST_ORDER_STAGE_RECEIVED",
+        "awaiting staff"
+    );
+    let reason: ReasonCodeId = REASON.parse().expect("an id");
+    guest
+        .cloud
+        .ingest(&[
+            event(1, &opened()),
+            event(
+                2,
+                &SalesOrderRejectedByStaff {
+                    order_id: ORDER.parse().expect("an id"),
+                    reason_code_id: reason,
+                },
+            ),
+        ])
+        .await
+        .expect("ingest");
+    let (_, body) = status(&guest, "vi").await;
+    assert_eq!(body["stage"], "GUEST_ORDER_STAGE_REFUSED", "{body}");
+    assert_eq!(body["reason"], "Bếp đã đóng");
+    assert_eq!(body["ended"], true);
+
+    guest
+        .relay
+        .set(OrderStatus::Reported(StoreOutcome::Rejected {
+            status: "failed_precondition".to_owned(),
+            message: "an item is not available".to_owned(),
+        }));
+    let (_, body) = status(&guest, "en").await;
+    assert_eq!(body["refusal"], "FAILED_PRECONDITION", "{body}");
+    assert!(body.get("reason").is_none(), "{body}");
+}
+
+/// The stream sends the stage now and at its change, ends at a final stage, and a second stream for
+/// the store past its bound of one is refused with when to read instead.
+#[tokio::test]
+async fn the_stream_sends_each_change_and_is_bounded_per_store() {
+    let guest = guest();
+    guest.relay.set(accepted());
+    let uri = status_uri(&guest.token, "en").replace("/order_status?", "/order_status/stream?");
+    let response = guest
+        .router
+        .clone()
+        .oneshot(get(&uri, None))
+        .await
+        .expect("route the stream");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let mut body = response.into_body();
+    let first = next_event(&mut body).await;
+    assert!(first.contains("GUEST_ORDER_STAGE_RECEIVED"), "{first}");
+
+    let busy = guest
+        .router
+        .clone()
+        .oneshot(get(&uri, None))
+        .await
+        .expect("route the stream");
+    assert_eq!(busy.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(json_body(busy).await["retry_secs"], 1);
+
+    guest
+        .cloud
+        .ingest(&[
+            event(1, &opened()),
+            event(
+                2,
+                &SalesOrderRejectedByStaff {
+                    order_id: ORDER.parse().expect("an id"),
+                    reason_code_id: REASON.parse().expect("an id"),
+                },
+            ),
+        ])
+        .await
+        .expect("ingest");
+    let mut changed = next_event(&mut body).await;
+    while changed.starts_with(':') {
+        changed = next_event(&mut body).await;
+    }
+    assert!(changed.contains("GUEST_ORDER_STAGE_REFUSED"), "{changed}");
+    assert!(
+        body.frame().await.is_none(),
+        "a final stage ends the stream"
+    );
+}
+
+/// The next frame of a stream, as text.
+async fn next_event(body: &mut axum::body::Body) -> String {
+    let frame = body.frame().await.expect("a frame").expect("no error");
+    String::from_utf8(frame.into_data().expect("data").to_vec()).expect("text")
+}

@@ -48,6 +48,7 @@ use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Timestamp};
 
 use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::guest_progress::{MemoryProgress, ProgressStore};
 use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
 use crate::qr::{QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_table_token};
@@ -58,6 +59,7 @@ mod cache;
 pub mod limit;
 mod menu;
 mod page;
+pub mod status;
 
 pub use cache::DEFAULT_MENU_CACHE_ENTRIES;
 
@@ -152,6 +154,8 @@ struct QrState<X, T, C> {
     services: GuestServices,
     /// Built menus, bounded by [`GuestServices::menu_cache_entries`] (ADR-0316 decision 3).
     menu_cache: Arc<cache::MenuCache>,
+    /// The order status streams this replica holds (ADR-0317 decision 5).
+    stream_slots: Arc<status::StreamSlots>,
 }
 
 /// What the guest routes read beside the store's configuration
@@ -165,6 +169,12 @@ pub struct GuestServices {
     pub menu_cache_entries: usize,
     /// Each table's order and read counters ([`limit`]): this process's, or every replica's.
     pub table_limits: Arc<dyn TableLimiter>,
+    /// The relay's rows, for a guest order's status ([`status`]).
+    pub relay: Arc<dyn status::RelayLookup>,
+    /// What staff did with each guest order ([`crate::guest_progress`]).
+    pub progress: Arc<dyn ProgressStore>,
+    /// How many order status streams this replica holds in all: `[guest_qr] status_streams_max`.
+    pub status_streams_max: usize,
 }
 
 impl Default for GuestServices {
@@ -174,6 +184,9 @@ impl Default for GuestServices {
             sold_out: Arc::new(MemorySoldOut::new()),
             menu_cache_entries: DEFAULT_MENU_CACHE_ENTRIES,
             table_limits: Arc::new(ProcessLimits::new()),
+            relay: Arc::new(status::NoRelay),
+            progress: Arc::new(MemoryProgress::new()),
+            status_streams_max: status::DEFAULT_STATUS_STREAMS_MAX,
         }
     }
 }
@@ -188,6 +201,7 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             clock: self.clock.clone(),
             services: self.services.clone(),
             menu_cache: self.menu_cache.clone(),
+            stream_slots: self.stream_slots.clone(),
         }
     }
 }
@@ -288,6 +302,14 @@ where
     Router::new()
         .route("/v1/qr/orders", post(submit_qr_order::<X, T, C>))
         .route("/v1/qr/menu", get(menu::read_qr_menu::<X, T, C>))
+        .route(
+            "/v1/qr/order_status",
+            get(status::read_order_status::<X, T, C>),
+        )
+        .route(
+            "/v1/qr/order_status/stream",
+            get(status::stream_order_status::<X, T, C>),
+        )
         .merge(page::routes())
         .with_state(QrState {
             secret,
@@ -296,6 +318,7 @@ where
             config_trees,
             clock,
             menu_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
+            stream_slots: Arc::new(status::StreamSlots::new(services.status_streams_max)),
             services,
         })
 }
