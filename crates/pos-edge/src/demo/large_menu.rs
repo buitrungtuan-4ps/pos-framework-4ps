@@ -14,11 +14,27 @@ use pos_proto::ulid::Ulid;
 
 use crate::app::EdgeSession;
 
-/// Whether this demo store sells a large menu — `POS_DEMO_PROFILE=large-menu`.
+/// Whether this demo store sells a large menu — `POS_DEMO_PROFILE=large-menu`, or
+/// `large-menu-favourites`, which also publishes a `menu_screen` node ([`favourites`]).
 fn large_menu() -> bool {
-    std::env::var("POS_DEMO_PROFILE")
-        .is_ok_and(|profile| profile.eq_ignore_ascii_case("large-menu"))
+    std::env::var("POS_DEMO_PROFILE").is_ok_and(|profile| {
+        profile.eq_ignore_ascii_case("large-menu")
+            || profile.eq_ignore_ascii_case("large-menu-favourites")
+    })
 }
+
+/// Whether the large menu also has a favourites row and opens on its Drinks tab
+/// (`POS_DEMO_PROFILE=large-menu-favourites`, ADR-0312 decision 3).
+fn favourites() -> bool {
+    std::env::var("POS_DEMO_PROFILE")
+        .is_ok_and(|profile| profile.eq_ignore_ascii_case("large-menu-favourites"))
+}
+
+/// The favourites category: a ninth display category, after the eight.
+const FAVOURITES: u128 = FIRST_CATEGORY + 8;
+
+/// The tab the favourites profile opens on: Drinks.
+const OPENING: u128 = FIRST_CATEGORY + 6;
 
 /// The eight categories, in the order the till's tabs show them, with how each names its dishes.
 const CATEGORIES: [&str; 8] = [
@@ -56,6 +72,23 @@ fn catalog() -> MenuCatalog {
     catalog
 }
 
+/// The favourites row: the first dish of every other category, four in all.
+fn favourites_category() -> DisplayCategory {
+    DisplayCategory::flat(
+        DisplayCategoryId::new(Ulid::from_u128(FAVOURITES)),
+        DisplayName::new("Favourites"),
+        (0_u128..)
+            .zip(CATEGORIES)
+            .step_by(2)
+            .map(|(category, name)| DisplayButton {
+                menu_item_id: item_id(category, 0),
+                label: DisplayName::new(format!("{name} 1")),
+                position: None,
+            })
+            .collect(),
+    )
+}
+
 /// One tab per category, its dishes in order, flowing (no grid slot).
 fn plan() -> DisplayPlan {
     DisplayPlan::from_categories(
@@ -84,7 +117,23 @@ pub(super) fn publish_on_its_profile(document: &mut serde_json::Value) {
         return;
     }
     let menu = MenuBook::new().with_fallback(catalog());
-    let layout = LayoutBook::new().with_fallback(plan());
+    let plan = if favourites() {
+        plan().with(favourites_category())
+    } else {
+        plan()
+    };
+    let layout = LayoutBook::new().with_fallback(plan);
+    if favourites()
+        && let Some(object) = document.as_object_mut()
+    {
+        object.insert(
+            "menu_screen".to_owned(),
+            serde_json::json!({
+                "default_category_id": Ulid::from_u128(OPENING).to_string(),
+                "favourites_category_id": Ulid::from_u128(FAVOURITES).to_string(),
+            }),
+        );
+    }
     if let (Some(object), Ok(menu), Ok(layout)) = (
         document.as_object_mut(),
         serde_json::to_value(menu),

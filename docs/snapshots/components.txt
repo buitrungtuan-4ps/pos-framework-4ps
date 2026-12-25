@@ -187,6 +187,7 @@ menu_buttons	device_class=DEVICE_CLASS_PHONE
 menu_buttons	device_class=DEVICE_CLASS_TABLET
 menu_buttons	device_class=DEVICE_CLASS_TERMINAL
 menu_buttons	property=columns:PROPERTY_KIND_INT:optional
+menu_buttons	property=favourites:PROPERTY_KIND_BOOL:optional
 menu_buttons	property=tile_size:PROPERTY_KIND_TOKEN:optional
 menu_buttons	property=tile_size:token=compact
 menu_buttons	property=tile_size:token=large

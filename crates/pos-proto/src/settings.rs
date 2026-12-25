@@ -32,6 +32,7 @@ mod einvoice_nodes;
 mod guest_nodes;
 mod kitchen_nodes;
 mod legal_nodes;
+mod menu_screen_nodes;
 mod nodes;
 mod print_nodes;
 mod recipient_nodes;
@@ -105,6 +106,10 @@ wire_enum! {
     Bool = "BOOL",
     /// One identifier, a ULID string, or `null` for none.
     Ulid = "ULID",
+    /// One display category of the tenant's layout, by its ULID string, or `null` for none
+    /// ([ADR-0312](../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+    /// decision 3). The console offers the tenant's display categories.
+    DisplayCategory = "DISPLAY_CATEGORY",
     /// A list of distinct identifiers, each a ULID string, up to a maximum.
     UlidList = "ULID_LIST",
     /// The `receipt` node's templates: a base template and at most one per sales channel, as
@@ -200,6 +205,10 @@ pub enum SettingShape {
         /// The most the list holds.
         max: usize,
     },
+    /// One display category, by its id, or none: a ULID string or `null`, as [`Self::Ulid`], which
+    /// the console edits by picking one of the tenant's display categories (ADR-0312 decision 3).
+    /// Its default is none, and a new store is given none.
+    DisplayCategory,
     /// A set of receipt templates, as [`crate::receipt::check_templates`] takes them: an object,
     /// which is structure and never free text (ADR-0207 decision 3). Its default is the empty set,
     /// which prints every receipt as before, and a new store is given that.
@@ -363,6 +372,7 @@ impl Setting {
             SettingShape::Int { .. } => SettingKind::Int,
             SettingShape::Bool { .. } => SettingKind::Bool,
             SettingShape::Ulid => SettingKind::Ulid,
+            SettingShape::DisplayCategory => SettingKind::DisplayCategory,
             SettingShape::UlidList { .. } => SettingKind::UlidList,
             SettingShape::ReceiptTemplates => SettingKind::ReceiptTemplates,
             SettingShape::OrderTypes => SettingKind::OrderTypes,
@@ -381,7 +391,7 @@ impl Setting {
             SettingShape::Choice { default, .. } => serde_json::Value::from(*default),
             SettingShape::Int { default, .. } => serde_json::Value::from(*default),
             SettingShape::Bool { default, .. } => serde_json::Value::from(*default),
-            SettingShape::Ulid => serde_json::Value::Null,
+            SettingShape::Ulid | SettingShape::DisplayCategory => serde_json::Value::Null,
             SettingShape::UlidList { .. }
             | SettingShape::SaleSources
             | SettingShape::LanguageList { .. }
@@ -406,6 +416,7 @@ impl Setting {
             SettingShape::Int { preset, .. } => preset.map(serde_json::Value::from),
             SettingShape::Bool { preset, .. } => preset.map(serde_json::Value::from),
             SettingShape::Ulid
+            | SettingShape::DisplayCategory
             | SettingShape::UlidList { .. }
             | SettingShape::ReceiptTemplates
             | SettingShape::OrderTypes
@@ -445,9 +456,10 @@ impl Setting {
                 .is_boolean()
                 .then_some(())
                 .ok_or(ValueRefusal::NotTrueOrFalse),
-            SettingShape::Ulid => (value.is_null() || is_ulid(value))
-                .then_some(())
-                .ok_or(ValueRefusal::NotAnIdentifier),
+            SettingShape::Ulid | SettingShape::DisplayCategory => (value.is_null()
+                || is_ulid(value))
+            .then_some(())
+            .ok_or(ValueRefusal::NotAnIdentifier),
             SettingShape::UlidList { max } => {
                 let items = value.as_array().ok_or(ValueRefusal::NotAnIdentifier)?;
                 let distinct = items.iter().enumerate().all(|(index, item)| {
@@ -504,6 +516,7 @@ impl Setting {
             SettingShape::Int { min, max, .. } => format!("a whole number from {min} to {max}"),
             SettingShape::Bool { .. } => "true or false".to_owned(),
             SettingShape::Ulid => "an identifier or null".to_owned(),
+            SettingShape::DisplayCategory => "a display category's identifier or null".to_owned(),
             SettingShape::UlidList { max } => format!("at most {max} distinct identifiers"),
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
             SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),
@@ -644,6 +657,7 @@ pub fn register() -> Vec<Setting> {
         nodes::scan_settings(),
         nodes::weighing_settings(),
         nodes::kiosk_settings(),
+        menu_screen_nodes::menu_screen_settings(),
         nodes::tabs_settings(),
         nodes::backup_settings(),
         config_history_nodes::config_history_settings(),
@@ -714,7 +728,8 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
                 lines.push(format!("{key}\tvalue=false"));
                 lines.push(format!("{key}\tvalue=true"));
             }
-            SettingShape::Ulid | SettingShape::ReceiptTemplates => {}
+            SettingShape::Ulid | SettingShape::DisplayCategory | SettingShape::ReceiptTemplates => {
+            }
             SettingShape::UlidList { max } | SettingShape::LanguageList { max } => {
                 lines.push(format!("{key}\tmax={max}"));
             }
@@ -837,6 +852,9 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             }
             SettingShape::Bool { .. } => "`true`, `false`".to_owned(),
             SettingShape::Ulid => "an identifier, or `null` for none".to_owned(),
+            SettingShape::DisplayCategory => {
+                "a display category's identifier, or `null` for none".to_owned()
+            }
             SettingShape::UlidList { max } => format!("up to {max} distinct identifiers"),
             SettingShape::ReceiptTemplates => RECEIPT_TEMPLATES_TAKE.to_owned(),
             SettingShape::OrderTypes => ORDER_TYPES_TAKE.to_owned(),

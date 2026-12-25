@@ -143,7 +143,8 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
 }
 
 /// A store that never set `guest_reads_per_window` reads its default, well past an order limit of 1,
-/// and the answer tells the page how often to re-read (ADR-0316 decisions 4 and 5).
+/// and the answer tells the page how often to re-read (ADR-0316 decisions 4 and 5; the default is
+/// ADR-0319's 10 seconds).
 #[tokio::test]
 async fn a_re_reading_page_is_not_held_to_the_order_limit() {
     let secret = TableTokenSecret::new("qr-endpoint-secret");
@@ -156,7 +157,7 @@ async fn a_re_reading_page_is_not_held_to_the_order_limit() {
             .await
             .expect("route the menu read");
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(json_body(response).await["refresh_secs"], 30);
+        assert_eq!(json_body(response).await["refresh_secs"], 10);
     }
 }
 
