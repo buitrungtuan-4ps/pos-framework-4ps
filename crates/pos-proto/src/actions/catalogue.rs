@@ -542,6 +542,8 @@ pub const CATALOGUE: &[Action] = &[
             "REASON_CODE_NOT_VALID",
             "APPROVAL_REQUIRED",
             "REDUCTION_EXCEEDS_BILL",
+            // A store that takes a discount as a rate only (ADR-0314 decision 5).
+            "DISCOUNT_ENTRY_OFF",
         ],
         summary: "Take an amount off a bill, with a reason",
         ..BASE

@@ -46,6 +46,7 @@ Two independent axes, as described in [naming-and-api.md](naming-and-api.md) §1
 **On every pull request (target: under 10 minutes)**
 
 ```
+no merge conflict marker in a tracked file (xtask conflict-markers)
 fmt → clippy -D warnings → unit tests (core: no database, no network)
     → build matrix: linux-x86_64 + windows-x86_64
     → cargo-deny (licences, advisories, duplicates)
@@ -61,7 +62,7 @@ fmt → clippy -D warnings → unit tests (core: no database, no network)
 | Job | Runs when the change touches |
 |---|---|
 | `rules`, `secrets`, `docs-gate`, `impact` | anything (they do not wait for `changes`) |
-| `test-archive`, `test-shard`, `test-doc`, `deny`, `postgres` | Rust. `test`, the required check, always runs and passes only when the three test jobs passed, or none had anything to run |
+| `test-archive`, `test-shard`, `test-doc`, `deny`, `postgres` | Rust. `test`, the required check, always runs and passes only when the three test jobs passed, or none had anything to run. `postgres` runs `store-postgres` and then the `pos-cloud` boot test (`crates/pos-cloud/tests/boot.rs`: the real binary migrates, serves and stops) against one PostgreSQL 16 |
 | `lints` | Rust or `deploy/` |
 | `build` | Rust (the build), or Rust, `deploy/` or `dashboard/` (the Windows installer checks); its steps skip rather than the job, so each matrix check still reports |
 | `ui`, `replay-build`, `replay-shard` | `ui/`, `packages/shared/` or Rust. `replay-build` builds the UI and `examples/minimal-edge` once; three `replay-shard` jobs each run a third of the flows against it (`--shard=k/3`); `replay`, the required check, always runs and passes only when they did, or none had anything to run |

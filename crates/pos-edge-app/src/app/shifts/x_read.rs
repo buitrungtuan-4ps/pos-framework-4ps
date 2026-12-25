@@ -33,14 +33,28 @@ impl<S: EventStore> Edge<S> {
             || staff.grants(actor.employee_id, Permission::ReadShiftX)
     }
 
-    /// Whether `actor`'s X shows the cash a drawer should hold: always where the store does not
-    /// count blind, and in a blind-close store only to a holder of `reports.shift.read_x`.
-    fn x_shows_expected(&self, actor: Actor) -> bool {
+    /// Whether `actor` sees the cash a drawer should hold on every shift's X whatever its state:
+    /// always where the store does not count blind, and in a blind-close store only a holder of
+    /// `reports.shift.read_expected_cash`, by their own role
+    /// ([ADR-0315](../../../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md)
+    /// decision 3).
+    fn sees_expected(&self, actor: Actor) -> bool {
         let session = self.session();
         !session.shift.blind_close()
             || session
                 .staff
-                .grants(actor.employee_id, Permission::ReadShiftX)
+                .grants(actor.employee_id, Permission::ReadExpectedCash)
+    }
+
+    /// Whether one shift's X shows its expected cash to a reader for whom `sees` is what
+    /// [`Self::sees_expected`] answered: to them always, and to anybody else once the shift's blind
+    /// count has been submitted, when the count screen already shows the variance (ADR-0315
+    /// decision 3).
+    fn x_shows_expected(sees: bool, record: &ShiftRecord) -> bool {
+        sees || matches!(
+            record.state,
+            pos_proto::ShiftState::Counted | pos_proto::ShiftState::Closed
+        )
     }
 
     /// `shift_id`'s X, as `actor` may read it.
@@ -54,7 +68,8 @@ impl<S: EventStore> Edge<S> {
             .lock_projection()
             .shift(shift_id)
             .ok_or(AppError::UnknownShift)?;
-        self.x_of(shift_id, &record, self.x_shows_expected(actor))
+        let shows = Self::x_shows_expected(self.sees_expected(actor), &record);
+        self.x_of(shift_id, &record, shows)
     }
 
     /// The store's X, as `actor` may read it: every drawer's shift that is open, trading or
@@ -69,7 +84,7 @@ impl<S: EventStore> Edge<S> {
         let session = self.session();
         let today = derive_business_date(self.clock.now(), &session.timezone, session.cutoff)
             .map_err(|_ignored| AppError::Clock)?;
-        let shows = self.x_shows_expected(actor);
+        let sees = self.sees_expected(actor);
         let mut records: Vec<(ShiftId, ShiftRecord)> = {
             let projection = self.lock_projection();
             let open: Vec<ShiftId> = projection.open_shifts.values().copied().collect();
@@ -94,7 +109,7 @@ impl<S: EventStore> Edge<S> {
         let mut shifts = Vec::with_capacity(records.len());
         let mut totals: Option<XFigures> = None;
         for (shift_id, record) in &records {
-            let x = self.x_of(*shift_id, record, shows)?;
+            let x = self.x_of(*shift_id, record, Self::x_shows_expected(sees, record))?;
             totals = Some(match totals {
                 Some(sum) => sum.plus(&x.figures)?,
                 None => x.figures.clone(),

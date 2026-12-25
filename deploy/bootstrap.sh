@@ -277,6 +277,7 @@ EOF
   echo "write  caddy.env (TLS_MODE=$TLS_MODE, DOMAIN=$DOMAIN)"
 elif [ ! -e "$SECRETS/caddy.env" ]; then
   echo "set DOMAIN=your.host (or <vps-ip>.sslip.io) before the first bootstrap" >&2
+  echo "./doctor.sh checks every input and prerequisite this script needs, and says how to fix each" >&2
   exit 1
 else
   echo "keep   caddy.env (no DOMAIN in the environment)"

@@ -43,6 +43,31 @@ billing.check_before_payment	scope=SETTING_SCOPE_TENANT
 billing.check_before_payment	since=0.14.1
 billing.check_before_payment	value=false
 billing.check_before_payment	value=true
+billing.discount_entry
+billing.discount_entry	default=DISCOUNT_ENTRY_AMOUNT_AND_RATE
+billing.discount_entry	kind=SETTING_KIND_CHOICE
+billing.discount_entry	scope=SETTING_SCOPE_BRAND
+billing.discount_entry	scope=SETTING_SCOPE_COUNTRY
+billing.discount_entry	scope=SETTING_SCOPE_STORE
+billing.discount_entry	scope=SETTING_SCOPE_STORE_GROUP
+billing.discount_entry	scope=SETTING_SCOPE_TENANT
+billing.discount_entry	since=0.14.1
+billing.discount_entry	value=DISCOUNT_ENTRY_AMOUNT
+billing.discount_entry	value=DISCOUNT_ENTRY_AMOUNT_AND_RATE
+billing.discount_entry	value=DISCOUNT_ENTRY_RATE
+billing.discount_rate_rounding
+billing.discount_rate_rounding	default=DISCOUNT_ROUNDING_HALF_UP
+billing.discount_rate_rounding	kind=SETTING_KIND_CHOICE
+billing.discount_rate_rounding	scope=SETTING_SCOPE_BRAND
+billing.discount_rate_rounding	scope=SETTING_SCOPE_COUNTRY
+billing.discount_rate_rounding	scope=SETTING_SCOPE_STORE
+billing.discount_rate_rounding	scope=SETTING_SCOPE_STORE_GROUP
+billing.discount_rate_rounding	scope=SETTING_SCOPE_TENANT
+billing.discount_rate_rounding	since=0.14.1
+billing.discount_rate_rounding	value=DISCOUNT_ROUNDING_DOWN
+billing.discount_rate_rounding	value=DISCOUNT_ROUNDING_HALF_EVEN
+billing.discount_rate_rounding	value=DISCOUNT_ROUNDING_HALF_UP
+billing.discount_rate_rounding	value=DISCOUNT_ROUNDING_UP
 billing.part_payments
 billing.part_payments	default=true
 billing.part_payments	kind=SETTING_KIND_BOOL

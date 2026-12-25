@@ -24,10 +24,10 @@ use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ReasonCodeId, TableId};
-use pos_proto::money::Money;
+use pos_proto::money::{Money, Ratio};
 use pos_proto::{Open, PaymentMethod, UnknownEnumValue};
 
-use crate::app::{Approval, BillView, BuyerDetails, Edge, TillScope};
+use crate::app::{Approval, BillView, BuyerDetails, DiscountAsked, Edge, TillScope};
 use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers};
@@ -649,18 +649,24 @@ where
 
 /// A discount as a till asks for it: how much, why, and the manager standing at the till for it.
 ///
-/// The approval is optional in the shape and required by the act today, exactly as a line void's
-/// is. No store publishes a discount ceiling, so the domain reads the ceiling as zero and every
-/// discount needs `billing.discount.override_ceiling` — but the till sends the same request either
-/// way, and the edge answers `403` when the manager is the missing piece. When a ceiling is
-/// published, a discount under it will start succeeding without one, with no change here.
+/// How much is exactly one of `amount` and `rate`
+/// ([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
+/// decision 1). The approval is optional in the shape: a discount within the person's ceiling
+/// (ADR-0303) goes through without one, and the edge answers `403` when a manager is the missing
+/// piece.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct DiscountRequest {
-    /// How much comes off, in minor units. Never a percentage: `billing.discount.applied` records
-    /// an `amount`, so a percentage would have to be resolved somewhere, and resolving it at the
-    /// till would put the arithmetic on the device that does not own the price book (§14.2).
-    amount: Money,
+    /// How much comes off, in minor units, greater than zero. `billing.discount.applied` records
+    /// an amount whichever way the discount was entered.
+    #[serde(default)]
+    amount: Option<Money>,
+    /// Or what share of what is left to reduce on the bill comes off: an exact ratio above 0% and
+    /// at most 100% (`{"numerator": 10, "denominator": 100}` is 10%). The edge turns it into an
+    /// amount, once, by the store's `billing.discount_rate_rounding`, so the till never computes
+    /// money (§14.2).
+    #[serde(default)]
+    rate: Option<Ratio>,
     reason_code_id: ReasonCodeId,
     #[serde(default)]
     approver_code: Option<String>,
@@ -669,6 +675,28 @@ pub(crate) struct DiscountRequest {
 }
 
 impl DiscountRequest {
+    /// How the discount was entered, or why the request is malformed: neither or both of `amount`
+    /// and `rate`, an amount not above zero, or a rate not above 0% and at most 100%.
+    fn asked(&self) -> Result<DiscountAsked, &'static str> {
+        match (self.amount, self.rate) {
+            (Some(amount), None) if amount.amount_minor > 0 => Ok(DiscountAsked::Amount(amount)),
+            // Nothing off is not a discount, and a negative one is a way to add to a bill without
+            // selling anything. Both are malformed rather than refused by the domain.
+            (Some(_), None) => Err("a discount is greater than zero"),
+            (None, Some(rate))
+                if rate.numerator() > 0
+                    && rate.denominator().get() > 0
+                    && rate.numerator() <= rate.denominator().get() =>
+            {
+                Ok(DiscountAsked::Rate(rate))
+            }
+            (None, Some(_)) => Err("a discount's rate is above 0% and at most 100%"),
+            (None, None) | (Some(_), Some(_)) => {
+                Err("a discount is exactly one of an amount and a rate")
+            }
+        }
+    }
+
     fn approval(&self) -> Option<Approval> {
         let code = self.approver_code.clone()?;
         let pin = self.approver_pin.clone()?;
@@ -700,22 +728,26 @@ pub(crate) struct DiscountResponse {
         ("id" = String, Path, description = "The bill's id, a ULID"),
     ),
     request_body(
-        content = DiscountRequest, description = "`amount`, in minor units and greater than zero, and `reason_code_id`, with \
-                       `approver_code` and `approver_pin` where the discount needs a manager. Both are \
-                       secrets and are never logged",
+        content = DiscountRequest, description = "Exactly one of `amount`, in minor units and greater than zero, and `rate`, \
+                       an exact ratio above 0% and at most 100% of what is left to reduce (ADR-0314); \
+                       `reason_code_id`; and `approver_code` and `approver_pin` where the discount needs \
+                       a manager. Both are secrets and are never logged",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = DiscountResponse, description = "What the bill now owes, in the shape `GET /api/orders/{id}/check` \
                                       answers with, from the edge's own arithmetic"),
-        (status = 400, description = "The id is not a ULID, or the amount is not greater than zero"),
+        (status = 400, description = "The id is not a ULID; neither or both of an amount and a rate; the amount is not \
+                                      greater than zero; or the rate is not above 0% and at most 100%"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
         (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed; the \
                                       discount needs a manager's approval that was missing or refused, or \
                                       the approver is locked out; or this box was superseded by a \
                                       replacement"),
-        (status = 409, description = "Refused: the person lacks the permission, or the record is not in a \
-                                      state the command applies to. `pos-error-reason` names which"),
+        (status = 409, description = "Refused: the person lacks the permission, the record is not in a \
+                                      state the command applies to, the store does not take a discount entered \
+                                      that way (`DISCOUNT_ENTRY_OFF`), or the rate comes to nothing on this bill \
+                                      (`DISCOUNT_ROUNDS_TO_NOTHING`). `pos-error-reason` names which"),
         (status = 503, description = "The store is unavailable, and nothing was recorded"),
         (status = 500, description = "The edge could not apply the command"),
     ),
@@ -734,18 +766,16 @@ where
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
     };
-    if request.amount.amount_minor <= 0 {
-        // Nothing off is not a discount, and a negative one is a way to add to a bill without
-        // selling anything. Both are malformed rather than refused by the domain, in the same
-        // class as a path segment that is not a ULID.
-        return bad_request("a discount is greater than zero");
-    }
+    let asked = match request.asked() {
+        Ok(asked) => asked,
+        Err(malformed) => return bad_request(malformed),
+    };
     let approval = request.approval();
     match edge
-        .discount_bill(
+        .discount_bill_as(
             actor,
             bill_id,
-            request.amount,
+            asked,
             request.reason_code_id,
             approval.as_ref(),
         )

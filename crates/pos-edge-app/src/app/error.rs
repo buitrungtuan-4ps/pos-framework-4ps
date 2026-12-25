@@ -50,6 +50,12 @@ pub enum AppError {
     /// one does not cover it.
     #[error("this store takes a bill in one payment")]
     PartPaymentsOff,
+    /// A discount was entered in a form the store does not offer: an amount where
+    /// `billing.discount_entry` takes only a rate, or a rate where it takes only an amount
+    /// ([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
+    /// decision 5).
+    #[error("this store does not take a discount entered that way")]
+    DiscountEntryOff,
     /// A payment has been taken towards the bill, so it may not be split or merged, reduced below
     /// what is paid, or its drawer's shift closed until it settles or is voided (ADR-0220 decisions
     /// 4 and 5).
