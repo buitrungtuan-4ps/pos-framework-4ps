@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! What each store's till has sold out, `qr_sold_out` (migration 0124,
+//! What each store's till has sold out, `qr_sold_out` (migration 0125,
 //! [ADR-0316](../../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
 
 use super::{block_on, prepared};
