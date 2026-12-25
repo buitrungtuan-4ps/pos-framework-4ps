@@ -63,6 +63,21 @@ pub const DEFAULT_GUEST_READS_PER_WINDOW: u32 = 120;
 /// The values `guest_reads_per_window` takes.
 pub const GUEST_READS_PER_WINDOW: core::ops::RangeInclusive<u32> = 1..=10_000;
 
+/// How often, in seconds, the cloud re-reads a guest order's status for an open stream, and the
+/// guest page reads it where it has no stream, when the store does not say (ADR-0317 decision 4).
+pub const DEFAULT_STATUS_POLL_SECS: u32 = 5;
+/// The values `status_poll_secs` takes.
+pub const STATUS_POLL_SECS: core::ops::RangeInclusive<u32> = 1..=60;
+/// How long, in seconds, a status stream stays open with no change, when the store does not say.
+pub const DEFAULT_STATUS_STREAM_IDLE_SECS: u32 = 300;
+/// The values `status_stream_idle_secs` takes.
+pub const STATUS_STREAM_IDLE_SECS: core::ops::RangeInclusive<u32> = 30..=3600;
+/// How many status streams one replica holds for one store, when the store does not say
+/// (ADR-0317 decision 5).
+pub const DEFAULT_STATUS_STREAMS_PER_STORE: u32 = 50;
+/// The values `status_streams_per_store` takes.
+pub const STATUS_STREAMS_PER_STORE: core::ops::RangeInclusive<u32> = 1..=10_000;
+
 /// The `qr` node: its setting, and the guardrails the console's QR form writes beside it.
 ///
 /// Each guardrail is `None` where the node does not carry it, or carries something other than its
@@ -182,6 +197,42 @@ pub struct PublishedQr {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub guest_reads_per_window: Option<u32>,
+    /// Whether a guest whose order staff refused reads the reason's name (ADR-0317 decision 3).
+    /// Read it through [`PublishedQr::status_shows_reason`].
+    #[serde(
+        default,
+        deserialize_with = "flag",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub status_shows_reason: Option<bool>,
+    /// How often a guest order's status is re-read, in seconds (ADR-0317 decision 4). Read it
+    /// through [`PublishedQr::status_poll_secs`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub status_poll_secs: Option<u32>,
+    /// How long a status stream stays open with no change, in seconds (ADR-0317 decision 4). Read
+    /// it through [`PublishedQr::status_stream_idle_secs`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub status_stream_idle_secs: Option<u32>,
+    /// How many status streams one replica holds for this store (ADR-0317 decision 5). Read it
+    /// through [`PublishedQr::status_streams_per_store`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub status_streams_per_store: Option<u32>,
 }
 
 /// The last minute of a day, counted from local midnight (ADR-0255).
@@ -285,6 +336,45 @@ impl PublishedQr {
             .unwrap_or(DEFAULT_GUEST_READS_PER_WINDOW)
     }
 
+    /// Whether a refused guest reads the reason's name: `true` unless the store said `false`.
+    #[must_use]
+    pub fn status_shows_reason(&self) -> bool {
+        self.status_shows_reason.unwrap_or(true)
+    }
+
+    /// How often a guest order's status is re-read: [`DEFAULT_STATUS_POLL_SECS`] when absent or
+    /// outside [`STATUS_POLL_SECS`].
+    #[must_use]
+    pub fn status_poll_secs(&self) -> u32 {
+        in_range(
+            self.status_poll_secs,
+            &STATUS_POLL_SECS,
+            DEFAULT_STATUS_POLL_SECS,
+        )
+    }
+
+    /// How long a status stream stays open with no change: [`DEFAULT_STATUS_STREAM_IDLE_SECS`]
+    /// when absent or outside [`STATUS_STREAM_IDLE_SECS`].
+    #[must_use]
+    pub fn status_stream_idle_secs(&self) -> u32 {
+        in_range(
+            self.status_stream_idle_secs,
+            &STATUS_STREAM_IDLE_SECS,
+            DEFAULT_STATUS_STREAM_IDLE_SECS,
+        )
+    }
+
+    /// How many status streams one replica holds for this store:
+    /// [`DEFAULT_STATUS_STREAMS_PER_STORE`] when absent or outside [`STATUS_STREAMS_PER_STORE`].
+    #[must_use]
+    pub fn status_streams_per_store(&self) -> u32 {
+        in_range(
+            self.status_streams_per_store,
+            &STATUS_STREAMS_PER_STORE,
+            DEFAULT_STATUS_STREAMS_PER_STORE,
+        )
+    }
+
     /// The guardrails a `qr` node carries, read apart from its setting: a `table_order` that does
     /// not parse is left out rather than taking them down, and a node that is not an object carries
     /// none. The `table_order` of what comes back is the default; read the setting through the
@@ -303,6 +393,13 @@ where
     D: serde::Deserializer<'de>,
 {
     Ok(Value::deserialize(deserializer)?.as_bool())
+}
+
+/// `value` when it is in `range`, else `default`.
+fn in_range(value: Option<u32>, range: &core::ops::RangeInclusive<u32>, default: u32) -> u32 {
+    value
+        .filter(|value| range.contains(value))
+        .unwrap_or(default)
 }
 
 /// A display token as the node carries it: a string, and the default for anything else.
@@ -547,6 +644,52 @@ mod tests {
             DEFAULT_GUEST_READS_PER_WINDOW
         );
         assert_eq!(wrong.staff_confirmation_required, Some(false));
+    }
+
+    #[test]
+    fn the_order_status_settings_read_their_defaults_unless_set_in_range() {
+        let empty = PublishedQr::default();
+        assert!(empty.status_shows_reason());
+        assert_eq!(
+            (
+                empty.status_poll_secs(),
+                empty.status_stream_idle_secs(),
+                empty.status_streams_per_store()
+            ),
+            (5, 300, 50)
+        );
+        let set: PublishedQr = serde_json::from_value(json!({
+            "status_shows_reason": false,
+            "status_poll_secs": 2,
+            "status_stream_idle_secs": 60,
+            "status_streams_per_store": 7
+        }))
+        .expect("the node parses");
+        assert!(!set.status_shows_reason());
+        assert_eq!(
+            (
+                set.status_poll_secs(),
+                set.status_stream_idle_secs(),
+                set.status_streams_per_store()
+            ),
+            (2, 60, 7)
+        );
+        let wrong: PublishedQr = serde_json::from_value(json!({
+            "status_shows_reason": "no",
+            "status_poll_secs": 0,
+            "status_stream_idle_secs": 29,
+            "status_streams_per_store": 10_001
+        }))
+        .expect("a wrong value takes nothing down");
+        assert!(wrong.status_shows_reason());
+        assert_eq!(
+            (
+                wrong.status_poll_secs(),
+                wrong.status_stream_idle_secs(),
+                wrong.status_streams_per_store()
+            ),
+            (5, 300, 50)
+        );
     }
 
     #[test]

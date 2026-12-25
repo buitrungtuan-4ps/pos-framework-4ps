@@ -11,6 +11,7 @@ use pos_cloud::clock::SystemClock;
 use pos_cloud::config::TableLimit;
 use pos_cloud::qr::TableTokenSecret;
 use pos_cloud::qr_http::limit::{ProcessLimits, SharedLimits, TableLimiter};
+use pos_cloud::qr_http::status::QueueLookup;
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::{http, qr_http};
 
@@ -46,6 +47,9 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                     sold_out: Arc::new(store.qr_guest()),
                     menu_cache_entries: config.guest_qr.menu_cache_entries,
                     table_limits: table_limits(config, store),
+                    relay: Arc::new(QueueLookup(store.order_queue())),
+                    progress: Arc::new(store.qr_guest()),
+                    status_streams_max: config.guest_qr.status_streams_max,
                 },
             ))
             // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.

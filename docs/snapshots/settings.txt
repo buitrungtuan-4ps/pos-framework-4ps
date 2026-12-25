@@ -467,6 +467,49 @@ qr.sold_out_display	scope=SETTING_SCOPE_TENANT
 qr.sold_out_display	since=0.0.0
 qr.sold_out_display	value=SOLD_OUT_DISPLAY_HIDE
 qr.sold_out_display	value=SOLD_OUT_DISPLAY_SHOW
+qr.status_poll_secs
+qr.status_poll_secs	default=5
+qr.status_poll_secs	kind=SETTING_KIND_INT
+qr.status_poll_secs	max=60
+qr.status_poll_secs	min=1
+qr.status_poll_secs	scope=SETTING_SCOPE_BRAND
+qr.status_poll_secs	scope=SETTING_SCOPE_STORE
+qr.status_poll_secs	scope=SETTING_SCOPE_STORE_GROUP
+qr.status_poll_secs	scope=SETTING_SCOPE_TENANT
+qr.status_poll_secs	since=0.0.0
+qr.status_poll_secs	unit=SETTING_UNIT_SECONDS
+qr.status_shows_reason
+qr.status_shows_reason	default=true
+qr.status_shows_reason	kind=SETTING_KIND_BOOL
+qr.status_shows_reason	scope=SETTING_SCOPE_BRAND
+qr.status_shows_reason	scope=SETTING_SCOPE_STORE
+qr.status_shows_reason	scope=SETTING_SCOPE_STORE_GROUP
+qr.status_shows_reason	scope=SETTING_SCOPE_TENANT
+qr.status_shows_reason	since=0.0.0
+qr.status_shows_reason	value=false
+qr.status_shows_reason	value=true
+qr.status_stream_idle_secs
+qr.status_stream_idle_secs	default=300
+qr.status_stream_idle_secs	kind=SETTING_KIND_INT
+qr.status_stream_idle_secs	max=3600
+qr.status_stream_idle_secs	min=30
+qr.status_stream_idle_secs	scope=SETTING_SCOPE_BRAND
+qr.status_stream_idle_secs	scope=SETTING_SCOPE_STORE
+qr.status_stream_idle_secs	scope=SETTING_SCOPE_STORE_GROUP
+qr.status_stream_idle_secs	scope=SETTING_SCOPE_TENANT
+qr.status_stream_idle_secs	since=0.0.0
+qr.status_stream_idle_secs	unit=SETTING_UNIT_SECONDS
+qr.status_streams_per_store
+qr.status_streams_per_store	default=50
+qr.status_streams_per_store	kind=SETTING_KIND_INT
+qr.status_streams_per_store	max=10000
+qr.status_streams_per_store	min=1
+qr.status_streams_per_store	scope=SETTING_SCOPE_BRAND
+qr.status_streams_per_store	scope=SETTING_SCOPE_STORE
+qr.status_streams_per_store	scope=SETTING_SCOPE_STORE_GROUP
+qr.status_streams_per_store	scope=SETTING_SCOPE_TENANT
+qr.status_streams_per_store	since=0.0.0
+qr.status_streams_per_store	unit=SETTING_UNIT_COUNT
 qr.table_order
 qr.table_order	default=TABLE_ORDER_SEPARATE
 qr.table_order	kind=SETTING_KIND_CHOICE

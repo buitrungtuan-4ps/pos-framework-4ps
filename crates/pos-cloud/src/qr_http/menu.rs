@@ -368,7 +368,7 @@ fn languages_of(catalog: &MenuCatalog, store_language: Option<&str>) -> Vec<Stri
 
 /// Whether `tag` has a language tag's shape: 1 to 35 ASCII letters, digits and hyphens. Anything
 /// else a guest sends is ignored rather than echoed.
-fn well_formed(tag: &str) -> bool {
+pub(super) fn well_formed(tag: &str) -> bool {
     !tag.is_empty()
         && tag.len() <= MAX_LANGUAGE_LEN
         && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')

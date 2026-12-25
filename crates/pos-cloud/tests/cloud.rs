@@ -155,6 +155,8 @@ mod people_scopes;
 mod pricing_contract;
 #[path = "cloud/qr_menu.rs"]
 mod qr_menu;
+#[path = "cloud/qr_status.rs"]
+mod qr_status;
 #[path = "cloud/reason_codes.rs"]
 mod reason_codes;
 #[path = "cloud/reconcile.rs"]

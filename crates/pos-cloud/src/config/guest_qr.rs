@@ -13,6 +13,15 @@ const fn default_menu_cache_entries() -> usize {
     crate::qr_http::DEFAULT_MENU_CACHE_ENTRIES
 }
 
+/// How many order status streams a replica holds in all, when the config does not say (ADR-0317
+/// decision 5).
+const fn default_status_streams_max() -> usize {
+    crate::qr_http::status::DEFAULT_STATUS_STREAMS_MAX
+}
+
+/// The most `status_streams_max` takes.
+const STATUS_STREAMS_MAX: usize = 100_000;
+
 /// The most `menu_cache_entries` takes.
 const MENU_CACHE_ENTRIES_MAX: usize = 100_000;
 
@@ -38,6 +47,10 @@ pub struct GuestQrConfig {
     /// deployment with more than one replica sets (ADR-0317 decision 6).
     #[serde(default)]
     pub table_limit: TableLimit,
+    /// How many guest order status streams each replica holds in all, from 0 (none: every page
+    /// reads the status instead) to 100,000 (ADR-0317 decision 5).
+    #[serde(default = "default_status_streams_max")]
+    pub status_streams_max: usize,
 }
 
 impl Default for GuestQrConfig {
@@ -45,6 +58,7 @@ impl Default for GuestQrConfig {
         Self {
             menu_cache_entries: default_menu_cache_entries(),
             table_limit: TableLimit::default(),
+            status_streams_max: default_status_streams_max(),
         }
     }
 }
@@ -60,6 +74,12 @@ impl GuestQrConfig {
             return Err(format!(
                 "guest_qr.menu_cache_entries must be from 0 to {MENU_CACHE_ENTRIES_MAX}, not {}",
                 self.menu_cache_entries
+            ));
+        }
+        if self.status_streams_max > STATUS_STREAMS_MAX {
+            return Err(format!(
+                "guest_qr.status_streams_max must be from 0 to {STATUS_STREAMS_MAX}, not {}",
+                self.status_streams_max
             ));
         }
         Ok(())
@@ -81,5 +101,8 @@ mod tests {
         let shared: GuestQrConfig = toml::from_str("table_limit = \"shared\"").expect("parse");
         assert_eq!(shared.table_limit, TableLimit::Shared);
         assert!(toml::from_str::<GuestQrConfig>("table_limit = \"redis\"").is_err());
+        assert_eq!(empty.status_streams_max, 2_000);
+        let many: GuestQrConfig = toml::from_str("status_streams_max = 100001").expect("parse");
+        assert!(many.validate().is_err());
     }
 }

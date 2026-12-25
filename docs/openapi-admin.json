@@ -39297,6 +39297,28 @@
             "type": "boolean",
             "description": "Whether a table-bearing guest order waits for a member of staff before the kitchen sees it.\nAbsent is `true` to both readers (ADR-0057): a store that never said holds guest orders."
           },
+          "status_poll_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often a guest order's status is re-read, in seconds (ADR-0317 decision 4). Read it\nthrough [`PublishedQr::status_poll_secs`].",
+            "minimum": 0
+          },
+          "status_shows_reason": {
+            "type": "boolean",
+            "description": "Whether a guest whose order staff refused reads the reason's name (ADR-0317 decision 3).\nRead it through [`PublishedQr::status_shows_reason`]."
+          },
+          "status_stream_idle_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long a status stream stays open with no change, in seconds (ADR-0317 decision 4). Read\nit through [`PublishedQr::status_stream_idle_secs`].",
+            "minimum": 0
+          },
+          "status_streams_per_store": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many status streams one replica holds for this store (ADR-0317 decision 5). Read it\nthrough [`PublishedQr::status_streams_per_store`].",
+            "minimum": 0
+          },
           "table_order": {
             "$ref": "#/components/schemas/OpenTableOrder_TableOrder",
             "description": "What a guest's order does at a table that already has an open order. Read it through\n[`PublishedQr::table_order`], which gives an absent or unknown value its default."
