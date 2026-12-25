@@ -47,7 +47,7 @@ import {
   storeId,
   tenantId,
 } from "./state/session";
-import { SCREENS, type ScreenId, screenHref, TENANT_PREFIX } from "./state/screens";
+import { MOVED, SCREENS, type ScreenId, screenHref, TENANT_PREFIX } from "./state/screens";
 
 // Public: reachable without a session, so they ship in the initial chunk.
 import { AcceptInvite } from "./screens/AcceptInvite";
@@ -357,6 +357,9 @@ export function App() {
             ))}
             {CONSOLE_LEVEL.map((id) => (
               <Route path={SCREENS[id].path} component={() => <ConsoleLevelRedirect screen={id} />} />
+            ))}
+            {Object.entries(MOVED).map(([path, id]) => (
+              <Route path={path} component={() => <LegacyRedirect screen={id} />} />
             ))}
           </Route>
           {/* Console-level screens span every tenant, so they keep a bare path. */}

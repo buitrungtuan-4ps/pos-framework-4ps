@@ -2,6 +2,7 @@
 // change: each staged select reads "Unchanged" once the stage is cleared, and the Settings history
 // list below reloads, so the publish just made is listed without reloading the page.
 
+import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,7 +55,14 @@ describe("the staged publish card after Publish", () => {
   afterEach(cleanup);
 
   it("shows the staged setting as unchanged again and reloads the history", async () => {
-    render(() => <SettingsHistory />);
+    // In a router: the history keeps its view in the address and links into the audit log.
+    const history = createMemoryHistory();
+    history.set({ value: `/t/${TENANT.id}/settings/history` });
+    render(() => (
+      <MemoryRouter history={history}>
+        <Route path="/t/:tenant/settings/history" component={SettingsHistory} />
+      </MemoryRouter>
+    ));
     await waitFor(() => expect(screen.getAllByRole("option", { name: "einvoice" }).length).toBeGreaterThan(0));
     fireEvent.change(select("Group"), { target: { value: "einvoice" } });
     const staged = await screen.findByRole("combobox", { name: "Correction of a voided invoiced bill" });

@@ -319,9 +319,11 @@ export const SCREENS = {
     inPalette: true,
     icon: "settings",
   },
-  // The settings history in words, with a rollback scoped by what and where (ADR-0246).
+  // The settings history in words, with a rollback scoped by what and where (ADR-0246), and by
+  // config version (UI standard v2 step 4.4). In the Settings area since then: `MOVED` keeps its
+  // old address.
   settingsHistory: {
-    path: "/settings-history",
+    path: "/settings/history",
     key: "nav.settingsHistory",
     scope: "tenant",
     tenantScoped: true,
@@ -447,6 +449,14 @@ export type ScreenId = keyof typeof SCREENS;
  * literal type that omits the optional fields it does not set — so `SCREENS[id].roles` is a type
  * error on an entry without roles. This reads the entry back as the declared shape.
  */
+/**
+ * Addresses a screen had before it moved, under the tenant prefix, and the screen each now opens:
+ * an old bookmark or a link in a ticket still lands.
+ */
+export const MOVED: Readonly<Record<string, ScreenId>> = {
+  "/settings-history": "settingsHistory",
+};
+
 export function specOf(screen: ScreenId): Screen {
   return SCREENS[screen];
 }
@@ -456,7 +466,7 @@ export function specOf(screen: ScreenId): Screen {
  *
  * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
- * activation from Devices, the settings history from the audit trail, the till layout, the
+ * activation from Devices, the settings history from the Settings area, the till layout, the
  * pictures and the stock from the menu, and the wording (ADR-0273) and Shared settings from the Settings area. Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
@@ -470,7 +480,7 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   einvoices: "storeSettings",
   storeTechnician: "stores",
   activation: "devices",
-  settingsHistory: "audit",
+  settingsHistory: "settingsArea",
   layout: "catalog",
   media: "catalog",
   inventory: "catalog",
