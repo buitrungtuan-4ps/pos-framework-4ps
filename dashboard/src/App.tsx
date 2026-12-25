@@ -153,6 +153,9 @@ const PackageDesigner = lazy(() =>
 const Settings = lazy(() =>
   import("./screens/Settings").then((module) => ({ default: module.Settings })),
 );
+const SettingsArea = lazy(() =>
+  import("./screens/SettingsArea").then((module) => ({ default: module.SettingsArea })),
+);
 const SettingsHistory = lazy(() =>
   import("./screens/SettingsHistory").then((module) => ({ default: module.SettingsHistory })),
 );
@@ -239,6 +242,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   packages: Packages,
   packageDesigner: PackageDesigner,
   settings: Settings,
+  settingsArea: SettingsArea,
   settingsHistory: SettingsHistory,
   storeSettings: StoreSettings,
   einvoices: EInvoices,

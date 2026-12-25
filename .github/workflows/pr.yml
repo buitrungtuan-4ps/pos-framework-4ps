@@ -477,7 +477,7 @@ jobs:
         run: pnpm lint
       - name: typecheck and build
         run: pnpm build
-      - name: the till's entry and the guest page stay within their weight budgets (ADR-0320)
+      - name: the till's entry stays within its weight budget (ADR-0320)
         run: pnpm budget
 
   # ---------------------------------------------------------------------------

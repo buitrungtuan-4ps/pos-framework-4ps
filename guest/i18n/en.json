@@ -10,6 +10,7 @@
   "guest.decrease": "One fewer {name}",
   "guest.error": "Something went wrong. Please ask a member of staff.",
   "guest.estimated_total": "Estimated total",
+  "guest.in_order": "{count} in your order",
   "guest.increase": "One more {name}",
   "guest.invalid": "Something in your order could not be taken. Please check it and try again.",
   "guest.loading": "Loading the menu…",
