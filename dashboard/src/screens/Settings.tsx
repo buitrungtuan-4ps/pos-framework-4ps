@@ -164,6 +164,9 @@ const OUTCOME: Record<
   SETTING_PUBLISH_APPLIED: { label: "settings.outcome.applied", tone: "active" },
   SETTING_PUBLISH_UNCHANGED: { label: "settings.outcome.unchanged", tone: "neutral" },
   SETTING_PUBLISH_FAILED: { label: "settings.outcome.failed", tone: "danger" },
+  // A save with `publish: false` (ADR-0323); this screen publishes every write, so only another
+  // client's answer carries it.
+  SETTING_PUBLISH_HELD: { label: "settings.outcome.held", tone: "neutral" },
 };
 
 /**

@@ -2,9 +2,8 @@
 //
 // `--primary` and `--accent` were split in Wave 4 (D1) so that a fork sets its brand in one token
 // and repaints nothing else. The token file says so at the declaration — "`--accent` … is used
-// where brand belongs — the logo, the focus ring, the selected nav tint, a link — never on a
-// button" — and for a wave the till had thirteen buttons painted `bg-accent`, including the key
-// that takes money. Both statements were in the same repository and only one of them was enforced.
+// where brand belongs — the logo, the selected nav tint, a link — never on a button" — and for a
+// wave the till had thirteen buttons painted `bg-accent`, including the key that takes money. Both statements were in the same repository and only one of them was enforced.
 //
 // So this gate reads what the rule is about: a `<button>`, and the class list it carries. A button
 // may not paint itself in the accent or wear the accent's ink; everything else the accent does —
@@ -99,7 +98,7 @@ for (const [path, text] of sources(SRC)) {
 
 const failures = offenders.map(
   (site) =>
-    `${site}: a button painted in the accent — \`--accent\` is the fork's brand, and src/styles/tokens.css reserves it for the logo, the focus ring, the selected tint and links. A button that means "do the thing" takes \`bg-primary\`/\`text-primary-ink\`.`,
+    `${site}: a button painted in the accent — \`--accent\` is the fork's brand, and src/styles/tokens.css reserves it for the logo, the selected tint and links. A button that means "do the thing" takes \`bg-primary\`/\`text-primary-ink\`.`,
 );
 
 // Ten is below today's thirteen and above zero: it fails if the primary buttons are deleted or
