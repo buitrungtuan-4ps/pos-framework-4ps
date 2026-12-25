@@ -158,7 +158,8 @@ services:
     command: ["-c", "/etc/nats/nats.conf"]
     ports:
       # The store→cloud event bus (ADR-0089). bootstrap.sh sets this to `0.0.0.0:4222` **only** when
-      # secrets/tls holds a certificate, and to loopback otherwise — the port never opens without
+      # the deployer opted in with NATS_PUBLIC=1 (ADR-0310) and secrets/tls holds a certificate, and
+      # to loopback otherwise — the port never opens without
       # TLS, because publishing it makes the broker internet-facing with nothing but its TLS and its
       # token in front of it. The default here is the closed one, so a tree with no ./.env cannot
       # accidentally expose it. Restrict it further at the host firewall where the stores' addresses
