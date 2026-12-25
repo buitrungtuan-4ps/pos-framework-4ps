@@ -117,7 +117,7 @@ describe("a store the wizard creates", () => {
     expect(createStore).toHaveBeenCalledTimes(1);
     // The link carries the new store, not the one that was in context.
     const retry = screen.getByRole("link", { name: "Open Shared settings for this store" });
-    expect(retry.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${CREATED.store_id}`);
+    expect(retry.getAttribute("href")).toBe(`/t/${TENANT.id}/shared-settings?store=${CREATED.store_id}`);
   });
 
   it("says so when the values were saved but the store could not be published to", async () => {
@@ -135,7 +135,7 @@ describe("a store the wizard creates", () => {
     ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Open Shared settings for this store" }).getAttribute("href"),
-    ).toBe(`/t/${TENANT.id}/settings?store=${CREATED.store_id}`);
+    ).toBe(`/t/${TENANT.id}/shared-settings?store=${CREATED.store_id}`);
   });
 
   it("shows what the cloud gave the store as it created it, without asking again", async () => {
