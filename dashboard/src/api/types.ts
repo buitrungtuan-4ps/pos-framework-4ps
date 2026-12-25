@@ -3,13 +3,7 @@
 // config, a translation grid — it is typed as JSON rather than pinned, because the server treats it
 // that way too.
 
-import type {
-  Ingredient,
-  Money,
-  Quantity,
-  Supplier,
-  TranslationImportReport,
-} from "./schemas";
+import type { CampaignKind, Money, Ratio } from "./schemas";
 
 /** An arbitrary JSON document — a composed config, or one level of the config tree. */
 export type Json =
@@ -43,18 +37,14 @@ export const PAPER_WIDTHS: readonly PaperWidth[] = [
 /** The key `DailyCash.by_drawer` files the store's one drawer under (ADR-0167 decision 5). */
 export const STORE_DRAWER = "store";
 
-/**
- * The same rail's report for the **item master** (roadmap-v3 **F15**).
- *
- * Structurally identical because it is the same rail — one row per CSV row, in file order, with the
- * totals the review dialog headlines. What a row's `key` names differs: the item's id where the file
- * named one, otherwise the name it gave. No price appears anywhere in it, because the item CSV has
- * no price column: a price is a per-channel placement, not an item field.
- */
-export type ItemImportReport = TranslationImportReport;
-
-/** Whether a registry entity is in use or retired (ADR-0065). Entities are archived, never deleted. */
-export type EntityStatus = "active" | "archived";
+/** The campaign kinds (ADR-0077) in authoring order, for the form's select. */
+export const CAMPAIGN_KINDS: readonly CampaignKind[] = [
+  "item_level",
+  "combo",
+  "bill_level",
+  "voucher",
+  "manual",
+];
 
 /**
  * The version a record was read at (ADR-0094). Send it back in `If-Match` to write; a write against
@@ -68,133 +58,6 @@ export type ETag = string;
 
 /** What a batch did at one member (ADR-0122 §6). Three outcomes, never two. */
 export type BatchOutcome = "applied" | "skipped" | "failed";
-
-// --- Campaigns & scheduling (ADR-0077, Track M3) --------------------------------------------------
-
-/** The five campaign kinds, in the §7 evaluation order. Wire mirror of `PublishedCampaignKind`. */
-export type CampaignKind = "item_level" | "combo" | "bill_level" | "voucher" | "manual";
-
-/** The kinds in authoring order, for the form's select. */
-export const CAMPAIGN_KINDS: readonly CampaignKind[] = [
-  "item_level",
-  "combo",
-  "bill_level",
-  "voucher",
-  "manual",
-];
-
-/** An exact rational rate (`pos-proto` `Ratio`): 10% is `{ numerator: 10, denominator: 100 }`. */
-export interface Ratio {
-  readonly numerator: number;
-  readonly denominator: number;
-}
-
-/** What a campaign takes off — a percentage of, or a fixed amount off, the base. Serde-tagged on `type`. */
-export type CampaignAction =
-  | { readonly type: "percentage"; readonly rate: Ratio }
-  | { readonly type: "amount_off"; readonly amount: Money };
-
-/**
- * A weekly window (`PublishedSchedule`): a 7-bit weekday mask (Monday = bit 0) and a half-open
- * minute-of-day range that may wrap past midnight (`start_minute > end_minute`).
- */
-export interface CampaignSchedule {
-  readonly days: number;
-  readonly start_minute: number;
-  readonly end_minute: number;
-}
-
-/** The conditions a campaign requires before it applies; every field absent means unrestricted. */
-export interface CampaignConditions {
-  readonly min_bill?: Money;
-  readonly channels?: readonly string[];
-  readonly schedule?: CampaignSchedule;
-}
-
-/** One authored campaign from `GET /admin/campaigns` (ADR-0077). The `id` is server-owned. */
-export interface Campaign {
-  readonly id: string;
-  readonly name: string;
-  readonly kind: CampaignKind;
-  readonly priority: number;
-  readonly exclusion_group?: number;
-  readonly action: CampaignAction;
-  readonly conditions: CampaignConditions;
-  readonly quota_remaining?: number;
-  readonly etag: ETag;
-}
-
-/** The authoring fields of a create/update — a `Campaign` without its server-owned id. */
-export type CampaignInput = Omit<Campaign, "id" | "etag">;
-
-/**
- * One page of a list, and the size of the set it came from (ADR-0098).
- *
- * `total` counts everything that matched, not what this page holds, so a pager can say "1–25 of
- * 812". `limit` and `offset` are echoed back so a pager can build the next request without
- * remembering what it sent — which matters the moment a page is reloaded or a link is shared.
- *
- * Only routes asked for a page answer this shape. A list read **without** `limit` still returns a
- * bare array of every row, permanently: that is the read a picker and a compiler make, and it is not
- * a legacy form to migrate off.
- */
-export interface Page<T> {
-  readonly items: readonly T[];
-  readonly total: number;
-  readonly limit: number;
-  readonly offset: number;
-}
-
-/** What a caller asks of a page: how many rows, from where. */
-export interface PageRequest {
-  readonly limit: number;
-  readonly offset?: number;
-}
-
-/** A voucher's lifecycle (`VoucherStatus`, snake_case on the wire). */
-export type VoucherStatus = "active" | "redeemed" | "void";
-
-/** One minted or listed voucher (`VoucherView`) — the id, the redeemable code, and its status. */
-export interface Voucher {
-  readonly voucher_id: string;
-  readonly code: string;
-  readonly status: VoucherStatus;
-}
-
-/** A scheduled publish's lifecycle (`ScheduledPublishStatus`, snake_case on the wire). */
-export type ScheduledPublishStatus = "pending" | "applied" | "cancelled";
-
-/**
- * Where a config release stands (`ReleaseStatus`, ADR-0125 §4).
- *
- * `partial` is the one the record exists for: N × M writes fail individually, and at forty stores an
- * operator needs the two shops that did not take it, not a red cross over the fleet. There is no
- * `rolled_back` — an applied write is a config version, and the way back is its version history.
- */
-export type ReleaseStatus = "draft" | "scheduled" | "applying" | "applied" | "partial";
-
-/** One node of a release, and the arguments its compiler needs — the same pair a batch publish takes. */
-export interface ReleaseNode {
-  readonly node: string;
-  readonly arguments: Json;
-}
-
-/** A unit of measure (`UnitOfMeasure`); wire tokens are prefixed `UNIT_OF_MEASURE_` (ADR-0079). */
-export type UnitOfMeasure =
-  | "UNIT_OF_MEASURE_GRAM"
-  | "UNIT_OF_MEASURE_KILOGRAM"
-  | "UNIT_OF_MEASURE_MILLILITER"
-  | "UNIT_OF_MEASURE_LITER"
-  | "UNIT_OF_MEASURE_PIECE";
-
-/** The units of measure an ingredient can be stocked in, for the picker. */
-export const UNITS: readonly UnitOfMeasure[] = [
-  "UNIT_OF_MEASURE_GRAM",
-  "UNIT_OF_MEASURE_KILOGRAM",
-  "UNIT_OF_MEASURE_MILLILITER",
-  "UNIT_OF_MEASURE_LITER",
-  "UNIT_OF_MEASURE_PIECE",
-];
 
 /**
  * An action a reason must be cited for (`ReasonAction`); wire tokens are prefixed `REASON_ACTION_`
@@ -291,34 +154,48 @@ export interface ReasonCodePublishResult {
  */
 export type ReasonCodeInput = Omit<ReasonCode, "id" | "etag" | "updated_at_ms">;
 
-/**
- * The authoring fields of an ingredient create/update — an `Ingredient` without its server-owned id
- * or the version it was read at (a write sends that as `If-Match`, not in the body).
- */
-export type IngredientInput = Omit<Ingredient, "id" | "etag">;
-
-/** One bill-of-materials line (`PublishedRecipeLine`) — an ingredient and the amount one unit consumes. */
-export interface RecipeLine {
-  readonly ingredient: string;
-  readonly per_unit: Quantity;
-}
 
 /**
- * The bill of materials for one makeable thing — a menu item or a modifier — plus its auto-86 threshold
- * (`PublishedRecipe`). The item is the recipe's key; an empty `lines` means it is never stock-limited.
+ * One page of a list, and the size of the set it came from (ADR-0098).
+ *
+ * `total` counts everything that matched, not what this page holds, so a pager can say "1–25 of
+ * 812". `limit` and `offset` are echoed back so a pager can build the next request without
+ * remembering what it sent — which matters the moment a page is reloaded or a link is shared.
+ *
+ * Only routes asked for a page answer this shape. A list read **without** `limit` still returns a
+ * bare array of every row, permanently: that is the read a picker and a compiler make, and it is not
+ * a legacy form to migrate off.
  */
-export interface Recipe {
-  readonly item: string;
-  readonly lines: RecipeLine[];
-  readonly auto_86_threshold: number;
-  readonly etag: ETag;
+export interface Page<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
 }
 
-/** The authoring fields of a recipe write — the BOM and threshold; the item is the URL key. */
-export type RecipeInput = Omit<Recipe, "item" | "etag">;
+/** What a caller asks of a page: how many rows, from where. */
+export interface PageRequest {
+  readonly limit: number;
+  readonly offset?: number;
+}
 
-/** The authoring fields of a supplier create/update — a `Supplier` without its server-owned id. */
-export type SupplierInput = Omit<Supplier, "id" | "etag">;
+/** A scheduled publish's lifecycle (`ScheduledPublishStatus`, snake_case on the wire). */
+export type ScheduledPublishStatus = "pending" | "applied" | "cancelled";
+
+/**
+ * Where a config release stands (`ReleaseStatus`, ADR-0125 §4).
+ *
+ * `partial` is the one the record exists for: N × M writes fail individually, and at forty stores an
+ * operator needs the two shops that did not take it, not a red cross over the fleet. There is no
+ * `rolled_back` — an applied write is a config version, and the way back is its version history.
+ */
+export type ReleaseStatus = "draft" | "scheduled" | "applying" | "applied" | "partial";
+
+/** One node of a release, and the arguments its compiler needs — the same pair a batch publish takes. */
+export interface ReleaseNode {
+  readonly node: string;
+  readonly arguments: Json;
+}
 
 /**
  * A QR ordering guardrail node (`qr`, ADR-0080) as read/published from the config tree.
@@ -359,23 +236,6 @@ export interface VendorPolicy {
   readonly availability: VendorAvailability;
   readonly prep_minutes: number;
   readonly suppressed_items: string[];
-}
-
-/**
- * A publish dry-run from `POST /admin/config/campaigns/preview` (ADR-0077): the RFC 7386 merge patch
- * a publish would apply to the store's effective config, the version it diffs against (`null` if the
- * store has none yet), and whether nothing would change.
- */
-export interface CampaignPreview {
-  readonly from_version_id: string | null;
-  readonly diff: Json;
-  readonly unchanged: boolean;
-}
-
-/** The response to a media upload (ADR-0075): the id to reference the new asset by. */
-export interface UploadedMedia {
-  readonly media_id: string;
-  readonly detail_bytes: number;
 }
 
 /** A console admin's least-privilege tier (ADR-0067). `owner` manages other admins; `viewer` is read-only. */
@@ -443,21 +303,6 @@ export interface PublishPlacementRequest {
 
 /** The filters `GET /admin/audit` accepts. Every field is optional; an absent field does not filter.
  *  `tenantId` absent is the fleet-wide read (every tenant, including tenant-global entries). */
-/**
- * How `GET /admin/catalog/items` orders a page. The server refuses anything else by name.
- *
- * `newest` is the order the unpaged read has always used and the default here too, so a screen that
- * does not sort keeps what it had.
- */
-export type ItemSort = "newest" | "name" | "status";
-
-/** What a page of the item master should contain and how it should be ordered (ADR-0098 B3-3). */
-export interface ItemListFilter {
-  /** Case-insensitive substring the name or any per-locale name must contain. */
-  readonly q?: string;
-  readonly sort?: ItemSort;
-  readonly order?: "asc" | "desc";
-}
 
 /**
  * Which end of the trail a page of `GET /admin/audit` starts from. The server refuses anything else
@@ -606,12 +451,6 @@ export type FeeItems = "FEE_ITEMS_ALL" | "FEE_ITEMS_INCLUDE" | "FEE_ITEMS_EXCLUD
 
 /** How a fee is taxed: not at all, the way its lines are, or at one named tax class. */
 export type FeeTax = "FEE_TAX_NOT_TAXABLE" | "FEE_TAX_FOLLOW_LINES" | "FEE_TAX_TAX_CLASS";
-
-/** An exact ratio (`pos-proto` `Ratio`): 5 % is `{ numerator: 5, denominator: 100 }`. Never a float. */
-export interface Ratio {
-  readonly numerator: number;
-  readonly denominator: number;
-}
 
 /**
  * A fee rule's own fields, as `/admin/fees` reads and writes them: the wire `PublishedFee`, plus

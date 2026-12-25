@@ -4,32 +4,24 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
+import type { ItemListFilter } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
   AdminStatus,
   AssignmentTarget,
   AuditFilter,
-  Campaign,
-  CampaignInput,
-  CampaignPreview,
   ConfigLevel,
-  EntityStatus,
   ETag,
-  IngredientInput,
-  ItemListFilter,
   Json,
-  ItemImportReport,
   OtaPlacement,
   OtaRollout,
   PublishPlacementRequest,
   PublishRolloutRequest,
+  QrGuardrails,
   ReasonCode,
   ReasonCodeInput,
   ReasonCodePublishResult,
-  Recipe,
-  RecipeInput,
-  QrGuardrails,
   VendorPolicy,
   EffectiveFees,
   FeeRule,
@@ -39,12 +31,9 @@ import type {
   SampleLineInput,
   SettingScope,
   ReleaseNode,
-  SupplierInput,
   TrailOrder,
   Page,
   PageRequest,
-  UploadedMedia,
-  Voucher,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
@@ -144,6 +133,17 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  Campaign,
+  CampaignInput,
+  ConfigPreview,
+  EntityStatus,
+  IngredientInput,
+  ItemImportReport,
+  Recipe,
+  RecipeInput,
+  SupplierInput,
+  UploadedMedia,
+  Voucher,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */
@@ -1498,7 +1498,7 @@ export const api = {
   // the generic one every publish bar uses now (F11). The old route stays served — a fork may be
   // calling it — but no console screen does.
   previewCampaigns: (tenantId: string, storeId: string) =>
-    requestJson<CampaignPreview>("POST", "/admin/config/campaigns/preview", {
+    requestJson<ConfigPreview>("POST", "/admin/config/campaigns/preview", {
       tenant_id: tenantId,
       store_id: storeId,
     }),
