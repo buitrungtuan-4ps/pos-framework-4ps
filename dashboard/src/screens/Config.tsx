@@ -21,7 +21,8 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import { CONFIG_LEVELS, QR_ORDERING_SWITCH, type ConfigLevel, type Json } from "../api/types";
+import { CONFIG_LEVELS, type ConfigLevel } from "../api/queries";
+import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 
 // The level names are user-visible, so each maps to a static i18n key (a template-literal key would

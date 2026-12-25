@@ -10,7 +10,7 @@
 // No customer or employee identifier passes through here: node keys, store ids and setting values.
 
 import { api } from "../api/client";
-import type { Json, QrGuardrails } from "../api/types";
+import type { Json } from "../api/types";
 import type { MessageKey } from "../i18n";
 
 /**
@@ -123,7 +123,7 @@ export async function copyArguments(
     return { policies: read.policies } as unknown as Json;
   }
   if (node === "qr") {
-    const read: QrGuardrails | null = await api.readQrGuardrails(tenant, store);
+    const read = await api.readQrGuardrails(tenant, store);
     if (!read) {
       return null;
     }
