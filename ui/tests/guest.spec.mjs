@@ -198,6 +198,61 @@ test.describe("guest page", () => {
     await expect(page.getByText("Nothing in your order yet.")).toBeVisible();
   });
 
+  test("after sending, a guest follows the order to the kitchen, by stream and then by reads", async ({ page }) => {
+    // ADR-0317: the stream answers first; when it closes the page reads the status instead.
+    const orders = [];
+    let reads = 0;
+    let streams = 0;
+    await serve(page, orders);
+    await page.route(`${ORIGIN}/v1/qr/order_status/stream?*`, (route) => {
+      streams += 1;
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get("reference")).toBe(orders[0].external_reference);
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "content-security-policy": POLICY },
+        body: `event: status\ndata: ${JSON.stringify({ stage: "GUEST_ORDER_STAGE_RECEIVED", ended: false, poll_secs: 1 })}\n\n`,
+      });
+    });
+    await page.route(`${ORIGIN}/v1/qr/order_status?*`, (route) => {
+      reads += 1;
+      // The first read still finds it waiting; the next finds it in the kitchen.
+      const stage = reads === 1 ? "GUEST_ORDER_STAGE_RECEIVED" : "GUEST_ORDER_STAGE_SENT_TO_KITCHEN";
+      return route.fulfill({ json: { stage, ended: reads > 1, poll_secs: 1 } });
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByText("The restaurant has your order and will confirm it shortly.")).toBeVisible();
+    await expect(page.getByText("Your order is with the kitchen.")).toBeVisible({ timeout: 5_000 });
+    expect(streams).toBe(1);
+    expect(reads).toBe(2);
+    // It stays on the menu after the guest orders more.
+    await page.getByRole("button", { name: "Order more" }).click();
+    await expect(page.getByText("Your order is with the kitchen.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible();
+  });
+
+  test("a refused order shows the store's reason, and a busy stream falls back to reads", async ({ page }) => {
+    await serve(page, []);
+    await page.route(`${ORIGIN}/v1/qr/order_status/stream?*`, (route) =>
+      route.fulfill({ status: 429, json: { error: { code: 429, status: "RESOURCE_EXHAUSTED" }, retry_secs: 1 } }),
+    );
+    await page.route(`${ORIGIN}/v1/qr/order_status?*`, (route) =>
+      route.fulfill({ json: { stage: "GUEST_ORDER_STAGE_REFUSED", reason: "Kitchen closed", ended: true, poll_secs: 1 } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByText("The restaurant could not take your order.")).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("Reason: Kitchen closed")).toBeVisible();
+    // A reload keeps following the order this tab sent.
+    await page.reload();
+    await expect(page.getByText("Reason: Kitchen closed")).toBeVisible({ timeout: 5_000 });
+  });
+
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
     await serve(page, [], (language) => ({ language, languages: ["en", "vi"], items: [], modifier_groups: [] }));
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);

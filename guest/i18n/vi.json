@@ -24,6 +24,12 @@
   "guest.sending": "Đang gửi…",
   "guest.sent": "Đơn của bạn đã được gửi. Nhân viên sẽ xác nhận ngay.",
   "guest.sold_out": "Hết món",
+  "guest.status_accepted": "Đơn của bạn đã được xác nhận.",
+  "guest.status_checking": "Đang kiểm tra đơn của bạn…",
+  "guest.status_reason": "Lý do: {reason}",
+  "guest.status_received": "Nhà hàng đã nhận đơn của bạn và sẽ xác nhận ngay.",
+  "guest.status_refused": "Nhà hàng không thể nhận đơn của bạn. Vui lòng hỏi nhân viên.",
+  "guest.status_sent": "Đơn của bạn đã được chuyển vào bếp.",
   "guest.too_many": "Bàn này gửi quá nhiều đơn. Vui lòng chờ một chút rồi thử lại.",
   "guest.total_note": "Nhà hàng sẽ xác nhận giá cuối cùng.",
   "guest.unavailable_item": "Món không còn trong thực đơn"
