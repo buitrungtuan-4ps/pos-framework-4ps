@@ -9,6 +9,7 @@ import type { EdgeMethod, EdgeUrlFor } from "./paths";
 import { clearDeviceToken, deviceToken, edgeBase, rememberPairing } from "./credentials";
 import { observeEdgeVersion } from "./edgeVersion";
 import { type LeaseStanding, observeLeaseStanding } from "./leaseStanding";
+import type { Money } from "../lib/money";
 import type {
   RecipientBody,
   FieldsRequest,
@@ -298,6 +299,10 @@ export interface SessionState {
   // variant and a role's home (ADR-0213). Empty when nobody is signed in; absent from an edge too
   // old to send them, which reads as no role: the base.
   role_ids?: string[];
+  // The most one discount may take off before it needs a manager, for the signed-in person, in the
+  // store's currency (ADR-0313): zero where their roles set none. Absent when nobody is signed in,
+  // and from an edge too old to send it, where the edge's answer to a discount decides.
+  discount_ceiling?: Money;
   // The store's display language (a BCP 47 tag), sent whoever is signed in, so a device that has
   // never signed in draws its sign-in screen in it. Absent where the store sets none, and from an
   // edge too old to send it.

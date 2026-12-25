@@ -4221,7 +4221,7 @@
         "operationId": "current_session",
         "responses": {
           "200": {
-            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one",
+            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval, and their discount ceiling; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one",
             "content": {
               "application/json": {
                 "schema": {
@@ -10627,6 +10627,10 @@
           "device_class": {
             "$ref": "#/components/schemas/OpenDeviceClass_DeviceClass",
             "description": "The class of device this one is, where the store's `devices` node names one on the\n`TERMINAL` entry the device is bound to through its print-agent binding\n([ADR-0201](../../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3,\n[ADR-0112](../../../../docs/adr/0112-print-agents.md)). Absent means \"read it from the\nscreen\": no terminal names a class, this device is bound to none, or the binding could not\nbe read. A fact about the device, sent whoever is signed in; the till chooses a package\nscreen's variant by it."
+          },
+          "discount_ceiling": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The most one discount may take off before it needs a manager, for the signed-in person, in\nthe store's currency: the figure the edge applies to their next discount\n([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md)).\nA person whose roles configure none is sent zero, because zero is what the edge enforces.\nAbsent when nobody is signed in. About the person reading it; never logged."
           },
           "display_language": {
             "type": "string",
