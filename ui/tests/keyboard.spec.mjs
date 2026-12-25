@@ -36,9 +36,9 @@ const MODES = ["resizes-content", "overlays-content"];
  */
 const KNOWN = {
   "order note resizes-content":
-    "with the keyboard open the phone's bill bar, pinned above the keys, covers the menu's first row under the note field; step 0.6 makes the note a button that opens its own field, and step 2.3 makes the menu a scroll region above the bar",
+    "with the keyboard and the note field open, the menu's first row runs past the 508 px left above the keys (465 to 531 px), so the document must scroll to reach it; step 2.3's bounded frame makes the menu a scroll region between the pinned rows",
   "order note overlays-content":
-    "the phone's bill bar is `fixed` to the layout viewport, which the keyboard covers in a WebView that ignores the meta; the bounded frame of step 2.3 puts it in the frame's last row",
+    "the same first row runs under the keys; and the phone's bill bar is `fixed` to the layout viewport, which the keyboard covers, until step 2.3 puts it in the frame's last row",
 };
 
 /** Stands in for `window.visualViewport`, so a test can cover the page's bottom as a keyboard does. */
@@ -127,7 +127,9 @@ for (const mode of MODES) {
       await tapInView(page, "submit", ['[data-outcome="floor"]']);
       await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
       await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
-      await page.locator("#line-note").focus();
+      // Opening the note (step 0.6) puts the cursor in its field, which is what raises the keyboard.
+      await tapInView(page, "openNote", ["#line-note"], "first");
+      await expect(page.locator("#line-note")).toBeFocused();
       await openKeyboard(page, mode);
       await page.locator("#line-note").fill("no onion");
       await tapInView(page, "onItem", ['[data-outcome="line-added"]', '[data-outcome="bill-bar"]']);
