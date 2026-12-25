@@ -97,6 +97,7 @@ pub mod gateway;
 pub mod guest_host;
 pub mod http;
 pub mod integration_runs;
+pub mod job_lease;
 pub mod keys;
 pub mod lease;
 pub mod metrics;

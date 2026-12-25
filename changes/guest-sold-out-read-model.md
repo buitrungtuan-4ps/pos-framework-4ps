@@ -1,6 +1,6 @@
 ---
 kind: added
-upgrade_note: Migration 0125 adds the `qr_sold_out` table (additive). No event, payload or protocol version changes.
+upgrade_note: Migration 0127 adds the `qr_sold_out` table (additive). No event, payload or protocol version changes.
 ---
 - **The cloud keeps what each store's till has sold out.** Ingest records every
   `inventory.item.sold_out` and `inventory.item.restored` per store and item, the newest by the

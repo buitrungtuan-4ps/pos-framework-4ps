@@ -2458,6 +2458,8 @@
   "settings.item.billing.price_override_max_multiple.title": "価格変更の上限",
   "settings.item.billing.settled_void_window.help": "支払い後、支払済み伝票を取消する権限を持つ人が、レジでその伝票を取消できる期間です。「営業日」は伝票と同じ営業日の間、「シフト」は代金を受け取ったシフトが開いている間のみ可能です。期間外はレジが拒否し、訂正はPOS Consoleで行います。",
   "settings.item.billing.settled_void_window.title": "支払済み伝票の取消",
+  "settings.item.config_history.versions_kept.help": "POS Consoleが保持する、店舗の公開済み設定バージョンの数です（21〜10,000）。公開のたびにそれより古いものは削除され、一覧・比較・ロールバックができなくなります。そのような古いバージョンで動いている店舗には設定全体が送られます。",
+  "settings.item.config_history.versions_kept.title": "保持する設定バージョン数",
   "settings.item.counter.delivery_recipient.confirm": "当社には、デリバリーの受取人の氏名・電話番号・住所を記録する適法な根拠があり、それをデータ保護影響評価に記載して法的確認を受け、当社に適用されるデータ保護法の定めに従ってお客様に通知しています。",
   "settings.item.counter.delivery_recipient.help": "スタッフがレジでデリバリー注文の受取人（氏名、電話番号、住所）を入力できるかどうか。個人データであり、店舗のコンピューターにのみ保存され、イベント、ログ、厨房チケット、中央サーバーには一切含まれず、下の保持日数を過ぎるとマスクされます。確認付きでのみ設定できます。稼働中の店舗では、オーナーがDPIAと法的確認を確認した後にのみオンにします。",
   "settings.item.counter.delivery_recipient.title": "デリバリー注文の受取人",

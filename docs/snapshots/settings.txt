@@ -71,6 +71,17 @@ billing.settled_void_window	scope=SETTING_SCOPE_TENANT
 billing.settled_void_window	since=0.14.1
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_BUSINESS_DATE
 billing.settled_void_window	value=SETTLED_VOID_WINDOW_SHIFT
+config_history.versions_kept
+config_history.versions_kept	default=100
+config_history.versions_kept	kind=SETTING_KIND_INT
+config_history.versions_kept	max=10000
+config_history.versions_kept	min=21
+config_history.versions_kept	scope=SETTING_SCOPE_BRAND
+config_history.versions_kept	scope=SETTING_SCOPE_STORE
+config_history.versions_kept	scope=SETTING_SCOPE_STORE_GROUP
+config_history.versions_kept	scope=SETTING_SCOPE_TENANT
+config_history.versions_kept	since=0.0.0
+config_history.versions_kept	unit=SETTING_UNIT_COUNT
 counter.delivery_recipient
 counter.delivery_recipient	confirm=DELIVERY_RECIPIENT_ON
 counter.delivery_recipient	default=DELIVERY_RECIPIENT_OFF
