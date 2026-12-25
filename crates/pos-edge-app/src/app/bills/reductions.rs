@@ -170,6 +170,8 @@ impl<S: EventStore> Edge<S> {
             kind: Open::from_known(ReductionKind::Discount),
             amount,
             reason_code_id: Some(reason_code_id),
+            // Entered as an amount. A rate is carried once the route takes one (ADR-0314).
+            rate: None,
         }
     }
 

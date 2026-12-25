@@ -4,7 +4,8 @@
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
 //! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
-//! retention cron, the operational retention sweep, the store-archive retention sweep, the webhook
+//! retention cron, the operational retention sweep, the store-archive retention sweep, the event
+//! partition and archive job, the webhook
 //! dispatcher, the alert evaluator, the scheduled-publish activator, the people republisher, the
 //! e-invoice submitter and the key re-seal pass. Every node registers all of them with
 //! [`job_lease::run`], and each runs on whichever node holds its lease. Each says at boot how it
@@ -74,6 +75,7 @@ impl Loops {
         jobs.push(retention_cron(config, store));
         jobs.push(operational_retention(config, store));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
+        jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
         jobs.push(alert_evaluator(&Arc::new(config.clone()), store, consumer));
         jobs.push(scheduled_publish_activator(config, store));
@@ -603,6 +605,44 @@ pub(crate) fn archive_retention_sweep(
             SystemClock,
             store.task_health(),
             interval,
+            shutdown_signal(),
+        )
+    }))
+}
+
+/// The event partition and archive job (ADR-0308), unless the deployment turned off both its
+/// halves. Partitions are kept ahead with no object store; archiving needs one and its switch.
+pub(crate) fn event_archive(
+    config: &CloudConfig,
+    store: &PostgresStore,
+    artifacts: Option<&S3Blobs>,
+) -> Option<LeasedJob> {
+    let job = &config.event_archive;
+    if job.partitions_ahead == 0 && !job.enabled {
+        tracing::info!("event partitions and archiving are both off ([event_archive])");
+        return None;
+    }
+    if job.enabled && artifacts.is_none() {
+        tracing::warn!(
+            "[event_archive] enabled is set but no [artifacts] object store is configured; \
+             partitions are kept ahead and nothing is archived"
+        );
+    }
+    tracing::info!(
+        enabled = job.enabled,
+        partitions_ahead = job.partitions_ahead,
+        interval_secs = job.interval_secs,
+        "event partition and archive job started"
+    );
+    let (store, artifacts, job) = (store.clone(), artifacts.cloned(), job.clone());
+    Some(self::job("event_archive", move || {
+        pos_cloud::event_archive::run(
+            store.clone(),
+            artifacts.clone(),
+            pos_cloud::event_archive::PublishedFacts(store.config_trees()),
+            job.clone(),
+            SystemClock,
+            store.task_health(),
             shutdown_signal(),
         )
     }))

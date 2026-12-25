@@ -190,17 +190,18 @@ mod full_boot {
     /// switch's one-off report is said only on the first boot over a database, so it is not here;
     /// nor are the background loops' own stop lines, which race the exit.)
     const BOOT_ORDER: &[&str] = &[
+        "no [artifacts] configured; the OTA artifact route is off and stores cannot fetch releases",
         "no [nats] config; ingest cursor off (reconciliation re-push only), and the fleet \
          stream's ceiling is left as the stores created it",
         "rollup projector started",
-        "no retention_days configured; the PII-masking cron is off",
+        "no retention_days configured; the PII-masking cron masks only records kept with their \
+         own expiry",
         "webhook dispatcher started",
         "alert evaluator started",
         "scheduled-publish activator started",
         "people republisher started",
         "no [metrics] configured; the monitoring profile is off",
         "pos_cloud listening",
-        "no [artifacts] configured; the OTA artifact route is off and stores cannot fetch releases",
         "no [release_source] configured; a release artifact reaches the cloud by upload only",
         "cloud.toml has no integration_secret",
         "store archives are off",
@@ -242,24 +243,22 @@ mod full_boot {
         answer.split(' ').nth(1).unwrap_or_default()
     }
 
-    /// The routes this boot leaves unserved: the OTA artifact and store-archive routes need an
-    /// object store, and guest QR ordering a table-token secret, none of which the default boot
-    /// configures.
+    /// The routes this boot answers `404`: the OTA artifact and store-archive routes need an
+    /// object store, and the console's table QR sheet a table-token secret, none of which the
+    /// default boot configures. The vendor webhook is mounted but answers one `404` for a
+    /// connection it does not know, so a prober learns nothing from it. The guest page's files and
+    /// the guest `/v1/qr/*` routes are not listed: the page is served whatever the configuration,
+    /// and without a secret the guest routes refuse rather than answer `404`.
     const UNSERVED_BY_DEFAULT: &[&str] = &[
         "GET /admin/floor/qr",
         "GET /admin/ota/releases/{release}",
         "GET /admin/ota/releases/{release}/installer",
         "POST /admin/ota/releases",
         "POST /admin/ota/releases/fetch",
+        "POST /connectors/{tenant_id}/{connection_id}/orders",
         "POST /sync/stores/{store_id}/archive",
         "POST /sync/stores/{store_id}/archive-key",
         "POST /sync/stores/{store_id}/artifact",
-        "GET /qr/",
-        "GET /qr/app.js",
-        "GET /qr/i18n/{file}",
-        "GET /qr/style.css",
-        "GET /v1/qr/menu",
-        "POST /v1/qr/orders",
     ];
 
     /// Every `.route(` registered in the cloud's router sources, as `METHOD /path`, read from the
@@ -453,6 +452,7 @@ mod full_boot {
         "rollup_projector",
         "retention",
         "operational_retention",
+        "event_archive",
         "webhook_dispatcher",
         "alert_evaluator",
         "scheduled_publish",

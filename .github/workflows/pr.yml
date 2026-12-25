@@ -213,6 +213,10 @@ jobs:
       # where answering "the key is already there" exited the script under `set -e`.
       - name: deploy/bootstrap.sh cloud.toml reconciles
         run: bash deploy/tests/cloud-toml-reconcile.sh
+      # deploy/doctor.sh, the read-only check an operator runs before bootstrap.sh, against shimmed
+      # hosts: a ready box and each common mistake, with its verdict and the fix it names.
+      - name: deploy/doctor.sh verdicts
+        run: bash deploy/tests/doctor.sh
 
   # ---------------------------------------------------------------------------
   # Tests. The domain suite touches no database, network or hardware, so it needs
