@@ -28,6 +28,18 @@ what a fork configures — all 13 repository secrets, and the per-store values t
   drive. Optional for a first bring-up, required before you trust the cell with real data
   ([ADR-0046](adr/0046-backups-and-restore.md)).
 
+**Check the box before the first deploy** (two minutes, optional, and the cheapest way to avoid a red
+run). [`deploy/doctor.sh`](../deploy/doctor.sh) is read-only and names the fix for each problem:
+Docker or the Compose plugin missing, too little memory or disk, a `DOMAIN` that is a URL or does not
+resolve to the box, a `TLS_MODE` without its inputs, something else already on `:80`/`:443`.
+
+```bash
+scp deploy/doctor.sh <VPS_USER>@<VPS_HOST>:
+ssh <VPS_USER>@<VPS_HOST> 'DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com ./doctor.sh'
+```
+
+After a deploy it is on the box beside `bootstrap.sh`; run it there first when a deploy fails.
+
 > **Four TLS postures, chosen by `TLS_MODE`** ([ADR-0090](adr/0090-tls-postures.md)). Set it
 > explicitly; nothing is inferred from the hostname, and an unset value means `acme-http01`.
 >
@@ -176,6 +188,25 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   (`qr_order_progress`, ids and times only) unchanged for as long (ADR-0317). Container logs are capped by `LOG_MAX_SIZE`
   (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
   not swept: its retention is the ISMS owner's decision.
+- **How long events stay in PostgreSQL, and their archive** ([ADR-0308](adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
+  The cloud keeps this month's and the next `partitions_ahead` months' partitions of `events` (default
+  2; `[event_archive] partitions_ahead = 0` turns that off). Archiving is off until
+  `[event_archive] enabled = true` and an `[artifacts]` object store are both set, and even then it
+  does nothing until a policy row says how long: one row per scope in the cell database's
+  `event_retention_policies` (both keys empty for the cell, `country_code` for a country,
+  `tenant_id` for a tenant, both for a tenant in a country), with `hot_months` (1–240) and
+  `archive_keep_months` (1–1200), each optional. A store takes the longest value among the rows that
+  apply to it. With no `hot_months`, nothing leaves PostgreSQL; with no `archive_keep_months`, an
+  archive is never deleted. The legal periods per country are legal's to set: the ADR lists the
+  candidates, none of them a default. Until the console route lands, write a row with SQL, for
+  example `INSERT INTO event_retention_policies (country_code, hot_months, updated_time_ms,
+  updated_by) VALUES ('VN', 24, <unix ms>, '<who>');`. A month leaves only once every store is past
+  its hot months and its edge's `event_log_days`. It is written under `events/v1/` as gzip JSON
+  Lines with a SHA-256 manifest, read back, recorded in `event_archive_runs`, and only then dropped.
+  The job's health is `event_archive`. **To bring a month back:** `pos-cloud events restore 2031-01
+  2031-03-31` on the cloud host, with the server's `POS_CLOUD_CONFIG`. It appends the month again and
+  keeps it hot until that date. The parts can also be read in place with any tool that reads gzip
+  JSON Lines.
 - **The guest QR page's limits** ([ADR-0316](adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
   The `[guest_qr]` table in `secrets/cloud.toml`: `menu_cache_entries` (default 1,024, from 0 to
   100,000) is how many built guest menus each replica keeps; past it the oldest goes, and `0`
@@ -346,16 +377,29 @@ curl -X POST https://<your DOMAIN>/admin/setup \
 
 ## 6. The store event bus
 
-Stores publish their committed events to NATS JetStream, and the cloud's rollups, revenue reports,
-X/Z aggregation and reconciliation all read what arrives there
-([ADR-0089](adr/0089-edge-event-bus-transport.md)). The broker's client port is **published only
-when a certificate exists** — `bootstrap.sh` decides that, not a runbook step:
+An activated store sends its committed events to the cloud over HTTPS with its device credential
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), and needs no
+broker port. **This whole section is only for a fleet that chose NATS JetStream** for its events
+(`POS_EDGE_NATS_URL` set on its stores, [ADR-0089](adr/0089-edge-event-bus-transport.md)); the
+cloud's rollups, revenue reports, X/Z aggregation and reconciliation read the same events either way.
 
-- **certificate in `deploy/secrets/tls/`** → `4222` published on `0.0.0.0`, TLS on.
-- **no certificate** → `4222` bound to loopback, TLS off, and the bootstrap log says why.
+**The port is opt-in** ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)).
+Run `bootstrap.sh` once on the box with `NATS_PUBLIC=1`; the value is recorded in
+`deploy/secrets/caddy.env` and kept by every later run, the deploy workflow's included, until a run
+with `NATS_PUBLIC=0` closes it again. Then `bootstrap.sh` decides the rest, not a runbook step:
 
-On the two ACME modes that means a **first deploy leaves the bus closed** — Caddy has not issued yet
-when bootstrap runs. Add the `tls-export.sh` cron line above, then redeploy (or wait for cron and
+- **`NATS_PUBLIC=1` and a certificate in `deploy/secrets/tls/`** → `4222` published on `0.0.0.0`, TLS on.
+- **`NATS_PUBLIC=1` and no certificate** → `4222` bound to loopback, TLS off, and the bootstrap log says why.
+- **`NATS_PUBLIC=0`** (the default) → `4222` bound to loopback, TLS off, whatever certificate exists.
+
+A box that published the port before ADR-0310 keeps it published on its first run after the upgrade
+when `cloud.toml` arms the ingest cursor (an active `[nats]` table), and closes it when it does not;
+the bootstrap log says which. The cloud's own cursor uses `tls://:<token>@<your DOMAIN>:4222` while
+the port is published and `nats://:<token>@nats:4222` while it is not, and each run warns when
+`cloud.toml` has the other.
+
+With `NATS_PUBLIC=1` on the two ACME modes, a **first deploy leaves the bus closed** — Caddy has not
+issued yet when bootstrap runs. Add the `tls-export.sh` cron line above, then redeploy (or wait for cron and
 re-run the deploy): the second bootstrap finds the certificate and opens the port. Under
 `TLS_MODE=external` nothing on the box issues a certificate, so the bus needs one placed in
 `secrets/tls/` before it can open at all.

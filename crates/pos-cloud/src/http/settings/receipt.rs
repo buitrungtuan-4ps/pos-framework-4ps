@@ -26,6 +26,7 @@ use pos_cloud_config::route::TenantLayout;
 use pos_cloud_config::settings::{SettingValue, StorePlacement};
 use pos_country::{CountryRegistry, SettingDefaultValue};
 use pos_proto::ids::TenantId;
+use pos_proto::locale::CountryCode;
 use pos_proto::receipt::{ReceiptModifierRows, check_document_templates, check_print_bindings};
 use pos_proto::settings::SettingScope;
 use pos_proto::{ErrorStatus, WireEnum};
@@ -224,11 +225,16 @@ fn scope_placement(
         brand_id: brand_id.map(str::to_owned),
         store_group_ids,
         store_id: String::new(),
+        country_code: None,
     };
     match scope {
         SettingScope::Tenant => Some(place(None, Vec::new())),
         SettingScope::Brand => Some(place(Some(scope_id), Vec::new())),
         SettingScope::StoreGroup => Some(place(None, vec![scope_id.to_owned()])),
+        SettingScope::Country => Some(StorePlacement {
+            country_code: CountryCode::parse(scope_id).ok(),
+            ..place(None, Vec::new())
+        }),
         SettingScope::Store | SettingScope::Unspecified => None,
     }
 }

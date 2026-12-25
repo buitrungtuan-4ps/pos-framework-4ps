@@ -1,0 +1,14 @@
+-- Copyright (c) 2026 Pizza 4P's. All rights reserved.
+-- Proprietary and confidential. Internal use only. See LICENSE.
+--
+-- 0131 — a display category has an authored order
+-- ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+-- decision 1).
+--
+--   * `sort` — where the category sits among its siblings, ascending. Siblings with the same value
+--              keep the order they compiled in before: the smallest button `sort` beneath them.
+--
+-- Zero for every existing row, and zero everywhere is the whole compatibility story: a tenant that
+-- sets no order compiles exactly the plan it compiled before. Forward-only and additive, applied
+-- idempotently on every boot (ADR-0017).
+ALTER TABLE catalog_display_categories ADD COLUMN IF NOT EXISTS sort integer NOT NULL DEFAULT 0;

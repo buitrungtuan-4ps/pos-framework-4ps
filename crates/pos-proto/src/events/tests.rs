@@ -1151,3 +1151,36 @@ fn a_tab_carries_its_number_and_other_orders_stay_as_they_were() {
     let back: SalesOrderOpened = serde_json::from_str(&json).expect("deserialise");
     assert_eq!(back, tab);
 }
+
+/// ADR-0314 decision 6: a discount entered as a rate carries it beside the amount, and one entered
+/// as an amount leaves it off the wire, so a payload written before the field reads back the same.
+#[test]
+fn a_discount_carries_its_rate_only_where_it_was_entered_as_one() {
+    use super::BillingDiscountApplied;
+    use crate::enums::ReductionKind;
+    use crate::ids::BillId;
+    use crate::money::{CurrencyCode, Money, Ratio};
+
+    let vnd = CurrencyCode::parse("VND").expect("a code");
+    let discount = |rate| BillingDiscountApplied {
+        bill_id: BillId::new(Ulid::from_u128(7)),
+        order_line_id: None,
+        campaign_id: None,
+        kind: Open::from_known(ReductionKind::Discount),
+        amount: Money::new(vnd, 24_500),
+        reason_code_id: None,
+        rate,
+    };
+    let by_amount = serde_json::to_value(discount(None)).expect("serialise");
+    assert!(by_amount.get("rate").is_none(), "{by_amount}");
+    let by_rate = discount(Some(Ratio::percent(10).expect("a rate")));
+    let written = serde_json::to_value(&by_rate).expect("serialise");
+    assert_eq!(
+        written.get("rate"),
+        Some(&serde_json::json!({ "numerator": 10, "denominator": 100 }))
+    );
+    let read: BillingDiscountApplied = serde_json::from_value(written).expect("reads back");
+    assert_eq!(read, by_rate);
+    let older: BillingDiscountApplied = serde_json::from_value(by_amount).expect("reads back");
+    assert_eq!(older.rate, None);
+}

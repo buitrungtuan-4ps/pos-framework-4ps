@@ -52,8 +52,10 @@ wire_enum! {
 }
 
 /// How often, in seconds, the guest page re-reads its menu, when the store does not say (ADR-0316
-/// decision 4).
-pub const DEFAULT_MENU_REFRESH_SECS: u32 = 30;
+/// decision 4, whose default
+/// [ADR-0319](../../../docs/adr/0319-an-open-guest-menu-re-reads-every-ten-seconds-by-default.md)
+/// lowered from 30 to 10).
+pub const DEFAULT_MENU_REFRESH_SECS: u32 = 10;
 /// The values `menu_refresh_secs` takes: `0` re-reads only when the page is shown again or a send
 /// is refused.
 pub const MENU_REFRESH_SECS: core::ops::RangeInclusive<u32> = 0..=3600;

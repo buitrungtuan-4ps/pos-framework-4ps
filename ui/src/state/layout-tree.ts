@@ -28,3 +28,23 @@ export function sellingCategories(
   layout.forEach(visit);
   return selling;
 }
+
+/**
+ * The tabs and the favourites row of a layout (ADR-0312 decision 3): the top-level categories that
+ * sell, but the favourites category, which is drawn as a row above them rather than as a tab; and
+ * the tab the screen opens on, the store's opening category where it is one of the tabs, else the
+ * first.
+ */
+export function tabsOf(
+  layout: readonly LayoutCategory[],
+  selling: ReadonlySet<string>,
+  chosen: { readonly opening: string | null; readonly favourites: string | null },
+): { tabs: LayoutCategory[]; favourites: LayoutCategory | undefined; opening: LayoutCategory | undefined } {
+  const sold = layout.filter((category) => selling.has(category.display_category_id));
+  const tabs = sold.filter((category) => category.display_category_id !== chosen.favourites);
+  return {
+    tabs,
+    favourites: sold.find((category) => category.display_category_id === chosen.favourites),
+    opening: tabs.find((category) => category.display_category_id === chosen.opening) ?? tabs[0],
+  };
+}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! What staff have done with each guest's QR order, `qr_order_progress` (migration 0127,
+//! What staff have done with each guest's QR order, `qr_order_progress` (migration 0130,
 //! [ADR-0317](../../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
 //! decision 2).
 

@@ -141,6 +141,7 @@ where
         tenant_id,
         name: request.name,
         parent_display_category_id,
+        sort: request.sort.unwrap_or(0),
         status: EntityStatus::Active,
     };
     if let Some(refusal) = parent_refusal(&state.catalog, &record).await {
@@ -177,7 +178,7 @@ where
                                                      Required; a wildcard is refused"),
     ),
     request_body(
-        content = UpdateDisplayCategoryRequest, description = "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand",
+        content = UpdateDisplayCategoryRequest, description = "`tenant_id`, and the category's `name`, `status` (`active` or `archived`) and `parent_display_category_id` (absent for a top-level one) as they should now stand, and optionally its `sort` among its siblings (absent keeps the stored order)",
         content_type = "application/json",
     ),
     responses(
@@ -237,11 +238,19 @@ where
     ) else {
         return ulid_refusal(&["parent_display_category_id"]);
     };
+    let sort = match request.sort {
+        Some(sort) => sort,
+        None => match stored_sort(&state.catalog, tenant_id, display_category_id).await {
+            Ok(sort) => sort,
+            Err(refusal) => return refusal,
+        },
+    };
     let record = DisplayCategory {
         display_category_id,
         tenant_id,
         name: request.name,
         parent_display_category_id,
+        sort,
         status,
     };
     if let Some(refusal) = parent_refusal(&state.catalog, &record).await {
@@ -508,6 +517,23 @@ where
         Ok(UpdateOutcome::VersionMismatch) => version_mismatch(),
         Ok(UpdateOutcome::NotFound) => not_found("display sub-category"),
         Err(error) => catalog_error_response(&error),
+    }
+}
+
+/// The order a display category is stored at, for an update that leaves `sort` out (ADR-0312
+/// decision 1): a client that predates the field keeps the order somebody set. `0` for a category
+/// the tenant does not have, which the update itself then answers `404` for.
+async fn stored_sort<Cat: CatalogStore>(
+    catalog: &Cat,
+    tenant_id: TenantId,
+    display_category_id: DisplayCategoryId,
+) -> Result<i32, Response> {
+    match catalog.list_display_categories(tenant_id).await {
+        Ok(rows) => Ok(rows
+            .into_iter()
+            .find(|row| row.record.display_category_id == display_category_id)
+            .map_or(0, |row| row.record.sort)),
+        Err(error) => Err(catalog_error_response(&error)),
     }
 }
 

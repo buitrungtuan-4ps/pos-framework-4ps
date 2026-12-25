@@ -3,6 +3,22 @@
 @source "../../packages/package-renderer/src";
 
 /*
+ * The order screen's bill as a bar at the foot of the screen, which the package's `order_layout`
+ * chooses per device class (ADR-0312): `bill-bar:` styles an element under `data-bill="bar"`.
+ */
+@custom-variant bill-bar (&:where([data-bill="bar"] *));
+
+/*
+ * A bill wide enough to keep each line on one row: the bill's own box, not the screen, since the
+ * package decides how wide its column is. `bill-wide:` styles an element in a bill 36rem or wider.
+ */
+@custom-variant bill-wide {
+  @container bill (min-width: 36rem) {
+    @slot;
+  }
+}
+
+/*
  * Base: paint the ground with a token (never borrow the host's), set the body type, and keep the
  * page from scrolling sideways. Motion tokens apply only when the viewer allows motion.
  */

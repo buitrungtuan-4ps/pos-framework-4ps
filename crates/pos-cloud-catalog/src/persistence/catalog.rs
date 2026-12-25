@@ -227,6 +227,7 @@ fn catalog_display_category_record(
                 .as_deref()
                 .map(parse_catalog_display_category)
                 .transpose()?,
+            sort: row.sort,
             name: row.name,
             status: EntityStatus::from_db(&row.status),
         },

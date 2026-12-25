@@ -2331,14 +2331,15 @@ export const api = {
   updateDisplayCategory: (
     displayCategoryId: string,
     tenantId: string,
-    fields: { name: string; status: EntityStatus; parentId: string | null },
+    // `sort` left out keeps the stored order (ADR-0312 decision 1).
+    fields: { name: string; status: EntityStatus; parentId: string | null; sort?: number },
     etag: ETag,
   ) =>
     requestJsonIfMatch<DisplayCategory>(
       "PATCH",
       `/admin/catalog/display-categories/${encodeURIComponent(displayCategoryId)}`,
       etag,
-      { tenant_id: tenantId, name: fields.name, status: fields.status, parent_display_category_id: fields.parentId },
+      { tenant_id: tenantId, name: fields.name, status: fields.status, parent_display_category_id: fields.parentId, sort: fields.sort },
     ),
   listDisplaySubcategories: (tenantId: string) =>
     requestJson<DisplaySubcategory[]>(
