@@ -9534,7 +9534,10 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
 
     await page.locator('[data-step="askDiscount"]').click();
     await page.locator("#discount-amount").fill("20000");
-    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    // The limit is said once, and says the manager approves more (step 0.7 of the UI plan): the
+    // second sentence that repeated it is gone.
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveText(/^Your limit: .+ per discount\. A manager approves more\.$/);
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toHaveCount(0);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator("#discount-amount")).toHaveCount(0);
 
@@ -9542,7 +9545,7 @@ test("a discount within the employee's ceiling needs nobody, and one above it wa
     // shut until the manager's code and PIN are typed, so nothing reaches the store server.
     await page.locator('[data-step="askDiscount"]').click();
     await page.locator("#discount-amount").fill("20001");
-    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await expect(page.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
     await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
   } finally {
     await edge.stop();
