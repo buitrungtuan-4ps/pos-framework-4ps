@@ -165,7 +165,8 @@ curl -X POST https://<your DOMAIN>/admin/setup \
 - **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
   `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
   deletes alerts resolved earlier than that and console sessions that expired earlier than that,
-  which carry each sign-in's IP address and user agent. Container logs are capped by `LOG_MAX_SIZE`
+  which carry each sign-in's IP address and user agent, and guest QR order progress
+  (`qr_order_progress`, ids and times only) unchanged for as long (ADR-0317). Container logs are capped by `LOG_MAX_SIZE`
   (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
   not swept: its retention is the ISMS owner's decision.
 - **The guest QR page's limits** ([ADR-0316](adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).

@@ -112,6 +112,11 @@ impl PostgresQrGuest {
         Self { pool }
     }
 
+    /// The pool, for the other guest tables' SQL (`qr_progress.rs`).
+    pub(crate) const fn pool(&self) -> &Pool {
+        &self.pool
+    }
+
     /// Keeps each mark that is newer than the one held for its store and item, in one transaction.
     ///
     /// # Errors

@@ -61,6 +61,7 @@ mod packages;
 mod people;
 mod people_republishes;
 mod qr_guest;
+mod qr_progress;
 mod reason_codes;
 mod reconcile;
 mod registry;
@@ -136,6 +137,7 @@ pub use people::{
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
 pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow, TableCountKey, TableCountRow};
+pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};
