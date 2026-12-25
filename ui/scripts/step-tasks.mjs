@@ -183,8 +183,11 @@ export const TASKS = [
   {
     task: "Add a dish with a note for the kitchen",
     budget: 2,
-    note: "The same one tap as any add: the note is typed into the field above the menu first, and typing is not a tap. It rides with the next item added and then clears, so it cannot land on a second dish by accident. The kitchen reads it on its board and its ticket; the log records only that a note existed (ADR-0157). The precondition types the note **and narrows the grid to one dish that asks no question**, so the tap adds it at once and the note must be on the line that appears.",
-    steps: [{ route: "/table/:id", action: "onItem" }],
+    note: "Two taps: the note button above the menu opens its field, the note is typed (typing is not a tap), and the dish is added as any other. Drawn open, the field cost every order screen about 170 px for a note most dishes never get, so it is one row until asked for. It rides with the next item added and then clears, so it cannot land on a second dish by accident. The kitchen reads it on its board and its ticket; the log records only that a note existed (ADR-0157). The precondition **narrows the grid to one dish that asks no question**, so the tap adds it at once and the note must be on the line that appears.",
+    steps: [
+      { route: "/table/:id", part: "components/NoteForNext.tsx", action: "openNote" },
+      { route: "/table/:id", action: "onItem" },
+    ],
     outcome: { route: "/table/:id", mark: "line-note" },
   },
   {
@@ -198,7 +201,7 @@ export const TASKS = [
     task: "Fire one course to the kitchen",
     budget: 2,
     note: "\"Starters away\" — the send button narrowed to one course (ADR-0130). One tap, like sending the whole order, because it is the same act on a smaller set and a server saying it out loud does not first say which table twice. The row is drawn only for courses that still have food waiting, in the store's published service order, so the tap count does not grow with the menu. A store with courses off draws no row at all and this flow is simply absent there — which is the point of declaring it: put the course picker behind a menu, or make it ask which course in a dialog, and this goes to three and the gate says so.",
-    steps: [{ route: "/table/:id", action: "fireCourse" }],
+    steps: [{ route: "/table/:id", part: "components/CourseSends.tsx", action: "fireCourse" }],
     outcome: { route: "/table/:id", mark: "line-fired" },
   },
   {
@@ -312,7 +315,7 @@ export const TASKS = [
   {
     task: "Remove a line the kitchen has not been sent",
     budget: 2,
-    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
+    note: "One tap: **−** on the line at quantity one, which is why an unsent line has no Remove of its own (a line sold by weight, which has no stepper, keeps one). Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
     steps: [{ route: "/table/:id", action: "removeLine" }],
     outcome: { route: "/table/:id", mark: "line-removed" },
   },

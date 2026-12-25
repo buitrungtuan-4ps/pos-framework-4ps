@@ -171,6 +171,9 @@ async fn a_printed_check_shows_on_every_read_and_turns_stale_when_the_order_chan
     let check = format!("/api/tables/{table}/check");
     let (_, _, before) = send(&app, &token, "GET", &check, None).await;
     assert!(before.get("check_printed").is_none(), "{before}");
+    // ADR-0325: what the bill's person-given discounts come to, from which the till draws the
+    // headroom on its discount ceiling. Nothing yet.
+    assert_eq!(before["manual_discount_total"], json!(vnd(0)), "{before}");
 
     let (status, _, _) = send(
         &app,

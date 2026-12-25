@@ -51,6 +51,13 @@ pub(crate) struct CheckResponse {
     /// bill until somebody reduces one.
     discount_total: Money,
     comp_total: Money,
+    /// What the person-given discounts on the bill come to: D in
+    /// [ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md),
+    /// the figure a person's discount ceiling bounds, whoever gave them. Comps, fee waives and
+    /// campaign discounts are not in it. The till's headroom on this bill is the session's
+    /// `discount_ceiling` less this, and never below zero. A fact about the bill, not about a
+    /// person; on a table or order read that covers several bills, their sum.
+    manual_discount_total: Money,
     /// The tax on those lines, each class rounded once by the domain.
     tax_total: Money,
     /// What the guest owes — the figure the bill will settle against.
@@ -145,6 +152,13 @@ pub(crate) fn check_fee_lines(totals: &BillTotals, session: &EdgeSession) -> Vec
         .collect()
 }
 
+/// What the person-given discounts on the bill come to (ADR-0325 decision 5): the bill-level
+/// discount the edge assembled. Every bill-level discount the edge writes is a person's — a campaign
+/// reduction is priced into its lines before the bill — so it is the whole discount total.
+pub(crate) const fn manual_discount_total(totals: &BillTotals) -> Money {
+    totals.discount_total
+}
+
 impl CheckResponse {
     /// The till's reading of `totals`, its fees named in the store's display language.
     pub(crate) fn of(totals: &BillTotals, session: &EdgeSession) -> Self {
@@ -152,6 +166,7 @@ impl CheckResponse {
             subtotal: totals.subtotal,
             discount_total: totals.discount_total,
             comp_total: totals.comp_total,
+            manual_discount_total: manual_discount_total(totals),
             tax_total: totals.tax_total,
             total_due: totals.total_due,
             fee_lines: check_fee_lines(totals, session),

@@ -6720,6 +6720,7 @@
           "subtotal",
           "discount_total",
           "comp_total",
+          "manual_discount_total",
           "tax_total",
           "total_due",
           "fee_lines"
@@ -6742,6 +6743,10 @@
               "$ref": "#/components/schemas/CheckFeeLine"
             },
             "description": "Each fee charged ([ADR-0159](../../../../docs/adr/0159-a-fee-is-configuration.md) decision 4),\nin rule order: the rule, its code and its name, what it charged and the tax on it, as the\nsettle records them, except that the name is the store's display language where the\ncurrent rule translates it. Part by part for a table whose bill is split, as each part\ncomputes its own. Empty where no fee applies, which is every bill at a store with no\n`fees` node. The till shows each line, and its total is still `total_due`. A fee waived on\nthe bill charges nothing and is not listed (decision 5)."
+          },
+          "manual_discount_total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the person-given discounts on the bill come to: D in\n[ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md),\nthe figure a person's discount ceiling bounds, whoever gave them. Comps, fee waives and\ncampaign discounts are not in it. The till's headroom on this bill is the session's\n`discount_ceiling` less this, and never below zero. A fact about the bill, not about a\nperson; on a table or order read that covers several bills, their sum."
           },
           "paid_total": {
             "$ref": "#/components/schemas/Money",
@@ -7473,6 +7478,7 @@
           "subtotal",
           "discount_total",
           "comp_total",
+          "manual_discount_total",
           "tax_total",
           "total_due",
           "fee_lines"
@@ -7490,6 +7496,10 @@
               "$ref": "#/components/schemas/CheckFeeLine"
             },
             "description": "Each fee on the bill once the discount is on it, as the check reads list them: a\npercentage taken after discounts moves with the discount (ADR-0159)."
+          },
+          "manual_discount_total": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the person-given discounts on the bill now come to, this one included: D in\n[ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md),\nfrom which the till redraws the person's headroom on this bill."
           },
           "subtotal": {
             "$ref": "#/components/schemas/Money"
@@ -8472,7 +8482,7 @@
           },
           "number_format": {
             "$ref": "#/components/schemas/NumberFormat",
-            "description": "How this store writes a number\n([ADR-0136](../../../../docs/adr/0136-a-store-publishes-how-it-writes-numbers.md)): the decimal\nmark, the group mark, and how many digits go in a group.\n\nSent for the reason `currency_exponent` is — a till cannot work it out, and the one it\ninvented was `en-US` for every store in every country. Nothing on the screen reads it yet;\nthe till follows in its own change, because it alters a figure a cashier is looking at."
+            "description": "How this store writes a number\n([ADR-0136](../../../../docs/adr/0136-a-store-publishes-how-it-writes-numbers.md)): the decimal\nmark, the group mark, and how many digits go in a group — and, where the country pack chose\none, the currency symbol and where it goes\n([ADR-0322](../../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)),\nboth optional so a newer till under an older edge falls back to the ISO code.\n\nSent for the reason `currency_exponent` is — a till cannot work it out, and the one it\ninvented was `en-US` for every store in every country. Nothing on the screen reads it yet;\nthe till follows in its own change, because it alters a figure a cashier is looking at."
           },
           "prices_include_tax": {
             "type": "boolean",
@@ -9057,6 +9067,10 @@
           "digits_per_group"
         ],
         "properties": {
+          "currency_symbol": {
+            "type": "string",
+            "description": "The symbol the currency is written with, such as `₫`\n([ADR-0322](../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)).\n`None` means the pack chose no symbol, and money is written with the ISO code before the\namount and a space. Left off the wire while absent."
+          },
           "decimal_separator": {
             "type": "string",
             "description": "Between the integer and fractional parts. `.` in Vietnam and Japan, `,` in much of Europe."
@@ -9070,6 +9084,10 @@
           "group_separator": {
             "type": "string",
             "description": "Between groups of digits. `.` in Vietnam, `,` in Japan."
+          },
+          "symbol_position": {
+            "$ref": "#/components/schemas/OpenSymbolPosition_SymbolPosition",
+            "description": "Where [`Self::currency_symbol`] goes. Read it through [`NumberFormat::symbol_placement`],\nwhich says what a front end draws. Left off the wire while absent."
           }
         }
       },
@@ -9390,6 +9408,10 @@
       "OpenStepKind_StepKind": {
         "type": "string",
         "description": "A `StepKind` token: STEP_KIND_UNSPECIFIED, STEP_KIND_REQUIRED, STEP_KIND_OPTIONAL, or one a newer build sent, which is kept as it arrived"
+      },
+      "OpenSymbolPosition_SymbolPosition": {
+        "type": "string",
+        "description": "A `SymbolPosition` token: SYMBOL_POSITION_UNSPECIFIED, SYMBOL_POSITION_BEFORE, SYMBOL_POSITION_BEFORE_SPACED, SYMBOL_POSITION_AFTER, SYMBOL_POSITION_AFTER_SPACED, or one a newer build sent, which is kept as it arrived"
       },
       "OpenWeightSource_WeightSource": {
         "type": "string",
@@ -10660,7 +10682,7 @@
           },
           "discount_ceiling": {
             "$ref": "#/components/schemas/Money",
-            "description": "The most one discount may take off before it needs a manager, for the signed-in person, in\nthe store's currency: the figure the edge applies to their next discount\n([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md)).\nA person whose roles configure none is sent zero, because zero is what the edge enforces.\nAbsent when nobody is signed in. About the person reading it; never logged."
+            "description": "The most a bill's discounts may come to before the next one needs a manager, for the\nsigned-in person, in the store's currency: the figure the edge compares with a bill's\ndiscounts plus the next one\n([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md),\n[ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md)).\nThe headroom on a bill is this less the bill's `manual_discount_total`.\nA person whose roles configure none is sent zero, because zero is what the edge enforces.\nAbsent when nobody is signed in. About the person reading it; never logged."
           },
           "display_language": {
             "type": "string",

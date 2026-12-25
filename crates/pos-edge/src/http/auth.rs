@@ -288,9 +288,12 @@ pub(crate) struct SessionState {
     /// ([ADR-0213](../../../../docs/adr/0213-a-store-knows-each-persons-roles.md) decision 2).
     /// They grant nothing, and are never logged.
     role_ids: Vec<String>,
-    /// The most one discount may take off before it needs a manager, for the signed-in person, in
-    /// the store's currency: the figure the edge applies to their next discount
-    /// ([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md)).
+    /// The most a bill's discounts may come to before the next one needs a manager, for the
+    /// signed-in person, in the store's currency: the figure the edge compares with a bill's
+    /// discounts plus the next one
+    /// ([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md),
+    /// [ADR-0325](../../../../docs/adr/0325-the-discount-ceiling-bounds-the-sum-of-a-bills-discounts.md)).
+    /// The headroom on a bill is this less the bill's `manual_discount_total`.
     /// A person whose roles configure none is sent zero, because zero is what the edge enforces.
     /// Absent when nobody is signed in. About the person reading it; never logged.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -33,10 +33,13 @@
 use pos_country::CountryModule;
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
-use pos_proto::locale::{CountryCode, LocalePack, NumberFormat, TaxRate, TaxRateTable};
+use pos_proto::locale::{
+    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+};
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
 use pos_proto::text::TranslationKey;
+use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, TaxClassId};
 
 /// 消費税, the standard rate: dine-in food, all alcohol, everything not eligible for the relief.
@@ -74,7 +77,14 @@ impl CountryModule for Japan {
             tax_rate_table: rate_table(),
             // 1,234,567 — the ordinary Western arrangement. Japanese prose also groups by 万 (ten
             // thousand), but a price on a receipt is written this way.
-            number_format: NumberFormat::default(),
+            // No currency symbol is chosen yet, so money keeps the ISO code before the amount with
+            // a space, as the till draws it today (ADR-0322 decision 2). The pack's owner picks a
+            // symbol in its own change.
+            number_format: NumberFormat {
+                currency_symbol: None,
+                symbol_position: Open::from_known(SymbolPosition::Unspecified),
+                ..NumberFormat::default()
+            },
             default_language: TranslationKey::new("ja"),
             // A default, not a determination. Japan's APPI puts the duty on the operator as the
             // business handling personal information (`docs/pos-spec.md` §11); somebody must confirm

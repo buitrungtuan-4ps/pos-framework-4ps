@@ -36,9 +36,12 @@ use pos_ports::PortError;
 use pos_ports::fiscalization::{
     Fiscalization, InvoiceNumber, InvoiceRange, InvoiceRequest, IssuedInvoice, ReconciliationReport,
 };
-use pos_proto::locale::{CountryCode, LocalePack, NumberFormat, TaxRate, TaxRateTable};
+use pos_proto::locale::{
+    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+};
 use pos_proto::money::CurrencyCode;
 use pos_proto::text::TranslationKey;
+use pos_proto::wire_enum::Open;
 use pos_proto::{CalendarDate, StoreId, TaxClassId, Ulid};
 
 /// The tax class every reference item falls into.
@@ -99,7 +102,14 @@ impl CountryModule for Zz {
                     pos_proto::SalesChannel::Api,
                     TaxRate::from_percent(10),
                 ),
-            number_format: NumberFormat::default(),
+            // No currency symbol is chosen yet, so money keeps the ISO code before the amount with
+            // a space, as the till draws it today (ADR-0322 decision 2). The pack's owner picks a
+            // symbol in its own change.
+            number_format: NumberFormat {
+                currency_symbol: None,
+                symbol_position: Open::from_known(SymbolPosition::Unspecified),
+                ..NumberFormat::default()
+            },
             default_language: TranslationKey::new("en"),
             // A default, not a determination. `docs/pos-spec.md` §11 puts the legal judgement on the
             // operator as data controller, and a real country module's value here still needs
