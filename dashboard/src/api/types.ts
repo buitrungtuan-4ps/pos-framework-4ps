@@ -4,12 +4,17 @@
 // that way too.
 
 import type {
+  AdminRole,
+  ETag,
   Ingredient,
   Money,
   Quantity,
   Supplier,
   TranslationImportReport,
 } from "./schemas";
+
+// Named in `schemas.ts`; re-exported for the screens that still import them from here.
+export type { AdminRole, ETag } from "./schemas";
 
 /** An arbitrary JSON document — a composed config, or one level of the config tree. */
 export type Json =
@@ -55,16 +60,6 @@ export type ItemImportReport = TranslationImportReport;
 
 /** Whether a registry entity is in use or retired (ADR-0065). Entities are archived, never deleted. */
 export type EntityStatus = "active" | "archived";
-
-/**
- * The version a record was read at (ADR-0094). Send it back in `If-Match` to write; a write against
- * a version the record no longer holds is refused with `412` instead of overwriting whoever edited
- * in between.
- *
- * Opaque: never parse it, never compare two for ordering, never build one. The server mints it and
- * the only correct thing to do with it is hand it back unchanged.
- */
-export type ETag = string;
 
 /** What a batch did at one member (ADR-0122 §6). Three outcomes, never two. */
 export type BatchOutcome = "applied" | "skipped" | "failed";
@@ -126,30 +121,6 @@ export interface Campaign {
 
 /** The authoring fields of a create/update — a `Campaign` without its server-owned id. */
 export type CampaignInput = Omit<Campaign, "id" | "etag">;
-
-/**
- * One page of a list, and the size of the set it came from (ADR-0098).
- *
- * `total` counts everything that matched, not what this page holds, so a pager can say "1–25 of
- * 812". `limit` and `offset` are echoed back so a pager can build the next request without
- * remembering what it sent — which matters the moment a page is reloaded or a link is shared.
- *
- * Only routes asked for a page answer this shape. A list read **without** `limit` still returns a
- * bare array of every row, permanently: that is the read a picker and a compiler make, and it is not
- * a legacy form to migrate off.
- */
-export interface Page<T> {
-  readonly items: readonly T[];
-  readonly total: number;
-  readonly limit: number;
-  readonly offset: number;
-}
-
-/** What a caller asks of a page: how many rows, from where. */
-export interface PageRequest {
-  readonly limit: number;
-  readonly offset?: number;
-}
 
 /** A voucher's lifecycle (`VoucherStatus`, snake_case on the wire). */
 export type VoucherStatus = "active" | "redeemed" | "void";
@@ -378,14 +349,8 @@ export interface UploadedMedia {
   readonly detail_bytes: number;
 }
 
-/** A console admin's least-privilege tier (ADR-0067). `owner` manages other admins; `viewer` is read-only. */
-export type AdminRole = "owner" | "admin" | "ops" | "viewer";
-
 /** The roles, in privilege order, for the console's role pickers. */
 export const ADMIN_ROLES: readonly AdminRole[] = ["owner", "admin", "ops", "viewer"];
-
-/** Whether a console admin can sign in (ADR-0067). A suspended admin keeps its history but cannot. */
-export type AdminStatus = "active" | "suspended";
 
 /**
  * One store's fleet row from `GET /admin/fleet` (ADR-0068 slice 3): identity + status joined with
@@ -441,8 +406,6 @@ export interface PublishPlacementRequest {
   readonly canary_bucket: number;
 }
 
-/** The filters `GET /admin/audit` accepts. Every field is optional; an absent field does not filter.
- *  `tenantId` absent is the fleet-wide read (every tenant, including tenant-global entries). */
 /**
  * How `GET /admin/catalog/items` orders a page. The server refuses anything else by name.
  *
@@ -459,54 +422,6 @@ export interface ItemListFilter {
   readonly order?: "asc" | "desc";
 }
 
-/**
- * Which end of the trail a page of `GET /admin/audit` starts from. The server refuses anything else
- * by name.
- *
- * Named for the trail, not `asc`/`desc` like the item read: there the direction is relative to a
- * named `sort` field, and this route has none — so "ascending" would mean something different on
- * each route while spelling the same. `newest` is what the read has always returned and the default
- * here too, so a caller that does not ask keeps what it had.
- *
- * Only the *paged* read takes it. On the windowed read `limit` already means "the most recent this
- * many", so an order there would have two readings; the server refuses it rather than guessing.
- */
-export type TrailOrder = "newest" | "oldest";
-
-export interface AuditFilter {
-  readonly tenantId?: string;
-  readonly entityType?: string;
-  readonly entityId?: string;
-  readonly action?: string;
-  readonly actorAdminId?: string;
-  /**
-   * The most recent this many entries — a *window*, not a page size (ADR-0069).
-   *
-   * The server defaults it to 200 and clamps it at 500. `listAuditPage` reuses the same field as
-   * the page size, which is why the paged form on this route is asked for by naming an offset:
-   * `?limit=` was already spoken for here before paging existed (ADR-0098).
-   */
-  readonly limit?: number;
-}
-
-// --- People & access (ADR-0070, Track M1) ---
-
-/**
- * Where an assignment grants its role (ADR-0158 decision 3): one store, a store group (ADR-0122), or
- * every store of the tenant. A kind this console does not know reads as unspecified.
- */
-export type AssignmentScopeKind =
-  | "ASSIGNMENT_SCOPE_UNSPECIFIED"
-  | "ASSIGNMENT_SCOPE_STORE"
-  | "ASSIGNMENT_SCOPE_STORE_GROUP"
-  | "ASSIGNMENT_SCOPE_TENANT";
-
-/** Where a new assignment grants its role, as the People screen's "Where" chooses it. */
-export type AssignmentTarget =
-  | { readonly kind: "store"; readonly storeId: string }
-  | { readonly kind: "group"; readonly groupId: string }
-  | { readonly kind: "tenant" };
-
 // --- Floor & kitchen (ADR-0072, Track M2): per-store areas/tables and kitchen stations/routing ---
 
 // --- Capabilities (ADR-0071, Track M8): the §10 flag catalogue the Config screen's form editor reads ---
@@ -520,9 +435,6 @@ export type AssignmentTarget =
 export const QR_ORDERING_SWITCH = "qr_ordering_enabled";
 
 // --- Operational alerts (ADR-0073, Track O2): the alert engine's read model ---
-
-/** How serious an alert is (ADR-0073), ordered least-to-most in the console. */
-export type AlertSeverity = "info" | "warning" | "critical";
 
 /**
  * A kind of external system the store works with (ADR-0153). The prefix of every provider id says

@@ -4,12 +4,10 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
+import type { AssignmentTarget, AuditFilter, TrailOrder, PageRequest } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
-  AdminStatus,
-  AssignmentTarget,
-  AuditFilter,
   Campaign,
   CampaignInput,
   CampaignPreview,
@@ -40,9 +38,6 @@ import type {
   SettingScope,
   ReleaseNode,
   SupplierInput,
-  TrailOrder,
-  Page,
-  PageRequest,
   UploadedMedia,
   Voucher,
 } from "./types";
@@ -144,6 +139,8 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  AdminStatus,
+  Page,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */
