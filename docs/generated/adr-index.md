@@ -25,7 +25,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0317](../adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) A guest follows their order on a bounded stream, and the table limit can be shared
 
 ## Citations of ADRs that do not exist
 

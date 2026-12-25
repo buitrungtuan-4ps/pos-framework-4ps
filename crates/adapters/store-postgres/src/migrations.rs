@@ -334,5 +334,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0127_qr_sold_out"),
     // A store's config versions in a table of their own, the head on the tree's row ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)).
     migration!("0128_config_tree_versions"),
+    // Each QR table's order and read counters, shared by every replica ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 6).
+    migration!("0129_qr_table_counts"),
     migration!("0131_catalog_display_category_sort"),
 ];

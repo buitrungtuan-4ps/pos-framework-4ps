@@ -16,6 +16,17 @@ const fn default_menu_cache_entries() -> usize {
 /// The most `menu_cache_entries` takes.
 const MENU_CACHE_ENTRIES_MAX: usize = 100_000;
 
+/// Where each table's order and read counters live (ADR-0317 decision 6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableLimit {
+    /// In each replica's memory: exact, and right for one replica.
+    #[default]
+    Process,
+    /// In PostgreSQL, shared by every replica: required with more than one.
+    Shared,
+}
+
 /// The guest QR page's deployment limits.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GuestQrConfig {
@@ -23,12 +34,17 @@ pub struct GuestQrConfig {
     /// decision 3); past it the oldest goes.
     #[serde(default = "default_menu_cache_entries")]
     pub menu_cache_entries: usize,
+    /// Where each table's counters live: `"process"` (the default) or `"shared"`, which every
+    /// deployment with more than one replica sets (ADR-0317 decision 6).
+    #[serde(default)]
+    pub table_limit: TableLimit,
 }
 
 impl Default for GuestQrConfig {
     fn default() -> Self {
         Self {
             menu_cache_entries: default_menu_cache_entries(),
+            table_limit: TableLimit::default(),
         }
     }
 }
@@ -52,7 +68,7 @@ impl GuestQrConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::GuestQrConfig;
+    use super::{GuestQrConfig, TableLimit};
 
     #[test]
     fn an_absent_key_reads_its_default_and_an_out_of_range_one_is_refused() {
@@ -61,5 +77,9 @@ mod tests {
         assert!(empty.validate().is_ok());
         let big: GuestQrConfig = toml::from_str("menu_cache_entries = 100001").expect("parse");
         assert!(big.validate().is_err());
+        assert_eq!(empty.table_limit, TableLimit::Process);
+        let shared: GuestQrConfig = toml::from_str("table_limit = \"shared\"").expect("parse");
+        assert_eq!(shared.table_limit, TableLimit::Shared);
+        assert!(toml::from_str::<GuestQrConfig>("table_limit = \"redis\"").is_err());
     }
 }

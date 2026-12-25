@@ -451,3 +451,47 @@ async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
             .is_ok_and(|policy| policy.contains("script-src 'self'"))
     );
 }
+
+/// ADR-0317 decision 6: two replicas sharing the table counters refuse a table's third order when
+/// its limit is two, whichever replica each order reaches; a replica on its own counters would not.
+#[tokio::test]
+async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
+    use pos_cloud::qr_http::limit::{MemoryWindowCounters, SharedLimits};
+
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let counters = Arc::new(MemoryWindowCounters::default());
+    let replica = || {
+        qr_router_serving(
+            secret.clone(),
+            None,
+            FakeIntake::new(),
+            store_trees(2),
+            clock(),
+            GuestServices {
+                table_limits: Arc::new(SharedLimits::new(counters.clone())),
+                ..GuestServices::default()
+            },
+        )
+    };
+    let (known, _price) = known_menu_item();
+    let mut statuses = Vec::new();
+    for (n, router) in [replica(), replica(), replica()].into_iter().enumerate() {
+        let response = router
+            .oneshot(post_json(
+                "/v1/qr/orders",
+                &qr_body(&token, &format!("qr-replica-{n}"), known),
+            ))
+            .await
+            .expect("route the QR order");
+        statuses.push(response.status());
+    }
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::CREATED,
+            StatusCode::CREATED,
+            StatusCode::TOO_MANY_REQUESTS
+        ]
+    );
+}

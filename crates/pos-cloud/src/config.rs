@@ -19,7 +19,7 @@ mod guest_qr;
 mod job_lease;
 mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
-pub use guest_qr::GuestQrConfig;
+pub use guest_qr::{GuestQrConfig, TableLimit};
 pub use job_lease::JobLeaseConfig;
 pub use projector::ProjectorConfig;
 
