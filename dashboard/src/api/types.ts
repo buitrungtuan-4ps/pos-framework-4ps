@@ -1,7 +1,12 @@
-// The wire shapes the dashboard exchanges with pos_cloud's `/admin` surface. Field names match the
-// server's serde structs exactly (ADR-0060); where a payload is an open document — a composed
-// config, a translation grid — it is typed as JSON rather than pinned, because the server treats it
-// that way too.
+// What the console still types by hand beside `schemas.ts` (ADR-0177 decision 6). A wire shape is
+// an alias in `schemas.ts` of the generated `generated/admin.d.ts`; what stays here is what the
+// document cannot say, each for its reason:
+// - `Json`: the console's type for a document the server treats as open (a composed config, one
+//   level of the tree), which the document types as `unknown` or `FreeFormJson`.
+// - `OtaRollout` and `OtaPlacement`: `GET /admin/config/ota` and `/ota/placement` answer the
+//   stored node as `FreeFormJson`, so there is no schema to name.
+// Field names match the server's serde structs exactly (ADR-0060). `xtask hand-types` counts the
+// rest, which move to `schemas.ts` module by module.
 
 import type {
   Ingredient,
