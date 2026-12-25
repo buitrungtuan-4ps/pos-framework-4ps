@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! Each QR table's shared counters, `qr_table_counts` (migration 0125,
+//! Each QR table's shared counters, `qr_table_counts` (migration 0126,
 //! [ADR-0317](../../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
 //! decision 6).
 

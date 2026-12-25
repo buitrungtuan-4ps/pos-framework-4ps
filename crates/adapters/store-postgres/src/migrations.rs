@@ -321,8 +321,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0122_catalog_placement_list_prices"),
     // A role's discount ceiling per currency, the old figure kept as the fallback ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
     migration!("0123_role_discount_ceilings"),
+    // The rollup kept in rows by day and by bill, the cursor in its own column ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
+    migration!("0124_rollup_rows"),
     // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
-    migration!("0124_qr_sold_out"),
+    migration!("0125_qr_sold_out"),
     // Each QR table's order and read counters, shared by every replica ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 6).
-    migration!("0125_qr_table_counts"),
+    migration!("0126_qr_table_counts"),
 ];
