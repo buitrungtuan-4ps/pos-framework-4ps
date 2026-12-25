@@ -270,6 +270,15 @@ impl PostgresStore {
         crate::task_health::PostgresTaskHealth::new(self.pool.clone())
     }
 
+    /// The job leases and the boot lock over this pool
+    /// ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
+    ///
+    /// Each lease connection is taken out of the pool for good, so it closes when dropped.
+    #[must_use]
+    pub fn job_leases(&self) -> crate::job_lease::PostgresJobLeases {
+        crate::job_lease::PostgresJobLeases::new(self.pool.clone())
+    }
+
     /// The console audit trail over this pool ([ADR-0069](../../../../docs/adr/0069-audit-trail.md)).
     ///
     /// A cheap handle sharing the same pool; `pos-cloud` implements its `AuditStore` seam over it. An
