@@ -178,7 +178,8 @@ describe("the review", () => {
     expect(row.textContent).toContain("Not applied at: Bến Thành (demo)");
     expect(row.textContent).toContain("Saved by owner@example.test");
     fireEvent.click(screen.getByRole("button", { name: "Apply this change" }));
-    await waitFor(() => expect(onApplied).toHaveBeenCalled());
+    // Every store took it, so the setting is named as applied.
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.stringMatching(/./u)));
     expect(api.publishSettings).toHaveBeenCalledWith(TENANT, STORE_A);
     await waitFor(() => expect(screen.getByText("No setting is saved and not applied any more.")).toBeTruthy());
   });
