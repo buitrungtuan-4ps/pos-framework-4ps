@@ -29,7 +29,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
 - [ADR-0327](../adr/0327-the-guest-pages-own-files-may-weigh-eighteen-kilobytes-gzip.md) The guest page's own files may weigh 18 kB gzip, and the ceiling only falls from there
 - [ADR-0328](../adr/0328-the-guest-menu-answer-names-each-dishs-display-category.md) The guest menu answer names each dish's display category, and the categories in order
-- [ADR-0329](../adr/0329-the-gallery-is-photographed-in-a-pinned-playwright-image-against-committed-baselines.md) The gallery is photographed in a pinned Playwright image, against committed baselines
 
 ## Citations of ADRs that do not exist
 

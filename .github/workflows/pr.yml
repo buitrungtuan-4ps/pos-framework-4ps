@@ -684,6 +684,56 @@ jobs:
           path: ui/test-results/perf-gate-*.json
           retention-days: 30
 
+  # The till's component gallery, photographed (ADR-0329, `pnpm kit`): every specimen on three device
+  # classes in both themes, inside the pinned Playwright image, against the baselines committed in
+  # `ui/kit-baselines/`. The image and its digest are named once, in `ui/scripts/kit.mjs`, which runs
+  # it with `docker run` so this job and a laptop take the same photograph; not `container:`, because
+  # the runner builds the till's rules module first (the gallery imports it, and the image has no Rust
+  # toolchain). It fails on a specimen over the threshold, a missing or orphaned baseline, a baseline
+  # change whose pull request does not say why, or baselines over 10 MiB, and keeps the diff images.
+  kit-visual:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.shared == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The baseline rule diffs against the base branch.
+          fetch-depth: 0
+      # ADR-0329 decisions 2 and 3, before anything is built: the cheapest failure first.
+      - name: a baseline change says why, and the baselines stay under 10 MiB (ADR-0329)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          POS_PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          bytes="$(du -sb ui/kit-baselines | cut -f1)"
+          echo "ui/kit-baselines: $bytes bytes"
+          [ "$bytes" -le 10485760 ] || { echo "::error::ui/kit-baselines is over 10 MiB (ADR-0329 decision 2)"; exit 1; }
+          if [ "$EVENT" = "pull_request" ]; then
+            changed="$(git diff --name-only "origin/$BASE...HEAD" -- ui/kit-baselines)"
+            if [ -n "$changed" ]; then
+              echo "$changed"
+              grep -Eq '^kit-baselines: *[^[:space:]]' <<<"$POS_PR_BODY" \
+                || { echo "::error::this pull request changes ui/kit-baselines; say why on a line 'kit-baselines: <why>' in its body (ADR-0329 decision 3)"; exit 1; }
+            fi
+          fi
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: kit-visual
+      - name: the gallery against its baselines, in the pinned image
+        working-directory: ui
+        run: node scripts/kit.mjs
+      - name: keep the differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-visual-diffs
+          path: ui/test-results/
+          retention-days: 14
+
   # The required check, with `test`'s pattern: it always runs and reads the results,
   # so a shard skipped because the build failed is a failure, never a silent pass.
   replay:
