@@ -320,6 +320,10 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 >>>>>>> theirs
 =======
 | [0314](0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md) | A discount may be entered as a rate and is applied as an amount: the discount route takes exactly one of `amount` or `rate` (an exact `Ratio`, 0 < rate ≤ 1); the rate is of the bill's remaining reducible base and is converted once in `pos_core::discount::discount_from_rate` by the setting `billing.discount_rate_rounding` (half-up default; down, up, half-even), then checked, approved and recorded as an amount; rounding to nothing is `DISCOUNT_ROUNDS_TO_NOTHING`; `billing.discount_entry` says which entry the till offers (both by default); `billing.discount.applied` gains an optional `rate` (additive, schema version and `PROTOCOL_VERSION` unchanged); no live per-country settings scope exists, a pack may seed the mode | Accepted |
+<<<<<<< HEAD
+| [0315](0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) | The cash a drawer should hold is its own permission: `reports.shift.read_expected_cash` (no PIN, default manager and owner, as `read_x`); `reports.shift.read_x` reads the X only; in a blind-close store a shift's expected cash is on the X for a holder, and for anyone else only once that shift's blind count is submitted; a once-only migration grants it directly to every role granting `read_x` directly and queues a republish; a permissions change, held for a human reviewer. Amends ADR-0187 decision 4 | Accepted |
+=======
+>>>>>>> origin/main
 >>>>>>> origin/main
 >>>>>>> origin/main
 
