@@ -16,8 +16,10 @@ use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
 mod job_lease;
+mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
 pub use job_lease::JobLeaseConfig;
+pub use projector::ProjectorConfig;
 
 /// How many messages one cursor pull gathers, when the config does not say.
 const fn default_batch() -> usize {
@@ -248,6 +250,9 @@ pub struct CloudConfig {
     /// [ADR-0309](../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
     #[serde(default)]
     pub job_lease: JobLeaseConfig,
+    /// `[projector]`: how many stores a pass projects at once, and how long kept bills last.
+    #[serde(default)]
+    pub projector: ProjectorConfig,
     /// How long a super-admin session cookie stays valid, in seconds — the **absolute cap** a session
     /// can never live past ([ADR-0034](../../../docs/adr/0034-super-admin-auth.md),
     /// [ADR-0067](../../../docs/adr/0067-multi-admin-console-rbac.md) slice 4).
@@ -696,6 +701,7 @@ impl CloudConfig {
             ));
         }
         self.job_lease.validate()?;
+        self.projector.validate()?;
         self.validate_alert_webhook()?;
         self.webhook_allowed_hosts()?;
         if let Some(email) = &self.alert_email {
