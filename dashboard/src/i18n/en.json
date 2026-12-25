@@ -2091,6 +2091,8 @@
   "permission.inventory.stocktake.perform": "Count stock",
   "permission.inventory.waste.record": "Record waste",
   "permission.menu.item.edit": "Edit menu items and prices",
+  "permission.reports.shift.read_expected_cash": "See the cash a drawer should hold before its blind count",
+  "permission.reports.shift.read_x": "Read a shift's X report at the till",
   "permission.reports.takings.view": "See what the store has taken today",
   "permission.sales.item.mark_unavailable": "Mark an item sold out, or available again",
   "permission.sales.item.open": "Add an open item with its own name and price",

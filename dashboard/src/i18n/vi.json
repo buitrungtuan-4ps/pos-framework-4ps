@@ -2091,6 +2091,8 @@
   "permission.inventory.stocktake.perform": "Kiểm kho",
   "permission.inventory.waste.record": "Ghi nhận hao hụt",
   "permission.menu.item.edit": "Sửa món và giá trên thực đơn",
+  "permission.reports.shift.read_expected_cash": "Xem số tiền ngăn kéo phải có trước khi đếm mù",
+  "permission.reports.shift.read_x": "Xem báo cáo X của ca tại quầy thu ngân",
   "permission.reports.takings.view": "Xem doanh thu hôm nay của cửa hàng",
   "permission.sales.item.mark_unavailable": "Báo hết món hoặc mở bán lại",
   "permission.sales.item.open": "Thêm món tự nhập tên và giá",
