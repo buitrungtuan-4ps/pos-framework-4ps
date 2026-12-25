@@ -72,6 +72,7 @@ import { RepriceLine } from "../components/RepriceLine";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
+import { menuScreen } from "../state/menu-screen";
 
 // The action a void of one line cites, so the picker offers what the store holds *for voiding* and
 // nothing else (ADR-0115). A reason valid only for refusing a guest's order — `OUT_OF_STOCK` is one
@@ -407,7 +408,7 @@ export function Order() {
   // A category may hold children (ADR-0288); one walk per layout and price book says which sell.
   const selling = createMemo(() => sellingCategories(state.layout, priced));
   // The tabs, the favourites row and the opening tab the store's `menu_screen` node names (ADR-0312).
-  const tabs = createMemo(() => tabsOf(state.layout, selling(), { opening: state.layoutOpening, favourites: state.layoutFavourites }));
+  const tabs = createMemo(() => tabsOf(state.layout, selling(), menuScreen()));
   const arranged = () => tabs().tabs;
 
   // Which category the grid shows, when the console arranged more than one (F15). A large store's

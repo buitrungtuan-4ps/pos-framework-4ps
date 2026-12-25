@@ -39,6 +39,7 @@ import { applyCustomData } from "./custom-data";
 import { bootTillRules } from "../rules/boot";
 import { applyCountDenominations } from "./cash-count";
 import { listsBeyondBuiltIns, offeredTypes } from "./order-channels";
+import { applyMenuScreen } from "./menu-screen";
 import {
   DELIVERY,
   DINE_IN,
@@ -120,7 +121,10 @@ const ENTRIES: readonly Entry[] = [
     key: "layout",
     kind: "configuration",
     path: () => "/api/layout",
-    apply: (body) => applyLayout(body as LayoutResponse),
+    apply: (body) => {
+      applyLayout(body as LayoutResponse);
+      applyMenuScreen(body as LayoutResponse);
+    },
     required: false,
     // The `menu_screen` node rides this read too (ADR-0312 decision 3).
     nodes: ["layout", "menu_screen"],
