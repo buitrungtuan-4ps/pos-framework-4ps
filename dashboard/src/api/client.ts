@@ -12,9 +12,6 @@ import type {
   Json,
   OtaPlacement,
   OtaRollout,
-  ReasonCode,
-  ReasonCodeInput,
-  ReasonCodePublishResult,
   SettingScope,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
@@ -140,6 +137,9 @@ import type {
   PreviewFeeRule,
   SampleLineInput,
   ConnectionInput,
+  ReasonCode,
+  ReasonCodeInput,
+  ReasonCodePublishResult,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */

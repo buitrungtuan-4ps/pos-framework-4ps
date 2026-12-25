@@ -260,3 +260,20 @@ export type ConnectionScopeLevel = Schemas["ScopeLevel"];
 export type ConnectionInput = Omit<Schemas["ConnectionRequest"], "tenant_id">;
 /** A connection setting's value as the operator typed it: the plain JSON the field's kind implies. */
 export type SettingValue = Schemas["BTreeMap"][string];
+
+// Reason codes (ADR-0115) and the settings publish outcome (ADR-0323). A write's body is the
+// document's request less `tenant_id`.
+export type ReasonCode = Schemas["Versioned_PublishedReasonCode"];
+export type ReasonCodeInput = Omit<Schemas["ReasonCodeRequest"], "tenant_id">;
+export type ReasonCodePublishResult = Schemas["ReasonCodesPublished"];
+/**
+ * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
+ * saved the value without publishing it (`publish: false`, ADR-0323).
+ */
+export type SettingPublishOutcome = Schemas["SettingPublishOutcome"];
+/**
+ * Where a setting is written (ADR-0160 decision 3, ADR-0318): `SETTING_SCOPE_TENANT`, `_BRAND`,
+ * `_COUNTRY`, `_STORE_GROUP` or `_STORE`. An open token: the register may name a scope this console
+ * does not ship a label for yet, which `lib/setting-scopes.ts` shows raw.
+ */
+export type SettingScope = Schemas["OpenSettingScope_SettingScope"];

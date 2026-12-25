@@ -1,12 +1,17 @@
-// The wire shapes the dashboard exchanges with pos_cloud's `/admin` surface. Field names match the
-// server's serde structs exactly (ADR-0060); where a payload is an open document — a composed
-// config, a translation grid — it is typed as JSON rather than pinned, because the server treats it
-// that way too.
+// What the console still types by hand beside `schemas.ts` (ADR-0177 decision 6). A wire shape is
+// an alias in `schemas.ts` of the generated `generated/admin.d.ts`; what stays here is what the
+// document cannot say, each for its reason:
+// - `Json`: the console's type for a document the server treats as open (a composed config, one
+//   level of the tree), which the document types as `unknown` or `FreeFormJson`.
+// - `OtaRollout` and `OtaPlacement`: `GET /admin/config/ota` and `/ota/placement` answer the
+//   stored node as `FreeFormJson`, so there is no schema to name.
+// Field names match the server's serde structs exactly (ADR-0060). `xtask hand-types` holds the
+// count of these to its baseline, which only falls.
 
-import type { AdminRole, CampaignKind, ETag } from "./schemas";
+import type { AdminRole, CampaignKind } from "./schemas";
 
 // Named in `schemas.ts`; re-exported for the screens that still import them from here.
-export type { AdminRole, ETag } from "./schemas";
+export type { AdminRole, ETag, SettingPublishOutcome, SettingScope } from "./schemas";
 
 /** An arbitrary JSON document — a composed config, or one level of the config tree. */
 export type Json =
@@ -28,102 +33,6 @@ export const CAMPAIGN_KINDS: readonly CampaignKind[] = [
   "voucher",
   "manual",
 ];
-
-/**
- * An action a reason must be cited for (`ReasonAction`); wire tokens are prefixed `REASON_ACTION_`
- * (ADR-0115).
- *
- * Thirteen, one per event field in the catalogue that declares a `reason_code_id` —
- * `docs/pos-spec.md` §11 item 2 names six and the events demand seven more, so an operator can
- * author a reason for a cash paid-in, a stock correction, a waived fee or a drawer closed over or
- * short rather than leaving that field unfillable.
- */
-export type ReasonAction =
-  | "REASON_ACTION_VOID_LINE"
-  | "REASON_ACTION_VOID_BILL"
-  | "REASON_ACTION_DISCOUNT"
-  | "REASON_ACTION_COMP"
-  | "REASON_ACTION_REFUND"
-  | "REASON_ACTION_DRAWER_OPEN"
-  | "REASON_ACTION_REJECT_ORDER"
-  | "REASON_ACTION_CASH_PAID_IN"
-  | "REASON_ACTION_CASH_PAID_OUT"
-  | "REASON_ACTION_STOCK_ADJUSTMENT"
-  | "REASON_ACTION_STOCK_WASTE"
-  | "REASON_ACTION_WAIVE_FEE"
-  | "REASON_ACTION_CASH_VARIANCE"
-  | "REASON_ACTION_CASH_DROPPED"
-  | "REASON_ACTION_PRICE_OVERRIDE"
-  | "REASON_ACTION_CLOSE_ORDER";
-
-/** Every action a reason can be tagged for, in the order the picker lists them. */
-export const REASON_ACTIONS: readonly ReasonAction[] = [
-  "REASON_ACTION_VOID_LINE",
-  "REASON_ACTION_VOID_BILL",
-  "REASON_ACTION_DISCOUNT",
-  "REASON_ACTION_COMP",
-  "REASON_ACTION_REFUND",
-  "REASON_ACTION_DRAWER_OPEN",
-  "REASON_ACTION_REJECT_ORDER",
-  "REASON_ACTION_CASH_PAID_IN",
-  "REASON_ACTION_CASH_PAID_OUT",
-  "REASON_ACTION_STOCK_ADJUSTMENT",
-  "REASON_ACTION_STOCK_WASTE",
-  "REASON_ACTION_WAIVE_FEE",
-  "REASON_ACTION_CASH_VARIANCE",
-  "REASON_ACTION_CASH_DROPPED",
-  "REASON_ACTION_PRICE_OVERRIDE",
-  "REASON_ACTION_CLOSE_ORDER",
-];
-
-/**
- * One entry in a tenant's managed reason list (`PublishedReasonCode`) — the handle a report groups
- * by, the name staff read, its per-locale names, the actions it may be cited for, and whether it is
- * still offered.
- *
- * `active: false` is how an entry leaves service: a historic `sales.order_line.voided` names its id
- * forever, so it stays in the list and resolves for a report while appearing on no picker.
- */
-export interface ReasonCode {
-  readonly id: string;
-  readonly code: string;
-  readonly display_name: string;
-  readonly display_name_translations?: Record<string, string>;
-  readonly applies_to: ReasonAction[];
-  readonly active: boolean;
-  readonly etag: ETag;
-  /**
-   * When this entry was last written, in Unix milliseconds.
-   *
-   * Optional because a read from a cloud that predates the column reaching the wire omits it, and
-   * the honest answer there is "not recorded" rather than a date the server did not send. The
-   * publish bar takes the newest across the list to answer "is what I am looking at newer than
-   * what the shop is running?", which before this it could only guess at within the session.
-   */
-  readonly updated_at_ms?: number;
-}
-
-/**
- * What a reason-code publish put on a store (ADR-0115) — how many entries went on, how many staff
- * may pick, and the acts the published list leaves with **no** reason to cite.
- *
- * `uncovered_actions` is the part that matters: a published list replaces the framework set, so an
- * action with no entry has an empty picker and cannot be recorded at all. That may be exactly what
- * the operator meant; the console says it out loud either way.
- */
-export interface ReasonCodePublishResult {
-  readonly config_version_id: string;
-  readonly published: number;
-  readonly active: number;
-  readonly uncovered_actions: ReasonAction[];
-}
-
-/**
- * The authoring fields of a reason-code create/update — a `ReasonCode` without its server-minted id
- * or the version it was read at (a write sends that as `If-Match`, not in the body).
- */
-export type ReasonCodeInput = Omit<ReasonCode, "id" | "etag" | "updated_at_ms">;
-
 
 /** The roles, in privilege order, for the console's role pickers. */
 export const ADMIN_ROLES: readonly AdminRole[] = ["owner", "admin", "ops", "viewer"];
@@ -162,11 +71,6 @@ export interface OtaPlacement {
   readonly canary_bucket: number;
 }
 
-
-// --- Floor & kitchen (ADR-0072, Track M2): per-store areas/tables and kitchen stations/routing ---
-
-// --- Capabilities (ADR-0071, Track M8): the §10 flag catalogue the Config screen's form editor reads ---
-
 /**
  * QR ordering's one switch (ADR-0160 decision 5): the capability flag the cloud's guest intake and
  * the edge read, off unless a store's configuration turns it on. `qr.enabled` and the QR sales
@@ -174,31 +78,3 @@ export interface OtaPlacement {
  * else, so the Config screen's capability form leaves it out.
  */
 export const QR_ORDERING_SWITCH = "qr_ordering_enabled";
-
-// --- Operational alerts (ADR-0073, Track O2): the alert engine's read model ---
-
-/**
- * Where a setting may be written ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
- * decision 3): every store of the tenant, every store of one brand, every store of the tenant in one
- * country (its scope id the ISO 3166-1 alpha-2 code, [ADR-0318](../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)),
- * every store in one store group, or one store. A store runs the value of the most specific of these
- * that sets one: the store, its groups, its country, its brand, the tenant.
- */
-export type SettingScope =
-  | "SETTING_SCOPE_TENANT"
-  | "SETTING_SCOPE_BRAND"
-  | "SETTING_SCOPE_COUNTRY"
-  | "SETTING_SCOPE_STORE_GROUP"
-  | "SETTING_SCOPE_STORE";
-
-/**
- * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
- * saved the value without publishing it (`publish: false`, ADR-0323).
- */
-export type SettingPublishOutcome =
-  | "SETTING_PUBLISH_APPLIED"
-  | "SETTING_PUBLISH_UNCHANGED"
-  | "SETTING_PUBLISH_FAILED"
-  | "SETTING_PUBLISH_HELD";
-
-// --- Fees (ADR-0159) ------------------------------------------------------------------------------
