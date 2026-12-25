@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use pos_proto::ids::StoreId;
 use tower::ServiceExt;
 
-use super::in_country;
+use super::{VARIANCE_REASON, apply_presets, in_country, names, variance_reason};
 use crate::{
     admin_cookie, get_with_cookie, json_body, outcomes, put_with_cookie, settings_app,
     settings_brand, settings_stores, tenant,
@@ -162,5 +162,32 @@ async fn a_country_is_written_by_its_code_and_may_be_written_before_a_store_is_t
         runs(&router, &cookie, first).await.0,
         "NO_SHIFT_SELLING_ALLOW",
         "a Vietnamese store runs the default"
+    );
+}
+
+#[tokio::test]
+async fn a_new_store_inherits_its_countrys_value_rather_than_a_copy_of_the_pack() {
+    let (router, config_trees, _) = settings_app();
+    let cookie = admin_cookie(&router).await;
+    let [_, _, third] = settings_stores();
+    in_country(&config_trees, third, "VN");
+    let mut country = put("SETTING_SCOPE_COUNTRY", "VN", "unused");
+    country["setting_key"] = serde_json::json!(VARIANCE_REASON);
+    country["value"] = serde_json::json!(30_000);
+    let written = router
+        .clone()
+        .oneshot(put_with_cookie("/admin/settings", &country, &cookie))
+        .await
+        .expect("route the write");
+    assert_eq!(written.status(), StatusCode::OK);
+
+    let applied = apply_presets(&router, &cookie, third).await;
+    assert!(
+        !names(&applied, VARIANCE_REASON),
+        "the Vietnam pack's 20,000 is not copied over the tenant's Vietnam value: {applied}"
+    );
+    assert_eq!(
+        variance_reason(&config_trees, third).await,
+        Some(serde_json::json!(30_000))
     );
 }

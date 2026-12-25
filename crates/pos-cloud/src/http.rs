@@ -279,8 +279,8 @@ pub(crate) use settings::{
 };
 pub use settings::{
     CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsRules,
-    SwitchStores, package_catch_up, permissions_switch_router, rollback_settings, settings_router,
-    starting_settings,
+    SwitchStores, package_catch_up, permissions_switch_router, rollback_settings,
+    settings_republish, settings_router, starting_settings,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{

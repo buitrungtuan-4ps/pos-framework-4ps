@@ -828,7 +828,7 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
         .merge(http::config_locale_router(
             // The country packs, for the currency exponent the node carries (ADR-0134).
             &countries::registry(),
-            store.config_trees(),
+            super::packages::locale_stores(store, audit),
             store.admin(),
             SystemClock,
             Arc::clone(audit),

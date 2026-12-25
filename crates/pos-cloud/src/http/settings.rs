@@ -31,6 +31,7 @@ use crate::config_tree::ConfigTreeStore;
 use crate::http::Json;
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
+use crate::settings_republish::SettingsRepublish;
 use crate::starting_settings::StartingSettings;
 use crate::store_groups::StoreGroupStore;
 use pos_cloud_api::response::StoresPublished;
@@ -243,6 +244,40 @@ pub fn starting_settings<St, Rg, Grp, Cfg, A, C>(
     clock: C,
     audit: Arc<dyn AuditRecorder>,
 ) -> Arc<dyn StartingSettings>
+where
+    St: SettingsStore + SettingsPackages + Send + Sync + 'static,
+    Rg: RegistryStore + Send + Sync + 'static,
+    Grp: StoreGroupStore + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Send + Sync + 'static,
+    A: Send + Sync + 'static,
+    C: ClockSource + Send + Sync + 'static,
+{
+    Arc::new(presets::PresetGiver {
+        state: SettingsState::without_grid(
+            countries,
+            settings,
+            registry,
+            groups,
+            config_trees,
+            admin,
+            clock,
+            audit,
+        ),
+    })
+}
+
+/// What the locale publish republishes when a store's country changes, over the same stores the
+/// settings routes use ([`crate::settings_republish`], ADR-0318 decision 4).
+pub fn settings_republish<St, Rg, Grp, Cfg, A, C>(
+    countries: &CountryRegistry,
+    settings: St,
+    registry: Rg,
+    groups: Grp,
+    config_trees: Cfg,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+) -> Arc<dyn SettingsRepublish>
 where
     St: SettingsStore + SettingsPackages + Send + Sync + 'static,
     Rg: RegistryStore + Send + Sync + 'static,
