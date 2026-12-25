@@ -117,6 +117,19 @@ describe("a store's inherited texts", () => {
     });
     expect(inheritedFrom(values, "wording.till", { tenantId: "T1" }).ja?.["a.b"]?.from).toBe("SETTING_SCOPE_TENANT:T1");
   });
+  it("put the store's country above its brand and below its store groups (ADR-0318)", () => {
+    const values = [
+      at("SETTING_SCOPE_BRAND", "B1", "2026-12-02T00:00:00Z", { ja: { "a.b": "ブランド", "c.d": "ブランド" } }),
+      at("SETTING_SCOPE_COUNTRY", "VN", "2026-12-01T00:00:00Z", { ja: { "a.b": "国", "c.d": "国" } }),
+      at("SETTING_SCOPE_COUNTRY", "JP", "2026-12-03T00:00:00Z", { ja: { "a.b": "他の国" } }),
+      at("SETTING_SCOPE_STORE_GROUP", "G1", "2026-12-01T00:00:00Z", { ja: { "c.d": "グループ" } }),
+    ] as never;
+    const merged = inheritedFrom(values, "wording.till", { tenantId: "T1", brandId: "B1", groupIds: ["G1"], countryCode: "vn" });
+    expect(merged.ja).toEqual({
+      "a.b": { text: "国", from: "SETTING_SCOPE_COUNTRY:VN" },
+      "c.d": { text: "グループ", from: "SETTING_SCOPE_STORE_GROUP:G1" },
+    });
+  });
 });
 
 describe("keys sharing an English text", () => {

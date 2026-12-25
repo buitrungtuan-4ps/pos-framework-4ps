@@ -176,20 +176,24 @@ export interface Reach {
   readonly brandId?: string | null;
   /** The active store groups the store is a member of, for a store. */
   readonly groupIds?: readonly string[];
+  /** The country the store's published locale names, for a store (ADR-0318). */
+  readonly countryCode?: string | null;
 }
 
+/** As `pos-cloud-config` `scope_rank`: store group 1, country 2, brand 3, tenant 4 (lower wins). */
 function rankIn(reach: Reach, scope: string, scopeId: string): number | null {
   const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
   if (scope === "SETTING_SCOPE_STORE_GROUP") return (reach.groupIds ?? []).some((id) => same(id, scopeId)) ? 1 : null;
-  if (scope === "SETTING_SCOPE_BRAND") return reach.brandId && same(reach.brandId, scopeId) ? 2 : null;
-  if (scope === "SETTING_SCOPE_TENANT") return same(reach.tenantId, scopeId) ? 3 : null;
+  if (scope === "SETTING_SCOPE_COUNTRY") return reach.countryCode && same(reach.countryCode, scopeId) ? 2 : null;
+  if (scope === "SETTING_SCOPE_BRAND") return reach.brandId && same(reach.brandId, scopeId) ? 3 : null;
+  if (scope === "SETTING_SCOPE_TENANT") return same(reach.tenantId, scopeId) ? 4 : null;
   return null;
 }
 
 /**
  * What the broader places in `reach` give for `settingKey`, merged per language and key as the cloud
  * merges them for a store (`pos-cloud-config` `wording_check::merged`): the chain, then the brand,
- * then the store groups, a more specific place's text replacing a broader one's; between two groups
+ * then the country, then the store groups, a more specific place's text replacing a broader one's; between two groups
  * the one written later wins, and the lower id breaks a tie.
  */
 export function inheritedFrom(values: readonly WrittenSetting[], settingKey: string, reach: Reach): Inherited {
