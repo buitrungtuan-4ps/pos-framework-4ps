@@ -82,7 +82,7 @@ A change to how money, tax or receipt numbering works needs an ADR first (AGENTS
 | Step | Files | Checked by |
 |---|---|---|
 | The page | `guest/index.html`, `guest/style.css`, and `guest/*.js`: `app.js`, the store, the shared `ui.js` and one module per region, each served by name from `crates/pos-cloud/src/qr_http/page.rs`, with no dependency and no build ([ADR-0224](adr/0224-self-order-is-a-guest-page-and-a-kiosk.md) decision 2, [ADR-0324](adr/0324-the-guest-page-is-independent-regions-on-a-static-shell.md)) | `the_page_builds_nothing_from_markup`, `the_page_stays_within_fifteen_kilobytes_gzip` |
-| Strings | `guest/i18n/en.json`, `vi.json` and `ja.json`; every key the script names is in each | `every_language_has_every_string`, `every_key_the_page_names_is_in_its_strings` |
+| Strings | `guest/i18n/en.json`, `vi.json` and `ja.json`; every key the script names is in each | `every_language_has_every_string`, `every_key_the_page_names_is_in_its_strings`, `each_languages_strings_stay_within_their_budget` |
 | Serving | `crates/pos-cloud/src/qr_http/page.rs`, compiled in, with its content security policy | `crates/pos-cloud/tests/cloud/qr_menu.rs` |
 | The flow | `ui/tests/guest.spec.mjs`, the page in a browser against fake guest routes | replay |
 
