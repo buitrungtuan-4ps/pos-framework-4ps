@@ -13,7 +13,7 @@
     "i18n:lint": "node ../packages/shared/scripts/i18n-lint.mjs",
     "installers": "node scripts/installer-syntax.mjs",
     "budget": "node scripts/bundle-budget.mjs",
-    "contrast": "node ../packages/shared/scripts/wcag-contrast.mjs",
+    "contrast": "node ../packages/shared/scripts/wcag-contrast.mjs && node scripts/focus-contrast.mjs",
     "steps": "node scripts/step-budget.mjs",
     "preview": "vite preview",
     "i18n:parity": "node ../packages/shared/scripts/i18n-parity.mjs",

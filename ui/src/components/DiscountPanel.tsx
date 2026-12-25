@@ -6,10 +6,12 @@
 // is not a tap, exactly as the shift float and the void's PIN are not.
 //
 // The manager is the edge's rule, not this screen's. `billing.discount.apply` is granted to a server
-// and carries no PIN flag; each discount above the person's ceiling (ADR-0303) needs
-// `billing.discount.override_ceiling` and a manager. The edge sends the ceiling with the session
-// (ADR-0313), so the panel shows it — "Your limit: 20,000₫" — before the cashier tries, and, where
-// the store enforces each person's own set, asks for the manager before sending an amount above it.
+// and carries no PIN flag; a discount that takes the bill's discounts past the person's ceiling
+// (ADR-0303, ADR-0325) needs `billing.discount.override_ceiling` and a manager. The edge sends the
+// ceiling with the session (ADR-0313) and the bill's discounts so far with every bill answer, so the
+// panel shows what is left — "Your limit 20,000₫ · Left on this bill 5,000₫" — before the cashier
+// tries, offers to take exactly what is left instead, and, where the store enforces each person's
+// own set, asks for the manager before sending an amount above it.
 // The fields are offered only to a person who holds the override with approval, and the button only
 // to one who holds `billing.discount.apply`, which every discount needs whatever its size.
 
@@ -19,7 +21,9 @@ import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reveal } from "../lib/reveal";
 import { errorMessage } from "../lib/errors";
+import { aboveHeadroom } from "../lib/discount-headroom";
 import { money, parsePercent } from "../lib/money";
+import { useBillHeadroom } from "../state/bill-headroom";
 import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
 import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
@@ -44,6 +48,11 @@ export function useDiscount(options: {
   onApplied: (totals: CheckResponse) => void;
   /** What the bill comes to, where the screen knows it, for the till's own check (ADR-0196). */
   due?: Accessor<number | null>;
+  /**
+   * The bill's discounts so far, `manual_discount_total` in minor units, where the screen holds the
+   * bill's answer (ADR-0325). Without it, the panel reads the bill as it opens.
+   */
+  discounted?: Accessor<number | null>;
 }) {
   const [open, setOpen] = createSignal(false);
   // Whether what is typed is a percentage (ADR-0314): only where the store takes both does the
@@ -85,17 +94,16 @@ export function useDiscount(options: {
   // void's are: a button that can only produce a refusal teaches an operator the till is unreliable.
   //
   // Where the store enforces each person's own set, a person holding the override with approval is
-  // offered the manager's fields rather than made to fill them: a discount within their ceiling goes
-  // through alone (ADR-0158). One above the ceiling the edge sent (ADR-0313) waits for the manager
-  // before it is sent rather than being refused after; with no figure from the edge, the edge's
-  // answer decides, as before. One half-typed is waited for, never dropped.
+  // offered the manager's fields rather than made to fill them: a discount within what their ceiling
+  // leaves on the bill goes through alone (ADR-0158, ADR-0325). An amount above it waits for the
+  // manager before it is sent rather than being refused after; a percentage, whose amount only the
+  // edge works out, and anything with no figure from the edge, are left to the edge's answer, as
+  // before. One half-typed is waited for, never dropped.
   const asks = () => asksApprover("billing.discount.override_ceiling");
   const optional = () => asks() && permissionsEnforced();
-  const overLimit = () => {
-    const ceiling = discountCeiling();
-    const value = amount();
-    return ceiling !== null && value !== null && value > ceiling;
-  };
+  // Held to what is left on the bill, not to the ceiling alone (ADR-0325).
+  const bill = useBillHeadroom({ billId: options.billId, discounted: options.discounted });
+  const overLimit = () => aboveHeadroom(amount(), bill.limit());
   const ready = () =>
     ask() !== null &&
     (options.approver.typed() ||
@@ -106,12 +114,14 @@ export function useDiscount(options: {
     setOpen(false);
     setText("");
     chooseRate(false);
+    bill.closed();
     options.approver.clear();
   };
 
   const askDiscount = () => {
     options.report(null);
     setOpen(true);
+    bill.opened();
   };
 
   // The second tap: apply it, citing this reason and the manager, as a money act (ADR-0196,
@@ -120,16 +130,21 @@ export function useDiscount(options: {
   // discount itself, because the tax follows the reduced base and a second opinion about it is a
   // second price. Above the ceiling with no manager typed, the edge names the override that was
   // missing: for a person who holds it with approval, that is a manager to fetch, not a refusal.
+  //
+  // A refusal redraws what is left from the bill as the edge now has it. One for the missing
+  // override, sent without a manager, keeps its reason, so "apply what is left instead" can send
+  // the smaller amount with it (ADR-0325 decision 3).
   let sentWithout = false;
   const act = useDiscountAct(
     (totals) => {
       options.onApplied(totals);
       closeDiscount();
     },
-    (caught) =>
-      caught.reason === "PERMISSION_DENIED" && optional() && sentWithout
-        ? t("error.approval_required")
-        : errorMessage(caught),
+    (caught) => {
+      const forManager = caught.reason === "PERMISSION_DENIED" && sentWithout;
+      bill.refused(forManager);
+      return forManager && optional() ? t("error.approval_required") : errorMessage(caught);
+    },
   );
   const discountReason = (reasonCodeId: string) => {
     const id = options.billId();
@@ -139,6 +154,7 @@ export function useDiscount(options: {
     }
     const value = amount();
     options.report(null);
+    bill.sending(reasonCodeId);
     const approver = asks() ? options.approver.approval() : undefined;
     sentWithout = approver === undefined;
     act.send(id, asked, reasonCodeId, approver, () =>
@@ -156,7 +172,11 @@ export function useDiscount(options: {
     setText("");
   };
 
-  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act };
+  // "Apply what is left instead" (ADR-0325 decision 3), in `../state/bill-headroom`.
+  const takeHeadroom = () =>
+    bill.take(amount(), (left) => { act.dismiss(); chooseRate(false); setText(String(left)); }, discountReason);
+
+  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act, headroom: bill.headroom, offersInstead: () => bill.offers(amount()), takeHeadroom };
 }
 
 /**
@@ -214,6 +234,7 @@ export function DiscountPanel(props: {
         data-step="discountKeypad"
       />
       <DiscountRule state={props.state} />
+      <HeadroomOffer state={props.state} />
       <Show when={props.state.asks()}>
         <ApproverFields
           id="discount-approver"
@@ -264,8 +285,10 @@ export function DiscountPanel(props: {
  *
  * 1. a manager is asked for every discount (the store does not enforce each person's own set):
  *    "A manager must approve this discount.";
- * 2. the edge sent the person's limit: "Your limit: 20,000₫ per discount. A manager approves
- *    more.", or, at zero, that every discount needs a manager;
+ * 2. the edge sent the person's limit, which bounds the sum of the bill's discounts (ADR-0325):
+ *    "Your limit 20,000₫ · Left on this bill 5,000₫", or, with nothing left, that every discount
+ *    on this bill needs a manager; from an edge too old to send the bill's discounts so far, the
+ *    limit alone, "Your limit: 20,000₫. A manager approves more.";
  * 3. the manager is offered for a discount above a limit the edge has not sent: "A discount above
  *    your limit needs a manager's code and PIN.".
  *
@@ -274,15 +297,20 @@ export function DiscountPanel(props: {
 function DiscountRule(props: { state: ReturnType<typeof useDiscount> }) {
   const sentence = () => {
     const ceiling = discountCeiling();
+    const left = props.state.headroom();
+    const shown = (minor: number) => formatAmount(money(props.state.currency(), minor));
     if (props.state.asks() && !props.state.optional()) {
       return t("pay.discount_manager");
     }
-    if (ceiling !== null) {
-      return ceiling > 0
-        ? t("pay.discount_limit", { amount: formatAmount(money(props.state.currency(), ceiling)) })
-        : t("pay.discount_limit_none");
+    if (ceiling === null) {
+      return props.state.asks() ? t("pay.discount_over_limit") : null;
     }
-    return props.state.asks() ? t("pay.discount_over_limit") : null;
+    if (ceiling === 0 || left === 0) {
+      return t("pay.discount_limit_none");
+    }
+    return left === null
+      ? t("pay.discount_limit", { amount: shown(ceiling) })
+      : t("pay.discount_headroom", { ceiling: shown(ceiling), headroom: shown(left) });
   };
   return (
     <Show when={sentence()}>
@@ -290,6 +318,28 @@ function DiscountRule(props: { state: ReturnType<typeof useDiscount> }) {
         <p class="mt-2 text-sm text-ink-muted" data-outcome="discount-limit">
           {text()}
         </p>
+      )}
+    </Show>
+  );
+}
+
+/**
+ * "Apply 5,000₫ instead": exactly what is left on the bill, where the typed amount is more than that
+ * or the edge refused it for want of a manager (ADR-0325 decision 3). Not drawn with nothing left.
+ */
+function HeadroomOffer(props: { state: ReturnType<typeof useDiscount> }) {
+  return (
+    <Show when={props.state.offersInstead() ? props.state.headroom() : null}>
+      {(left) => (
+        <button
+          type="button"
+          class="mt-2 min-h-touch w-full rounded-token border border-line px-3 text-start disabled:opacity-50"
+          disabled={props.state.act.phase() !== "idle"}
+          data-outcome="discount-headroom"
+          onClick={() => props.state.takeHeadroom()}
+        >
+          {t("pay.discount_headroom_instead", { amount: formatAmount(money(props.state.currency(), left())) })}
+        </button>
       )}
     </Show>
   );

@@ -530,6 +530,17 @@ pub struct NumberFormat {
     pub group_separator: char,
     /// Digits per group, counting from the decimal separator.
     pub digits_per_group: u8,
+    /// The symbol the currency is written with, such as `₫`
+    /// ([ADR-0322](../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)).
+    /// `None` means the pack chose no symbol, and money is written with the ISO code before the
+    /// amount and a space. Left off the wire while absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub currency_symbol: Option<String>,
+    /// Where [`Self::currency_symbol`] goes. Read it through [`NumberFormat::symbol_placement`],
+    /// which says what a front end draws. Left off the wire while absent.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub symbol_position: Open<SymbolPosition>,
 }
 
 impl Default for NumberFormat {
@@ -538,8 +549,46 @@ impl Default for NumberFormat {
             decimal_separator: '.',
             group_separator: ',',
             digits_per_group: 3,
+            currency_symbol: None,
+            symbol_position: Open::from_known(SymbolPosition::Unspecified),
         }
     }
+}
+
+impl NumberFormat {
+    /// The symbol and where it goes, or `None` when money is written with the ISO code before the
+    /// amount and a space: the never-blank fallback of ADR-0322 decision 3.
+    ///
+    /// Both halves are needed. A symbol with no known position, or a position with no symbol,
+    /// reads as the fallback rather than as a guess, so a value from a newer release never places a
+    /// symbol somewhere this build does not understand.
+    #[must_use]
+    pub fn symbol_placement(&self) -> Option<(&str, SymbolPosition)> {
+        let symbol = self.currency_symbol.as_deref()?;
+        match self.symbol_position.known() {
+            SymbolPosition::Unspecified => None,
+            position @ (SymbolPosition::Before
+            | SymbolPosition::BeforeSpaced
+            | SymbolPosition::After
+            | SymbolPosition::AfterSpaced) => Some((symbol, position)),
+        }
+    }
+}
+
+wire_enum! {
+    /// Where a currency symbol is written relative to the amount
+    /// ([ADR-0322](../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)).
+    /// `SYMBOL_POSITION_UNSPECIFIED` means no symbol: the ISO code goes before the amount with a
+    /// space.
+    SymbolPosition, prefix = "SYMBOL_POSITION";
+    /// Directly before the amount: `$1,000`.
+    Before = "BEFORE",
+    /// Before the amount with a space: `Rs 1,000`.
+    BeforeSpaced = "BEFORE_SPACED",
+    /// Directly after the amount: `49.000₫`.
+    After = "AFTER",
+    /// After the amount with a space: `1.000 €`.
+    AfterSpaced = "AFTER_SPACED",
 }
 
 /// Everything a country's law and locale fix, as a default a fresh store is correct with.
@@ -826,6 +875,13 @@ pub struct PublishedNumberFormat {
     pub group_separator: String,
     /// Digits per group, as [`NumberFormat::digits_per_group`].
     pub digits_per_group: u8,
+    /// The currency symbol, as [`NumberFormat::currency_symbol`]. Absent for a cloud that predates
+    /// the field (ADR-0322), and left off the wire while absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency_symbol: Option<String>,
+    /// Where the symbol goes, as [`NumberFormat::symbol_position`]. An unknown value is kept.
+    #[serde(default, skip_serializing_if = "is_absent")]
+    pub symbol_position: Open<SymbolPosition>,
 }
 
 impl PublishedNumberFormat {
@@ -834,6 +890,9 @@ impl PublishedNumberFormat {
     /// A separator has to be exactly one character — not zero, which would run the digits together,
     /// and not two, which no formatter here can place. A group of zero digits would loop forever in
     /// any grouping routine that trusted it.
+    ///
+    /// A symbol that is blank or longer than [`Self::MAX_SYMBOL_CHARS`] is dropped rather than
+    /// failing the format: the marks are still good, and the money falls back to its ISO code.
     #[must_use]
     pub fn validate(&self) -> Option<NumberFormat> {
         let mut decimal = self.decimal_separator.chars();
@@ -842,12 +901,28 @@ impl PublishedNumberFormat {
         if decimal.next().is_some() || group.next().is_some() || self.digits_per_group == 0 {
             return None;
         }
+        let currency_symbol = self
+            .currency_symbol
+            .as_deref()
+            .map(str::trim)
+            .filter(|symbol| {
+                !symbol.is_empty()
+                    && symbol.chars().count() <= Self::MAX_SYMBOL_CHARS
+                    && !symbol.chars().any(char::is_control)
+            })
+            .map(str::to_owned);
         Some(NumberFormat {
             decimal_separator,
             group_separator,
             digits_per_group: self.digits_per_group,
+            currency_symbol,
+            symbol_position: self.symbol_position.clone(),
         })
     }
+
+    /// The longest currency symbol a store accepts, in characters. A symbol is a mark such as `₫`
+    /// or `Rs`, not a word; a longer one is dropped and the money falls back to its ISO code.
+    pub const MAX_SYMBOL_CHARS: usize = 4;
 }
 
 /// The settings on the published `locale` node, as far as the register reads it (ADR-0160).

@@ -183,8 +183,11 @@ export const TASKS = [
   {
     task: "Add a dish with a note for the kitchen",
     budget: 2,
-    note: "The same one tap as any add: the note is typed into the field above the menu first, and typing is not a tap. It rides with the next item added and then clears, so it cannot land on a second dish by accident. The kitchen reads it on its board and its ticket; the log records only that a note existed (ADR-0157). The precondition types the note **and narrows the grid to one dish that asks no question**, so the tap adds it at once and the note must be on the line that appears.",
-    steps: [{ route: "/table/:id", action: "onItem" }],
+    note: "Two taps: the note button above the menu opens its field, the note is typed (typing is not a tap), and the dish is added as any other. Drawn open, the field cost every order screen about 170 px for a note most dishes never get, so it is one row until asked for. It rides with the next item added and then clears, so it cannot land on a second dish by accident. The kitchen reads it on its board and its ticket; the log records only that a note existed (ADR-0157). The precondition **narrows the grid to one dish that asks no question**, so the tap adds it at once and the note must be on the line that appears.",
+    steps: [
+      { route: "/table/:id", part: "components/NoteForNext.tsx", action: "openNote" },
+      { route: "/table/:id", action: "onItem" },
+    ],
     outcome: { route: "/table/:id", mark: "line-note" },
   },
   {
@@ -198,7 +201,7 @@ export const TASKS = [
     task: "Fire one course to the kitchen",
     budget: 2,
     note: "\"Starters away\" — the send button narrowed to one course (ADR-0130). One tap, like sending the whole order, because it is the same act on a smaller set and a server saying it out loud does not first say which table twice. The row is drawn only for courses that still have food waiting, in the store's published service order, so the tap count does not grow with the menu. A store with courses off draws no row at all and this flow is simply absent there — which is the point of declaring it: put the course picker behind a menu, or make it ask which course in a dialog, and this goes to three and the gate says so.",
-    steps: [{ route: "/table/:id", action: "fireCourse" }],
+    steps: [{ route: "/table/:id", part: "components/CourseSends.tsx", action: "fireCourse" }],
     outcome: { route: "/table/:id", mark: "line-fired" },
   },
   {
@@ -218,7 +221,7 @@ export const TASKS = [
     note: "Four, and §6's ceiling for a rare action is three — declared anyway because the alternative is the blind spot this script warns about. The tip is *optional*: the flow above is what a settle costs, and this is what it costs when a guest leaves something. Shortening it would mean choosing the note for the cashier, which is the one thing on this screen nobody should guess.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "setTip" },
+      { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
       { route: "/table/:id/pay", action: "setTender" },
       { route: "/table/:id/pay", action: "payCash" },
     ],
@@ -262,7 +265,7 @@ export const TASKS = [
     note: "Four for two guests, and the count is the point: one tap to say how many, then one per guest. Each guest's tender is their own choice, so no shape of this is shorter than the guests plus the choice of how many. The guest counts are a row on the pay screen rather than behind a button, which keeps the split at one tap before the guests' own; the last guest's tender settles the bill, so there is no closing tap either.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitEvenly" },
+      { route: "/table/:id/pay", part: "components/SplitEvenly.tsx", action: "splitEvenly" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "payQr" },
     ],
@@ -274,9 +277,9 @@ export const TASKS = [
     note: "Seven, and every one is the guests' or the split's own. Splitting takes three: open the list, pick what this guest is paying for, split it off. That is the rare-action ceiling, and picking is one tap per line the guest takes, so a guest with one dish is the shortest shape there is. Each guest then pays with their own tender, and the next bill is one tap from the receipt that closed the last, not a trip back through the order. The list sits behind a button rather than on every bill, because on a phone it would push the tenders below the fold for every settle that never splits. Splitting evenly is four for two guests because an even share needs no picking; a partition of lines cannot be shorter than naming the lines (ADR-0128).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitByItem" },
-      { route: "/table/:id/pay", action: "pickLine" },
-      { route: "/table/:id/pay", action: "splitOff" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitByItem" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "pickLine" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitOff" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "nextBill" },
       { route: "/table/:id/pay", action: "payQr" },
@@ -289,7 +292,7 @@ export const TASKS = [
     note: "Five for two seats, and the split itself is one of them. Which seat each dish was for is already written on the line, so splitting by seat is a single tap with nothing to pick. The rest is the guests: one tender each, and one tap from the receipt that closed a seat's bill to the next. It is split by item with the picking already done, which is why it is two taps shorter.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitBySeat" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitBySeat" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "nextBill" },
       { route: "/table/:id/pay", action: "payQr" },
@@ -312,7 +315,7 @@ export const TASKS = [
   {
     task: "Remove a line the kitchen has not been sent",
     budget: 2,
-    note: "One tap: **Xóa** on the line itself. Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
+    note: "One tap: **−** on the line at quantity one, which is why an unsent line has no Remove of its own (a line sold by weight, which has no stepper, keeps one). Nothing was made and no stock moved, so it is an edit of the order being taken, with no reason and no manager (ADR-0263); a mis-tapped dish comes off as fast as it went on, leaves the order, and the till says so for a moment. A sent line is a void, below.",
     steps: [{ route: "/table/:id", action: "removeLine" }],
     outcome: { route: "/table/:id", mark: "line-removed" },
   },
@@ -361,7 +364,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", action: "askWaiveFee" },
-      { route: "/table/:id/pay", action: "waiveFeeReason" },
+      { route: "/table/:id/pay", part: "components/FeeWaivePanel.tsx", action: "waiveFeeReason" },
     ],
     outcome: { route: "/table/:id/pay", mark: "fee-waived" },
     unreplayable:
