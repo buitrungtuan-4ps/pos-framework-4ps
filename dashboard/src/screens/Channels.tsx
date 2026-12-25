@@ -28,14 +28,9 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import {
-  QR_ORDERING_SWITCH,
-  VENDOR_AVAILABILITIES,
-  type Json,
-  type QrGuardrails,
-  type VendorAvailability,
-  type VendorPolicy,
-} from "../api/types";
+import type { PublishedQr, QrGuardrails, VendorPolicy } from "../api/schemas";
+import { VENDOR_AVAILABILITIES, type KnownVendorAvailability } from "../lib/vendors";
+import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
@@ -77,7 +72,7 @@ const TENDER_LABEL: Record<string, MessageKey> = {
   PAYMENT_METHOD_OTHER: "channels.tender.other",
 };
 
-const AVAILABILITY_LABEL: Record<VendorAvailability, MessageKey> = {
+const AVAILABILITY_LABEL: Record<KnownVendorAvailability, MessageKey> = {
   VENDOR_AVAILABILITY_OPEN: "channels.vendor.open",
   VENDOR_AVAILABILITY_BUSY: "channels.vendor.busy",
   VENDOR_AVAILABILITY_CLOSED: "channels.vendor.closed",
@@ -214,7 +209,7 @@ async function readCards(tenant: string, store: string) {
         value === null || value === undefined
           ? { ok: true, value: null }
           : isObject(value)
-            ? { ok: true, value: value as unknown as QrGuardrails }
+            ? { ok: true, value: qrFormOf(value as PublishedQr) }
             : UNREADABLE,
     ),
     settle(() => api.readVendorPolicies(tenant, store), vendorPoliciesOf),
@@ -241,6 +236,21 @@ const QR_DEFAULTS: QrGuardrails = {
   rate_window_secs: 60,
   business_hours: null,
 };
+
+/**
+ * The guardrails form for what the store's `qr` node carries. The node leaves out a guardrail it was
+ * never given, and the form then shows the default the store runs: confirmation required (ADR-0057)
+ * and the guest intake's limit and window.
+ */
+function qrFormOf(read: PublishedQr): QrGuardrails {
+  return {
+    staff_confirmation_required:
+      read.staff_confirmation_required ?? QR_DEFAULTS.staff_confirmation_required,
+    per_table_limit: read.per_table_limit ?? QR_DEFAULTS.per_table_limit,
+    rate_window_secs: read.rate_window_secs ?? QR_DEFAULTS.rate_window_secs,
+    business_hours: read.business_hours ?? null,
+  };
+}
 
 export function Channels() {
   const [error, setError] = createSignal("");
@@ -709,14 +719,14 @@ export function Channels() {
                         />
                         <SelectField
                           label={t("channels.vendorAvailability")}
-                          value={policy.availability}
+                          value={policy.availability ?? ""}
                           options={VENDOR_AVAILABILITIES.map((value) => ({
                             value,
                             label: t(AVAILABILITY_LABEL[value]),
                           }))}
                           onChange={(value) =>
                             updateVendor(index(), {
-                              availability: value as VendorAvailability,
+                              availability: value,
                             })
                           }
                         />
@@ -728,7 +738,7 @@ export function Channels() {
                         />
                         <CheckboxField
                           label={t("channels.vendorEnabled")}
-                          checked={policy.enabled}
+                          checked={policy.enabled ?? false}
                           onChange={(on) => updateVendor(index(), { enabled: on })}
                         />
                         <Button

@@ -298,13 +298,26 @@ export const SCREENS = {
     inPalette: true,
     icon: "layout-grid",
   },
+  // Moved from `/settings` when the Settings area took that address (UI standard v2, step 4.1); it
+  // stays the editor every setting of the area links to until step 4.3 brings the editors in.
   settings: {
-    path: "/settings",
+    path: "/shared-settings",
     key: "nav.settings",
     scope: "tenant",
     tenantScoped: true,
     inPalette: true,
     icon: "layers",
+  },
+  // The Settings area (UI standard v2, step 4.1; ADR-0323): the register's settings in groups, with
+  // what is not at its default and what is saved but not applied, and a search. A group is
+  // `?group=<prefix>` on the same address. Read-only for now: each setting links to `settings`.
+  settingsArea: {
+    path: "/settings",
+    key: "nav.settingsArea",
+    scope: "tenant",
+    tenantScoped: true,
+    inPalette: true,
+    icon: "settings",
   },
   // The settings history in words, with a rollback scoped by what and where (ADR-0246).
   settingsHistory: {
@@ -444,7 +457,7 @@ export function specOf(screen: ScreenId): Screen {
  * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
  * activation from Devices, the settings history from the audit trail, the till layout, the
- * pictures and the stock from the menu, and the wording (ADR-0273) from Shared settings. Its route, its deep links and its palette entry are
+ * pictures and the stock from the menu, and the wording (ADR-0273) and Shared settings from the Settings area. Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -461,7 +474,8 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   layout: "catalog",
   media: "catalog",
   inventory: "catalog",
-  wording: "settings",
+  wording: "settingsArea",
+  settings: "settingsArea",
 };
 
 /** The screen whose nav entry stands for `screen`: its parent when it has one, else itself. */
@@ -519,9 +533,10 @@ export const NAV_GROUPS: readonly {
   { key: "nav.group.setup", items: ["openStore", "stores", "storeSettings", "devices"] },
   // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
   { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
-  // Running one store: how it sells and is paid, its shared settings, its floor and kitchen, and
-  // its e-invoices.
-  { key: "nav.group.store", items: ["channels", "settings", "floor", "stations"] },
+  // Running one store: how it sells and is paid, its settings, its floor and kitchen, and its
+  // e-invoices. Shared settings is opened from the Settings area (`OPENED_FROM`), which links every
+  // setting to it, so the menu stays at twenty entries.
+  { key: "nav.group.store", items: ["channels", "settingsArea", "floor", "stations"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.

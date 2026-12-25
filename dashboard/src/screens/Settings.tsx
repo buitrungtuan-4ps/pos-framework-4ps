@@ -798,7 +798,8 @@ export function Settings() {
       return (
         list.length > 0 &&
         !list.some(
-          (code) => code.active && code.applies_to.includes("REASON_ACTION_CASH_VARIANCE"),
+          (code) =>
+            (code.active ?? true) && (code.applies_to ?? []).includes("REASON_ACTION_CASH_VARIANCE"),
         )
       );
     };

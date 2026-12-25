@@ -1,7 +1,7 @@
 // Every focus ring a component draws for itself is in `--focus`, not the brand accent.
 //
-// `app.css` draws the console's one ring in `--color-focus`, and `scripts/focus-contrast.mjs` gates
-// that token's contrast and its distance from danger. A component that styles its own ring
+// `app.css` draws the console's one ring in `--color-focus` (`scripts/focus-ring.mjs` checks that),
+// and the shared contrast gate holds the shared `--focus` token at 3:1 and clear of danger. A component that styles its own ring
 // (`focus-visible:outline-…`, `focus-visible:ring-…`) would slip past both, so this reads the class
 // names: the accent is red like `danger`, and a ring in it reads as an error.
 

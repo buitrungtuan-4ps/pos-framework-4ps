@@ -10,6 +10,7 @@
   "guest.decrease": "{name}を1つ減らす",
   "guest.error": "問題が発生しました。スタッフにお声がけください。",
   "guest.estimated_total": "合計（目安）",
+  "guest.in_order": "注文に{count}点",
   "guest.increase": "{name}を1つ増やす",
   "guest.invalid": "ご注文の一部を受け付けられませんでした。内容をご確認のうえ、もう一度お試しください。",
   "guest.loading": "メニューを読み込んでいます…",

@@ -36,17 +36,7 @@
 import { createEffect, createMemo, createSignal, For, Index, on, Show } from "solid-js";
 
 import { ApiError, api } from "../api/client";
-import {
-  type EffectiveFee,
-  type EffectiveFees,
-  type FeeItems,
-  type FeeKind,
-  type FeeRule,
-  type FeeRuleFields,
-  type FeeScope,
-  type FeeTax,
-  type Json,
-} from "../api/types";
+import { type Json } from "../api/types";
 import { LOCALES, type Locale, localeName, type MessageKey, t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
 import {
@@ -63,6 +53,7 @@ import {
   ratioFromPercent,
   ruleFromDraft,
   storeCurrency,
+  type FeeItems, type FeeKind, type FeeTax,
 } from "../lib/fees";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { createAdminResource, failureOf } from "../lib/resource";
@@ -99,7 +90,8 @@ import {
 import { toast } from "../components/Toast";
 import { SALES_CHANNELS, channelLabel, isKnownChannel } from "../lib/channels";
 import type { KnownSalesChannel } from "../lib/channels";
-import type { FeePublishResult, SampleBill } from "../api/schemas";
+import type { EffectiveFee, EffectiveFees, FeePublishResult, FeeRule } from "../api/schemas";
+import type { FeeRuleFields, FeeScope, SampleBill } from "../api/schemas";
 
 const TENANT: FeeScope = "FEE_SCOPE_TENANT";
 const BRAND: FeeScope = "FEE_SCOPE_BRAND";
@@ -888,15 +880,15 @@ export function Fees() {
   const chargeText = (rule: FeeRuleFields): string => {
     switch (rule.kind) {
       case "FEE_KIND_PERCENT":
-        return rule.rate === undefined
+        return rule.rate == null
           ? t("fees.charge.unknown")
           : t("fees.charge.percent", { rate: percentText(rule.rate) });
       case "FEE_KIND_AMOUNT_PER_BILL":
-        return rule.amount === undefined
+        return rule.amount == null
           ? t("fees.charge.unknown")
           : t("fees.charge.perBill", { amount: formatAmount(rule.amount) });
       case "FEE_KIND_AMOUNT_PER_UNIT":
-        return rule.amount === undefined
+        return rule.amount == null
           ? t("fees.charge.unknown")
           : t("fees.charge.perUnit", { amount: formatAmount(rule.amount) });
       default:
