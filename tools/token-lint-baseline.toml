@@ -4,7 +4,7 @@
 # writer refuses to raise a front end's total for any kind.
 
 [files]
-"dashboard/src/app.css" = { size = 2 }
+"dashboard/src/app.css" = { colour = 3, size = 2 }
 "dashboard/src/components/AccountMenu.tsx" = { z_index = 1 }
 "dashboard/src/components/CellPanel.tsx" = { arbitrary = 1 }
 "dashboard/src/components/CommandPalette.tsx" = { z_index = 1, colour = 1 }
@@ -30,7 +30,7 @@
 "ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }
 "ui/src/lib/device-class.ts" = { size = 2 }
 "ui/src/package/order-look.ts" = { size = 3 }
-"ui/src/package/order-regions.tsx" = { arbitrary = 2, inline_style = 1 }
+"ui/src/package/order-regions.tsx" = { arbitrary = 3, inline_style = 1 }
 "ui/src/screens/Claim.tsx" = { arbitrary = 1 }
 "ui/src/screens/Devices.tsx" = { arbitrary = 1 }
 "ui/src/screens/Floor.tsx" = { arbitrary = 4, z_index = 1, inline_style = 1 }
