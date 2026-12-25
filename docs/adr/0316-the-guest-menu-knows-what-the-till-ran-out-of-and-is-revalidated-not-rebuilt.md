@@ -50,8 +50,8 @@ built menus, against serving the menu with a `max-age` (stale up to that age, wh
    `Cache-Control: private, no-cache`; a matching `If-None-Match` is answered `304` with no body.
    Built menus are kept in a bounded in-process cache keyed by store, published configuration
    version, sold-out set, language and minute (the sale windows), so a read that finds its key
-   rebuilds nothing. Its size is `qr_menu_cache_entries` in `cloud.toml` (default 1,024); past it
-   the oldest entry goes. Each replica has its own cache, which is correct because the key carries
+   rebuilds nothing. Its size is `menu_cache_entries` in the `[guest_qr]` table of `cloud.toml`
+   (default 1,024); past it the oldest entry goes. Each replica has its own cache, which is correct because the key carries
    everything the body depends on.
 4. **The page re-reads.** The answer carries `refresh_secs`, the setting `qr.menu_refresh_secs`
    (default 30; `0` reads only when the page is shown again or a send is refused). The browser's
