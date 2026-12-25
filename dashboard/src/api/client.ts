@@ -4,31 +4,18 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { AssignmentTarget, AuditFilter, TrailOrder, PageRequest } from "./queries";
+import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
+import type { ItemListFilter, PageRequest, TrailOrder } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
-  Campaign,
-  CampaignInput,
-  CampaignPreview,
-  ConfigLevel,
-  EntityStatus,
   ETag,
-  IngredientInput,
-  ItemListFilter,
   Json,
-  ItemImportReport,
   OtaPlacement,
   OtaRollout,
-  PublishPlacementRequest,
-  PublishRolloutRequest,
   ReasonCode,
   ReasonCodeInput,
   ReasonCodePublishResult,
-  Recipe,
-  RecipeInput,
-  QrGuardrails,
-  VendorPolicy,
   EffectiveFees,
   FeeRule,
   FeeRuleFields,
@@ -36,10 +23,6 @@ import type {
   PreviewFeeRule,
   SampleLineInput,
   SettingScope,
-  ReleaseNode,
-  SupplierInput,
-  UploadedMedia,
-  Voucher,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
@@ -139,6 +122,22 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  PublishPlacementRequest,
+  PublishRolloutRequest,
+  PublishedQr, QrGuardrails,
+  VendorPolicies, VendorPolicy,
+  ReleaseNode,
+  Campaign,
+  CampaignInput,
+  ConfigPreview,
+  EntityStatus,
+  IngredientInput,
+  ItemImportReport,
+  Recipe,
+  RecipeInput,
+  SupplierInput,
+  UploadedMedia,
+  Voucher,
   AdminStatus,
   Page,
 } from "./schemas";
@@ -1495,7 +1494,7 @@ export const api = {
   // the generic one every publish bar uses now (F11). The old route stays served — a fork may be
   // calling it — but no console screen does.
   previewCampaigns: (tenantId: string, storeId: string) =>
-    requestJson<CampaignPreview>("POST", "/admin/config/campaigns/preview", {
+    requestJson<ConfigPreview>("POST", "/admin/config/campaigns/preview", {
       tenant_id: tenantId,
       store_id: storeId,
     }),
@@ -1636,7 +1635,7 @@ export const api = {
       allowed,
     }),
   readQrGuardrails: (tenantId: string, storeId: string) =>
-    requestJson<QrGuardrails | null>(
+    requestJson<PublishedQr | null>(
       "GET",
       `/admin/config/qr?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
@@ -1655,7 +1654,7 @@ export const api = {
       event_log_days: eventLogDays,
     }),
   readVendorPolicies: (tenantId: string, storeId: string) =>
-    requestJson<{ policies: VendorPolicy[] } | null>(
+    requestJson<VendorPolicies | null>(
       "GET",
       `/admin/config/vendors?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),

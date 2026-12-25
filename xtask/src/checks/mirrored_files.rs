@@ -47,6 +47,10 @@ const SHARED: &[(&str, &[&str])] = &[
             "dashboard/src/styles/tokens.css",
         ],
     ),
+    // The three files `tokens.css` imports (ADR-0320 decision 2). Never copied into a front end.
+    ("packages/shared/styles/palette.css", &[]),
+    ("packages/shared/styles/scale.css", &[]),
+    ("packages/shared/styles/theme.css", &[]),
     (
         "packages/shared/scripts/wcag-contrast.mjs",
         &[
@@ -76,6 +80,10 @@ const SHARED: &[(&str, &[&str])] = &[
         ],
     ),
     ("packages/shared/eslint/size.mjs", &[]),
+    // The one money formatter the till, the console and the guest page draw with (ADR-0322
+    // decision 4), and the vectors the receipt's test reads beside it (decision 5).
+    ("packages/shared/format/money.js", &[]),
+    ("packages/shared/format/money-vectors.json", &[]),
     // The package renderer's core (ADR-0209): the till drew from these, and the console kept its
     // own copy of the two catalogues `pos-proto` writes.
     (

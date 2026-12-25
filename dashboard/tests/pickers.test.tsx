@@ -318,6 +318,8 @@ describe("the multi-choice picker", () => {
         removeLabel={LABELS.removeLabel}
       />
     ));
+    // The list opens from its trigger, as the single picker's does; these cases are about the list.
+    fireEvent.click(screen.getByRole("button", { name: "Members" }));
     return { onChange, values };
   }
 
@@ -388,5 +390,137 @@ describe("the multi-choice picker", () => {
 
     fireEvent.keyDown(search, { key: "Enter" });
     expect([...values()]).toEqual(["i3"]);
+  });
+});
+
+// The same checklist, for the multi picker (ADR-0320), plus the keyboard's way to take a choice off.
+describe("the multi-choice picker's accessibility checklist", () => {
+  function mount(
+    initial: string[] = [],
+    extra: { open?: () => boolean; onOpenChange?: (open: boolean) => void } = {},
+  ) {
+    const [values, setValues] = createSignal<readonly string[]>(initial);
+    const onChange = vi.fn((next: string[]) => setValues(next));
+    render(() => (
+      <MultiComboboxField
+        label="Members"
+        values={values()}
+        options={ITEMS}
+        onChange={onChange}
+        searchLabel={LABELS.searchLabel}
+        emptyLabel={LABELS.emptyLabel}
+        removeLabel={LABELS.removeLabel}
+        open={extra.open?.()}
+        onOpenChange={extra.onOpenChange}
+      />
+    ));
+    return { onChange, values };
+  }
+  const trigger = () => screen.getByRole("button", { name: "Members" });
+  const search = () => screen.getByRole("combobox", { name: LABELS.searchLabel });
+
+  it("1. names every part and gives each option a finger-sized row", () => {
+    mount();
+    expect(trigger().getAttribute("aria-haspopup")).toBe("listbox");
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(trigger());
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    const list = screen.getByRole("listbox", { name: "Members" });
+    expect(search().getAttribute("aria-controls")).toBe(list.id);
+    expect(list.getAttribute("aria-multiselectable")).toBe("true");
+    for (const option of screen.getAllByRole("option")) {
+      expect(option.classList.contains("min-h-touch")).toBe(true);
+    }
+  });
+
+  it("2. opens on ArrowDown and moves with arrows, Home and End, then toggles on Enter and stays open", async () => {
+    const { values } = mount();
+    fireEvent.keyDown(trigger(), { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    await waitFor(() => expect(document.activeElement).toBe(search()));
+    const activeId = () => search().getAttribute("aria-activedescendant");
+    fireEvent.keyDown(search(), { key: "End" });
+    expect(activeId()).toBe(options[3]?.id);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    expect(activeId()).toBe(options[3]?.id);
+    fireEvent.keyDown(search(), { key: "Home" });
+    expect(activeId()).toBe(options[0]?.id);
+    fireEvent.keyDown(search(), { key: "ArrowDown" });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    fireEvent.keyDown(search(), { key: "End" });
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect([...values()]).toEqual(["i2", "i4"]);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(document.activeElement).toBe(search());
+  });
+
+  it("3. filters on a fragment or a keyword and says politely how many rows match, or none", () => {
+    mount();
+    fireEvent.click(trigger());
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("4 results");
+    fireEvent.input(search(), { target: { value: "cà chua" } });
+    expect(screen.getAllByRole("option").map((node) => node.textContent)).toEqual(["Marinara"]);
+    expect(status.textContent).toBe("1 result");
+    fireEvent.input(search(), { target: { value: "phở" } });
+    expect(screen.getByRole("status").textContent).toBe(LABELS.emptyLabel);
+  });
+
+  it("4. closes on Escape or Tab and leaves focus on the trigger", () => {
+    const { onChange } = mount();
+    fireEvent.click(trigger());
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    fireEvent.click(trigger());
+    fireEvent.keyDown(search(), { key: "Tab" });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("5. keeps focus in the field after a touch choice, and hands it to the trigger after a chip's ×", () => {
+    const { values } = mount(["i1"]);
+    fireEvent.click(trigger());
+    const option = screen.getByRole("option", { name: "Margherita" });
+    fireEvent.pointerDown(option, { pointerType: "touch" });
+    fireEvent.click(option);
+    expect([...values()]).toEqual(["i1", "i3"]);
+    expect(document.activeElement).toBe(search());
+    fireEvent.click(screen.getByRole("button", { name: `${LABELS.removeLabel}: Bánh mì thịt nguội` }));
+    expect([...values()]).toEqual(["i3"]);
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it("6. reports every open and close to a caller that controls it, and obeys `open`", () => {
+    const [open, setOpen] = createSignal(false);
+    const onOpenChange = vi.fn((next: boolean) => setOpen(next));
+    mount([], { open, onOpenChange });
+    fireEvent.click(trigger());
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.input(search(), { target: { value: "mari" } });
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    setOpen(true);
+    expect(screen.getAllByRole("option")).toHaveLength(ITEMS.length);
+    setOpen(false);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("7. takes the last chosen value off with Backspace in an empty search box, and only then", async () => {
+    const { values } = mount(["i1", "i3"]);
+    fireEvent.click(trigger());
+    await waitFor(() => expect(document.activeElement).toBe(search()));
+    fireEvent.input(search(), { target: { value: "b" } });
+    fireEvent.keyDown(search(), { key: "Backspace" });
+    expect([...values()]).toEqual(["i1", "i3"]);
+    fireEvent.input(search(), { target: { value: "" } });
+    fireEvent.keyDown(search(), { key: "Backspace" });
+    expect([...values()]).toEqual(["i1"]);
+    expect(screen.queryByRole("button", { name: `${LABELS.removeLabel}: Margherita` })).toBeNull();
+    expect(document.activeElement).toBe(search());
   });
 });

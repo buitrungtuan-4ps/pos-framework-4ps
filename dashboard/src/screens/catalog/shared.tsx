@@ -7,7 +7,7 @@
 import type { JSX } from "solid-js";
 
 import { ApiError } from "../../api/client";
-import type { EntityStatus } from "../../api/types";
+import type { EntityStatus } from "../../api/schemas";
 import { t } from "../../i18n";
 import type { MessageKey } from "../../i18n";
 import { StatusBadge } from "../../components/ui";
