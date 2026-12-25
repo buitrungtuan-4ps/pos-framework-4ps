@@ -560,6 +560,41 @@ pub(crate) fn archive_retention_sweep(
     }
 }
 
+/// The event partition and archive job (ADR-0308), unless the deployment turned off both its
+/// halves. Partitions are kept ahead with no object store; archiving needs one and its switch.
+pub(crate) fn event_archive(
+    config: &CloudConfig,
+    store: &PostgresStore,
+    artifacts: Option<&S3Blobs>,
+) -> Option<JoinHandle<()>> {
+    let job = &config.event_archive;
+    if job.partitions_ahead == 0 && !job.enabled {
+        tracing::info!("event partitions and archiving are both off ([event_archive])");
+        return None;
+    }
+    if job.enabled && artifacts.is_none() {
+        tracing::warn!(
+            "[event_archive] enabled is set but no [artifacts] object store is configured; \
+             partitions are kept ahead and nothing is archived"
+        );
+    }
+    tracing::info!(
+        enabled = job.enabled,
+        partitions_ahead = job.partitions_ahead,
+        interval_secs = job.interval_secs,
+        "event partition and archive job started"
+    );
+    Some(tokio::spawn(pos_cloud::event_archive::run(
+        store.clone(),
+        artifacts.cloned(),
+        pos_cloud::event_archive::PublishedFacts(store.config_trees()),
+        job.clone(),
+        SystemClock,
+        store.task_health(),
+        shutdown_signal(),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;

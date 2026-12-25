@@ -44,6 +44,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(result) = startup::keys::command(&args).await {
         return result;
     }
+    // `pos-cloud events restore …` brings an archived month back (ADR-0308).
+    if let Some(result) = startup::events_command::command(&args).await {
+        return result;
+    }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
     let (store, one_switch, wakes) = startup::open_store(&config).await?;
@@ -67,6 +71,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let release_source = startup::release_source(&config);
     let archive_retention_task =
         startup::loops::archive_retention_sweep(&config, &store, artifacts.as_ref());
+    let event_archive_task = startup::loops::event_archive(&config, &store, artifacts.as_ref());
 
     // Pulled out before `router` takes ownership: the intake sub-router and the `/sync` throttle
     // layer both need a handle, and the whole point of one process holding one limiter each is that
@@ -117,6 +122,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     loops.wind_down(archive_retention_task).await;
+    if let Some(task) = event_archive_task {
+        task.abort();
+        let _ = task.await;
+    }
     catch_up_task.abort();
     if let Some(task) = reseal_task {
         task.abort();

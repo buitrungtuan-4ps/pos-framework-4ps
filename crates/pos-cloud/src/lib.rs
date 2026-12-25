@@ -92,6 +92,7 @@ pub mod cursor;
 pub mod dashboard;
 pub mod einvoice;
 pub mod erasures;
+pub mod event_archive;
 pub mod fleet;
 pub mod gateway;
 pub mod guest_host;

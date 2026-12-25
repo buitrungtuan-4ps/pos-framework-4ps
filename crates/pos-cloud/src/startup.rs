@@ -4,6 +4,7 @@
 //! The steps of the cloud's boot, in the order `run` takes them: the configuration, the store,
 //! then the application over it.
 
+pub(super) mod events_command;
 pub(super) mod integrations;
 pub(super) mod key_bundle;
 pub(super) mod key_rotate;
@@ -177,6 +178,10 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
     // Resolved alerts and expired sessions are kept for a configured time, always (ADR-0282).
     expected_tasks.push(pos_cloud::health::OPERATIONAL_RETENTION.to_owned());
+    // The event partition and archive job, unless both its halves are off (ADR-0308).
+    if config.event_archive.partitions_ahead > 0 || config.event_archive.enabled {
+        expected_tasks.push(pos_cloud::health::EVENT_ARCHIVE.to_owned());
+    }
     expected_tasks
 }
 
