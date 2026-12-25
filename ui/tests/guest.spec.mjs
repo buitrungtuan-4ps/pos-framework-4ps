@@ -157,7 +157,12 @@ test.describe("guest page", () => {
   });
 
   test("an order the store refuses for a dish it has run out of does not say the restaurant is closed", async ({ page }) => {
-    await serve(page, []);
+    // A long menu, so the guest has scrolled far from the top when they send.
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      const filler = Array.from({ length: 40 }, (_, at) => ({ ...answer.items[2], menu_item_id: `01J0000000000000000000F${String(at).padStart(3, "0")}`, name: `Demo Dish ${at}`, available: true }));
+      return { ...answer, items: [...answer.items, ...filler] };
+    });
     // Registered last, so it answers the send: the store refused the order as `FAILED_PRECONDITION`.
     await page.route(`${ORIGIN}/v1/qr/orders`, (route) =>
       route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } }),
@@ -165,11 +170,66 @@ test.describe("guest page", () => {
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
     await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.getByRole("button", { name: "Send order" }).click();
     await expect(page.getByRole("alert")).toHaveText(/cannot be made right now, or the restaurant has just closed/);
+    // The visibility invariant (DS-22): what the send came to is in view where the guest tapped
+    // Send, right above it, not at the top of a long page.
+    await expect(page.getByRole("alert")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Send order" })).toBeInViewport();
     await expect(page.getByText("The restaurant is closed right now.")).toHaveCount(0);
     // The order stays, so the guest can change it.
     await expect(page.getByText("1 × Demo Pizza A")).toBeVisible();
+  });
+
+  test("a refused order names the dish the menu now shows sold out, and the bar counts the order", async ({ page }) => {
+    let pizzaAvailable = true;
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      answer.items = answer.items.map((item) => (item.menu_item_id === PIZZA ? { ...item, available: pizzaAvailable } : item));
+      return answer;
+    });
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) => {
+      // The till sold the pizza out after the guest's last read; the store refuses the order.
+      pizzaAvailable = false;
+      return route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } });
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("button", { name: "Your order (0)" })).toBeVisible();
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
+    await expect(page.getByRole("button", { name: "Your order (2)" })).toBeVisible();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Demo Pizza A has just sold out. Take it off to send the rest.");
+    await expect(page.getByRole("alert")).toBeInViewport();
+    await expect(page.getByText("2 × Demo Pizza A — Sold out")).toBeVisible();
+    // Taking the line off clears what the send came to.
+    await page.getByRole("button", { name: "One fewer Demo Pizza A" }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("a browser without crypto.randomUUID still sends, and the pressed language looks pressed", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
+    });
+    const orders = [];
+    await serve(page, orders);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const pressed = page.getByRole("button", { name: "English", exact: true });
+    const other = page.getByRole("button", { name: "Tiếng Việt", exact: true });
+    const background = (locator) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(await background(pressed)).not.toBe(await background(other));
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    // The whole row of a choice is its label: a tap at its far end chooses it.
+    const row = page.locator(".choices label", { hasText: "Extra cheese" });
+    const box = await row.boundingBox();
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    await expect(page.getByLabel(/Extra cheese/)).toBeChecked();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByText("Your order is sent.")).toBeVisible();
+    expect(orders[0].external_reference).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
   test("a dish sold out at the till greys out without a reload, and a line for it holds the send", async ({ page }) => {
