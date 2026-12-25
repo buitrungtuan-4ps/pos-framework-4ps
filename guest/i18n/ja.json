@@ -1,6 +1,7 @@
 {
   "guest.add": "追加",
   "guest.cart": "ご注文",
+  "guest.cart_count": "ご注文（{count}）",
   "guest.cart_empty": "まだ何も選ばれていません。",
   "guest.cart_full": "これ以上追加できません。一度送信してから追加でご注文ください。",
   "guest.cart_sold_out": "ご注文の中に品切れになったものがあります。取り除くと残りを送信できます。",
@@ -20,6 +21,7 @@
   "guest.offline": "ただいまテーブルからのご注文を受け付けられません。スタッフにお声がけください。",
   "guest.order_more": "追加で注文する",
   "guest.pay_at_counter": "お支払いはテーブルまたはカウンターでスタッフにお願いします。",
+  "guest.refused_item": "{name}が品切れになりました。取り除くと残りを送信できます。",
   "guest.send": "注文を送信",
   "guest.sending": "送信中…",
   "guest.sent": "ご注文を送信しました。まもなくスタッフが確認します。",
