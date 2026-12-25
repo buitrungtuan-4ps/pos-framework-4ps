@@ -4,13 +4,11 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { ConfigLevel, ItemListFilter } from "./queries";
+import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
+import type { ItemListFilter, PageRequest, TrailOrder } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
-  AdminStatus,
-  AssignmentTarget,
-  AuditFilter,
   ETag,
   Json,
   OtaPlacement,
@@ -25,9 +23,6 @@ import type {
   PreviewFeeRule,
   SampleLineInput,
   SettingScope,
-  TrailOrder,
-  Page,
-  PageRequest,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
@@ -143,6 +138,8 @@ import type {
   SupplierInput,
   UploadedMedia,
   Voucher,
+  AdminStatus,
+  Page,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */

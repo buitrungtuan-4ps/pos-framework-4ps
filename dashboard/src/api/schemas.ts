@@ -216,3 +216,23 @@ export type ReleaseNode = Schemas["ReleaseNodeRequest"];
 export type BatchOutcome = Schemas["BatchOutcome"];
 export type PublishRolloutRequest = Schemas["PublishRolloutRequest"];
 export type PublishPlacementRequest = Schemas["PublishPlacementRequest"];
+
+// Console admins and paged lists (ADR-0067, ADR-0094, ADR-0098).
+/** A console admin's least-privilege tier (ADR-0067). `owner` manages other admins; `viewer` is read-only. */
+export type AdminRole = Schemas["AdminRole"];
+/** Whether a console admin can sign in (ADR-0067). A suspended admin keeps its history but cannot. */
+export type AdminStatus = Schemas["AdminStatus"];
+/**
+ * The version a record was read at (ADR-0094). Send it back in `If-Match` to write; a write against
+ * a version the record no longer holds is refused with `412`. Opaque: never parse, compare or build
+ * one.
+ */
+export type ETag = Schemas["Version"];
+/**
+ * One page of a list, and the size of the set it came from (ADR-0098): the document's `PagedBody_*`
+ * shape, which is the same for every row type. `total` counts everything that matched; `limit` and
+ * `offset` are echoed back. A list read without `limit` still answers a bare array.
+ */
+export type Page<T> = Omit<Schemas["PagedBody_AuditEntryView"], "items"> & {
+  readonly items: readonly T[];
+};
