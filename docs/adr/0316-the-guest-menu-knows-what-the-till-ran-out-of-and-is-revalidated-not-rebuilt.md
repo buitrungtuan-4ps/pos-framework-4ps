@@ -57,9 +57,9 @@ built menus, against serving the menu with a `max-age` (stale up to that age, wh
    (default 30; `0` reads only when the page is shown again or a send is refused). The browser's
    cache turns each re-read into a conditional request. A cart line whose dish has run out is marked
    and cannot be sent until removed.
-5. **Menu reads have their own budget.** They were counted against the order limit
+5. **A guest's reads have their own budget.** Menu reads were counted against the order limit
    (`per_table_limit`, 10 a minute by default), which a re-reading page would exhaust. They now
-   count against `qr.menu_reads_per_window` (default 120) in the same `rate_window_secs`. Whether that
+   count against `qr.guest_reads_per_window` (default 120) in the same `rate_window_secs`. Whether that
    counter is shared across replicas is decided with the guest's order status, in the ADR that
    follows this one.
 6. **The page's files** carry an `ETag` computed once from their compiled bytes and keep
