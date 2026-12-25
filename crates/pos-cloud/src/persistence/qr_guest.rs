@@ -1,0 +1,116 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+//! The guest QR read models over their `store-postgres` tables
+//! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)):
+//! kept out of `persistence.rs`, which is at its size baseline.
+
+use std::collections::BTreeSet;
+
+use pos_ports::dynamic::BoxFuture;
+use pos_proto::ids::{MenuItemId, StoreId, TenantId};
+use store_postgres::{PostgresQrGuest, SoldOutMarkRow, TableCountKey};
+
+use crate::qr_http::limit::{TableBudget, WindowCounterStore, WindowCounts};
+use crate::sold_out::{SoldOutMark, SoldOutStore};
+
+impl SoldOutStore for PostgresQrGuest {
+    fn record<'a>(&'a self, marks: &'a [SoldOutMark]) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let rows: Vec<SoldOutMarkRow> = marks
+                .iter()
+                .map(|mark| SoldOutMarkRow {
+                    tenant_id: mark.tenant.to_string(),
+                    store_id: mark.store.to_string(),
+                    menu_item_id: mark.menu_item_id.to_string(),
+                    sold_out: mark.sold_out,
+                    // A position past `i64::MAX` is not one a store reaches; it would read as the
+                    // newest, which is what it would be.
+                    chain_seq: mark
+                        .order
+                        .chain_seq
+                        .map(|seq| i64::try_from(seq).unwrap_or(i64::MAX)),
+                    event_time_ms: mark.order.event_time_ms,
+                    event_id: mark.order.event_id.clone(),
+                })
+                .collect();
+            self.record_sold_out(&rows)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn sold_out(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> BoxFuture<'_, Result<BTreeSet<MenuItemId>, String>> {
+        Box::pin(async move {
+            let ids = self
+                .sold_out_items(&tenant.to_string(), &store.to_string())
+                .await
+                .map_err(|error| error.to_string())?;
+            // A row whose id does not parse was not written by this code; it marks nothing.
+            Ok(ids.iter().filter_map(|id| id.parse().ok()).collect())
+        })
+    }
+}
+
+impl WindowCounterStore for PostgresQrGuest {
+    fn read<'a>(
+        &'a self,
+        key: &'a TableBudget,
+    ) -> BoxFuture<'a, Result<Option<WindowCounts>, String>> {
+        Box::pin(async move {
+            let (tenant, store, table) = ids_of(key);
+            let row = self
+                .table_count(&count_key(key, &tenant, &store, &table))
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(row.map(|row| WindowCounts {
+                window_ms: row.window_ms,
+                current_start_ms: row.current_start_ms,
+                current: u32::try_from(row.current_count).unwrap_or(0),
+                previous: u32::try_from(row.previous_count).unwrap_or(0),
+            }))
+        })
+    }
+
+    fn add<'a>(
+        &'a self,
+        key: &'a TableBudget,
+        now_ms: i64,
+        window_ms: i64,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let (tenant, store, table) = ids_of(key);
+            self.add_table_count(&count_key(key, &tenant, &store, &table), now_ms, window_ms)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+/// The key's ids as the table keeps them.
+fn ids_of(key: &TableBudget) -> (String, String, String) {
+    (
+        key.tenant.to_string(),
+        key.store.to_string(),
+        key.table.to_string(),
+    )
+}
+
+/// The adapter's key over those ids.
+fn count_key<'a>(
+    key: &TableBudget,
+    tenant: &'a str,
+    store: &'a str,
+    table: &'a str,
+) -> TableCountKey<'a> {
+    TableCountKey {
+        tenant_id: tenant,
+        store_id: store,
+        table_id: table,
+        budget: key.budget.as_str(),
+    }
+}

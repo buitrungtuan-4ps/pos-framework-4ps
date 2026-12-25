@@ -625,38 +625,13 @@ pub(crate) fn permission_refusal(
 /// would silently turn a translated message back into an English one. Add; never rename.
 pub(crate) fn error_reason(error: &AppError) -> &'static str {
     match error {
-        AppError::Domain(inner) => match inner {
-            DomainError::Money(_) => "MONEY_INVALID",
-            DomainError::Transition(_) => "TRANSITION_REFUSED",
-            DomainError::PaymentsDoNotSumToTotal { .. } => "PAYMENTS_DO_NOT_SUM_TO_TOTAL",
-            DomainError::NegativeChange => "NEGATIVE_CHANGE",
-            DomainError::ReductionExceedsBill { .. } => "REDUCTION_EXCEEDS_BILL",
-            DomainError::NotAPartition { .. } => "SPLIT_NOT_A_PARTITION",
-            DomainError::TaxRateNotConfigured { .. } => "TAX_RATE_NOT_CONFIGURED",
-            // The edge reads a bill's lines and its class bases from one snapshot, so this is a
-            // broken invariant rather than a refusal, and answers as a server error.
-            DomainError::LinesDoNotMatchBases => "LINES_DO_NOT_MATCH_BASES",
-            // A waive the bill cannot take (ADR-0159 decision 5).
-            DomainError::FeeNotOnBill => "FEE_NOT_ON_BILL",
-            DomainError::FeeNotWaivable => "FEE_NOT_WAIVABLE",
-            // An override outside its bounds (ADR-0219 decision 2).
-            DomainError::PriceOutOfRange { .. } => "PRICE_OUT_OF_RANGE",
-            // A void after payment the till may not make (ADR-0184 decisions 7 and 8).
-            DomainError::SettledVoidWindowClosed { .. } => "SETTLED_VOID_WINDOW_CLOSED",
-            DomainError::EInvoiceIssued => "E_INVOICE_ISSUED",
-            DomainError::CorrectionNotNeeded => "CORRECTION_NOT_NEEDED",
-            DomainError::Empty { .. } => "EMPTY",
-            DomainError::PermissionDenied { .. } => "PERMISSION_DENIED",
-            DomainError::CapabilityDisabled { .. } => "CAPABILITY_DISABLED",
-            // `DomainError` is non-exhaustive: a rule added later reads as a refusal until it is
-            // given a token of its own.
-            _ => "COMMAND_REFUSED",
-        },
+        AppError::Domain(inner) => domain_reason(inner),
         AppError::NoOpenOrder => "NO_OPEN_ORDER",
         AppError::UnknownLine => "UNKNOWN_LINE",
         AppError::ComponentVoidRefused => "COMBO_COMPONENT_VOID_REFUSED",
         AppError::PaymentExceedsRemaining => "PAYMENT_EXCEEDS_REMAINING",
         AppError::PartPaymentsOff => "PART_PAYMENTS_OFF",
+        AppError::DiscountEntryOff => "DISCOUNT_ENTRY_OFF",
         AppError::BillPartPaid => "BILL_PART_PAID",
         AppError::AlreadyComped => "ALREADY_COMPED",
         AppError::UnroutableLine => "UNROUTABLE_LINE",
@@ -723,6 +698,40 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
     }
 }
 
+/// [`error_reason`] for a domain rule: one stable token per [`DomainError`] variant.
+fn domain_reason(inner: &DomainError) -> &'static str {
+    match inner {
+        DomainError::Money(_) => "MONEY_INVALID",
+        DomainError::Transition(_) => "TRANSITION_REFUSED",
+        DomainError::PaymentsDoNotSumToTotal { .. } => "PAYMENTS_DO_NOT_SUM_TO_TOTAL",
+        DomainError::NegativeChange => "NEGATIVE_CHANGE",
+        DomainError::ReductionExceedsBill { .. } => "REDUCTION_EXCEEDS_BILL",
+        DomainError::NotAPartition { .. } => "SPLIT_NOT_A_PARTITION",
+        DomainError::TaxRateNotConfigured { .. } => "TAX_RATE_NOT_CONFIGURED",
+        // The edge reads a bill's lines and its class bases from one snapshot, so this is a
+        // broken invariant rather than a refusal, and answers as a server error.
+        DomainError::LinesDoNotMatchBases => "LINES_DO_NOT_MATCH_BASES",
+        // A waive the bill cannot take (ADR-0159 decision 5).
+        DomainError::FeeNotOnBill => "FEE_NOT_ON_BILL",
+        DomainError::FeeNotWaivable => "FEE_NOT_WAIVABLE",
+        // An override outside its bounds (ADR-0219 decision 2).
+        DomainError::PriceOutOfRange { .. } => "PRICE_OUT_OF_RANGE",
+        // A void after payment the till may not make (ADR-0184 decisions 7 and 8).
+        DomainError::SettledVoidWindowClosed { .. } => "SETTLED_VOID_WINDOW_CLOSED",
+        DomainError::EInvoiceIssued => "E_INVOICE_ISSUED",
+        DomainError::CorrectionNotNeeded => "CORRECTION_NOT_NEEDED",
+        // A discount entered as a rate (ADR-0314 decisions 1 and 3).
+        DomainError::DiscountRateOutOfRange => "DISCOUNT_RATE_OUT_OF_RANGE",
+        DomainError::DiscountRoundsToNothing => "DISCOUNT_ROUNDS_TO_NOTHING",
+        DomainError::Empty { .. } => "EMPTY",
+        DomainError::PermissionDenied { .. } => "PERMISSION_DENIED",
+        DomainError::CapabilityDisabled { .. } => "CAPABILITY_DISABLED",
+        // `DomainError` is non-exhaustive: a rule added later reads as a refusal until it is
+        // given a token of its own.
+        _ => "COMMAND_REFUSED",
+    }
+}
+
 /// Maps a refused or failed command to a status — the one place the edge decides which HTTP code a
 /// failure kind is, so every domain route answers the same way.
 ///
@@ -758,6 +767,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::UnknownLine
         | AppError::PaymentExceedsRemaining
         | AppError::PartPaymentsOff
+        | AppError::DiscountEntryOff
         | AppError::BillPartPaid
         | AppError::AlreadyComped
         | AppError::UnroutableLine

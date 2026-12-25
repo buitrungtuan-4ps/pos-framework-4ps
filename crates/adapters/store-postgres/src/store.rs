@@ -188,6 +188,13 @@ impl PostgresStore {
         crate::order_queue::PostgresOrderQueue::new(self.pool.clone())
     }
 
+    /// The guest QR read models over this pool: what each store's till has sold out
+    /// ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)).
+    #[must_use]
+    pub fn qr_guest(&self) -> crate::qr_guest::PostgresQrGuest {
+        crate::qr_guest::PostgresQrGuest::new(self.pool.clone())
+    }
+
     /// The store→tenant directory over this pool (P7).
     ///
     /// A cheap handle sharing the same pool; `pos-cloud` implements its `StoreDirectory` seam over it.
@@ -262,6 +269,15 @@ impl PostgresStore {
     #[must_use]
     pub fn task_health(&self) -> crate::task_health::PostgresTaskHealth {
         crate::task_health::PostgresTaskHealth::new(self.pool.clone())
+    }
+
+    /// The job leases and the boot lock over this pool
+    /// ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
+    ///
+    /// Each lease connection is taken out of the pool for good, so it closes when dropped.
+    #[must_use]
+    pub fn job_leases(&self) -> crate::job_lease::PostgresJobLeases {
+        crate::job_lease::PostgresJobLeases::new(self.pool.clone())
     }
 
     /// The console audit trail over this pool ([ADR-0069](../../../../docs/adr/0069-audit-trail.md)).

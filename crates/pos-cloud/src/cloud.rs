@@ -106,6 +106,24 @@ pub struct Cloud<S> {
     /// `None` leaves an accepted anchor unverified against the events behind it — the head is still
     /// kept and still refused when it forks, but nothing recomputes the chain that produced it.
     chain_window: Option<Arc<dyn ChainWindow>>,
+    /// The read models [`Self::ingest`] hands each committed batch to, such as what a store's till
+    /// has sold out ([`crate::sold_out`]). At most [`MAX_OBSERVERS`].
+    observers: Vec<Arc<dyn IngestObserver>>,
+}
+
+/// The most [`IngestObserver`]s one [`Cloud`] holds: a composition names each one in code, so the
+/// bound is a guard against a loop adding them, not a figure anyone tunes.
+pub const MAX_OBSERVERS: usize = 16;
+
+/// A read model the cloud keeps from the events it ingests, beside the log rather than in it.
+///
+/// Offered each batch **after** it commits, and **never able to fail it**, for the reason
+/// [`Cloud::ingest`] gives for anchors: the log is the source of truth, and an outage of a read
+/// model must not stop a fleet's history reaching the cloud. An observer logs its own failures;
+/// a batch delivered again is offered again, so an observer is idempotent.
+pub trait IngestObserver: Send + Sync + core::fmt::Debug {
+    /// Takes what it keeps from a committed batch.
+    fn observe<'a>(&'a self, events: &'a [EventEnvelope<RawPayload>]) -> BoxFuture<'a, ()>;
 }
 
 impl<S: EventStore> Cloud<S> {
@@ -121,6 +139,7 @@ impl<S: EventStore> Cloud<S> {
             owners: None,
             anchors: None,
             chain_window: None,
+            observers: Vec::new(),
         }
     }
 
@@ -137,6 +156,7 @@ impl<S: EventStore> Cloud<S> {
             owners: Some(owners),
             anchors: None,
             chain_window: None,
+            observers: Vec::new(),
         }
     }
 
@@ -160,6 +180,21 @@ impl<S: EventStore> Cloud<S> {
     #[must_use]
     pub fn with_chain_window(mut self, window: Arc<dyn ChainWindow>) -> Self {
         self.chain_window = Some(window);
+        self
+    }
+
+    /// Adds a read model each committed batch is offered to ([`IngestObserver`]). Past
+    /// [`MAX_OBSERVERS`] the observer is not added, and that is logged.
+    #[must_use]
+    pub fn with_observer(mut self, observer: Arc<dyn IngestObserver>) -> Self {
+        if self.observers.len() < MAX_OBSERVERS {
+            self.observers.push(observer);
+        } else {
+            tracing::error!(
+                ?observer,
+                "too many ingest observers; this one was not added"
+            );
+        }
         self
     }
 
@@ -201,6 +236,9 @@ impl<S: EventStore> Cloud<S> {
         let outcome = self.store.append(&mut tx, &stamped).await?;
         tx.commit().await?;
         self.observe_anchors(&stamped).await;
+        for observer in &self.observers {
+            observer.observe(&stamped).await;
+        }
         Ok(IngestOutcome {
             appended: outcome.appended,
             duplicates: outcome.duplicates,

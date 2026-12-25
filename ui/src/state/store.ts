@@ -39,6 +39,7 @@ import {
   type Money,
   type MoneyStyle,
   type NumberFormat,
+  type Ratio,
 } from "../lib/money";
 import type { BillCheckResponse, BuyerRequest, CheckResponse, CourseResponse } from "../api/schemas";
 import type { DiscountResponse, FloorResponse, LayoutCategory, LayoutResponse } from "../api/schemas";
@@ -265,6 +266,10 @@ export interface StoreShape {
   // (ADR-0218): `false` until it lands, and from an edge older than the setting, whose own settle
   // still refuses.
   checkBeforePayment: boolean;
+  // Which ways the store takes a discount, from the same read (ADR-0314 decision 5): a
+  // `DISCOUNT_ENTRY_*` token. An amount only until the read lands, and from an edge older than the
+  // setting, which takes nothing else.
+  discountEntry: string;
   // Whether the store takes a bill in parts, one payment at a time (ADR-0220): the even split.
   partPayments: boolean;
   // The sales channel of each walk-in whose channel the till knows: the one this till opened it on,
@@ -377,6 +382,7 @@ const [state, setState] = createStore<StoreShape>({
   splitWaysMax: null,
   walkInChannel: null,
   checkBeforePayment: false,
+  discountEntry: "DISCOUNT_ENTRY_AMOUNT",
   partPayments: false,
   walkInChannels: {},
   cashDenominations: null,
@@ -1495,6 +1501,7 @@ export function applyMenu(response: MenuResponse): void {
   setState("walkInChannel", readWalkInChannel(response.walk_in_channel));
   applyOrderChannels(response);
   setState("checkBeforePayment", response.check_before_payment === true);
+  setState("discountEntry", response.discount_entry ?? "DISCOUNT_ENTRY_AMOUNT");
   setState("partPayments", response.part_payments === true);
   applyPayFirst(response);
   setState("coursesEnabled", response.courses_enabled);
@@ -1843,16 +1850,20 @@ export async function loadSync(): Promise<void> {
 /// sends the same request either way, and the edge answers when the manager is what is missing.
 export async function applyDiscount(
   billId: string,
-  amount: Money,
+  ask: DiscountAsk,
   reasonCodeId: string,
   approval?: ApproverRequest,
 ): Promise<DiscountResponse> {
   return api.discountBill(billId, {
-    amount,
+    ...ask,
     reason_code_id: reasonCodeId,
     ...approval,
   });
 }
+
+// How a discount was entered (ADR-0314): an amount, or a rate of what is left on the bill, which
+// the edge turns into an amount by the store's rounding. The till never computes the figure.
+export type DiscountAsk = { amount: Money } | { rate: Ratio };
 
 // Waives one of a bill's fees, citing a reason (ADR-0159 decision 5). The answer is the bill as it
 // now stands, which the screen shows in place of what it held.

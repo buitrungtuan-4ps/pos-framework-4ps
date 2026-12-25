@@ -44,6 +44,7 @@ import { errorMessage, isStale, StatusCell } from "./catalog/shared";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
 import { type Cell, LayoutGrid } from "./layout/LayoutGrid";
 import { DefaultLayoutOffer } from "./layout/DefaultLayoutOffer";
+import { TabOrder } from "./layout/TabOrder";
 import type { DisplayCategory, DisplaySubcategory, LayoutButton } from "../api/schemas";
 
 /** The Màn hình bán editor; `embedded` inside the Thực đơn tabs, which own the header and context. */
@@ -672,10 +673,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
                 <div>
                   <h3 class="mb-1 text-base font-semibold text-ink">{t("layout.flowingButtons")}</h3>
                   <p class="mb-2 text-xs text-ink-muted">{t("layout.flowingHint")}</p>
-                  <Show
-                    when={flowingButtons().length > 0}
-                    fallback={<p class="text-sm text-ink-muted">{t("layout.flowingEmpty")}</p>}
-                  >
+                  <Show when={flowingButtons().length > 0} fallback={<p class="text-sm text-ink-muted">{t("layout.flowingEmpty")}</p>}>
                     <ReorderList
                       items={flowingButtons()}
                       itemKey={(button) => button.menu_item_id}
@@ -715,6 +713,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
             </Show>
           </Card>
 
+          <TabOrder tenant={tenantId()} categories={categories() ?? []} busy={busy()} onChanged={() => layout.refetch()} />
           <div class="grid gap-6 lg:grid-cols-2">
             <Card
               title={t("layout.categories")}

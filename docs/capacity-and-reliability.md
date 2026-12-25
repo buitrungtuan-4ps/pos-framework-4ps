@@ -89,6 +89,7 @@ At peak, latency does not change — every tier stays far below the point where 
 | Power loss mid-transaction | One store | On restart | UPS if fitted | Seconds (SQLite WAL recovery) | Only the uncommitted transaction |
 | Store disk full | One store | `store_disk_low` alert ([ADR-0284](adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)): the heartbeat carries the database volume's free and total bytes, a warning below `alert_store_disk_free_percent` (10) or `alert_store_disk_free_mib` (2048), critical below half of either; the Fleet screen's **Disk** column shows it | — | Minutes | None |
 | Store network down | Store **keeps selling**; marketplaces see "busy"; **QR ordering stops** | Heartbeat | Staff take orders directly | Automatic on reconnect | None |
+| A cloud node dies, where the cell runs two or more ([§10](#10-more-than-one-cloud-node)) | Its HTTP requests fail over at the load balancer; its background jobs pause | Task health; the log of the node that takes over | Other nodes serve | Another node takes each job over within about 25 s, or 65 s if the node died silently | None |
 | **Cloud VPS down** | Dashboards, QR, webhooks, ingest stop — **every store keeps selling** | External ping / user report | Stores are autonomous | Restore in 30–60 min | ≤ backup RPO (minutes with WAL archiving) |
 | PostgreSQL corruption | All cloud data | Integrity checks | Stores autonomous | Restore, **or replay from the edges** (the replay command is not built yet) | Recoverable within each store's retention, 90 days by default (ADR-0145) |
 | JetStream stream full | Sync halts; events wait in store outboxes | Queue-depth alert | — | Minutes | None |
@@ -155,3 +156,46 @@ A whole fleet, measured the same way: 1,000 stores, each with 30 day rows and on
 | One new bill (18 events) at every store | 17.1 s | 7.0 s | 6.6 s |
 
 Both fit inside the 30 s interval. The one-blob projector, from the single-store figures above, would have taken about 390 s for the idle pass and about 1,000 s for the busy one at day 30, and both grew with every trading day. Concurrency overlaps database round trips on one task; above about 8 the folds' own CPU, on that one task, is what remains, and the database pool (16 connections) caps it.
+
+## 10. More than one cloud node
+
+A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309](adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)). Every node serves HTTP. The background jobs that must not run twice each run on **one node at a time**, the one that holds the job's lease: a PostgreSQL session advisory lock (`pos_cloud.job/<name>`) on a connection each node keeps outside its pool.
+
+| Runs on one node at a time (leased) | Runs on every node |
+|---|---|
+| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
+
+A new periodic job goes in one of these two columns in the pull request that adds it.
+
+**How it behaves.** `cloud.toml`'s optional `[job_lease]` sets `heartbeat_secs` (5) and `lease_secs` (20, at least twice the heartbeat; a shorter one refuses the boot). Every heartbeat a node runs one statement on its lease connection and asks for the leases it does not hold. A node that wins a lease starts the job **one lease later**, and a node that has not proven its connection for a whole lease, or whose connection fails, stops every job it runs. PostgreSQL ends a lease connection that stays quiet for twice the lease (`idle_session_timeout`, set on that connection), so a holder that lost the database has always stopped before another node can win. The log says `this node now runs the job` and `this node stopped running the job`, each with the job's name; task health is one table, so any node's health route answers for every job.
+
+| Event | Jobs stop for | Why |
+|---|---|---|
+| A node crashes or is killed | about one lease plus a heartbeat (≈ 25 s) | its socket closes, PostgreSQL frees its leases at once, another node wins at its next heartbeat and waits one lease |
+| A node or its network dies silently | at most three leases plus a heartbeat (≈ 65 s) | the server ends the quiet session at two leases, then the winner waits one |
+| A node shuts down cleanly (SIGINT) | as for a crash | it stops its jobs and closes its lease connection |
+| A single node boots | one lease (≈ 20 s) before the jobs start | the same wait, for a lease nobody held |
+
+Selling never waits on any of these: stores trade without the cloud.
+
+**Boot.** The migrations and QR ordering's one switch run under a blocking session lock (`pos_cloud.boot`), so nodes started together migrate one after the other.
+
+**Limits that stay per node.** The admin sign-in throttle, the `/sync` and orders throttles, the per-API-key limit ([ADR-0293](adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) option D), the QR scan limiter and the gateway's circuit breakers are counted in each node's memory, so *N* nodes allow up to *N* times each figure. The relay wake ([ADR-0062](adr/0062-the-relay-wake.md)) is in-process too: a waiter on another node than the writer falls back to its timer, slower but never wrong. Each is its own decision before a cell runs several nodes at load.
+
+**What the connection needs.** The lease connection must reach PostgreSQL directly, or through a pooler in session mode; a transaction-mode pooler would hand a lock to whichever client used the connection next. The cell ships no pooler. Each node holds one extra connection.
+
+**Measured.** Two `pos-cloud` binaries started at the same moment over one PostgreSQL 16 (`crates/pos-cloud/tests/boot.rs`, `[job_lease]` 1 s / 2 s) boot without racing on the migration, run each of the default jobs exactly once between them, and when the leading process is killed with `SIGKILL` the other runs every job within the test's 30-second limit. The lease rules themselves (no two copies at once when a session is ended or goes silent) are tested against an in-memory server in `crates/pos-cloud/src/job_lease/tests.rs` and against PostgreSQL in `crates/pos-cloud/tests/job_lease_store_postgres.rs` and `crates/adapters/store-postgres/tests/integration/job_leases.rs`.
+
+## 11. Configuration polls and publishes at fleet scale (measured)
+
+Every store polls `GET /sync/stores/{id}/config` every 30 s with the version it holds, which is about 33 polls a second for 1,000 stores. The cloud reads only the tree's head and answers *up to date* without reading a document; a store that is behind reads the current version and the one it holds, and a publish reads the current version and writes one version row ([ADR-0306](adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)). Each store keeps its newest `config_history.versions_kept` versions (default 100).
+
+Measured end to end through the `ConfigTreeStore` (SQL, decode and the snapshot-or-delta decision), single-threaded, release build, PostgreSQL 16 on loopback, with menu-shaped documents of about 31 KB (about 2.3 KB each once PostgreSQL compresses them; real menus compress less), on a shared 4-vCPU box under load. Before is the layout where the row held every version:
+
+| Versions a store has published | Up-to-date poll, before | Up-to-date poll, after | Poll one version behind, before | Poll one version behind, after |
+|---|---|---|---|---|
+| 20 | 6.0 ms | 0.35 ms | 5.2 ms | 2.9 ms |
+| 100 | 28 ms | 0.30 ms | 24 ms | 2.7 ms |
+| 500 | 172 ms | 0.32 ms | 140 ms | 2.7 ms |
+
+A publish to 1,000 stores holding 20 versions each (load, compose, conditional save, one after another) took 18.5 s before (17.9 ms a store) and 5.6 s after (5.5 ms a store). The up-to-date poll no longer depends on how much a store has published; the liveness write each poll also makes is unchanged and not included.

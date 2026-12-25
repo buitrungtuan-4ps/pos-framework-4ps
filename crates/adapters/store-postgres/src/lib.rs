@@ -31,6 +31,7 @@ mod catalog;
 mod claims;
 mod config_releases;
 mod config_saved;
+mod config_tree_versions;
 mod config_trees;
 mod connections;
 mod custom_values;
@@ -39,6 +40,7 @@ mod devices;
 mod einvoice_correction_requests;
 mod einvoice_submissions;
 mod einvoice_symbols;
+mod event_archive;
 mod fee_rules;
 mod fleet;
 mod floor;
@@ -47,6 +49,7 @@ mod gateway_endpoints;
 mod grants;
 mod integration_runs;
 mod inventory;
+mod job_lease;
 mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;
@@ -59,6 +62,7 @@ mod ota;
 mod packages;
 mod people;
 mod people_republishes;
+mod qr_guest;
 mod reason_codes;
 mod reconcile;
 mod registry;
@@ -100,6 +104,7 @@ pub use catalog::{
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
 pub use config_saved::ConfigSaved;
+pub use config_tree_versions::StoredVersion;
 pub use config_trees::{
     BumpOutcome, PostgresConfigTrees, StoredBump, StoredRegionAcknowledgement, StoredRegionWrite,
     StoredRetire, StoredSettle,
@@ -113,6 +118,10 @@ pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
+pub use event_archive::{
+    ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
+    StoredEvent,
+};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
 pub use fleet::{FleetStoreRow, PostgresFleet};
 pub use floor::{
@@ -124,6 +133,7 @@ pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
 pub use grants::GrantRow;
 pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
+pub use job_lease::{BootLock, JobLeaseSession, LeaseSessionTimings, PostgresJobLeases};
 pub use liveness_store_lan::StoreLanDeviceRow;
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
@@ -134,6 +144,7 @@ pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
+pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow, TableCountKey, TableCountRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};

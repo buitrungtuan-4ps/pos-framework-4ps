@@ -51,7 +51,12 @@ fn refusal_tokens() -> BTreeSet<&'static str> {
         .find("pub(crate) fn error_reason")
         .expect("error_reason is in http/mod.rs");
     let body = &source[start..];
-    let body = &body[..body.find("\n}\n").expect("error_reason ends")];
+    // `error_reason` and the `domain_reason` it hands a domain rule to, which follows it.
+    let domain = body
+        .find("fn domain_reason")
+        .expect("domain_reason follows error_reason");
+    let end = domain + body[domain..].find("\n}\n").expect("domain_reason ends");
+    let body = &body[..end];
     let mut tokens: BTreeSet<&'static str> = body
         .split("=> \"")
         .skip(1)

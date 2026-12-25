@@ -5,7 +5,16 @@
 //! menu in their language, under the intake's guardrails, and reading it never spends the table's
 //! order budget.
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
+use pos_cloud::Cloud;
+use pos_cloud::qr_http::{GuestServices, qr_router_serving};
+use pos_cloud::sold_out::{MemorySoldOut, SoldOutObserver};
+use pos_contract_tests::fixtures;
+use pos_fakes::FakeStore;
+use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
+use pos_proto::ids::MenuItemId;
 use tower::ServiceExt;
 
 use crate::{
@@ -15,7 +24,16 @@ use crate::{
 
 /// A store with QR ordering on, a per-table limit of `limit`, and a one-item QR menu.
 fn store_trees(limit: u32) -> FakeConfigTrees {
+    store_trees_reading(limit, None)
+}
+
+/// [`store_trees`], with `qr.guest_reads_per_window` set to `reads` when given (ADR-0316).
+fn store_trees_reading(limit: u32, reads: Option<u32>) -> FakeConfigTrees {
     let trees = FakeConfigTrees::default();
+    let mut qr = serde_json::json!({ "per_table_limit": limit, "rate_window_secs": 60 });
+    if let Some(reads) = reads {
+        qr["guest_reads_per_window"] = serde_json::json!(reads);
+    }
     seed_versions(
         &trees,
         tenant(),
@@ -24,7 +42,7 @@ fn store_trees(limit: u32) -> FakeConfigTrees {
             NOW_MS,
             serde_json::json!({
                 "qr_ordering_enabled": true,
-                "qr": { "per_table_limit": limit, "rate_window_secs": 60 },
+                "qr": qr,
                 "locale": { "display_language": "vi" },
                 "menu": { "channels": [{
                     "sales_channel": "SALES_CHANNEL_QR",
@@ -99,7 +117,13 @@ async fn a_forged_token_or_a_store_without_qr_ordering_reads_nothing() {
 async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
     let secret = TableTokenSecret::new("qr-endpoint-secret");
     let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
-    let router = qr_router(secret, FakeIntake::new(), store_trees(2), clock());
+    // Reads count against `guest_reads_per_window`, not the order limit of 1 (ADR-0316 decision 5).
+    let router = qr_router(
+        secret,
+        FakeIntake::new(),
+        store_trees_reading(1, Some(2)),
+        clock(),
+    );
     for _ in 0..2 {
         let response = router
             .clone()
@@ -125,6 +149,25 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
+}
+
+/// A store that never set `guest_reads_per_window` reads its default, well past an order limit of 1,
+/// and the answer tells the page how often to re-read (ADR-0316 decisions 4 and 5; the default is
+/// ADR-0319's 10 seconds).
+#[tokio::test]
+async fn a_re_reading_page_is_not_held_to_the_order_limit() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let router = qr_router(secret, FakeIntake::new(), store_trees(1), clock());
+    for _ in 0..5 {
+        let response = router
+            .clone()
+            .oneshot(get(&menu_uri(&token, "en"), None))
+            .await
+            .expect("route the menu read");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_body(response).await["refresh_secs"], 10);
+    }
 }
 
 #[tokio::test]
@@ -242,4 +285,213 @@ async fn a_code_signed_before_a_rotation_works_until_the_overlap_ends() {
             .expect("route the menu read");
         assert_eq!(response.status(), expected, "overlap until {until_time}");
     }
+}
+
+/// ADR-0316 decision 1: a dish the till 86es reaches the guest's menu through ingest, and comes back
+/// when the till restores it, whichever replica answers the read (they share the store).
+#[tokio::test]
+async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let marks = Arc::new(MemorySoldOut::new());
+    let cloud = Cloud::new(FakeStore::new())
+        .with_observer(Arc::new(SoldOutObserver::new(Arc::clone(&marks))));
+    let replica = || {
+        qr_router_serving(
+            secret.clone(),
+            None,
+            FakeIntake::new(),
+            store_trees(10),
+            clock(),
+            GuestServices {
+                sold_out: marks.clone(),
+                ..GuestServices::default()
+            },
+        )
+    };
+    let item: MenuItemId = "01HZ0000000000000000000001".parse().expect("an id");
+    let event = |seed, sold_out: bool| {
+        let mut event = if sold_out {
+            fixtures::envelope(
+                order_store(),
+                seed,
+                &InventoryItemSoldOut {
+                    menu_item_id: item,
+                    automatic: false,
+                },
+            )
+        } else {
+            fixtures::envelope(
+                order_store(),
+                seed,
+                &InventoryItemRestored { menu_item_id: item },
+            )
+        };
+        event.tenant_id = tenant();
+        event
+    };
+    let available = |router: axum::Router| {
+        let uri = menu_uri(&token, "en");
+        async move {
+            let response = router
+                .oneshot(get(&uri, None))
+                .await
+                .expect("route the menu read");
+            assert_eq!(response.status(), StatusCode::OK);
+            json_body(response).await["items"][0]["available"].clone()
+        }
+    };
+    assert_eq!(available(replica()).await, true);
+    cloud.ingest(&[event(1, true)]).await.expect("ingest");
+    assert_eq!(
+        available(replica()).await,
+        false,
+        "a second replica reads it too"
+    );
+    cloud.ingest(&[event(2, false)]).await.expect("ingest");
+    assert_eq!(available(replica()).await, true);
+}
+
+/// A request for `uri` carrying `If-None-Match: tag`.
+fn get_if_none_match(uri: &str, tag: &str) -> axum::http::Request<axum::body::Body> {
+    let mut request = get(uri, None);
+    request.headers_mut().insert(
+        axum::http::header::IF_NONE_MATCH,
+        axum::http::HeaderValue::from_str(tag).expect("a tag is a header value"),
+    );
+    request
+}
+
+/// The `ETag` a response carries.
+fn tag_of(response: &axum::response::Response) -> String {
+    response
+        .headers()
+        .get(axum::http::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("an ETag")
+        .to_owned()
+}
+
+/// ADR-0316 decisions 3 and 6: an unchanged menu, and an unchanged page file, is answered `304`
+/// with no body, and a menu the till changed is answered in full under a new tag.
+#[tokio::test]
+async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let marks = Arc::new(MemorySoldOut::new());
+    let router = qr_router_serving(
+        secret,
+        None,
+        FakeIntake::new(),
+        store_trees(10),
+        clock(),
+        GuestServices {
+            sold_out: marks.clone(),
+            ..GuestServices::default()
+        },
+    );
+    let uri = menu_uri(&token, "en");
+    let first = router
+        .clone()
+        .oneshot(get(&uri, None))
+        .await
+        .expect("route");
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(first.headers()["cache-control"], "private, no-cache");
+    let tag = tag_of(&first);
+    let again = router
+        .clone()
+        .oneshot(get_if_none_match(&uri, &tag))
+        .await
+        .expect("route");
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(tag_of(&again), tag);
+    let body = axum::body::to_bytes(again.into_body(), 1_024)
+        .await
+        .expect("read the body");
+    assert!(body.is_empty(), "a 304 carries no body");
+
+    let cloud = Cloud::new(FakeStore::new()).with_observer(Arc::new(SoldOutObserver::new(marks)));
+    let mut event = fixtures::envelope(
+        order_store(),
+        1,
+        &InventoryItemSoldOut {
+            menu_item_id: "01HZ0000000000000000000001".parse().expect("an id"),
+            automatic: false,
+        },
+    );
+    event.tenant_id = tenant();
+    cloud.ingest(&[event]).await.expect("ingest");
+    let changed = router
+        .clone()
+        .oneshot(get_if_none_match(&uri, &tag))
+        .await
+        .expect("route");
+    assert_eq!(
+        changed.status(),
+        StatusCode::OK,
+        "the till changed the menu"
+    );
+    assert_ne!(tag_of(&changed), tag);
+
+    let page = router
+        .clone()
+        .oneshot(get("/qr/app.js", None))
+        .await
+        .expect("route");
+    let page_tag = tag_of(&page);
+    let page_again = router
+        .oneshot(get_if_none_match("/qr/app.js", &page_tag))
+        .await
+        .expect("route");
+    assert_eq!(page_again.status(), StatusCode::NOT_MODIFIED);
+    assert!(
+        page_again.headers()["content-security-policy"]
+            .to_str()
+            .is_ok_and(|policy| policy.contains("script-src 'self'"))
+    );
+}
+
+/// ADR-0317 decision 6: two replicas sharing the table counters refuse a table's third order when
+/// its limit is two, whichever replica each order reaches; a replica on its own counters would not.
+#[tokio::test]
+async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
+    use pos_cloud::qr_http::limit::{MemoryWindowCounters, SharedLimits};
+
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let counters = Arc::new(MemoryWindowCounters::default());
+    let replica = || {
+        qr_router_serving(
+            secret.clone(),
+            None,
+            FakeIntake::new(),
+            store_trees(2),
+            clock(),
+            GuestServices {
+                table_limits: Arc::new(SharedLimits::new(counters.clone())),
+                ..GuestServices::default()
+            },
+        )
+    };
+    let (known, _price) = known_menu_item();
+    let mut statuses = Vec::new();
+    for (n, router) in [replica(), replica(), replica()].into_iter().enumerate() {
+        let response = router
+            .oneshot(post_json(
+                "/v1/qr/orders",
+                &qr_body(&token, &format!("qr-replica-{n}"), known),
+            ))
+            .await
+            .expect("route the QR order");
+        statuses.push(response.status());
+    }
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::CREATED,
+            StatusCode::CREATED,
+            StatusCode::TOO_MANY_REQUESTS
+        ]
+    );
 }

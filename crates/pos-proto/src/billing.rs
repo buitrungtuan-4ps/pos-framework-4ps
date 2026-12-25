@@ -14,6 +14,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
+use crate::money::Rounding;
 use crate::wire_enum;
 use crate::wire_enum::{Open, WireEnum, is_absent};
 
@@ -34,6 +35,61 @@ wire_enum! {
     Manager = "MANAGER",
     /// Nobody but the person confirming.
     None = "NONE",
+}
+
+wire_enum! {
+    /// How a discount entered as a rate rounds to the currency's minor unit
+    /// ([ADR-0314](../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
+    /// decision 4).
+    DiscountRounding, prefix = "DISCOUNT_ROUNDING";
+    /// Half a minor unit or more rounds up, less rounds down. The default.
+    HalfUp = "HALF_UP",
+    /// The fraction is dropped: the store never gives more than the exact figure.
+    Down = "DOWN",
+    /// Any fraction rounds up: the guest never gets less than the exact figure.
+    Up = "UP",
+    /// Half a minor unit rounds to the even figure; otherwise to the nearest.
+    HalfEven = "HALF_EVEN",
+}
+
+impl DiscountRounding {
+    /// The rounding the conversion takes. The amount a rate is taken of is never negative, so
+    /// [`Rounding::Ceil`] is "up" and [`Rounding::TowardZero`] is "down".
+    /// `DISCOUNT_ROUNDING_UNSPECIFIED` is half-up, the default.
+    #[must_use]
+    pub const fn rounding(self) -> Rounding {
+        match self {
+            Self::Unspecified | Self::HalfUp => Rounding::HalfUp,
+            Self::Down => Rounding::TowardZero,
+            Self::Up => Rounding::Ceil,
+            Self::HalfEven => Rounding::HalfEven,
+        }
+    }
+}
+
+wire_enum! {
+    /// Which ways the till offers to enter a discount (ADR-0314 decision 5).
+    DiscountEntry, prefix = "DISCOUNT_ENTRY";
+    /// An amount or a rate, as the person chooses. The default.
+    AmountAndRate = "AMOUNT_AND_RATE",
+    /// An amount only.
+    Amount = "AMOUNT",
+    /// A rate only.
+    Rate = "RATE",
+}
+
+impl DiscountEntry {
+    /// Whether a discount entered as an amount is taken.
+    #[must_use]
+    pub const fn takes_amount(self) -> bool {
+        !matches!(self, Self::Rate)
+    }
+
+    /// Whether a discount entered as a rate is taken.
+    #[must_use]
+    pub const fn takes_rate(self) -> bool {
+        !matches!(self, Self::Amount)
+    }
 }
 
 /// The `billing` node.
@@ -83,6 +139,14 @@ pub struct PublishedBilling {
     /// through [`PublishedBilling::card_confirm_approval`]: anything but `NONE` is a manager.
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
     pub card_confirm_approval: Open<CardConfirmApproval>,
+    /// How a discount entered as a rate rounds (ADR-0314 decision 4). Read it through
+    /// [`PublishedBilling::discount_rate_rounding`]: absent or unknown is half-up.
+    #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
+    pub discount_rate_rounding: Open<DiscountRounding>,
+    /// Which ways the till offers to enter a discount (ADR-0314 decision 5). Read it through
+    /// [`PublishedBilling::discount_entry`]: absent or unknown is both.
+    #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
+    pub discount_entry: Open<DiscountEntry>,
 }
 
 /// The multiples a store may publish as its price override's ceiling (ADR-0219).
@@ -126,6 +190,31 @@ impl PublishedBilling {
             CardConfirmApproval::Unspecified | CardConfirmApproval::Manager => {
                 CardConfirmApproval::Manager
             }
+        }
+    }
+
+    /// How a discount entered as a rate rounds to the minor unit (ADR-0314): the node's mode, and
+    /// [`DiscountRounding::HalfUp`] for an absent, unspecified or unknown one.
+    #[must_use]
+    pub fn discount_rate_rounding(&self) -> DiscountRounding {
+        match self.discount_rate_rounding.known() {
+            DiscountRounding::Unspecified | DiscountRounding::HalfUp => DiscountRounding::HalfUp,
+            DiscountRounding::Down => DiscountRounding::Down,
+            DiscountRounding::Up => DiscountRounding::Up,
+            DiscountRounding::HalfEven => DiscountRounding::HalfEven,
+        }
+    }
+
+    /// Which ways the till offers to enter a discount (ADR-0314): the node's choice, and
+    /// [`DiscountEntry::AmountAndRate`] for an absent, unspecified or unknown one.
+    #[must_use]
+    pub fn discount_entry(&self) -> DiscountEntry {
+        match self.discount_entry.known() {
+            DiscountEntry::Unspecified | DiscountEntry::AmountAndRate => {
+                DiscountEntry::AmountAndRate
+            }
+            DiscountEntry::Amount => DiscountEntry::Amount,
+            DiscountEntry::Rate => DiscountEntry::Rate,
         }
     }
 
@@ -179,7 +268,42 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{PublishedBilling, SettledVoidWindow};
+    use super::{DiscountEntry, DiscountRounding, PublishedBilling, SettledVoidWindow};
+    use crate::money::Rounding;
+
+    /// ADR-0314: a rate rounds half-up and both entries are offered until a store says otherwise,
+    /// and a value this release cannot read reads as the default rather than refusing the node.
+    #[test]
+    fn a_rate_rounds_half_up_and_both_entries_are_offered_until_a_store_says_otherwise() {
+        for unset in [
+            "{}",
+            r#"{ "discount_rate_rounding": "DISCOUNT_ROUNDING_SIDEWAYS", "discount_entry": 3 }"#,
+            r#"{ "discount_rate_rounding": null, "discount_entry": "DISCOUNT_ENTRY_UNSPECIFIED" }"#,
+        ] {
+            let billing = node(unset);
+            assert_eq!(
+                billing.discount_rate_rounding(),
+                DiscountRounding::HalfUp,
+                "{unset}"
+            );
+            assert_eq!(
+                billing.discount_entry(),
+                DiscountEntry::AmountAndRate,
+                "{unset}"
+            );
+        }
+        let set = node(
+            r#"{ "discount_rate_rounding": "DISCOUNT_ROUNDING_DOWN", "discount_entry": "DISCOUNT_ENTRY_RATE" }"#,
+        );
+        assert_eq!(
+            set.discount_rate_rounding().rounding(),
+            Rounding::TowardZero
+        );
+        assert!(set.discount_entry().takes_rate() && !set.discount_entry().takes_amount());
+        assert_eq!(DiscountRounding::Up.rounding(), Rounding::Ceil);
+        assert_eq!(DiscountRounding::HalfEven.rounding(), Rounding::HalfEven);
+        assert!(DiscountEntry::Amount.takes_amount() && !DiscountEntry::Amount.takes_rate());
+    }
 
     fn node(text: &str) -> PublishedBilling {
         serde_json::from_str(text).expect("the node parses")

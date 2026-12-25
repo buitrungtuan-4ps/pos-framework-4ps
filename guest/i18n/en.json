@@ -3,6 +3,7 @@
   "guest.cart": "Your order",
   "guest.cart_empty": "Nothing in your order yet.",
   "guest.cart_full": "Your order is as long as it can be. Send it, then order more.",
+  "guest.cart_sold_out": "Something in your order has just sold out. Take it off to send the rest.",
   "guest.choices_count": "Choose {min} to {max}",
   "guest.closed": "The restaurant is closed right now.",
   "guest.decrease": "One fewer {name}",
@@ -24,5 +25,6 @@
   "guest.sent": "Your order is sent. A member of staff will confirm it shortly.",
   "guest.sold_out": "Sold out",
   "guest.too_many": "Too many orders from this table. Please wait a moment and try again.",
-  "guest.total_note": "The restaurant confirms the final price."
+  "guest.total_note": "The restaurant confirms the final price.",
+  "guest.unavailable_item": "A dish no longer on the menu"
 }

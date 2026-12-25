@@ -26,8 +26,13 @@ use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::WireEnum as _;
 
+use std::collections::BTreeMap;
+
+use pos_proto::config_history::PublishedConfigHistory;
+
 use crate::config_tree::{
-    ConfigStoreError, ConfigTreeState, ConfigTreeStore, PrintAgentStanding, published_country_of,
+    ConfigStoreError, ConfigTreeState, ConfigTreeStore, PrintAgentStanding, PublishedVersion,
+    TreeHead, VersionLookup, published_country_of,
 };
 use crate::registry::{
     BrandId, BrandRecord, DeviceRecord, EntityStatus, RegistryStore, RegistryStoreError,
@@ -40,13 +45,51 @@ use crate::store_groups::{
 };
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
 
+/// A store failure as the config-tree seam's error.
+fn store_error(error: &PortError) -> ConfigStoreError {
+    ConfigStoreError::new(error.to_string())
+}
+
+/// A stored document, decoded.
+fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, ConfigStoreError> {
+    serde_json::from_str(json).map_err(|error| {
+        ConfigStoreError::new(format!("decoding the stored config tree failed: {error}"))
+    })
+}
+
+/// A stored version id, parsed.
+fn parse_version_id(text: &str) -> Result<ConfigVersionId, ConfigStoreError> {
+    text.parse::<Ulid>()
+        .map(ConfigVersionId::new)
+        .map_err(|_| ConfigStoreError::new("a stored config version id is not a ULID"))
+}
+
+/// A loaded tree row, decoded, with the version it was read at.
+fn decode_tree(
+    loaded: Option<(String, String)>,
+) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
+    loaded
+        .map(|(json, version)| Ok(Versioned::new(decode(&json)?, Version::new(version))))
+        .transpose()
+}
+
+/// How many versions a save keeps (ADR-0306 decision 6): the store's `config_history.versions_kept`
+/// as the version being saved runs it, and never fewer than the *K* + 1 a delta needs. `None`, keep
+/// everything, for a tree that has published nothing.
+fn versions_kept(state: &ConfigTreeState) -> Option<u32> {
+    let head = state.history.last()?;
+    let setting = PublishedConfigHistory::of(&head.effective).versions_kept();
+    let delta = u32::try_from(state.k.saturating_add(1)).unwrap_or(u32::MAX);
+    Some(setting.max(delta))
+}
+
 impl ConfigTreeStore for PostgresConfigTrees {
     async fn published_countries(
         &self,
         tenant: TenantId,
         stores: &[StoreId],
     ) -> Result<Vec<(StoreId, CountryCode)>, ConfigStoreError> {
-        let rows: std::collections::BTreeMap<String, String> = self
+        let rows: BTreeMap<String, String> = self
             .load_layers(tenant)
             .await
             .map_err(|error| ConfigStoreError::new(error.to_string()))?
@@ -69,20 +112,98 @@ impl ConfigTreeStore for PostgresConfigTrees {
         tenant: TenantId,
         store: StoreId,
     ) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
-        match self
-            .load_state(tenant, store)
+        decode_tree(
+            self.load_state(tenant, store)
+                .await
+                .map_err(|error| store_error(&error))?,
+        )
+    }
+
+    async fn load_for_sync(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        held: Option<ConfigVersionId>,
+    ) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
+        let held = held.map(|version| version.to_string());
+        let loaded = self
+            .load_state_for_sync(tenant, store, held.as_deref())
             .await
-            .map_err(|error| ConfigStoreError::new(error.to_string()))?
-        {
-            Some((json, version)) => serde_json::from_str(&json)
-                .map(|state| Some(Versioned::new(state, Version::new(version))))
-                .map_err(|error| {
-                    ConfigStoreError::new(format!(
-                        "decoding the stored config tree failed: {error}"
-                    ))
+            .map_err(|error| store_error(&error))?;
+        decode_tree(loaded)
+    }
+
+    async fn head(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<TreeHead>, ConfigStoreError> {
+        let Some(head) = self
+            .head_version(tenant, store)
+            .await
+            .map_err(|error| store_error(&error))?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(TreeHead {
+            version: head.as_deref().map(parse_version_id).transpose()?,
+        }))
+    }
+
+    async fn version_ids(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<Vec<ConfigVersionId>>, ConfigStoreError> {
+        self.stored_version_ids(tenant, store)
+            .await
+            .map_err(|error| store_error(&error))?
+            .map(|ids| ids.iter().map(|id| parse_version_id(id)).collect())
+            .transpose()
+    }
+
+    async fn version(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        version_id: ConfigVersionId,
+    ) -> Result<VersionLookup, ConfigStoreError> {
+        let id = version_id.to_string();
+        Ok(
+            match self
+                .stored_version(tenant, store, &id)
+                .await
+                .map_err(|error| store_error(&error))?
+            {
+                None => VersionLookup::NoTree,
+                Some(None) => VersionLookup::Missing,
+                Some(Some(stored)) => VersionLookup::Found(PublishedVersion {
+                    id: version_id,
+                    effective: decode(&stored.effective_json)?,
+                    nodes: decode(&stored.nodes_json)?,
                 }),
-            None => Ok(None),
-        }
+            },
+        )
+    }
+
+    async fn node_versions(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<BTreeMap<String, ConfigVersionId>>, ConfigStoreError> {
+        let Some(json) = self
+            .stored_node_versions(tenant, store)
+            .await
+            .map_err(|error| store_error(&error))?
+        else {
+            return Ok(None);
+        };
+        let named: BTreeMap<String, String> = decode(&json)?;
+        named
+            .into_iter()
+            .map(|(node, id)| Ok((node, parse_version_id(&id)?)))
+            .collect::<Result<_, ConfigStoreError>>()
+            .map(Some)
     }
 
     async fn save(
@@ -95,12 +216,13 @@ impl ConfigTreeStore for PostgresConfigTrees {
         let json = serde_json::to_string(state).map_err(|error| {
             ConfigStoreError::new(format!("encoding the config tree failed: {error}"))
         })?;
+        let kept = versions_kept(state);
         let outcome = self
-            .save_state(tenant, store, &json, expected.map(Version::as_str))
+            .save_state_keeping(tenant, store, &json, expected.map(Version::as_str), kept)
             .await
             .map(update_outcome)
             .map_err(|error| ConfigStoreError::new(error.to_string()))?;
-        // Committed: `save_state` is one autocommit statement on its own connection. A lost race
+        // Committed: `save_state_keeping` commits its one transaction before it returns. A lost race
         // wrote nothing and tells nothing (ADR-0195).
         if let (UpdateOutcome::Updated(_), Some(saved), Some(head)) =
             (&outcome, self.saved(), state.history.last())
