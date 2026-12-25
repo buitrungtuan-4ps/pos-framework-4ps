@@ -94,6 +94,7 @@ impl RollupStore for OneRollup {
 
 /// Projects `log`, in two passes split at `split`, and returns the day's mix of `item`.
 async fn mix_after(log: &[EventEnvelope<RawPayload>], split: usize, item: u128) -> ItemMix {
+    crate::dashboard::rows::tests::assert_rows_agree(log);
     let events = FakeStore::new();
     let rollups = OneRollup::default();
     let tenant = TenantId::new(Ulid::from_u128(0x7E));
@@ -168,4 +169,37 @@ async fn a_closed_orders_lines_are_not_kept() {
     .await
     .expect("project");
     assert!(rollups.0.lock().expect("lock").lines.orders.is_empty());
+}
+
+/// A settled order is never closed by an event, so the kept orders are capped: past
+/// `MAX_WAITING` the oldest order's lines go first, and the newest stay.
+#[test]
+fn the_kept_orders_are_capped_and_the_oldest_goes_first() {
+    use crate::dashboard::mix::{KeptLines, fold_line_updates};
+    use crate::dashboard::vendors::MAX_WAITING;
+
+    let mut kept = KeptLines::default();
+    let mut revenue = std::collections::BTreeMap::new();
+    let orders = u128::try_from(MAX_WAITING).expect("fits") + 1;
+    for order in 1..=orders {
+        let mut line = added(1, 0x11, ICED_TEA, 1, 39_000);
+        line.data = RawPayload::encode(&json!({
+            "order_id": ulid(0x1_0000 + order), "order_line_id": ulid(0x2_0000 + order),
+            "menu_item_id": ulid(ICED_TEA), "display_name": "Iced tea (demo)",
+            "quantity": { "milli": 1000 }, "unit_price": vnd(39_000), "line_total": vnd(39_000),
+            "tax_class_id": ulid(5), "tax_rate": { "numerator": 8, "denominator": 100 },
+            "seat": null, "course_id": null, "note_present": false,
+        }))
+        .expect("encode the line");
+        fold_line_updates(&mut kept, &mut revenue, &line);
+    }
+    assert_eq!(kept.orders.len(), MAX_WAITING);
+    assert!(
+        !kept.orders.contains_key(&ulid(0x1_0001)),
+        "the oldest order was let go"
+    );
+    assert!(
+        kept.orders.contains_key(&ulid(0x1_0000 + orders)),
+        "the newest is kept"
+    );
 }

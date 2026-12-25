@@ -23,6 +23,8 @@ Sizing numbers, load limits, and what happens when things break.
 
 **The till's taps have a budget, and `just perf-gate` holds it** ([ADR-0208](adr/0208-a-tap-is-measured-to-its-frame-ready-and-gated-per-pull-request.md)). For every act the till's harness measures (asking a free table's guest count and seating it with the count, adding a line, changing a quantity, the switches between the floor and an order, opening the move list and moving a table), from the tap's `pointerdown` to the frame that answers it being ready to paint, the wait for the display left out: the gate fails an act whose p50 is over 10 ms, or that has under 100 samples, at a 2× CPU throttle, against a release edge and a production till (`ui/perf/gate.mjs` over `ui/perf/tap-to-paint.spec.mjs`). Each act's p95 and its missed frames are printed and recorded, not enforced; ADR-0197's 10 ms at p95 stays the target, and phase 9 tightens the gate towards it on a reference NUC. A failing act is measured once more, and the gate fails only for one that fails both runs. 2× stands in for a store PC until then; the nightly run also records 4×, which is not enforced. The reload keeps ADR-0173's 300 ms, enforced nightly.
 
+**A sale's commit reuses compiled statements.** The single writer thread keeps the statements every sale runs — reading the chain head, inserting the event and its outbox row — and the outbox read, its acknowledgement and the event read, in its connection's statement cache, so SQLite parses and plans each once per connection rather than once per event (`crates/adapters/store-sqlite/src/writer.rs`). Measured over 12 interleaved runs of 5,000 sale-shaped commits of four events each, in a release build on a shared 4-vCPU container: median CPU 1.43 s before and 1.27 s after (−12%), median per-commit p50 235 µs before and 196 µs after (−17%). The gain is CPU on the store PC; the till never waits on it, because its writes leave after the frame (ADR-0208).
+
 **Disk per event depends on the page size the file was created with.** An event row is just over the ~1,000 bytes a 4 KiB page keeps locally for the `WITHOUT ROWID` log, so a store whose file was created at 4 KiB spends about 4.7 KB of disk per event; a file created at 8 KiB — every store opened from this release on — about 1.2 KB. The retention figure in the table above assumes the latter. A store whose file was created at 4 KiB is rebuilt at 8 KiB once, the first time an edge from this release starts on it (`store_sqlite::rebuild_page_size`, before the store opens): its database shrinks to about a quarter. The rebuild needs free disk about the size of the result, takes about a minute on a large store, and delays that one start by as much; one that fails, for want of space or because the file is busy, leaves the database as it was, and the edge tries again next start.
 
 ## 2. Cloud resources at three scales (QR ordering included)
@@ -77,6 +79,8 @@ At peak, latency does not change — every tier stays far below the point where 
 | 1,000 stores receiving a new configuration version | 1,000 messages instantly, each store applies in under a second |
 | OTA ring of 500 stores downloading a 50 MB artifact | 25 GB total — must be batched, which the ring mechanism already does |
 
+**Cloud ingest, measured (not modelled).** The cloud's `EventStore::append` writes a whole batch in one statement: the rows go in as parallel arrays, unnested in batch order, so a batch costs a fixed handful of database round trips instead of four per event (`store-postgres`, `store.rs`). The edge publishes every 5 s, so a batch carries what a store sold in that time: about 17 events per store at a fleet peak of 3,500 events/s over 1,000 stores. The setup: a local PostgreSQL 16 with `fsync` and synchronous commit on, the 16-connection pool, envelopes captured from the template-by-country matrix (about 760 bytes each), and batches of 16 spread over 1,000 store ids, on a 4-vCPU container. With the container otherwise quiet, the old one-row-at-a-time loop reached about 9,600 events/s with nothing pacing it, at about 230 ms of PostgreSQL CPU and 60 ms of cloud-process CPU per 1,000 events. One statement a batch reaches about 34,000 events/s, at about 85 ms and 13 ms. Paced at 3,500 events/s, batch p99 falls from 44 ms to 32 ms. With the container shared and CPU-starved (load average about 30), the old loop could not hold 3,500 events/s: it managed 2,200, at p99 227 ms. One statement a batch held 3,500 at p99 61 ms and 7,000 at p99 59 ms. A batch of one event costs the same either way. Those runs wrote about 2.5 KB of WAL and 2.1 KB of table and index per event, of which about 1 KB was an `event_outbox` copy that nothing read. The cloud no longer writes it ([ADR-0307](adr/0307-the-cloud-keeps-no-outbox.md)): in a bulk load of 200,000 synthetic 695-byte envelopes, the outbox copy was 890 of 1,892 bytes of table and index per event (47%) and 950 of 2,124 bytes of WAL (45%). Network latency between the cloud and its database is not in these figures; it adds about five round trips per batch, where the old loop added four per event.
+
 ## 5. Failure and recovery matrix
 
 | Failure | Blast radius | Detection | Fallback | Recovery | Data loss |
@@ -85,6 +89,7 @@ At peak, latency does not change — every tier stays far below the point where 
 | Power loss mid-transaction | One store | On restart | UPS if fitted | Seconds (SQLite WAL recovery) | Only the uncommitted transaction |
 | Store disk full | One store | `store_disk_low` alert ([ADR-0284](adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)): the heartbeat carries the database volume's free and total bytes, a warning below `alert_store_disk_free_percent` (10) or `alert_store_disk_free_mib` (2048), critical below half of either; the Fleet screen's **Disk** column shows it | — | Minutes | None |
 | Store network down | Store **keeps selling**; marketplaces see "busy"; **QR ordering stops** | Heartbeat | Staff take orders directly | Automatic on reconnect | None |
+| A cloud node dies, where the cell runs two or more ([§10](#10-more-than-one-cloud-node)) | Its HTTP requests fail over at the load balancer; its background jobs pause | Task health; the log of the node that takes over | Other nodes serve | Another node takes each job over within about 25 s, or 65 s if the node died silently | None |
 | **Cloud VPS down** | Dashboards, QR, webhooks, ingest stop — **every store keeps selling** | External ping / user report | Stores are autonomous | Restore in 30–60 min | ≤ backup RPO (minutes with WAL archiving) |
 | PostgreSQL corruption | All cloud data | Integrity checks | Stores autonomous | Restore, **or replay from the edges** (the replay command is not built yet) | Recoverable within each store's retention, 90 days by default (ADR-0145) |
 | JetStream stream full | Sync halts; events wait in store outboxes | Queue-depth alert | — | Minutes | None |
@@ -126,3 +131,57 @@ What the model reproduces from the formulas, checked against the tables: **event
 **One standing discrepancy, filed for the pilot.** The model derives scenario A at ~18,000 QR sessions/day (bills × QR-share), where the §2 table states **9,000** — scenarios B and C both agree with the share. It is left as published and pinned by `pos-simulator`'s reconciliation report rather than silently changed, because whether A's QR share is of *bills* or of *guests*, or 9,000 is a transcription of 18,000, is a question the pilot settles.
 
 **What is deliberately not modelled here.** The real sustained soak — 222 events/s against a live PostgreSQL with NVMe `fsync` the deciding factor, run for hours without leaking — needs the target hardware and wall-clock time, so it is an operations/pilot exercise (like the WAL-on-Windows spike and the hardware matrix), not something the deterministic model measures. `pos-simulator` is the harness that soak plugs into; the throughput figure itself is confirmed at the pilot.
+
+## 9. The rollup projector at fleet scale (measured)
+
+Every `projector_interval_secs` (30 s), the projector visits every active store, `[projector] concurrency` of them at a time (default 8). Since [ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md) a store's rollup is kept in rows: a head with the cursor in its own column, a row per business day, and a row per settled bill and per order a later event may correct. A pass reads the cursor column, then the events after it; a store with nothing new costs those two reads. Otherwise it loads the head, the kept rows its new events name and the days they touch, folds, and writes back only what changed, with the cursor, in one transaction.
+
+Measured against PostgreSQL 16 for one store selling 500 bills a day (synthetic full-service data, one void in fifty bills), debug build, loopback:
+
+| Trading days | One blob (before): idle pass | One blob: pass with one new bill, WAL written | Rows: idle pass | Rows: pass with one new bill, WAL written |
+|---|---|---|---|---|
+| 1 | 30 ms | 89 ms, 25 KB | 14 ms | 24 ms, 3.6 KB |
+| 10 | 207 ms | 506 ms, 197 KB | 6 ms | 11 ms, 4.3 KB |
+| 30 | 390 ms | 1,000 ms, 300 KB | 3 ms | 20 ms, 3.6 KB |
+
+The blob was 7.5 MB at day 30 and grew every day. The head stays a few kilobytes (2.5 KB at day 30) and a day row about 2 KB, whatever the store's age. Kept rows average about 650 bytes a bill and 360 bytes an order; they are not loaded unless an event names them.
+
+Settled bills and orders are kept `[projector] kept_days` business days (default 7) from the store's newest day, then deleted after a pass that folded events; at 500 bills a day that is about 8,000 rows a store. The same store's 30 days pruned to 7 went from 28 MB to 7 MB of kept rows.
+
+A whole fleet, measured the same way: 1,000 stores, each with 30 day rows and one day of kept rows (about a million kept rows in all), events in PostgreSQL, on a shared 4-core machine at load average 13–16, so the figures are pessimistic:
+
+| Fleet pass, 1,000 stores | Concurrency 1 | Concurrency 8 | Concurrency 32 |
+|---|---|---|---|
+| Nothing new anywhere | 0.6–2.3 s | 0.6 s | 0.6–0.9 s |
+| One new bill (18 events) at every store | 17.1 s | 7.0 s | 6.6 s |
+
+Both fit inside the 30 s interval. The one-blob projector, from the single-store figures above, would have taken about 390 s for the idle pass and about 1,000 s for the busy one at day 30, and both grew with every trading day. Concurrency overlaps database round trips on one task; above about 8 the folds' own CPU, on that one task, is what remains, and the database pool (16 connections) caps it.
+
+## 10. More than one cloud node
+
+A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309](adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)). Every node serves HTTP. The background jobs that must not run twice each run on **one node at a time**, the one that holds the job's lease: a PostgreSQL session advisory lock (`pos_cloud.job/<name>`) on a connection each node keeps outside its pool.
+
+| Runs on one node at a time (leased) | Runs on every node |
+|---|---|
+| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
+
+A new periodic job goes in one of these two columns in the pull request that adds it.
+
+**How it behaves.** `cloud.toml`'s optional `[job_lease]` sets `heartbeat_secs` (5) and `lease_secs` (20, at least twice the heartbeat; a shorter one refuses the boot). Every heartbeat a node runs one statement on its lease connection and asks for the leases it does not hold. A node that wins a lease starts the job **one lease later**, and a node that has not proven its connection for a whole lease, or whose connection fails, stops every job it runs. PostgreSQL ends a lease connection that stays quiet for twice the lease (`idle_session_timeout`, set on that connection), so a holder that lost the database has always stopped before another node can win. The log says `this node now runs the job` and `this node stopped running the job`, each with the job's name; task health is one table, so any node's health route answers for every job.
+
+| Event | Jobs stop for | Why |
+|---|---|---|
+| A node crashes or is killed | about one lease plus a heartbeat (≈ 25 s) | its socket closes, PostgreSQL frees its leases at once, another node wins at its next heartbeat and waits one lease |
+| A node or its network dies silently | at most three leases plus a heartbeat (≈ 65 s) | the server ends the quiet session at two leases, then the winner waits one |
+| A node shuts down cleanly (SIGINT) | as for a crash | it stops its jobs and closes its lease connection |
+| A single node boots | one lease (≈ 20 s) before the jobs start | the same wait, for a lease nobody held |
+
+Selling never waits on any of these: stores trade without the cloud.
+
+**Boot.** The migrations and QR ordering's one switch run under a blocking session lock (`pos_cloud.boot`), so nodes started together migrate one after the other.
+
+**Limits that stay per node.** The admin sign-in throttle, the `/sync` and orders throttles, the per-API-key limit ([ADR-0293](adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) option D), the QR scan limiter and the gateway's circuit breakers are counted in each node's memory, so *N* nodes allow up to *N* times each figure. The relay wake ([ADR-0062](adr/0062-the-relay-wake.md)) is in-process too: a waiter on another node than the writer falls back to its timer, slower but never wrong. Each is its own decision before a cell runs several nodes at load.
+
+**What the connection needs.** The lease connection must reach PostgreSQL directly, or through a pooler in session mode; a transaction-mode pooler would hand a lock to whichever client used the connection next. The cell ships no pooler. Each node holds one extra connection.
+
+**Measured.** Two `pos-cloud` binaries started at the same moment over one PostgreSQL 16 (`crates/pos-cloud/tests/boot.rs`, `[job_lease]` 1 s / 2 s) boot without racing on the migration, run each of the default jobs exactly once between them, and when the leading process is killed with `SIGKILL` the other runs every job within the test's 30-second limit. The lease rules themselves (no two copies at once when a session is ended or goes silent) are tested against an in-memory server in `crates/pos-cloud/src/job_lease/tests.rs` and against PostgreSQL in `crates/pos-cloud/tests/job_lease_store_postgres.rs` and `crates/adapters/store-postgres/tests/integration/job_leases.rs`.

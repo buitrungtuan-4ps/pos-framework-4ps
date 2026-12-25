@@ -259,7 +259,7 @@ export function StatusBar() {
     <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-sm terminal:flex-nowrap">
       <A
         href="/"
-        class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="inline-flex min-h-touch min-w-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {t("app.brand")}
       </A>

@@ -5,7 +5,7 @@
 //! ([ADR-0217](../../../../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md)).
 //!
 //! - [`keys`]: the keeper and the tenant-key store the routes seal under.
-//! - [`reseal_loop`]: every [`RESEAL_EVERY`], the bounded re-seal pass over every tenant, which
+//! - [`reseal_job`]: every [`RESEAL_EVERY`], on one node, the bounded re-seal pass over every tenant, which
 //!   moves values to their tenant's newest key and retires a version nothing is sealed under. Each
 //!   tenant it changed is recorded on the audit trail with its counts, which is the pass's progress.
 //! - [`command`]: `pos-cloud keys rotate|reseal|erase`, run by an operator on the cloud's host;
@@ -21,13 +21,13 @@ use std::sync::Arc;
 use pos_cloud::CloudConfig;
 use pos_cloud::audit::AuditRecorder;
 use pos_cloud::clock::SystemClock;
+use pos_cloud::job_lease::LeasedJob;
 use pos_cloud::keys::{EnvironmentKeys, KeeperChoice, Keys, ResealReport, reseal_tenant};
 use pos_cloud::store_lan_ca::authority::{StoreLanAuthority, StoreLanCa};
 use pos_cloud_api::auth::admin::system_actor;
 use pos_cloud_api::console::audit_action;
 use pos_proto::ids::TenantId;
 use store_postgres::PostgresStore;
-use tokio::task::JoinHandle;
 
 /// How often the re-seal pass runs.
 pub(crate) const RESEAL_EVERY: Duration = Duration::from_secs(15 * 60);
@@ -203,12 +203,13 @@ async fn reseal_run(keys: &Keys, store: &PostgresStore, audit: &Arc<dyn AuditRec
     }
 }
 
-/// The re-seal pass, every [`RESEAL_EVERY`], when the cloud has keys.
-pub(crate) fn reseal_loop(
+/// The re-seal pass, every [`RESEAL_EVERY`], when the cloud has keys: a job leased to one node at
+/// a time ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
+pub(crate) fn reseal_job(
     keys: Option<Keys>,
     store: &PostgresStore,
     audit: &Arc<dyn AuditRecorder>,
-) -> Option<JoinHandle<()>> {
+) -> Option<LeasedJob> {
     let keys = keys?;
     let store = store.clone();
     let audit = Arc::clone(audit);
@@ -216,12 +217,15 @@ pub(crate) fn reseal_loop(
         interval_secs = RESEAL_EVERY.as_secs(),
         "re-seal pass started"
     );
-    Some(tokio::spawn(async move {
-        let mut ticks = tokio::time::interval(RESEAL_EVERY);
-        loop {
-            ticks.tick().await;
-            reseal_run(&keys, &store, &audit).await;
-        }
+    Some(LeasedJob::new("key_reseal", move || {
+        let (keys, store, audit) = (keys.clone(), store.clone(), Arc::clone(&audit));
+        Box::pin(async move {
+            let mut ticks = tokio::time::interval(RESEAL_EVERY);
+            loop {
+                ticks.tick().await;
+                reseal_run(&keys, &store, &audit).await;
+            }
+        })
     }))
 }
 

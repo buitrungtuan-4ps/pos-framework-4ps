@@ -71,19 +71,19 @@ Follow [`deploy-runbook.md`](deploy-runbook.md) start to finish. Three points in
    working one right up until a restore, and a stale certificate export surfaces weeks later, at
    expiry.
 
-## Phase 2 — Open the event bus (only for the NATS transport)
+## Phase 2 — Open the event bus, only for a fleet on NATS
 
 The store's events are what every rollup, revenue report, X/Z aggregation and reconciliation is
-downstream of. A store activated with a code sends them to the cloud **over HTTPS**, with its device
-credential, and needs nothing from this phase
-([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)). Skip to Phase 3
-unless your stores are given a `POS_EDGE_NATS_URL`. Step 12 still applies on the ACME modes:
-`bootstrap.sh` publishes `4222` once a certificate is exported, whether or not a store uses it.
+downstream of. An activated store sends them over HTTPS
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so **a fleet
+that does not use NATS skips this phase**: the bus stays closed and gates P1 and H12 do not apply.
 
-10. **Understand that the port opens by itself, or not at all.** `bootstrap.sh` publishes `4222` with
-    TLS when a certificate exists in `deploy/secrets/tls/`, and binds it to loopback otherwise. On
-    the ACME modes the **first deploy leaves it closed** — Caddy has not issued yet. Add the export
-    cron (step 9) and redeploy.
+10. **Opt in, once.** The port is opt-in
+    ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)): run
+    `NATS_PUBLIC=1 ./bootstrap.sh` on the box. It is recorded and kept by every later deploy.
+    `bootstrap.sh` then publishes `4222` with TLS when a certificate exists in
+    `deploy/secrets/tls/`, and binds it to loopback otherwise. On the ACME modes the **first deploy
+    leaves it closed** — Caddy has not issued yet. Add the export cron (step 9) and redeploy.
 
 11. ⛔ **GATE — prove reachability from outside** ([P1](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci)).
     `nc -zv <your DOMAIN> 4222`. The interaction between Docker's `internal: true` flag and a
@@ -168,7 +168,7 @@ is a gate-register entry — this is the order to attempt them in.
 
 | # | Do this | Clears | Why it cannot be done earlier |
 |---|---|---|---|
-| 1 | `nc -zv <DOMAIN> 4222` from outside the VPS; record which network configuration was needed | [P1](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | Docker networking behaviour on a real host, recorded as unverified |
+| 1 | Where `NATS_PUBLIC=1`: `nc -zv <DOMAIN> 4222` from outside the VPS; record which network configuration was needed | [P1](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | Docker networking behaviour on a real host, recorded as unverified |
 | 2 | Power-cycle the store box; confirm it comes back **without** re-activating | [P2](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | Keyring durability is a property of the OS and the hardware, not of the code |
 | 3 | Pull the plug **mid-transaction**; confirm SQLite WAL recovery and that only the uncommitted transaction is lost | [P5](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | The reliability matrix asserts this; nothing in CI performs it |
 | 4 | Cut a release, publish it to a one-store ring, let it install, self-test and (deliberately) roll back | [P4](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | The simulator proves the rollout *decision*. It cannot prove the swap |
