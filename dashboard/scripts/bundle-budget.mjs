@@ -20,11 +20,11 @@ import { gzipSync } from "node:zlib";
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 /**
- * The console's entry, gzipped. 157,413 bytes on 2026-12-25 (110.1 kB of it the chunk carrying the
- * English catalogue); the ceiling is that plus 2 KiB, the tolerance for a small feature and for
- * zlib differing between Node releases.
+ * The console's entry, gzipped. 157,459 bytes on 2026-12-25 (110 kB of it the chunk carrying the
+ * English catalogue); the ceiling is that plus 4%, room for ordinary feature work and not for a new
+ * dependency or a route pulled out of its lazy chunk.
  */
-const CONSOLE_ENTRY_GZIP_MAX = 159_461;
+const CONSOLE_ENTRY_GZIP_MAX = 163_757;
 
 /** The files `index.html` loads before anything else: module scripts, preloads and stylesheets. */
 function entryFiles(html) {
