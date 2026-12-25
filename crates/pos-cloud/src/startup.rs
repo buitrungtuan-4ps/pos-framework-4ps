@@ -4,6 +4,7 @@
 //! The steps of the cloud's boot, in the order `run` takes them: the configuration, the store,
 //! then the application over it.
 
+pub(super) mod events_command;
 pub(super) mod integrations;
 pub(super) mod key_bundle;
 pub(super) mod key_rotate;
@@ -24,6 +25,7 @@ use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
 use pos_cloud::http::CloudApp;
 use pos_cloud::qr_ordering::OneSwitch;
 use pos_cloud::release_source::GithubReleases;
+use pos_cloud::sold_out::SoldOutObserver;
 use pos_cloud::{Cloud, CloudConfig, ReleaseToken};
 use store_postgres::{
     PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups, PostgresStore,
@@ -61,6 +63,13 @@ pub(super) async fn open_store(
     config: &CloudConfig,
 ) -> Result<(PostgresStore, OneSwitch, Option<WakeQueue>), Box<dyn std::error::Error>> {
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
+    // Two nodes starting together migrate one after the other (ADR-0309 decision 5): the lock is
+    // held across the migration and the one switch below, and released when `boot` is dropped.
+    let boot = store
+        .job_leases()
+        .hold_boot_lock()
+        .await
+        .map_err(|error| error.to_string())?;
     store.migrate().await.map_err(|error| error.to_string())?;
     let one_switch = pos_cloud::qr_ordering::run_once(
         &store.registry(),
@@ -70,6 +79,7 @@ pub(super) async fn open_store(
     )
     .await
     .map_err(|error| error.to_string())?;
+    drop(boot);
     if let Some(report) = &one_switch.report {
         tracing::info!(
             published = report.published,
@@ -116,6 +126,8 @@ pub(super) fn cloud(store: &PostgresStore) -> Cloud<PostgresStore> {
         // closes recomputation; this is what closes truncation, because a store cut back and traded
         // on leaves two different events claiming one position and only the events show it.
         .with_chain_window(Arc::new(store.chain_anchors()))
+        // What each store's till sells out, for the guest's QR menu on every replica (ADR-0316).
+        .with_observer(Arc::new(SoldOutObserver::new(store.qr_guest())))
 }
 
 /// The cloud's HTTP application state: the application layer, the store's views the routes read
@@ -178,6 +190,10 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
     // Resolved alerts and expired sessions are kept for a configured time, always (ADR-0282).
     expected_tasks.push(pos_cloud::health::OPERATIONAL_RETENTION.to_owned());
+    // The event partition and archive job, unless both its halves are off (ADR-0308).
+    if config.event_archive.partitions_ahead > 0 || config.event_archive.enabled {
+        expected_tasks.push(pos_cloud::health::EVENT_ARCHIVE.to_owned());
+    }
     expected_tasks
 }
 

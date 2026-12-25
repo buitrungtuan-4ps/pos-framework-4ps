@@ -361,6 +361,7 @@ impl CatalogStore for FakeCatalog {
         }
         row.record.name.clone_from(&category.name);
         row.record.parent_display_category_id = category.parent_display_category_id;
+        row.record.sort = category.sort;
         row.record.status = category.status;
         row.etag = version.clone();
         Ok(UpdateOutcome::Updated(version))

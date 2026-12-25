@@ -5,8 +5,7 @@
 import { For, type JSX } from "solid-js";
 
 import type { LayoutButton, LayoutCategory } from "../api/schemas";
-
-const GRID = "grid grid-cols-2 gap-2 tablet:grid-cols-3 terminal:grid-cols-1";
+import { MenuGrid } from "./MenuGrid";
 
 export function LayoutChildren(props: {
   of: readonly LayoutCategory[] | undefined;
@@ -19,16 +18,16 @@ export function LayoutChildren(props: {
       {(child) => (
         <div class="mt-3 ps-2" data-outcome="layout-child">
           <h4 class="mb-2 text-xs text-ink-muted">{child.name}</h4>
-          <div class={GRID}>
+          <MenuGrid>
             <For each={child.buttons}>{(button) => props.button(button)}</For>
-          </div>
+          </MenuGrid>
           <For each={child.subcategories}>
             {(subcategory) => (
               <div class="mt-2">
                 <h5 class="mb-2 text-xs text-ink-muted">{subcategory.name}</h5>
-                <div class={GRID}>
+                <MenuGrid>
                   <For each={subcategory.buttons}>{(button) => props.button(button)}</For>
-                </div>
+                </MenuGrid>
               </div>
             )}
           </For>

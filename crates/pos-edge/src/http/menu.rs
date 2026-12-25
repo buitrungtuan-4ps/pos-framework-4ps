@@ -195,6 +195,12 @@ pub(crate) struct MenuResponse {
     /// edge's own `CHECK_REQUIRED`; a till reading an edge older than the field takes it as `false`
     /// and the edge still refuses.
     check_before_payment: bool,
+    /// Which ways the till offers to enter a discount, a `DISCOUNT_ENTRY_*` token from the store's
+    /// `billing` node
+    /// ([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
+    /// decision 5): `DISCOUNT_ENTRY_AMOUNT_AND_RATE` until a store narrows it. A till reading an edge
+    /// older than the field offers an amount only, as before.
+    discount_entry: &'static str,
     /// The most milliseconds between two keystrokes of one barcode scan, from the `scan` node
     /// ([ADR-0222](../../../../docs/adr/0222-items-carry-barcodes-and-plus-and-a-counter-can-pay-first.md)
     /// decision 2): 50 until a store sets it. A till reading an edge older than the field uses 50.
@@ -609,6 +615,7 @@ where
             order_types: offered_types(&session.order_channels),
             sale_sources: offered_sources(&session.order_channels),
             check_before_payment: session.billing.check_before_payment(),
+            discount_entry: session.billing.discount_entry().as_wire(),
             scan_keystroke_window_ms: session.scan.keystroke_window_ms(),
             weighing_manual_entry: edge.manual_weight_allowed(),
             weighing_min_grams: session.weighing.min_grams(),

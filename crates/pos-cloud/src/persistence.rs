@@ -2036,6 +2036,8 @@ impl AnchorLedger for PostgresAnchors {
     }
 }
 
+#[path = "persistence/qr_guest.rs"]
+mod qr_guest;
 #[path = "persistence/webhooks.rs"]
 mod webhooks;
 

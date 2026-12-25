@@ -15,7 +15,16 @@ use crate::{
 
 /// A store with QR ordering on, a per-table limit of `limit`, and a one-item QR menu.
 fn store_trees(limit: u32) -> FakeConfigTrees {
+    store_trees_reading(limit, None)
+}
+
+/// [`store_trees`], with `qr.guest_reads_per_window` set to `reads` when given (ADR-0316).
+fn store_trees_reading(limit: u32, reads: Option<u32>) -> FakeConfigTrees {
     let trees = FakeConfigTrees::default();
+    let mut qr = serde_json::json!({ "per_table_limit": limit, "rate_window_secs": 60 });
+    if let Some(reads) = reads {
+        qr["guest_reads_per_window"] = serde_json::json!(reads);
+    }
     seed_versions(
         &trees,
         tenant(),
@@ -24,7 +33,7 @@ fn store_trees(limit: u32) -> FakeConfigTrees {
             NOW_MS,
             serde_json::json!({
                 "qr_ordering_enabled": true,
-                "qr": { "per_table_limit": limit, "rate_window_secs": 60 },
+                "qr": qr,
                 "locale": { "display_language": "vi" },
                 "menu": { "channels": [{
                     "sales_channel": "SALES_CHANNEL_QR",
@@ -99,7 +108,13 @@ async fn a_forged_token_or_a_store_without_qr_ordering_reads_nothing() {
 async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
     let secret = TableTokenSecret::new("qr-endpoint-secret");
     let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
-    let router = qr_router(secret, FakeIntake::new(), store_trees(2), clock());
+    // Reads count against `guest_reads_per_window`, not the order limit of 1 (ADR-0316 decision 5).
+    let router = qr_router(
+        secret,
+        FakeIntake::new(),
+        store_trees_reading(1, Some(2)),
+        clock(),
+    );
     for _ in 0..2 {
         let response = router
             .clone()
@@ -125,6 +140,25 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
+}
+
+/// A store that never set `guest_reads_per_window` reads its default, well past an order limit of 1,
+/// and the answer tells the page how often to re-read (ADR-0316 decisions 4 and 5; the default is
+/// ADR-0319's 10 seconds).
+#[tokio::test]
+async fn a_re_reading_page_is_not_held_to_the_order_limit() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let router = qr_router(secret, FakeIntake::new(), store_trees(1), clock());
+    for _ in 0..5 {
+        let response = router
+            .clone()
+            .oneshot(get(&menu_uri(&token, "en"), None))
+            .await
+            .expect("route the menu read");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_body(response).await["refresh_secs"], 10);
+    }
 }
 
 #[tokio::test]

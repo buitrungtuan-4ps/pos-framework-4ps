@@ -14,6 +14,9 @@ import { VoidPanel } from "../components/VoidPanel";
 import { OptionSheet } from "../components/OptionSheet";
 import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
+import { FavouritesRow } from "../components/FavouritesRow";
+import { MenuGrid, MenuLookContext } from "../components/MenuGrid";
+import { menuColumns, showsFavourites, tileSize } from "../package/order-look";
 import { ActNotice } from "../components/ActNotice";
 import {
   chooseSeat,
@@ -55,7 +58,7 @@ import { useInFlight } from "../lib/in-flight";
 import { createTableScoped, resetPerTable, useKeptTable } from "../state/kept-table";
 import { createTableCheck } from "../state/table-check";
 import { lineWaits } from "../state/flows";
-import { sellingCategories } from "../state/layout-tree";
+import { sellingCategories, tabsOf } from "../state/layout-tree";
 import { createMenuSearch } from "../state/menu-search";
 import { createPrint } from "../state/print-writes";
 import { printOutcomeKey } from "../lib/print";
@@ -69,6 +72,7 @@ import { RepriceLine } from "../components/RepriceLine";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
+import { menuScreen } from "../state/menu-screen";
 
 // The action a void of one line cites, so the picker offers what the store holds *for voiding* and
 // nothing else (ADR-0115). A reason valid only for refusing a guest's order — `OUT_OF_STOCK` is one
@@ -403,15 +407,15 @@ export function Order() {
   // O(M * N) to O(M + N) where M is layout buttons count and N is menu items count.
   // A category may hold children (ADR-0288); one walk per layout and price book says which sell.
   const selling = createMemo(() => sellingCategories(state.layout, priced));
-  const arranged = createMemo(() =>
-    state.layout.filter((category) => selling().has(category.display_category_id)),
-  );
+  // The tabs, the favourites row and the opening tab the store's `menu_screen` node names (ADR-0312).
+  const tabs = createMemo(() => tabsOf(state.layout, selling(), menuScreen()));
+  const arranged = () => tabs().tabs;
 
   // Which category the grid shows, when the console arranged more than one (F15). A large store's
   // plan drew every category at once — 17 categories and 386 items in one column 23,000px tall and
   // ten thousand DOM nodes — so a new server had to scroll a long way or know the name to type. One
-  // category at a time, picked from a row of tabs, is what a cashier scans; the first is shown until
-  // another is picked, and a pick that no longer exists (the plan was republished) falls back to it.
+  // category at a time, picked from a row of tabs, is what a cashier scans; the store's opening tab (or the
+  // first) is shown until another is picked, and a pick that no longer exists falls back to it.
   const [pickedCategory, setPickedCategory] = createSignal<string | null>(null);
   const shownCategories = createMemo(() => {
     const all = arranged();
@@ -419,7 +423,7 @@ export function Order() {
       return all;
     }
     const picked = all.find((category) => category.display_category_id === pickedCategory());
-    return [picked ?? all[0]].filter((category) => category !== undefined);
+    return [picked ?? tabs().opening].filter((category) => category !== undefined);
   });
   const isShown = (category: LayoutCategory) =>
     shownCategories().some((shown) => shown.display_category_id === category.display_category_id);
@@ -557,10 +561,7 @@ export function Order() {
   // none. The empty state names what was searched for, because "nothing found" and "nothing found
   // *for this*" are different amounts of help when the answer is a typo.
   const searchResults = () => (
-    <div
-      class="grid grid-cols-2 gap-2 tablet:grid-cols-3 terminal:grid-cols-1"
-      data-outcome="menu-results"
-    >
+    <MenuGrid outcome="menu-results">
       <For
         each={results()}
         fallback={
@@ -569,7 +570,7 @@ export function Order() {
       >
         {(item) => sellButton(item, item.display_name)}
       </For>
-    </div>
+    </MenuGrid>
   );
 
   // An arranged button carries the caption the console wrote; the price comes from the price book, so
@@ -688,14 +689,15 @@ export function Order() {
           </Show>
         </div>
       </div>,
-    // The bill. A phone and a terminal draw it in the column, as they always did. A tablet slides it
-    // up from the bottom of the screen: closed, it shows the bar saying what is on it, the seat row,
-    // and the two buttons that end the screen, so sending and paying stay one tap away; open, it is
-    // the whole bill, over the menu, with the bar at its top to close it.
-    order_bill: () => <div class="tablet:fixed tablet:inset-x-0 tablet:bottom-0 tablet:z-10 tablet:max-h-[85dvh] tablet:overflow-y-auto tablet:rounded-t-token tablet:border-t tablet:border-line tablet:bg-canvas tablet:px-4 tablet:pb-4 tablet:shadow-overlay terminal:static terminal:z-auto terminal:max-h-none terminal:overflow-visible terminal:rounded-none terminal:border-0 terminal:bg-transparent terminal:p-0 terminal:shadow-none">
+    // The bill, where the package's `order_layout` puts it (ADR-0312): in the column beside the menu
+    // (`side`; above it below a terminal's width), or as a bar (`bar`) that slides up from the bottom
+    // of the screen: closed, it shows the bar saying what is on it, the seat row, and the two buttons
+    // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
+    // the menu, with the bar at its top to close it. `bill-bar:` is the bar's variant (`app.css`).
+    order_bill: () => <div class="@container/bill bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:max-h-[85dvh] bill-bar:overflow-y-auto bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
         <button
           type="button"
-          class="mb-3 hidden min-h-touch w-full items-center justify-between gap-3 bg-canvas py-2 text-left tablet:sticky tablet:top-0 tablet:flex terminal:hidden"
+          class="mb-3 hidden min-h-touch w-full items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:sticky bill-bar:top-0 bill-bar:flex"
           aria-expanded={billOpen()}
           data-outcome="bill-bar"
           onClick={() => setBillOpen((open) => !open)}
@@ -719,14 +721,14 @@ export function Order() {
             </p>
           )}
         </Show>
-        <ul class="flex flex-col gap-2" classList={{ "tablet:hidden terminal:flex": !billOpen() }}>
+        <ul class="flex flex-col gap-2" classList={{ "bill-bar:hidden": !billOpen() }}>
           <For
             each={linesForTable(key())}
             fallback={<li class="text-ink-muted">{t("order.empty")}</li>}
           >
             {(line) => (
               <li
-                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3 tablet:flex-nowrap"
+                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3 bill-wide:flex-nowrap"
                 data-outcome="line-added"
               >
                 {/* A voided line stays on the order, struck through. Removing the row would make a
@@ -735,7 +737,7 @@ export function Order() {
                 {/* The name takes the whole first row on a phone and the controls wrap under it
                     (F7): squeezed into one row at 390px the name broke a word per line, the seat
                     chip sat on top of it and the stepper ran off the right edge. */}
-                <span class="flex min-w-0 basis-full flex-col tablet:basis-auto tablet:flex-1">
+                <span class="flex min-w-0 basis-full flex-col bill-wide:basis-auto bill-wide:flex-1">
                   <span classList={{ "line-through text-ink-muted": voided(line) }}>
                     {line.name}
                   </span>
@@ -1013,7 +1015,7 @@ export function Order() {
         */}
         <div
           class="mt-4 rounded-token border border-line bg-surface p-3"
-          classList={{ "tablet:hidden terminal:block": !billOpen() }}
+          classList={{ "bill-bar:hidden": !billOpen() }}
           data-outcome="check-total"
         >
           <Show
@@ -1135,12 +1137,12 @@ export function Order() {
           ordered. A server taking a large table's order had to scroll to send it.
 
           Sticky rather than fixed: fixed would take the buttons out of the flow and float them over
-          the last line of the order, and the line under your thumb is the one you were reading. On
-          a tablet and a terminal the whole column fits, so the anchor is released and they sit
-          where they always did — which is why this is `tablet:static` rather than a media query
-          asking the phone for something special.
+          the last line of the order, and the line under your thumb is the one you were reading. In a
+          terminal's column the whole bill fits, and in the bar they sit under it, so the anchor is
+          released there (`terminal:static`, `bill-bar:static`) rather than a media query asking
+          the phone for something special.
         */}
-        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 tablet:static tablet:mx-0 tablet:grid tablet:grid-cols-2 tablet:gap-3 tablet:border-0 tablet:bg-transparent tablet:p-0 terminal:block">
+        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 terminal:static terminal:mx-0 terminal:border-0 terminal:bg-transparent terminal:p-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
           {/*
             Send one course at a time, above the button that sends everything (ADR-0130).
 
@@ -1157,8 +1159,8 @@ export function Order() {
           */}
           <Show when={unsentCourses().length > 0 && can("sales.line.fire")}>
             <div
-              class="mb-3 tablet:col-span-2"
-              classList={{ "tablet:hidden terminal:block": !billOpen() }}
+              class="mb-3 bill-bar:col-span-2"
+              classList={{ "bill-bar:hidden": !billOpen() }}
             >
               <h3 class="mb-2 text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
               <div class="flex flex-wrap gap-2">
@@ -1204,7 +1206,7 @@ export function Order() {
               <Show when={billed() || can("billing.bill.open")}>
               <button
                 type="button"
-                class="mt-3 min-h-money w-full rounded-token border border-primary px-4 text-lg font-semibold text-ink disabled:opacity-50 tablet:mt-0 terminal:mt-3"
+                class="mt-3 min-h-money w-full rounded-token border border-primary px-4 text-lg font-semibold text-ink disabled:opacity-50 bill-bar:mt-0"
                 disabled={writesPending()}
                 aria-describedby="why-pending"
                 data-step="takePayment"
@@ -1220,7 +1222,7 @@ export function Order() {
             <Show when={can("sales.table.manage")}>
             <button
               type="button"
-              class="mt-3 min-h-money w-full rounded-token border border-primary px-4 text-lg font-semibold text-ink tablet:mt-0 terminal:mt-3"
+              class="mt-3 min-h-money w-full rounded-token border border-primary px-4 text-lg font-semibold text-ink bill-bar:mt-0"
               data-step="releaseTable"
               onClick={() =>
                 void guard(async () => {
@@ -1322,7 +1324,8 @@ export function Order() {
         </span>
       </label>
       </>,
-    menu_buttons: () => <Show when={!searching()} fallback={searchResults()}>
+    // In the columns and tile size the package sets for this device class (ADR-0312).
+    menu_buttons: (props) => <MenuLookContext.Provider value={{ columns: menuColumns(props.node), tile: tileSize(props.node) }}><Show when={!searching()} fallback={searchResults()}>
         {/*
           Two ways to draw the same price book. When the console has arranged buttons on the
           `layout` node (ADR-0066, C4) the till groups by the categories it authored, in the order
@@ -1332,19 +1335,20 @@ export function Order() {
         <Show
           when={arranged().length > 0}
           fallback={
-            <div class="grid grid-cols-2 gap-2 tablet:grid-cols-3 terminal:grid-cols-1">
+            <MenuGrid>
               <For
                 each={headlineItems()}
                 fallback={<p class="text-ink-muted">{t("order.menu_empty")}</p>}
               >
                 {(item) => sellButton(item, item.display_name)}
               </For>
-            </div>
+            </MenuGrid>
           }
         >
+          <FavouritesRow category={tabs().favourites} shown={showsFavourites(props.node)} button={arrangedButton} />
           <Show when={arranged().length > 1}>
             <div
-              class="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1"
+              class="sticky top-0 z-[1] -mx-1 mb-3 flex gap-2 overflow-x-auto bg-canvas px-1 py-1"
               role="tablist"
               aria-label={t("order.categories")}
             >
@@ -1373,16 +1377,16 @@ export function Order() {
                 <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                   {category.name}
                 </h3>
-                <div class="grid grid-cols-2 gap-2 tablet:grid-cols-3 terminal:grid-cols-1">
+                <MenuGrid>
                   <For each={category.buttons}>{(button) => arrangedButton(button)}</For>
-                </div>
+                </MenuGrid>
                 <For each={category.subcategories}>
                   {(subcategory) => (
                     <div class="mt-3">
                       <h4 class="mb-2 text-xs text-ink-muted">{subcategory.name}</h4>
-                      <div class="grid grid-cols-2 gap-2 tablet:grid-cols-3 terminal:grid-cols-1">
+                      <MenuGrid>
                         <For each={subcategory.buttons}>{(button) => arrangedButton(button)}</For>
-                      </div>
+                      </MenuGrid>
                     </div>
                   )}
                 </For>
@@ -1391,7 +1395,7 @@ export function Order() {
             )}
           </For>
         </Show>
-      </Show>,
+      </Show></MenuLookContext.Provider>,
   };
 
   // A kept screen starts each table as a fresh screen would (`./kept.tsx`).
