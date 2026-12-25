@@ -60,12 +60,13 @@ Country packs (ADR-0183) seed such values, but only onto a new store, one store 
    country value, only by its tenant, brand, groups and itself. The cloud reads every store's country
    for a request in one read of the stores' current layers (`ConfigTreeStore::published_countries`),
    never their history.
-4. **When the country changes, the store moves in one version.** A locale publish that changes or
-   first sets a store's country hands the store to the settings worker. The worker recompiles the
-   store's settings with its new country and publishes them, as the package catch-up does (ADR-0189
-   decision 5). The old country's values stop reaching the store and the new one's start, in one
-   document version, with no hand step. Values written at the store itself are kept: a move is not
-   a reset.
+4. **When the country changes, the store moves in the same request.** A locale publish that
+   changes or first sets a store's country republishes the store's settings, resolved with its new
+   country, before it answers, through the same seam that gives a new store its values
+   (ADR-0266). The old country's values stop reaching the store and the new one's start with no
+   hand step: the locale's version, then the settings' version, a moment apart. If that republish
+   fails, the locale stays published and the next settings publish to the store carries the new
+   values. Values written at the store itself are kept: a move is not a reset.
 5. **Every store-wide setting may be written at a country.** `COUNTRY` is added to the register's
    store-wide scopes. A setting about the tenant's people (tenant only) or one a store decides alone
    (store only) does not gain it. `locale.country_code` is not a setting and never becomes one, because
