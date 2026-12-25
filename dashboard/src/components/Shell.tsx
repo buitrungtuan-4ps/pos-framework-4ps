@@ -56,6 +56,7 @@ import { AccountMenu } from "./AccountMenu";
 import { CommandPalette, openPalette } from "./CommandPalette";
 import { Icon } from "./icons";
 import { ContextPicker } from "./ContextPicker";
+import { RouteBoundary } from "./RouteBoundary";
 import { NotificationBell, ToastHost } from "./Toast";
 
 // A nav entry. `scope` (when set) tags the working context the screen needs, so the nav shows at a
@@ -491,7 +492,7 @@ export function Shell(props: ParentProps) {
               side padding is on this element and nothing inside it re-adds a gutter, so the
               measure is decided once. */}
           <main class="flex-1 overflow-y-auto p-4 md:p-6">
-            <div class="mx-auto w-full max-w-[80rem]">{props.children}</div>
+            <div class="mx-auto w-full max-w-[80rem]"><RouteBoundary>{props.children}</RouteBoundary></div>
           </main>
           <footer class="shrink-0 border-t border-line px-4 py-2 text-xs text-ink-muted md:px-6">
             <span>{t("app.title")}</span>
