@@ -156,9 +156,8 @@ pub struct FleetStoreRow {
 }
 
 /// The columns and joins shared by the list and the single-store read. `$1` is always the tenant.
-/// The published version is the id of the last element of the config tree's published history
-/// (`ConfigTreeState.history`, oldest first), extracted in SQL so the whole tree never crosses the
-/// wire. The oldest-pending instant is cast to `bigint` (Unix ms) rather than returned as a timestamp,
+/// The published version is the config tree's `head_version_id` column (ADR-0306), so no document
+/// is read. The oldest-pending instant is cast to `bigint` (Unix ms) rather than returned as a timestamp,
 /// so the row carries the same millisecond shape `store_liveness` does.
 const FLEET_SELECT: &str = "SELECT \
      s.store_id, \
@@ -167,7 +166,7 @@ const FLEET_SELECT: &str = "SELECT \
      l.last_seen_at, \
      l.last_config_pull_at, \
      l.config_version_held, \
-     ct.state -> 'history' -> -1 ->> 'id' AS config_version_published, \
+     ct.head_version_id AS config_version_published, \
      COALESCE(b.pending_count, 0) AS relay_backlog, \
      b.oldest_pending_ms, \
      l.installed_version, \

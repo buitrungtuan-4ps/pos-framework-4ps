@@ -513,21 +513,38 @@ permissions! {
         default_roles: [Supervisor, Manager, Owner],
         description: "See what the store has taken today, as one figure for the store",
     },
-    /// Read a shift's X at the till, with the cash its drawer should hold where the store counts
-    /// blind ([ADR-0187](../../../docs/adr/0187-a-shift-is-handed-over-at-the-till-and-read-there.md)
-    /// decision 4).
+    /// Read a shift's X at the till
+    /// ([ADR-0187](../../../docs/adr/0187-a-shift-is-handed-over-at-the-till-and-read-there.md)
+    /// decision 4, as [ADR-0315](../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md)
+    /// amends it).
     ///
-    /// An X resets nothing and moves no money, so no PIN. Anybody who sees takings reads an X; this
-    /// is what adds the expected cash to it in a blind-close store, which would otherwise tell a
-    /// cashier what their count should come to. Out of the box the manager and the owner hold it;
-    /// migration 0088 gives it once to every role that grants `admin.config.edit` directly.
+    /// An X resets nothing and moves no money, so no PIN. Anybody who sees takings reads an X, and
+    /// so does a holder of this. In a blind-close store it no longer adds the cash a drawer should
+    /// hold: that is [`Permission::ReadExpectedCash`]. Out of the box the manager and the owner hold
+    /// it; migration 0088 gives it once to every role that grants `admin.config.edit` directly.
     ReadShiftX {
         id: "reports.shift.read_x",
         group: Reports,
         risk: Medium,
         pin: false,
         default_roles: [Manager, Owner],
-        description: "Read a shift's X at the till, with the cash its drawer should hold",
+        description: "Read a shift's X at the till",
+    },
+    /// See the cash a drawer should hold on a shift's X before its blind count is in (ADR-0315).
+    ///
+    /// In a store that counts blind, the expected cash would tell whoever counts what their count
+    /// should come to, so it is on the X only for a holder of this; anybody else who reads the X
+    /// sees it once that shift's count has been submitted. A store that does not count blind shows
+    /// it to every reader, as before. No PIN: it moves no money. Its default roles are
+    /// `reports.shift.read_x`'s, and migration 0124 gives it once, directly, to every role that
+    /// grants `reports.shift.read_x` directly, so no role sees less than it did.
+    ReadExpectedCash {
+        id: "reports.shift.read_expected_cash",
+        group: Reports,
+        risk: Medium,
+        pin: false,
+        default_roles: [Manager, Owner],
+        description: "See the cash a drawer should hold before its blind count",
     },
 
     // ---- Menu and inventory ----
