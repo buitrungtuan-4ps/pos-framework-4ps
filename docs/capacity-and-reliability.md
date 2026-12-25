@@ -144,3 +144,17 @@ Measured against PostgreSQL 16 for one store selling 500 bills a day (synthetic 
 | 30 | 390 ms | 1,000 ms, 300 KB | 3 ms | 20 ms, 3.6 KB |
 
 The blob was 7.5 MB at day 30 and grew every day. The head stays a few kilobytes (2.5 KB at day 30) and a day row about 2 KB, whatever the store's age. Kept rows average about 650 bytes a bill and 360 bytes an order; they are not loaded unless an event names them.
+
+## 10. Configuration polls and publishes at fleet scale (measured)
+
+Every store polls `GET /sync/stores/{id}/config` every 30 s with the version it holds, which is about 33 polls a second for 1,000 stores. The cloud reads only the tree's head and answers *up to date* without reading a document; a store that is behind reads the current version and the one it holds, and a publish reads the current version and writes one version row ([ADR-0306](adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)). Each store keeps its newest `config_history.versions_kept` versions (default 100).
+
+Measured end to end through the `ConfigTreeStore` (SQL, decode and the snapshot-or-delta decision), single-threaded, release build, PostgreSQL 16 on loopback, with menu-shaped documents of about 31 KB (about 2.3 KB each once PostgreSQL compresses them; real menus compress less), on a shared 4-vCPU box under load. Before is the layout where the row held every version:
+
+| Versions a store has published | Up-to-date poll, before | Up-to-date poll, after | Poll one version behind, before | Poll one version behind, after |
+|---|---|---|---|---|
+| 20 | 6.0 ms | 0.35 ms | 5.2 ms | 2.9 ms |
+| 100 | 28 ms | 0.30 ms | 24 ms | 2.7 ms |
+| 500 | 172 ms | 0.32 ms | 140 ms | 2.7 ms |
+
+A publish to 1,000 stores holding 20 versions each (load, compose, conditional save, one after another) took 18.5 s before (17.9 ms a store) and 5.6 s after (5.5 ms a store). The up-to-date poll no longer depends on how much a store has published; the liveness write each poll also makes is unchanged and not included.
