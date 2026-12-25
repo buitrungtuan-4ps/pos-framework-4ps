@@ -96,8 +96,10 @@ wizard links at its end for the store it created (UX Phase 2). In order:
      **fleet's**, not this store's, and they match the `[nats]` section of `cloud.toml` on the cloud
      box — one stream, one subject, the same on every store ([ADR-0087](../adr/0087-edge-relay-and-event-publish.md)
      Amendment 1). Leave them alone unless you have changed the cloud's side too.
-   - **`env`** — the sync key, plus a commented `POS_EDGE_NATS_URL`. Fill that line in when the
-     cloud's event bus is open: `tls://:<token>@<your cloud host>:4222`, with the token from
+   - **`env`** — the sync key, plus a commented `POS_EDGE_NATS_URL`. Fill that line in only if the fleet
+     uses NATS and the cloud's event bus is open (`NATS_PUBLIC=1`,
+     [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)); otherwise the
+     store sends its events over HTTPS and the line stays commented: `tls://:<token>@<your cloud host>:4222`, with the token from
      `deploy/secrets/nats.conf` on the VPS ([ADR-0089](../adr/0089-edge-event-bus-transport.md), and
      the *store event bus* section of the [deploy runbook](../deploy-runbook.md)). Without it the
      store still sells and still keeps every event durably in its outbox — but the cloud receives
