@@ -8,15 +8,15 @@ fifth scope) · Extends [ADR-0183](0183-a-country-pack-seeds-a-new-stores-settin
 [ADR-0105](0105-a-country-pack-is-values.md), [ADR-0189](0189-a-store-runs-a-package-version-hq-pins.md),
 [ADR-0294](0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md),
 [ADR-0296](0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md),
-ADR-0308 (event retention, round 3)
+[ADR-0308](0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)
 
 ## Context
 
 A setting is written at the tenant, a brand, a store group or one store (ADR-0160 decision 3). No
 scope means "this tenant's stores in Vietnam". Three round-3 records ran into this:
 
-- **ADR-0308** built a country scope only for event retention, in its own table.
-- **ADR-0314** told a chain that wants one discount-rounding rule per country to make one store
+- **[ADR-0308](0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)** built a country scope only for event retention, in its own table.
+- **[ADR-0314](0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)** told a chain that wants one discount-rounding rule per country to make one store
   group per country.
 - Round-3 findings on rounding and ceilings found the same gap.
 
@@ -99,7 +99,7 @@ Country packs (ADR-0183) seed such values, but only onto a new store, one store 
 
 ### ADR-0308
 
-ADR-0308's "tenant in a country" row is this scope, for a policy no store runs. It keeps its own
+[ADR-0308](0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)'s "tenant in a country" row is this scope, for a policy no store runs. It keeps its own
 table for two reasons. Its values combine as a legal floor (the longest wins), not by "the most
 specific wins". And its cell and country rows hold for every tenant of a cell, which a tenant's
 register cannot express. It should converge on this record in two ways. First, it should read a
