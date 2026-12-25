@@ -55,6 +55,8 @@ mod cell_standing;
 mod chain;
 #[path = "cloud/config_nodes.rs"]
 mod config_nodes;
+#[path = "cloud/config_poll.rs"]
+mod config_poll;
 #[path = "cloud/config_preview.rs"]
 mod config_preview;
 #[path = "cloud/config_releases.rs"]
@@ -227,7 +229,7 @@ use pos_cloud::catalog::{
 };
 use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
-    ConfigTreeStore, PublishedVersion,
+    ConfigTreeStore, PublishedVersion, TreeHead,
 };
 use pos_cloud::dashboard::{RollupError, RollupStore, StoredRollups, project};
 use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
@@ -1425,6 +1427,10 @@ impl RegionAcknowledgementStore for FakeConfigTrees {
 }
 
 impl ConfigTreeStore for FakeConfigTrees {
+    async fn head(&self, t: TenantId, s: StoreId) -> Result<Option<TreeHead>, ConfigStoreError> {
+        Ok(config_poll::head(&self.rows, t, s))
+    }
+
     async fn load(
         &self,
         tenant: TenantId,

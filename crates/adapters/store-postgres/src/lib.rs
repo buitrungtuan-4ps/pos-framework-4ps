@@ -39,6 +39,7 @@ mod devices;
 mod einvoice_correction_requests;
 mod einvoice_submissions;
 mod einvoice_symbols;
+mod event_archive;
 mod fee_rules;
 mod fleet;
 mod floor;
@@ -47,6 +48,7 @@ mod gateway_endpoints;
 mod grants;
 mod integration_runs;
 mod inventory;
+mod job_lease;
 mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;
@@ -56,13 +58,13 @@ mod migrations;
 mod operational;
 mod order_queue;
 mod ota;
-mod outbox_count;
 mod packages;
 mod people;
 mod people_republishes;
 mod reason_codes;
 mod reconcile;
 mod registry;
+mod rollup_rows;
 mod rollups;
 mod scheduling;
 mod settings;
@@ -113,6 +115,10 @@ pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
+pub use event_archive::{
+    ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
+    StoredEvent,
+};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
 pub use fleet::{FleetStoreRow, PostgresFleet};
 pub use floor::{
@@ -124,6 +130,7 @@ pub use gateway_endpoints::{GatewayEndpointRow, PostgresGatewayEndpoints};
 pub use grants::GrantRow;
 pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
+pub use job_lease::{BootLock, JobLeaseSession, LeaseSessionTimings, PostgresJobLeases};
 pub use liveness_store_lan::StoreLanDeviceRow;
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
@@ -137,6 +144,9 @@ pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};
+pub use rollup_rows::{
+    RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite, RollupWriteError,
+};
 pub use rollups::PostgresRollups;
 pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, ScheduledPublishRow};
 pub use settings::{PostgresSettings, SettingSlot};
