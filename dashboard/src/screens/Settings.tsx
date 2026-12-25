@@ -10,8 +10,10 @@
 //
 // # One value, many stores (decision 3)
 //
-// A value is written for every store, one brand, one store group or one store, and a store runs the
-// value of the most specific of those that sets one. The scope picker says where the operator is
+// A value is written for every store, one brand, one country, one store group or one store, and a
+// store runs the value of the most specific of those that sets one (ADR-0318 adds the country: the
+// tenant's stores whose published locale names it; `settings/CountryDefaults.tsx` seeds one from its
+// pack). The scope picker says where the operator is
 // writing; each setting then shows the value written there and, for one store, what that store
 // actually runs and which level it comes from. A write publishes to every store it reaches in the
 // same request and answers per store, so the screen lists each store's outcome and offers to
@@ -58,6 +60,7 @@
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
 
 import { ApiError, api } from "../api/client";
+import { applyCountryDefaults as seedCountry, countryPlaces } from "../api/country-scope";
 import type { Json, SettingPublishOutcome, SettingScope } from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
@@ -65,14 +68,14 @@ import { formatCount } from "../lib/format";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { ownRouteNote, writtenNote } from "../lib/setting-source";
+import { countryName, ownRouteNote, writtenNote } from "../lib/setting-source";
+import { reachedStores } from "../lib/setting-reach";
 import { honouredByEveryRelease, releaseStanding } from "../lib/semver";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
   Banner,
   Button,
   Card,
-  ComboboxField,
   NumberField,
   PageHeader,
   SelectField,
@@ -90,8 +93,11 @@ import {
 import { PermissionsReadinessPanel } from "../components/PermissionsReadiness";
 import { isTemplates, templateCount } from "../lib/receipt-templates";
 import { LIST_KINDS, listLabel, listTakes, StructuredEditor } from "./settings/OrderChannelsEditor";
+import { CountryDefaults } from "./settings/CountryDefaults";
+import { ScopeTarget } from "./settings/ScopeTarget";
 import { toast } from "../components/Toast";
 import type {
+  CountryDefaultsReport,
   EffectiveSetting,
   SettingDefinition,
   SettingPresetsReport,
@@ -102,13 +108,15 @@ import { HiddenNotices } from "../components/hidden-notices";
 
 const TENANT: SettingScope = "SETTING_SCOPE_TENANT";
 const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
+const COUNTRY: SettingScope = "SETTING_SCOPE_COUNTRY";
 const GROUP: SettingScope = "SETTING_SCOPE_STORE_GROUP";
 const STORE: SettingScope = "SETTING_SCOPE_STORE";
 
-/** The four scopes, widest first, as the picker offers them. */
+/** The five scopes, widest first, as the picker offers them. */
 const SCOPES: readonly { readonly scope: SettingScope; readonly label: MessageKey }[] = [
   { scope: TENANT, label: "settings.scope.tenant" },
   { scope: BRAND, label: "settings.scope.brand" },
+  { scope: COUNTRY, label: "settings.scope.country" },
   { scope: GROUP, label: "settings.scope.group" },
   { scope: STORE, label: "settings.scope.store" },
 ];
@@ -341,6 +349,9 @@ export function Settings() {
   // Which release each store runs. Its own read, so a fleet that cannot be read costs the release
   // notes and not the screen: every store then reads as unknown, which hides nothing.
   const fleet = createAdminResource((tenant) => api.listFleet(tenant), { scope: "tenant" });
+  // Each store's country, and the countries offered (ADR-0318). Its own read, so countries that
+  // cannot be read cost the Country scope and not the screen.
+  const places = createAdminResource((tenant) => countryPlaces(tenant), { scope: "tenant" });
 
   const [kind, setKind] = createSignal<SettingScope>(TENANT);
   // The brand, group or store the value is for; unused for every store, whose id is the tenant's.
@@ -370,6 +381,7 @@ export function Settings() {
   const stores = () => layout.value()?.stores ?? [];
   const brands = () => layout.value()?.brands ?? [];
   const groups = () => layout.value()?.groups ?? [];
+  const located = () => places.value()?.located ?? [];
   const storeName = (id: string) => stores().find((row) => sameId(row.store_id, id))?.name ?? id;
   const brandName = (id: string) => brands().find((row) => sameId(row.brand_id, id))?.name ?? id;
   const groupName = (id: string) => groups().find((row) => sameId(row.group_id, id))?.name ?? id;
@@ -411,23 +423,9 @@ export function Settings() {
   };
 
   /** The stores a value written here reaches — the same rule the cloud applies to a write. */
-  const reached = createMemo(() => {
-    const id = target();
-    switch (kind()) {
-      case TENANT:
-        return stores();
-      case BRAND:
-        return id ? stores().filter((row) => row.brand_id !== null && sameId(row.brand_id, id)) : [];
-      case GROUP: {
-        const group = groups().find((row) => sameId(row.group_id, id));
-        return group
-          ? stores().filter((row) => group.store_ids.some((member) => sameId(member, row.store_id)))
-          : [];
-      }
-      default:
-        return id ? stores().filter((row) => sameId(row.store_id, id)) : [];
-    }
-  });
+  const reached = createMemo(() =>
+    reachedStores({ kind: kind(), target: target(), stores: stores(), groups: groups(), countries: located() }),
+  );
 
   /** The release each store last reported, by store. */
   const releases = createMemo(
@@ -630,6 +628,15 @@ export function Settings() {
     );
   };
 
+  const applyCountryDefaults = () =>
+    write<CountryDefaultsReport>(
+      place(STORE_ACTION),
+      false,
+      () => seedCountry(tenantId(), target(), false),
+      (result) => toast.ok(t("settings.countryDefaultsApplied", { count: result.applied.length })),
+      (result) => t("settings.countryDefaultsApplied", { count: result.applied.length }),
+    );
+
   /** What the value select is for, in words: every store, or the brand, group or store by name. */
   const targetName = () => {
     switch (kind()) {
@@ -637,6 +644,8 @@ export function Settings() {
         return t("settings.target.tenant");
       case BRAND:
         return brandName(target());
+      case COUNTRY:
+        return countryName(target());
       case GROUP:
         return groupName(target());
       default:
@@ -660,6 +669,8 @@ export function Settings() {
         return t("settings.runs.tenant", { store, value });
       case BRAND:
         return t("settings.runs.brand", { store, value, name: brandName(row.scope_id ?? "") });
+      case COUNTRY:
+        return t("settings.runs.country", { store, value, name: countryName(row.scope_id ?? "") });
       case GROUP:
         return t("settings.runs.group", { store, value, name: groupName(row.scope_id ?? "") });
       case STORE:
@@ -1066,56 +1077,23 @@ export function Settings() {
                   hint={t("settings.scopeHint")}
                   disabled={writing.saving()}
                 />
-                <Show when={kind() === BRAND}>
-                  <ComboboxField
-                    label={t("settings.brand")}
-                    value={target()}
-                    options={brands()
-                      .filter((row) => row.status === "active" || row.brand_id === target())
-                      .map((row) => ({ value: row.brand_id, label: row.name }))}
-                    onChange={chooseTarget}
-                    placeholder={t("settings.pickBrand")}
-                    disabled={writing.saving()}
-                    searchLabel={t("settings.searchBrands")}
-                    emptyLabel={t("picker.noMatch")}
-                  />
-                </Show>
-                <Show when={kind() === GROUP}>
-                  <ComboboxField
-                    label={t("settings.group")}
-                    value={target()}
-                    options={groups()
-                      .filter((row) => row.status === "active" || row.group_id === target())
-                      .map((row) => ({ value: row.group_id, label: row.name }))}
-                    onChange={chooseTarget}
-                    placeholder={t("settings.pickGroup")}
-                    disabled={writing.saving()}
-                    searchLabel={t("settings.searchGroups")}
-                    emptyLabel={t("picker.noMatch")}
-                  />
-                </Show>
-                <Show when={kind() === STORE}>
-                  <ComboboxField
-                    label={t("settings.store")}
-                    value={target()}
-                    options={stores()
-                      .filter((row) => row.status === "active" || row.store_id === target())
-                      .map((row) => ({
-                        value: row.store_id,
-                        label: row.name,
-                        keywords: [row.store_id],
-                      }))}
-                    onChange={chooseTarget}
-                    placeholder={t("settings.pickStore")}
-                    disabled={writing.saving()}
-                    searchLabel={t("settings.searchStores")}
-                    emptyLabel={t("picker.noMatch")}
-                  />
-                </Show>
+                <ScopeTarget
+                  kind={kind()}
+                  target={target()}
+                  brands={brands()}
+                  groups={groups()}
+                  stores={stores()}
+                  countries={places.value()?.countries ?? []}
+                  disabled={writing.saving()}
+                  onChange={chooseTarget}
+                />
                 <Show when={kind() !== STORE && chosen()}>
                   <p class="text-sm text-ink-muted">
                     {t("settings.reaches", { count: reached().length })}
                   </p>
+                </Show>
+                <Show when={kind() === COUNTRY && failureOf(places)}>
+                  {(reason) => <p class="text-sm text-ink-muted">{t("settings.countriesUnread", { reason: reason() })}</p>}
                 </Show>
                 <Show when={failureOf(fleet)}>
                   {(reason) => (
@@ -1169,6 +1147,9 @@ export function Settings() {
                       <p class="text-sm text-ink-muted">{t("settings.republishHint")}</p>
                     </div>
                   </div>
+                </Show>
+                <Show when={canWrite() && kind() === COUNTRY && target()}>
+                  <CountryDefaults tenant={tenantId()} country={target()} busy={writing.saving()} apply={applyCountryDefaults} />
                 </Show>
                 <ReportFor about={STORE_ACTION} />
               </div>
