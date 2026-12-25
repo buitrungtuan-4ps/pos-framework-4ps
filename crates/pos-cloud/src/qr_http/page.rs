@@ -281,6 +281,33 @@ mod tests {
         assert!(total <= 15 * 1024, "{total} bytes gzip");
     }
 
+    /// ADR-0324 decision 2: one language's strings have a budget of their own, apart from the
+    /// page's 15 kB. A guest fetches one catalogue, so each is held to the ceiling alone: 1,141 bytes
+    /// gzip for the largest (`ja.json`) on 2026-12-25, plus 4%, the margin the till's and the
+    /// console's entry budgets use (`ui/scripts/bundle-budget.mjs`). Lower it when a catalogue
+    /// shrinks; raise it only with the reason here.
+    #[test]
+    fn each_languages_strings_stay_within_their_budget() {
+        const ONE_LANGUAGE_GZIP_MAX: usize = 1_187;
+        let gzip = |body: &str| {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+            encoder.write_all(body.as_bytes()).expect("compress");
+            encoder.finish().expect("compress").len()
+        };
+        for (name, body) in [
+            ("en.json", STRINGS_EN),
+            ("vi.json", STRINGS_VI),
+            ("ja.json", STRINGS_JA),
+        ] {
+            let size = gzip(body);
+            assert!(
+                size <= ONE_LANGUAGE_GZIP_MAX,
+                "{name} is {size} bytes gzip, over {ONE_LANGUAGE_GZIP_MAX}"
+            );
+        }
+    }
+
     /// Every script the shell and the modules import is one the page serves.
     #[test]
     fn every_module_imported_is_served() {
