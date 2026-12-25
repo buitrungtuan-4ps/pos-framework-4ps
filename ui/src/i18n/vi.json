@@ -756,6 +756,7 @@
   "status.cloud_offline": "Mất kết nối máy chủ trung tâm — vẫn bán bình thường",
   "status.connected": "Đã kết nối cửa hàng",
   "status.connecting": "Đang kết nối…",
+  "status.device_menu": "Cài đặt thiết bị",
   "status.language": "Ngôn ngữ",
   "status.no_shift": "Chưa mở ca",
   "status.outbox_elevated": "POS Cloud chưa nhận doanh số của cửa hàng nhiều ngày — hãy kiểm tra internet",

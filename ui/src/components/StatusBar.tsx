@@ -3,12 +3,13 @@ import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
-import { type MessageKey, isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+import { type MessageKey, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
 import { tabsEnabled } from "../state/tabs";
 import { drawerPerTill, kdsEnabled, loadSync, state, tablesEnabled } from "../state/store";
+import { DeviceMenuButton, DeviceMenuPanel } from "./DeviceMenu";
 
 // The screens a device sees before anyone is signed in on it.
 const BEFORE_SIGN_IN: ReadonlySet<string> = new Set(["/pair", "/signin", "/setup"]);
@@ -177,32 +178,6 @@ export function navDestinations(): readonly { href: string; key: MessageKey }[] 
   return NAV.filter((item) => item.needs === undefined || item.needs());
 }
 
-// The language button: it names the language it switches to, in that language, and beside an
-// AI-drafted language while it is shown says so (ADR-0273 decision 1).
-function LanguageButton() {
-  return (
-    <>
-      <button
-        type="button"
-        class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-        aria-label={t("status.language")}
-        onClick={() => setLocale(nextLocale(locale()))}
-      >
-        {localeName(nextLocale(locale()))}
-      </button>
-      <Show when={isAiDrafted(locale()) && !isReviewed(locale())}>
-        <span
-          class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
-          title={t("language.ai_draft")}
-          data-testid="ai-draft-label"
-        >
-          {t("language.ai_draft_short")}
-        </span>
-      </Show>
-    </>
-  );
-}
-
 export function StatusBar() {
   const linkKey = (): MessageKey => {
     switch (state.link) {
@@ -232,20 +207,12 @@ export function StatusBar() {
   // Whether nobody is signed in yet: pairing, signing in, activating the store. The destinations and
   // "Sign out" are hidden there, because every one of them only bounced back to sign-in, and a
   // till that offers the kitchen before anyone has signed in looks like it has forgotten who you
-  // are. The language and theme stay: the first person to sign in may want them.
+  // are. The device menu (language and theme) stays: the first person to sign in may want it.
   const location = useLocation();
   const beforeSignIn = () => BEFORE_SIGN_IN.has(location.pathname);
 
   // Whether the phone's folded menu is open. Irrelevant from a tablet up, where nothing folds.
   const [menuOpen, setMenuOpen] = createSignal(false);
-
-  const initial = document.documentElement.dataset["theme"] ?? "system";
-  const [theme, setTheme] = createSignal(initial);
-  const cycleTheme = () => {
-    const next = theme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset["theme"] = next;
-    setTheme(next);
-  };
 
   // End the shift on this device: sign out and return to the sign-in screen (S0b, ADR-0084). The
   // device stays paired, so the next person only signs in, and holds nothing until they have.
@@ -256,118 +223,115 @@ export function StatusBar() {
   };
 
   return (
-    <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-sm terminal:flex-nowrap">
-      <A
-        href="/"
-        class="inline-flex min-h-touch min-w-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-      >
-        {t("app.brand")}
-      </A>
-      <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
-        <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
-        {t(linkKey())}
-      </span>
-      <Show when={cloudNotice()}>
-        {(notice) => (
-          <span
-            class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
-            classList={{
-              "text-ink-muted": notice().tone === "muted",
-              "text-awaiting": notice().tone === "warn",
-              "text-danger font-semibold": notice().tone === "danger",
-            }}
-            role="status"
-            data-outcome="cloud-notice"
-          >
-            <span
-              class="inline-block h-2.5 w-2.5 rounded-full"
-              classList={{
-                "bg-awaiting": notice().tone !== "danger",
-                "bg-danger": notice().tone === "danger",
-              }}
-              aria-hidden="true"
-            />
-            {t(notice().key)}
-            <Show when={(state.sync?.outbox_depth ?? 0) > 0}>
-              <span class="tabular-nums" data-outcome="cloud-waiting">
-                {"· "}
-                {waitingText()}
-              </span>
-            </Show>
-          </span>
-        )}
-      </Show>
-      <Show
-        when={state.shift}
-        fallback={<span class="shrink-0 whitespace-nowrap text-ink-muted">{t("status.no_shift")}</span>}
-      >
-        {(shift) => (
-          <span class="shrink-0 whitespace-nowrap text-ink-muted">
-            {/* A sentence per state, not the wire token spliced into one: "Ca open" is what a
-                Vietnamese till read when the state was lower-cased into a translated template. */}
-            {t(SHIFT_STATE_LABELS[shift().state] ?? "status.shift_open")}
-          </span>
-        )}
-      </Show>
-      {/*
-        On a phone the destinations and the three settings fold behind one button (F7): wrapped
-        in full they took four rows — about a third of a 390px screen — on every page, above the
-        work. From a tablet up they sit in the bar as before; `tablet:flex` beats the phone's
-        `hidden` because a variant is ordered after the base utility.
-      */}
-      <button
-        type="button"
-        class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-        aria-expanded={menuOpen()}
-        aria-controls="status-menu"
-        onClick={() => setMenuOpen(!menuOpen())}
-      >
-        {t(menuOpen() ? "nav.menu_close" : "nav.menu")}
-      </button>
-      <div
-        id="status-menu"
-        class="w-full flex-col items-stretch gap-1 tablet:flex tablet:w-auto tablet:flex-1 tablet:flex-row tablet:flex-wrap tablet:items-center tablet:gap-x-3 terminal:min-w-0 terminal:flex-nowrap terminal:gap-x-2"
-        classList={{ hidden: !menuOpen(), flex: menuOpen() }}
-      >
-        <Show when={!beforeSignIn()}>
-        <nav ref={keepShownInView(() => location.pathname)}
-          aria-label={t("nav.menu")}
-          class="flex flex-col gap-1 overflow-x-auto text-ink-muted tablet:flex-row tablet:flex-wrap tablet:items-center terminal:min-w-0 terminal:flex-1 terminal:flex-nowrap"
+    <>
+      <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-sm terminal:flex-nowrap">
+        <A
+          href="/"
+          class="inline-flex min-h-touch min-w-touch shrink-0 items-center whitespace-nowrap rounded-token font-semibold no-underline text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <For each={navDestinations()}>
-            {(item) => (
-              <A
-                href={item.href}
-                class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token px-2 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                activeClass="text-ink"
-                onClick={() => setMenuOpen(false)}
-                end
-              >
-                {t(item.key)}
-              </A>
-            )}
-          </For>
-        </nav>
+          {t("app.brand")}
+        </A>
+        <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
+          <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
+          {t(linkKey())}
+        </span>
+        <Show when={cloudNotice()}>
+          {(notice) => (
+            <span
+              class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
+              classList={{
+                "text-ink-muted": notice().tone === "muted",
+                "text-awaiting": notice().tone === "warn",
+                "text-danger font-semibold": notice().tone === "danger",
+              }}
+              role="status"
+              data-outcome="cloud-notice"
+            >
+              <span
+                class="inline-block h-2.5 w-2.5 rounded-full"
+                classList={{
+                  "bg-awaiting": notice().tone !== "danger",
+                  "bg-danger": notice().tone === "danger",
+                }}
+                aria-hidden="true"
+              />
+              {t(notice().key)}
+              <Show when={(state.sync?.outbox_depth ?? 0) > 0}>
+                <span class="tabular-nums" data-outcome="cloud-waiting">
+                  {"· "}
+                  {waitingText()}
+                </span>
+              </Show>
+            </span>
+          )}
         </Show>
-        <LanguageButton />
+        <Show
+          when={state.shift}
+          fallback={<span class="shrink-0 whitespace-nowrap text-ink-muted">{t("status.no_shift")}</span>}
+        >
+          {(shift) => (
+            <span class="shrink-0 whitespace-nowrap text-ink-muted">
+              {/* A sentence per state, not the wire token spliced into one: "Ca open" is what a
+                  Vietnamese till read when the state was lower-cased into a translated template. */}
+              {t(SHIFT_STATE_LABELS[shift().state] ?? "status.shift_open")}
+            </span>
+          )}
+        </Show>
+        {/*
+          On a phone the destinations and sign-out fold behind one button (F7): wrapped in full
+          they took four rows — about a third of a 390px screen — on every page, above the work.
+          From a tablet up they sit in the bar as before; `tablet:flex` beats the phone's `hidden`
+          because a variant is ordered after the base utility. The fold opens under the device
+          menu's button (`order-last`), which stays in the bar on every class. The language and the
+          theme are in the device menu (`DeviceMenu.tsx`), not here.
+        */}
         <button
           type="button"
-          class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          aria-label={theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
-          onClick={cycleTheme}
+          class="ms-auto min-h-touch rounded-token border border-line px-3 text-ink tablet:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          aria-expanded={menuOpen()}
+          aria-controls="status-menu"
+          onClick={() => setMenuOpen(!menuOpen())}
         >
-          {theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
+          {t(menuOpen() ? "nav.menu_close" : "nav.menu")}
         </button>
-        <Show when={!beforeSignIn()}>
-          <button
-            type="button"
-            class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            onClick={() => void signOut()}
+        <div
+          id="status-menu"
+          class="order-last w-full flex-col items-stretch gap-1 tablet:order-none tablet:flex tablet:w-auto tablet:flex-1 tablet:flex-row tablet:flex-wrap tablet:items-center tablet:gap-x-3 terminal:min-w-0 terminal:flex-nowrap terminal:gap-x-2"
+          classList={{ hidden: !menuOpen(), flex: menuOpen() }}
+        >
+          <Show when={!beforeSignIn()}>
+          <nav ref={keepShownInView(() => location.pathname)}
+            aria-label={t("nav.menu")}
+            class="flex flex-col gap-1 overflow-x-auto text-ink-muted tablet:flex-row tablet:flex-wrap tablet:items-center terminal:min-w-0 terminal:flex-1 terminal:flex-nowrap"
           >
-            {t("nav.signout")}
-          </button>
-        </Show>
-      </div>
-    </header>
+            <For each={navDestinations()}>
+              {(item) => (
+                <A
+                  href={item.href}
+                  class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token px-2 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  activeClass="text-ink"
+                  onClick={() => setMenuOpen(false)}
+                  end
+                >
+                  {t(item.key)}
+                </A>
+              )}
+            </For>
+          </nav>
+          </Show>
+          <Show when={!beforeSignIn()}>
+            <button
+              type="button"
+              class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              onClick={() => void signOut()}
+            >
+              {t("nav.signout")}
+            </button>
+          </Show>
+        </div>
+        <DeviceMenuButton />
+      </header>
+      <DeviceMenuPanel />
+    </>
   );
 }
