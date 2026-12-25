@@ -25,10 +25,13 @@ use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_country::{CountryModule, SettingDefault, SettingDefaultValue};
 use pos_proto::SalesChannel;
-use pos_proto::locale::{CountryCode, LocalePack, NumberFormat, TaxRate, TaxRateTable};
+use pos_proto::locale::{
+    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+};
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
 use pos_proto::text::TranslationKey;
+use pos_proto::wire_enum::Open;
 
 /// The standing VAT rate. `docs/pos-spec.md` §5.
 ///
@@ -80,10 +83,15 @@ impl CountryModule for Vietnam {
             tax_rate_table: rate_table(),
             // 1.234.567,89 — the group separator is the full stop and the decimal is the comma,
             // which is the opposite of the default and the reason this field exists.
+            //
+            // The đồng is written with its own sign directly after the amount, `49.000₫`, which is
+            // what a Vietnamese till already shows (ADR-0322).
             number_format: NumberFormat {
                 decimal_separator: ',',
                 group_separator: '.',
                 digits_per_group: 3,
+                currency_symbol: Some("₫".to_owned()),
+                symbol_position: Open::from_known(SymbolPosition::After),
             },
             default_language: TranslationKey::new("vi"),
             // A default, not a determination. Vietnam's PDPD (Decree 13/2023) puts the duty on the
@@ -242,7 +250,7 @@ mod tests {
     use pos_country::{CountryModule, tax_class};
     use pos_fakes::executor::run_ready;
     use pos_ports::fiscalization::Fiscalization;
-    use pos_proto::locale::CountryCode;
+    use pos_proto::locale::{CountryCode, SymbolPosition};
     use pos_proto::money::CurrencyCode;
     use pos_proto::{SalesChannel, StoreId, Ulid};
 
@@ -383,6 +391,11 @@ mod tests {
         let pack = Vietnam.locale_pack();
         assert_eq!(pack.number_format.decimal_separator, ',');
         assert_eq!(pack.number_format.group_separator, '.');
+        assert_eq!(
+            pack.number_format.symbol_placement(),
+            Some(("₫", SymbolPosition::After)),
+            "49.000₫: the sign follows the amount with no space"
+        );
     }
 
     #[test]

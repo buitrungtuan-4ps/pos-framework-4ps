@@ -15,9 +15,12 @@ use pos_country::CountryModule;
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_proto::SalesChannel;
-use pos_proto::locale::{CountryCode, LocalePack, NumberFormat, TaxRate, TaxRateTable};
+use pos_proto::locale::{
+    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+};
 use pos_proto::money::CurrencyCode;
 use pos_proto::text::TranslationKey;
+use pos_proto::wire_enum::Open;
 
 /// The country's ISO 3166-1 code.
 const COUNTRY: &str = "XA";
@@ -44,7 +47,13 @@ impl CountryModule for Xa {
             currency_exponent: 2,
             tax_rate_table: rate_table(),
             // The default format, `1,234,567.89`. Replace it if the country writes numbers otherwise.
-            number_format: NumberFormat::default(),
+            // No currency symbol until you choose one: money is written `XTS 1,234.56`, the ISO code
+            // before the amount (ADR-0322). Set both fields to write `49.000₫` or `$1,234.56`.
+            number_format: NumberFormat {
+                currency_symbol: None,
+                symbol_position: Open::from_known(SymbolPosition::Unspecified),
+                ..NumberFormat::default()
+            },
             default_language: TranslationKey::new("en"),
             // A default, not a determination: the operator confirms it against its lawful basis.
             default_retention_days: 365,
