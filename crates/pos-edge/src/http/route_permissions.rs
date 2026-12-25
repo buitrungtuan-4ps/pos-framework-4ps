@@ -439,6 +439,10 @@ pub const NOT_ON_A_ROUTE: &[(Permission, &str)] = &[
         Permission::ExitKiosk,
         "checked as a person signs in on a kiosk, which is how they leave it (ADR-0224)",
     ),
+    (
+        Permission::ReadExpectedCash,
+        "decides what a shift's X shows, not who may read it (ADR-0315)",
+    ),
     (Permission::ManageTenant, "cloud-only administration"),
     (Permission::ManageStaff, "cloud-only administration"),
 ];

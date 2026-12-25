@@ -186,6 +186,11 @@ menu_buttons	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
 menu_buttons	device_class=DEVICE_CLASS_PHONE
 menu_buttons	device_class=DEVICE_CLASS_TABLET
 menu_buttons	device_class=DEVICE_CLASS_TERMINAL
+menu_buttons	property=columns:PROPERTY_KIND_INT:optional
+menu_buttons	property=tile_size:PROPERTY_KIND_TOKEN:optional
+menu_buttons	property=tile_size:token=compact
+menu_buttons	property=tile_size:token=large
+menu_buttons	property=tile_size:token=regular
 menu_buttons	reads=menu
 menu_buttons	since=0.14.1
 menu_fields
@@ -239,6 +244,13 @@ order_layout	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
 order_layout	device_class=DEVICE_CLASS_PHONE
 order_layout	device_class=DEVICE_CLASS_TABLET
 order_layout	device_class=DEVICE_CLASS_TERMINAL
+order_layout	property=bill:PROPERTY_KIND_TOKEN:optional
+order_layout	property=bill:token=bar
+order_layout	property=bill:token=side
+order_layout	property=bill_width:PROPERTY_KIND_TOKEN:optional
+order_layout	property=bill_width:token=medium
+order_layout	property=bill_width:token=narrow
+order_layout	property=bill_width:token=wide
 order_layout	since=0.14.1
 order_menu
 order_menu	children=true

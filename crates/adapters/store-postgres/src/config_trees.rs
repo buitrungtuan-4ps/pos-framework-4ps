@@ -407,6 +407,11 @@ impl PostgresConfigTrees {
     /// through `events_store_event` is an acceptable cost for the one number that keeps a
     /// replacement box from reusing a receipt.
     ///
+    /// A month archived out of the log still counts: the archive ledger keeps each run's highest
+    /// receipt number, and the greater of the two is the answer
+    /// ([ADR-0308](../../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)
+    /// decision 7).
+    ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
@@ -417,8 +422,10 @@ impl PostgresConfigTrees {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_one(
-                "SELECT max((envelope->'data'->>'receipt_number')::bigint) FROM events \
-                 WHERE store_id = $1 AND envelope->>'event_type' = 'billing.bill.settled'",
+                "SELECT GREATEST( \
+                     (SELECT max((envelope->'data'->>'receipt_number')::bigint) FROM events \
+                      WHERE store_id = $1 AND envelope->>'event_type' = 'billing.bill.settled'), \
+                     (SELECT max(max_receipt_number) FROM event_archive_runs WHERE store_id = $1))",
                 &[&store_id.to_string()],
             )
             .await

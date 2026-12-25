@@ -89,6 +89,11 @@ impl EventStoreHarness for StoreHarness {
         true
     }
 
+    fn keeps_outbox(&self) -> bool {
+        // The store publishes its events to the cloud through this outbox (ADR-0307).
+        true
+    }
+
     fn store_id(&self) -> StoreId {
         StoreId::new(Ulid::from_u128(0x0ADA))
     }

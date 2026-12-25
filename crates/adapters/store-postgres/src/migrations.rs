@@ -323,6 +323,13 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0123_role_discount_ceilings"),
     // The rollup kept in rows by day and by bill, the cursor in its own column ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
     migration!("0124_rollup_rows"),
+    // How long events stay hot, the archive ledger and restore holds ([ADR-0308](../../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
+    migration!("0125_event_retention"),
+    // Every role that exists and grants `reports.shift.read_x` directly is given, once,
+    // `reports.shift.read_expected_cash` directly, and every store whose people have been published is
+    // queued for the cloud to publish them again
+    // ([ADR-0315](../../../../docs/adr/0315-the-cash-a-drawer-should-hold-is-its-own-permission.md) decision 4).
+    migration!("0126_roles_can_see_a_drawers_expected_cash"),
     // What each store's till has sold out, for the guest's QR menu ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md) decision 1).
-    migration!("0125_qr_sold_out"),
+    migration!("0127_qr_sold_out"),
 ];
