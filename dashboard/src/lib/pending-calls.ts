@@ -2,13 +2,18 @@
 // ADR-0267). Compiled nodes are previewed with no arguments. A node held in memory (`lib/staged.ts`)
 // is previewed with the body its form or a copy holds, and is not pending while nothing holds one.
 // The menu is previewed with the menu the store's node names, or the one a copy staged. A store
-// whose node names none is left to the Menu screen. Store-level settings have no preview route:
-// they are pending while a staged value differs from what the store runs.
+// whose node names none is left to the Menu screen. Register settings are previewed by the cloud
+// (node `settings`, ADR-0323 decision 2) and applied with `POST /admin/settings/publish` for the
+// store (ADR-0326 decision 3), which makes live every value saved for it. Settings a copy from
+// another store staged (`lib/staged.ts`) are written first, while one differs from what the store
+// runs: each such write publishes the store, carrying its saved values the same way.
 //
-// Every apply is the call the node's own screen makes, with the same body.
+// Every other apply is the call the node's own screen makes, with the same body.
 
-import type { EffectiveSetting } from "../api/schemas";
+import { ApiError } from "../api/client";
+import type { EffectiveSetting, SettingPublishReport } from "../api/schemas";
 import type { Json, SettingScope } from "../api/types";
+import { t } from "../i18n";
 import type { KnownSalesChannel } from "./channels";
 import type { PendingNode } from "./pending";
 import { stagedFor } from "./staged";
@@ -34,6 +39,7 @@ export type PendingApi = {
   publishPermissions: (tenant: string, store: string) => Promise<unknown>;
   publishCampaigns: (tenant: string, store: string) => Promise<unknown>;
   putSetting: (tenant: string, key: string, scope: SettingScope, scopeId: string, value: Json) => Promise<unknown>;
+  publishSettings: (tenant: string, store: string) => Promise<SettingPublishReport>;
 };
 
 /** The nodes only memory holds a body for: nothing is pending while nothing holds one. */
@@ -69,6 +75,14 @@ async function settingsToWrite(api: PendingApi, tenant: string, store: string): 
 
 const NOTHING = { unchanged: true, diff: null } as const;
 
+/** A settings publish answers `200` per store; a store it failed at is a refusal, not an apply. */
+async function publishedOrThrow(report: Promise<SettingPublishReport>): Promise<void> {
+  const failed = (await report).stores.find((row) => row.outcome === "SETTING_PUBLISH_FAILED");
+  if (failed !== undefined) {
+    throw new ApiError(200, t("pending.settingsFailed"), null, [], true);
+  }
+}
+
 /** Whether applying `node` at `store` would change anything, and what. */
 export async function previewPair(
   api: PendingApi,
@@ -83,7 +97,7 @@ export async function previewPair(
   if (node === "settings") {
     const write = await settingsToWrite(api, tenant, store);
     return write.length === 0
-      ? NOTHING
+      ? api.previewNode(tenant, store, node)
       : { unchanged: false, diff: Object.fromEntries(write.map((row) => [row.setting_key, row.value])) };
   }
   if (HELD.includes(node)) {
@@ -110,7 +124,11 @@ export async function publishPair(api: PendingApi, tenant: string, node: Pending
     channels: () => api.publishChannels(tenant, store, (body as { enabled: KnownSalesChannel[] }).enabled),
     tender: () => api.publishTender(tenant, store, (body as { accepted: string[] }).accepted),
     settings: async () => {
-      for (const row of await settingsToWrite(api, tenant, store)) {
+      const staged = await settingsToWrite(api, tenant, store);
+      if (staged.length === 0) {
+        await publishedOrThrow(api.publishSettings(tenant, store));
+      }
+      for (const row of staged) {
         await api.putSetting(tenant, row.setting_key, "SETTING_SCOPE_STORE", store, row.value);
       }
     },

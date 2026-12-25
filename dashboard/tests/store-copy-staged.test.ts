@@ -70,6 +70,8 @@ describe("staged settings in the bar", () => {
     const putSetting = vi.fn(async () => ({}));
     const fake = {
       effectiveSettings: async () => Object.entries(running).map(([setting_key, value]) => ({ setting_key, value })),
+      // Nothing saved and not applied: the cloud's own preview of the node has nothing to say.
+      previewNode: async () => ({ unchanged: true, diff: null }),
       putSetting,
     } as unknown as PendingApi;
     return { fake, putSetting };
