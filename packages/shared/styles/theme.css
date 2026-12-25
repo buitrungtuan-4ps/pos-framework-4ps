@@ -1,0 +1,140 @@
+/*
+ * The theme: Tailwind 4's `@theme`, which turns tokens into utilities. Imported through
+ * `tokens.css`, by the till and the console. This is the one token file in Tailwind syntax; a surface
+ * without Tailwind can read `palette.css` and `scale.css` and nothing here (ADR-0320 decision 2).
+ *
+ * Structural tokens (spacing, type, radius, border, motion, touch) live here, so a utility like
+ * `p-2` or `text-lg` resolves to a token, never a magic number. Colour and elevation utilities
+ * forward to the runtime variables in `palette.css`, which is what lets one utility (`bg-surface`)
+ * be correct in both themes.
+ */
+
+/* Breakpoints, declared `static` so the built CSS always carries them: Tailwind emits a theme variable
+   only when a utility uses it, and code that has to know the widths reads `--breakpoint-*` rather than
+   restating them (ADR-0320 decision 3). The variants `tablet:` and `terminal:` work as before. */
+@theme static {
+  /* Device classes. `docs/ui-ux.md` §1 principle 9 has named four since P6 — POS terminal, tablet,
+     phone, kitchen display — and until now the screens adapted on Tailwind's stock `sm`/`lg`/`xl`,
+     which are names for widths rather than for hardware. A screen written against `lg:` says it
+     changes at 1024 pixels; a screen written against `terminal:` says which machine it is laying
+     itself out for, which is the thing a reviewer can agree or disagree with.
+
+     Three classes, not four. **Phone is the base**, with no prefix at all: a layout that has to be
+     asked for on the smallest screen is a layout that was designed for the largest and narrowed
+     afterwards, which is how the status bar came to scroll sideways on every route. The kitchen
+     display is the fourth class and is deliberately absent here, because it is not a width — it is
+     `/kds` and `/expo`, which take over the theme when they mount (`lib/screen.ts`) and are read
+     from two metres whatever the panel measures.
+
+     Added beside Tailwind's stock names rather than replacing them, and that is not a compromise:
+     **this file is mirrored into `dashboard/`** (`cargo xtask mirrored-files` holds the two
+     identical), and the console is a back-office screen on a laptop with forty-five responsive
+     rules of its own written in the stock vocabulary. Clearing the defaults here would have
+     silently flattened every one of them — the console has no equivalent of the till's device
+     classes and should not, because `docs/ui-ux.md` §2 already gives it different rules for the
+     same reasons. So the vocabulary is enforced where it applies rather than globally:
+     `ui/scripts/device-classes.mjs` fails the `ui` job on a stock prefix under `ui/src`, and says
+     nothing about the console. */
+  --breakpoint-tablet: 48rem; /* 768 — a tablet, either way up */
+  --breakpoint-terminal: 64rem; /* 1024 — a fixed till, or a 10" tablet on its side */
+}
+
+@theme {
+  /* Type scale: 12 / 14 / 16 / 20 / 28 / 40. Money gets the two largest so it reads across a counter. */
+  --text-xs: 0.75rem; /* 12 */
+  --text-sm: 0.875rem; /* 14 */
+  --text-base: 1rem; /* 16 */
+  --text-lg: 1.25rem; /* 20 */
+  --text-xl: 1.75rem; /* 28 */
+  --text-2xl: 2.5rem; /* 40 */
+
+  /* One radius, one border. */
+  --radius-token: 0.5rem; /* 8px */
+
+  /* How wide a line of running text may get: 65 characters, the span an eye tracks without losing
+     the return sweep. A `max-w-measure` on a paragraph, never on a table — a table's job is to fit
+     its columns (V2). */
+  --container-measure: 65ch;
+
+  /* Motion: 100–150ms, one easing. Honoured only when the viewer allows motion (see base).
+   *
+   * `--ease-token` is the `ease-token` utility. Overriding Tailwind's two `--default-transition-*`
+   * variables is what makes a *bare* `transition-colors` honour this easing and duration, so a site
+   * that wants the house motion writes no duration and no easing class at all — which is the only
+   * version of this token that a screen can't drift away from by writing its own number. */
+  --ease-token: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: var(--ease-token);
+
+  /* Touch targets: 48px minimum, 60px for money and primary actions. */
+  --spacing-touch: 3rem; /* 48 */
+  --spacing-money: 3.75rem; /* 60 */
+  /* The console's control heights and the cash keypad's key (ADR-0320 decision 3): 40px for a
+     control a mouse presses, 32px in a table row or a toolbar, 56px for a key tapped all shift.
+     The values the console's `h-10`/`h-8` and the till's `min-h-[56px]` draw today; not yet used. */
+  --spacing-control: 2.5rem; /* 40 */
+  --spacing-control-dense: 2rem; /* 32 */
+  --spacing-keypad-key: 3.5rem; /* 56 */
+
+  /* Letter spacing for a code a person reads out or types: a PIN, a pairing or activation code. The
+     0.4em the PIN and pairing fields use today; not yet used. */
+  --tracking-code: 0.4em;
+
+  /* Colour utilities forward to the runtime variables in `palette.css`, so `bg-surface` flips with the theme. */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  /* The button ink, and the fork's brand — two roles that were one token until Wave 4 (D1).
+     `--primary` is what a primary button is painted in: a neutral ink, because this is a framework
+     and the button that means "do the thing" should not be anybody's brand colour. `--accent` is
+     the one token a fork sets for itself, and it is used where brand belongs — the logo, the selected
+     nav tint, a link — never on a button, and no longer the focus ring (`--focus` below). Keeping
+     them apart is what makes per-tenant branding a token change rather than a component change,
+     which `docs/ui-ux.md` has promised since P6 and could not deliver while the two were the same value. */
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  /* Selection: the ground under the thing you are looking at, and the ink that sits on it. A
+     separate role from `accent`, because the accent is the brand at full strength — the logo, a
+     link — and a whole nav row painted in it would shout. `selected` is that hue taken down
+     to a tint a row can wear all day, and `selected-ink` is the one foreground proven against it
+     (scripts/wcag-contrast.mjs gates the pair). Kept apart from `surface-raised`, which is
+     elevation: a card is raised whether or not you chose it. */
+  --color-selected: var(--selected);
+  --color-selected-ink: var(--selected-ink);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  /* The focus ring, and nothing else. It used to be the accent — the brand red, at the same
+     lightness and hue as `danger` — so a focused field looked like a field in error. A blue sits
+     as far from `danger` as the wheel allows, and it is **not** a token a fork overrides: the ring
+     is how a keyboard or switch user finds their place, and it has to keep meaning "here" whatever
+     brand is painted around it. `scripts/wcag-contrast.mjs` gates it at 3:1 (WCAG 2.2 SC 1.4.11)
+     against every ground it is drawn over, and keeps its hue clear of `danger`. */
+  --color-focus: var(--focus);
+  --color-ok: var(--ok);
+  /* A state that needs attention and is not an error (a missing printer), and one that only informs.
+     Each is a tint a message sits on and the ink proven against it. Not fork-overridable. */
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-info: var(--info);
+  --color-info-ink: var(--info-ink);
+  /* What dims the page behind a sheet. */
+  --color-scrim: var(--scrim);
+
+  /* Table-state colours, kept semantic so a state is never conveyed by hue alone (a label rides with it). */
+  --color-free: var(--free);
+  --color-occupied: var(--occupied);
+  --color-awaiting: var(--awaiting);
+  --color-cleaning: var(--cleaning);
+
+  /* Elevation, in two steps: `raised` for something sitting on the page (a card), `overlay` for
+     something floating above it (a modal, drawer, dropdown, toast). Both forward to runtime
+     variables for the same reason the colours do — a shadow is a colour, and a shadow tuned for a
+     white page is invisible on a near-black one. */
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+}

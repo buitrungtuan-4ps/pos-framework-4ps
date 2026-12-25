@@ -989,7 +989,7 @@ export function SwitchField(props: {
         aria-labelledby={labelId}
         aria-describedby={props.hint ? hintId : undefined}
         disabled={props.disabled}
-        class="inline-flex min-h-touch items-center gap-3 rounded-token px-1 text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex min-h-touch items-center gap-3 rounded-token px-1 text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
         onClick={() => props.onChange(!props.checked)}
       >
         <span

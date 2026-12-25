@@ -57,7 +57,7 @@ export function ToastHost() {
             <button
               type="button"
               aria-label={t("toast.dismiss")}
-              class="shrink-0 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              class="shrink-0 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={() => dismiss(note.id)}
             >
               <span aria-hidden="true">✕</span>
@@ -121,7 +121,7 @@ export function NotificationBell() {
           setOpen((value) => !value);
           setActive(-1);
         }}
-        class="flex min-h-touch items-center gap-1 rounded-token border border-line bg-surface-raised px-3 text-sm text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="flex min-h-touch items-center gap-1 rounded-token border border-line bg-surface-raised px-3 text-sm text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <Icon name="bell" class="h-5 w-5 shrink-0" />
         <Show when={history().length > 0}>
@@ -140,7 +140,7 @@ export function NotificationBell() {
             <span class="text-sm font-semibold text-ink">{t("notifications.open")}</span>
             <button
               type="button"
-              class="rounded-token text-sm text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded-token text-sm text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
               disabled={history().length === 0}
               onClick={() => {
                 setHistory([]);
@@ -164,7 +164,7 @@ export function NotificationBell() {
                     tabIndex={0}
                     onFocus={() => setActive(index())}
                     onBlur={() => setActive(-1)}
-                    class={`flex items-start gap-2 rounded-token px-2 py-1 text-sm outline-none transition-colors hover:bg-surface-raised focus-visible:ring-1 focus-visible:ring-accent ${
+                    class={`flex items-start gap-2 rounded-token px-2 py-1 text-sm outline-none transition-colors hover:bg-surface-raised focus-visible:ring-1 focus-visible:ring-focus ${
                       index() === active() ? "bg-surface-raised" : ""
                     }`}
                   >

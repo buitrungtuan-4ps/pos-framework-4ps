@@ -83,7 +83,7 @@ describe("the notification bell", () => {
     expect(btn).toBeDefined();
     if (btn) {
       expect(btn.className).toContain("focus-visible:outline-2");
-      expect(btn.className).toContain("focus-visible:outline-accent");
+      expect(btn.className).toContain("focus-visible:outline-focus");
     }
   });
 
