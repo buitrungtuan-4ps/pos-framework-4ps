@@ -4,6 +4,7 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
+import type { ConfigLevel } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
@@ -13,7 +14,6 @@ import type {
   Campaign,
   CampaignInput,
   CampaignPreview,
-  ConfigLevel,
   EntityStatus,
   ETag,
   IngredientInput,
@@ -22,15 +22,11 @@ import type {
   ItemImportReport,
   OtaPlacement,
   OtaRollout,
-  PublishPlacementRequest,
-  PublishRolloutRequest,
   ReasonCode,
   ReasonCodeInput,
   ReasonCodePublishResult,
   Recipe,
   RecipeInput,
-  QrGuardrails,
-  VendorPolicy,
   EffectiveFees,
   FeeRule,
   FeeRuleFields,
@@ -38,7 +34,6 @@ import type {
   PreviewFeeRule,
   SampleLineInput,
   SettingScope,
-  ReleaseNode,
   SupplierInput,
   TrailOrder,
   Page,
@@ -144,6 +139,11 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  PublishPlacementRequest,
+  PublishRolloutRequest,
+  PublishedQr, QrGuardrails,
+  VendorPolicies, VendorPolicy,
+  ReleaseNode,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */
@@ -1639,7 +1639,7 @@ export const api = {
       allowed,
     }),
   readQrGuardrails: (tenantId: string, storeId: string) =>
-    requestJson<QrGuardrails | null>(
+    requestJson<PublishedQr | null>(
       "GET",
       `/admin/config/qr?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
@@ -1658,7 +1658,7 @@ export const api = {
       event_log_days: eventLogDays,
     }),
   readVendorPolicies: (tenantId: string, storeId: string) =>
-    requestJson<{ policies: VendorPolicy[] } | null>(
+    requestJson<VendorPolicies | null>(
       "GET",
       `/admin/config/vendors?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),

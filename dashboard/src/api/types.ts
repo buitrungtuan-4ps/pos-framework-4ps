@@ -20,26 +20,6 @@ export type Json =
   | Json[]
   | { [key: string]: Json };
 
-/** The four levels of the config tree (ADR-0033), in inheritance order. */
-export type ConfigLevel = "tenant" | "brand" | "store" | "device";
-export const CONFIG_LEVELS: readonly ConfigLevel[] = ["tenant", "brand", "store", "device"];
-
-/**
- * The paper a printer takes (ADR-0160), as its wire token: 80 mm at 42 characters a line, 80 mm at
- * 48, or 58 mm at 32. The cloud refuses any other.
- */
-export type PaperWidth =
-  | "PAPER_WIDTH_MILLIMETRES_80"
-  | "PAPER_WIDTH_MILLIMETRES_80_COLUMNS_48"
-  | "PAPER_WIDTH_MILLIMETRES_58";
-
-/** The papers an operator can pick, in the order the printer form offers them. */
-export const PAPER_WIDTHS: readonly PaperWidth[] = [
-  "PAPER_WIDTH_MILLIMETRES_80",
-  "PAPER_WIDTH_MILLIMETRES_80_COLUMNS_48",
-  "PAPER_WIDTH_MILLIMETRES_58",
-];
-
 /** The key `DailyCash.by_drawer` files the store's one drawer under (ADR-0167 decision 5). */
 export const STORE_DRAWER = "store";
 
@@ -65,9 +45,6 @@ export type EntityStatus = "active" | "archived";
  * the only correct thing to do with it is hand it back unchanged.
  */
 export type ETag = string;
-
-/** What a batch did at one member (ADR-0122 §6). Three outcomes, never two. */
-export type BatchOutcome = "applied" | "skipped" | "failed";
 
 // --- Campaigns & scheduling (ADR-0077, Track M3) --------------------------------------------------
 
@@ -159,24 +136,6 @@ export interface Voucher {
   readonly voucher_id: string;
   readonly code: string;
   readonly status: VoucherStatus;
-}
-
-/** A scheduled publish's lifecycle (`ScheduledPublishStatus`, snake_case on the wire). */
-export type ScheduledPublishStatus = "pending" | "applied" | "cancelled";
-
-/**
- * Where a config release stands (`ReleaseStatus`, ADR-0125 §4).
- *
- * `partial` is the one the record exists for: N × M writes fail individually, and at forty stores an
- * operator needs the two shops that did not take it, not a red cross over the fleet. There is no
- * `rolled_back` — an applied write is a config version, and the way back is its version history.
- */
-export type ReleaseStatus = "draft" | "scheduled" | "applying" | "applied" | "partial";
-
-/** One node of a release, and the arguments its compiler needs — the same pair a batch publish takes. */
-export interface ReleaseNode {
-  readonly node: string;
-  readonly arguments: Json;
 }
 
 /** A unit of measure (`UnitOfMeasure`); wire tokens are prefixed `UNIT_OF_MEASURE_` (ADR-0079). */
@@ -321,47 +280,6 @@ export type RecipeInput = Omit<Recipe, "item" | "etag">;
 export type SupplierInput = Omit<Supplier, "id" | "etag">;
 
 /**
- * A QR ordering guardrail node (`qr`, ADR-0080) as read/published from the config tree.
- *
- * `enabled` follows QR ordering's switch, {@link QR_ORDERING_SWITCH}, which the cloud writes into it
- * with every publish (ADR-0160 decision 5). This console never sends it: a value sent here is
- * written as the switch, which is for an older console and for a cohort copy made by one.
- */
-export interface QrGuardrails {
-  readonly enabled?: boolean;
-  readonly staff_confirmation_required: boolean;
-  readonly per_table_limit: number;
-  readonly rate_window_secs: number;
-  readonly business_hours?: {
-    readonly open_hour: number;
-    readonly close_hour: number;
-    readonly tz_offset_minutes: number;
-  } | null;
-}
-
-/** A store's availability to one delivery marketplace (`VendorAvailability`, wire-token prefixed). */
-export type VendorAvailability =
-  | "VENDOR_AVAILABILITY_OPEN"
-  | "VENDOR_AVAILABILITY_BUSY"
-  | "VENDOR_AVAILABILITY_CLOSED";
-
-/** The availabilities offered in the vendor-policy editor. */
-export const VENDOR_AVAILABILITIES: readonly VendorAvailability[] = [
-  "VENDOR_AVAILABILITY_OPEN",
-  "VENDOR_AVAILABILITY_BUSY",
-  "VENDOR_AVAILABILITY_CLOSED",
-];
-
-/** One per-marketplace policy (`PublishedVendorPolicy`, ADR-0080). */
-export interface VendorPolicy {
-  readonly vendor: string;
-  readonly enabled: boolean;
-  readonly availability: VendorAvailability;
-  readonly prep_minutes: number;
-  readonly suppressed_items: string[];
-}
-
-/**
  * A publish dry-run from `POST /admin/config/campaigns/preview` (ADR-0077): the RFC 7386 merge patch
  * a publish would apply to the store's effective config, the version it diffs against (`null` if the
  * store has none yet), and whether nothing would change.
@@ -407,18 +325,6 @@ export interface OtaRollout {
   readonly halted?: boolean;
 }
 
-/** A `PUT /admin/config/ota` body: publish a rollout from typed fields (no `halted` — a fresh publish
- *  is live; the kill switch is a separate route). */
-export interface PublishRolloutRequest {
-  readonly tenant_id: string;
-  readonly store_id: string;
-  readonly target_version: string;
-  readonly min_ring: string;
-  readonly rollout_percent: number;
-  readonly signing_key_id: string;
-  readonly revoked_key_ids: readonly string[];
-}
-
 /**
  * A store's OTA placement — the `device_ota` config node — from `GET /admin/config/ota/placement`
  * (ADR-0052), or `null` when the store has never been placed. The rollout says which devices are
@@ -429,14 +335,6 @@ export interface PublishRolloutRequest {
  * Correction 1).
  */
 export interface OtaPlacement {
-  readonly ring: string;
-  readonly canary_bucket: number;
-}
-
-/** A `PUT /admin/config/ota/placement` body: place a store in the rollout. */
-export interface PublishPlacementRequest {
-  readonly tenant_id: string;
-  readonly store_id: string;
   readonly ring: string;
   readonly canary_bucket: number;
 }

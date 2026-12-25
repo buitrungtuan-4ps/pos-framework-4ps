@@ -18,7 +18,6 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { BatchOutcome } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
@@ -45,7 +44,7 @@ import {
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
-import type { ConfigBatchReport, StoreGroup } from "../api/schemas";
+import type { ConfigBatchReport, StoreGroup, BatchOutcome } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
 /** How each outcome is drawn. `skipped` is neutral on purpose: it is not a failure. */

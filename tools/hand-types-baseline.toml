@@ -4,5 +4,5 @@
 # `cargo xtask hand-types --write-baseline` lowers it, which refuses to raise one.
 
 [hand_types]
-dashboard = 68
+dashboard = 57
 ui = 0

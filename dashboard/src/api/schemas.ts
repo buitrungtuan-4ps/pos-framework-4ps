@@ -176,3 +176,18 @@ export type FlowStep = Schemas["FlowStep"];
 export type ReactionVariant = Schemas["Variant_Reaction"];
 export type Reaction = ReactionVariant["body"];
 export type PackageData = Schemas["PackageData"];
+
+// A store's channel nodes, config releases and the OTA publishes (ADR-0052, ADR-0078, ADR-0080,
+// ADR-0125). A publish's body is the document's request less the tenant and store the client adds.
+export type PublishedQr = Schemas["PublishedQr"];
+export type QrGuardrails = Omit<Schemas["PublishQrRequest"], "tenant_id" | "store_id">;
+export type VendorPolicy = Schemas["PublishedVendorPolicy"];
+export type VendorPolicies = Schemas["PublishedVendorPolicies"];
+export type ReleaseStatus = Schemas["ReleaseStatus"];
+export type ScheduledPublishStatus = Schemas["ScheduledPublishStatus"];
+/** One node of a release, and the arguments its compiler needs: the pair a batch publish takes. */
+export type ReleaseNode = Schemas["ReleaseNodeRequest"];
+/** What a batch did at one member (ADR-0122 §6). Three outcomes, never two. */
+export type BatchOutcome = Schemas["BatchOutcome"];
+export type PublishRolloutRequest = Schemas["PublishRolloutRequest"];
+export type PublishPlacementRequest = Schemas["PublishPlacementRequest"];
