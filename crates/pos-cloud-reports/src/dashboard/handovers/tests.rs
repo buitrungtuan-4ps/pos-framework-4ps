@@ -85,6 +85,7 @@ fn the_day(linked: bool, b_float: i64, b_closes: i64) -> DailyCash {
         closed(TILL_1, B, b_closes, b_closes),
         closed(TILL_2, C, 1_073_000, 1_043_000),
     ];
+    crate::dashboard::rows::tests::assert_rows_agree(&events);
     let (mut cash, mut floats, mut kept) = (
         BTreeMap::new(),
         KeptFloats::default(),
