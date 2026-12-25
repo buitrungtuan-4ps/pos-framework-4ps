@@ -61,6 +61,13 @@ pub(super) async fn open_store(
     config: &CloudConfig,
 ) -> Result<(PostgresStore, OneSwitch, Option<WakeQueue>), Box<dyn std::error::Error>> {
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
+    // Two nodes starting together migrate one after the other (ADR-0309 decision 5): the lock is
+    // held across the migration and the one switch below, and released when `boot` is dropped.
+    let boot = store
+        .job_leases()
+        .hold_boot_lock()
+        .await
+        .map_err(|error| error.to_string())?;
     store.migrate().await.map_err(|error| error.to_string())?;
     let one_switch = pos_cloud::qr_ordering::run_once(
         &store.registry(),
@@ -70,6 +77,7 @@ pub(super) async fn open_store(
     )
     .await
     .map_err(|error| error.to_string())?;
+    drop(boot);
     if let Some(report) = &one_switch.report {
         tracing::info!(
             published = report.published,
