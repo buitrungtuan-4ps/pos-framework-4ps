@@ -269,6 +269,34 @@ test.describe("guest page", () => {
     await expect(page.getByText("Nothing in your order yet.")).toBeVisible();
   });
 
+  test("failed re-reads back off, say the menu may be stale after three, and a shown page reads at once", async ({ page }) => {
+    // ADR-0324 decision 6: refresh_secs × 2ⁿ with jitter, a stale notice after three failures in a
+    // row, sending still possible, and a re-read as soon as the page is shown again.
+    let failing = false;
+    const failed = [];
+    await serve(page, [], (language) => ({ ...menu(language), refresh_secs: 1 }));
+    await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => {
+      if (!failing) return route.fallback();
+      failed.push(Date.now());
+      return route.fulfill({ status: 503, json: { error: { code: 503, status: "UNAVAILABLE" } } });
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    failing = true;
+    const notice = page.getByText("The menu may be out of date.");
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    expect(failed.length).toBe(3);
+    // 1 s, then about 2 s, then about 4 s: each wait is longer than the one before.
+    expect(failed[2] - failed[1]).toBeGreaterThan(failed[1] - failed[0]);
+    expect(failed[1] - failed[0]).toBeGreaterThan(1_500);
+    await expect(page.getByRole("button", { name: "Send order" })).toBeEnabled();
+    // Shown again: one read now, not after the backoff's 8 s, and the notice goes with its success.
+    failing = false;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(notice).toHaveCount(0, { timeout: 2_000 });
+  });
+
   test("after sending, a guest follows the order to the kitchen, by stream and then by reads", async ({ page }) => {
     // ADR-0317: the stream answers first; when it closes the page reads the status instead.
     const orders = [];

@@ -31,6 +31,9 @@
   // Every name this page has read, so a line whose dish has left the menu still says what it was.
   const known = new Map();
   let refreshTimer = null;
+  // Re-reads that failed in a row (no answer, `5xx` or `429`), and whether one is in flight.
+  let failures = 0;
+  let reading = false;
 
   const token = (() => {
     const match = /^#t=([A-Za-z0-9._-]{1,512})$/.exec(window.location.hash);
@@ -455,6 +458,8 @@
       languages,
       ...statusLines(),
       el("h1", { text: t("guest.menu") }),
+      // Sending stays possible while the menu may be stale: the store checks the order.
+      stale() ? el("p", { class: "muted stale", role: "status", text: t("guest.menu_stale") }) : null,
       ...(list.length ? list : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
       el("h2", { id: "cart", text: t("guest.cart") }),
       ...(lines.length ? lines : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
@@ -589,23 +594,57 @@
     for (const item of menu.items) known.set(item.menu_item_id, item.name);
   }
 
-  // Reads the menu again while the guest is on the page: a dish sold out at the till greys out,
-  // or leaves the menu, without a reload. An open choice is not redrawn under the guest's thumb.
-  async function refresh() {
-    const response = await fetchMenu();
-    if (!response?.ok) return;
-    const next = await response.json().catch(() => null);
-    if (!next || JSON.stringify(next) === JSON.stringify(menu)) return;
-    take(next);
+  // After three failed re-reads in a row the menu says it may be out of date (ADR-0324 decision 6).
+  const stale = () => failures >= 3;
+
+  function redraw() {
     if (!sending && !app.querySelector(".choices") && app.querySelector("h1")) render();
   }
 
-  function schedule() {
-    window.clearInterval(refreshTimer);
-    const seconds = Number.isInteger(menu?.refresh_secs) ? menu.refresh_secs : 0;
-    if (seconds > 0) refreshTimer = window.setInterval(() => {
+  // How long to wait before the next re-read after the n-th failure in a row: `refresh_secs × 2ⁿ`,
+  // at most 120 s, with ±10% jitter so a fleet of phones does not return in step after an outage,
+  // and never sooner than a `429`'s `Retry-After` asks.
+  function backoff(response) {
+    const wait = Math.min(menu.refresh_secs * 2 ** failures, 120) * (0.9 + Math.random() * 0.2);
+    const asked = Number(response?.status === 429 ? response.headers.get("retry-after") : NaN);
+    return Number.isFinite(asked) && asked > wait ? asked : wait;
+  }
+
+  // Reads the menu again while the guest is on the page: a dish sold out at the till greys out,
+  // or leaves the menu, without a reload. An open choice is not redrawn under the guest's thumb.
+  async function refresh() {
+    if (reading) return;
+    reading = true;
+    window.clearTimeout(refreshTimer);
+    const response = await fetchMenu();
+    reading = false;
+    if (!response || response.status >= 500 || response.status === 429) {
+      const wasStale = stale();
+      failures += 1;
+      if (stale() !== wasStale) redraw();
+      return schedule(backoff(response));
+    }
+    const wasStale = stale();
+    failures = 0;
+    const next = response.ok ? await response.json().catch(() => null) : null;
+    if (next && JSON.stringify(next) !== JSON.stringify(menu)) {
+      take(next);
+      redraw();
+    } else if (wasStale) {
+      redraw();
+    }
+    schedule();
+  }
+
+  // The next re-read, after `seconds` or the menu's `refresh_secs`. `0` keeps ADR-0316's meaning:
+  // no timer, only the re-reads on becoming visible and after a refused send. A timer that comes
+  // due while the page is hidden waits for it to be shown again.
+  function schedule(seconds) {
+    window.clearTimeout(refreshTimer);
+    const every = Number.isInteger(menu?.refresh_secs) ? menu.refresh_secs : 0;
+    if (every > 0) refreshTimer = window.setTimeout(() => {
       if (document.visibilityState === "visible") refresh();
-    }, seconds * 1000);
+    }, (seconds ?? every) * 1000);
   }
 
   async function load(language) {
@@ -624,6 +663,7 @@
   }
 
   async function start() {
+    // Shown again: read at once, whatever the backoff.
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && menu) refresh();
     });
