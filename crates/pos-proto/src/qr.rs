@@ -39,6 +39,30 @@ wire_enum! {
     Join = "JOIN",
 }
 
+wire_enum! {
+    /// How the guest page shows a dish the store cannot sell now: 86'd in the published menu, sold
+    /// out at the till, or outside its sale window
+    /// ([ADR-0316](../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)
+    /// decision 2).
+    SoldOutDisplay, prefix = "SOLD_OUT_DISPLAY";
+    /// Listed, greyed and marked sold out: what the page did before the setting.
+    Show = "SHOW",
+    /// Left off the guest's menu until it can be sold again.
+    Hide = "HIDE",
+}
+
+/// How often, in seconds, the guest page re-reads its menu, when the store does not say (ADR-0316
+/// decision 4).
+pub const DEFAULT_MENU_REFRESH_SECS: u32 = 30;
+/// The values `menu_refresh_secs` takes: `0` re-reads only when the page is shown again or a send
+/// is refused.
+pub const MENU_REFRESH_SECS: core::ops::RangeInclusive<u32> = 0..=3600;
+/// How many reads one table's guests may make in the rate window, when the store does not say
+/// (ADR-0316 decision 5).
+pub const DEFAULT_GUEST_READS_PER_WINDOW: u32 = 120;
+/// The values `guest_reads_per_window` takes.
+pub const GUEST_READS_PER_WINDOW: core::ops::RangeInclusive<u32> = 1..=10_000;
+
 /// The `qr` node: its setting, and the guardrails the console's QR form writes beside it.
 ///
 /// Each guardrail is `None` where the node does not carry it, or carries something other than its
@@ -132,6 +156,32 @@ pub struct PublishedQr {
         skip_serializing_if = "crate::wire_enum::is_absent"
     )]
     pub kitchen_release_outside_hours: Open<KitchenRelease>,
+    /// How the guest page shows a dish the store cannot sell now (ADR-0316). Read it through
+    /// [`PublishedQr::sold_out_display`].
+    #[serde(
+        default,
+        deserialize_with = "display_token",
+        skip_serializing_if = "crate::wire_enum::is_absent"
+    )]
+    pub sold_out_display: Open<SoldOutDisplay>,
+    /// How often the guest page re-reads its menu, in seconds (ADR-0316). Read it through
+    /// [`PublishedQr::menu_refresh_secs`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub menu_refresh_secs: Option<u32>,
+    /// How many reads one table's guests may make in the rate window (ADR-0316). Read it through
+    /// [`PublishedQr::guest_reads_per_window`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub guest_reads_per_window: Option<u32>,
 }
 
 /// The last minute of a day, counted from local midnight (ADR-0255).
@@ -207,6 +257,34 @@ impl PublishedQr {
         }
     }
 
+    /// How the guest page shows a dish the store cannot sell now: [`SoldOutDisplay::Show`] unless
+    /// the store chose [`SoldOutDisplay::Hide`].
+    #[must_use]
+    pub fn sold_out_display(&self) -> SoldOutDisplay {
+        match self.sold_out_display.known() {
+            SoldOutDisplay::Hide => SoldOutDisplay::Hide,
+            SoldOutDisplay::Unspecified | SoldOutDisplay::Show => SoldOutDisplay::Show,
+        }
+    }
+
+    /// How often the guest page re-reads its menu, in seconds: [`DEFAULT_MENU_REFRESH_SECS`] when
+    /// absent or outside [`MENU_REFRESH_SECS`].
+    #[must_use]
+    pub fn menu_refresh_secs(&self) -> u32 {
+        self.menu_refresh_secs
+            .filter(|secs| MENU_REFRESH_SECS.contains(secs))
+            .unwrap_or(DEFAULT_MENU_REFRESH_SECS)
+    }
+
+    /// How many reads one table's guests may make in the rate window:
+    /// [`DEFAULT_GUEST_READS_PER_WINDOW`] when absent or outside [`GUEST_READS_PER_WINDOW`].
+    #[must_use]
+    pub fn guest_reads_per_window(&self) -> u32 {
+        self.guest_reads_per_window
+            .filter(|reads| GUEST_READS_PER_WINDOW.contains(reads))
+            .unwrap_or(DEFAULT_GUEST_READS_PER_WINDOW)
+    }
+
     /// The guardrails a `qr` node carries, read apart from its setting: a `table_order` that does
     /// not parse is left out rather than taking them down, and a node that is not an object carries
     /// none. The `table_order` of what comes back is the default; read the setting through the
@@ -225,6 +303,16 @@ where
     D: serde::Deserializer<'de>,
 {
     Ok(Value::deserialize(deserializer)?.as_bool())
+}
+
+/// A display token as the node carries it: a string, and the default for anything else.
+fn display_token<'de, D>(deserializer: D) -> Result<Open<SoldOutDisplay>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Value::deserialize(deserializer)?
+        .as_str()
+        .map_or_else(Open::default, Open::parse))
 }
 
 /// A count as the node carries it: a whole number that fits a `u32`, and `None` for anything else.
@@ -282,7 +370,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{PublishedQr, QrBusinessHours, TableOrder};
+    use super::{
+        DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, PublishedQr, QrBusinessHours,
+        SoldOutDisplay, TableOrder,
+    };
     use crate::wire_enum::{Open, WireEnum};
     use serde_json::json;
 
@@ -422,6 +513,40 @@ mod tests {
                 "{hours}"
             );
         }
+    }
+
+    #[test]
+    fn the_guest_page_settings_read_their_defaults_unless_set_in_range() {
+        let empty = PublishedQr::default();
+        assert_eq!(empty.sold_out_display(), SoldOutDisplay::Show);
+        assert_eq!(empty.menu_refresh_secs(), DEFAULT_MENU_REFRESH_SECS);
+        assert_eq!(
+            empty.guest_reads_per_window(),
+            DEFAULT_GUEST_READS_PER_WINDOW
+        );
+        let set: PublishedQr = serde_json::from_value(json!({
+            "sold_out_display": "SOLD_OUT_DISPLAY_HIDE",
+            "menu_refresh_secs": 0,
+            "guest_reads_per_window": 40
+        }))
+        .expect("the node parses");
+        assert_eq!(set.sold_out_display(), SoldOutDisplay::Hide);
+        assert_eq!(set.menu_refresh_secs(), 0);
+        assert_eq!(set.guest_reads_per_window(), 40);
+        let wrong: PublishedQr = serde_json::from_value(json!({
+            "sold_out_display": 3,
+            "menu_refresh_secs": 3601,
+            "guest_reads_per_window": 0,
+            "staff_confirmation_required": false
+        }))
+        .expect("a wrong value takes nothing else down");
+        assert_eq!(wrong.sold_out_display(), SoldOutDisplay::Show);
+        assert_eq!(wrong.menu_refresh_secs(), DEFAULT_MENU_REFRESH_SECS);
+        assert_eq!(
+            wrong.guest_reads_per_window(),
+            DEFAULT_GUEST_READS_PER_WINDOW
+        );
+        assert_eq!(wrong.staff_confirmation_required, Some(false));
     }
 
     #[test]

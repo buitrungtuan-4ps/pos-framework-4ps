@@ -556,6 +556,9 @@ fn qr_read_back(document: Value, field: &str) -> Option<Value> {
         "kitchen_release_outside_hours" => {
             Some(json!(qr.kitchen_release_outside_hours().as_wire()))
         }
+        "sold_out_display" => Some(json!(qr.sold_out_display().as_wire())),
+        "menu_refresh_secs" => Some(json!(qr.menu_refresh_secs())),
+        "guest_reads_per_window" => Some(json!(qr.guest_reads_per_window())),
         _ => None,
     }
 }
