@@ -9,28 +9,25 @@
 @custom-variant bill-bar (&:where([data-bill="bar"] *));
 
 /*
- * The bill beside the menu (`side`) from a terminal's width, where the two are columns: the order
- * screen is bounded to the space under the status bar, and each column scrolls inside itself, so no
- * length of bill puts its Send and Take payment below the screen. `bill-side:` styles an element
- * of that screen. The shell around the screen gives it a height only while such a screen is drawn,
- * so every other screen scrolls as it always has.
+ * A frame too short to bound (`kit/AppFrame.tsx`, ADR-0321 decision 1). The frame holds the status
+ * bar, the order screen's closed bill bar and at least a row of the menu between them: measured at
+ * up to 169 px for the status bar wrapped on three rows, 212 px for the closed bar and a 48 px row,
+ * about 30rem. A phone on its side (390 to 430 px tall) has less, so there the page scrolls as it
+ * did before the frame was bounded, the status bar with it, until the nav folds (step 3.5).
+ * `frame-short:` styles the frame and its screen body below that height.
+ */
+@custom-variant frame-short (@media (height < 30rem));
+
+/*
+ * The bill beside the menu (`side`) from a terminal's width, where the two are columns of the order
+ * screen (`package/order-regions.tsx`) and each scrolls inside itself, so no length of bill puts its
+ * Send and Take payment below the screen. `bill-side:` styles an element of that screen.
  */
 @custom-variant bill-side {
   @media (width >= theme(--breakpoint-terminal)) {
     &:where([data-bill="side"] *) {
       @slot;
     }
-  }
-}
-
-@media (width >= theme(--breakpoint-terminal)) {
-  :where(:has(> main [data-bill="side"])) {
-    height: 100%;
-  }
-
-  :where(main:has([data-bill="side"])) {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr);
   }
 }
 
@@ -76,13 +73,3 @@ body {
   }
 }
 
-/*
- * A screen that anchors an action to the foot of the screen (`data-anchor="bottom"`: the pay
- * screen's Take cash) bounds the shell to the viewport while it is drawn, so `main` is what scrolls
- * and a `sticky bottom-0` inside it sticks. Unbounded, `main` grows with its content, and an
- * element sticky inside a box that never scrolls never moves. Every other screen scrolls as it
- * always has.
- */
-:where(:has(> main [data-anchor="bottom"])) {
-  height: 100%;
-}
