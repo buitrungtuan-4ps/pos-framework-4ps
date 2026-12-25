@@ -571,7 +571,7 @@ mod tests {
         let shown = guest_menu(&document(), Some("en"), noon());
         assert_eq!(shown.items.len(), 2);
         assert!(!shown.items[1].available);
-        assert_eq!(shown.refresh_secs, 30, "the default");
+        assert_eq!(shown.refresh_secs, 10, "the default (ADR-0319)");
         let mut hiding = document();
         hiding["qr"] =
             json!({ "sold_out_display": "SOLD_OUT_DISPLAY_HIDE", "menu_refresh_secs": 0 });
