@@ -47,6 +47,13 @@ export function paint(region, nodes) {
   if (again && !again.disabled) again.focus();
 }
 
+// Lights `node` up for a moment (`.added`), again on every call.
+export function flash(node) {
+  node.classList.remove("added");
+  void node.offsetWidth;
+  node.classList.add("added");
+}
+
 // A language's own name, such as "Tiếng Việt" for `vi`, where the browser knows it.
 export function languageName(language) {
   try {
