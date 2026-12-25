@@ -4,25 +4,20 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { ItemListFilter } from "./queries";
+import type { ConfigLevel, ItemListFilter } from "./queries";
 import type {
   ConnectionInput,
   AdminRole,
   AdminStatus,
   AssignmentTarget,
   AuditFilter,
-  ConfigLevel,
   ETag,
   Json,
   OtaPlacement,
   OtaRollout,
-  PublishPlacementRequest,
-  PublishRolloutRequest,
-  QrGuardrails,
   ReasonCode,
   ReasonCodeInput,
   ReasonCodePublishResult,
-  VendorPolicy,
   EffectiveFees,
   FeeRule,
   FeeRuleFields,
@@ -30,7 +25,6 @@ import type {
   PreviewFeeRule,
   SampleLineInput,
   SettingScope,
-  ReleaseNode,
   TrailOrder,
   Page,
   PageRequest,
@@ -133,6 +127,11 @@ import type {
   WebhookSummary,
   WrittenSetting,
   XzReport,
+  PublishPlacementRequest,
+  PublishRolloutRequest,
+  PublishedQr, QrGuardrails,
+  VendorPolicies, VendorPolicy,
+  ReleaseNode,
   Campaign,
   CampaignInput,
   ConfigPreview,
@@ -1639,7 +1638,7 @@ export const api = {
       allowed,
     }),
   readQrGuardrails: (tenantId: string, storeId: string) =>
-    requestJson<QrGuardrails | null>(
+    requestJson<PublishedQr | null>(
       "GET",
       `/admin/config/qr?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
@@ -1658,7 +1657,7 @@ export const api = {
       event_log_days: eventLogDays,
     }),
   readVendorPolicies: (tenantId: string, storeId: string) =>
-    requestJson<{ policies: VendorPolicy[] } | null>(
+    requestJson<VendorPolicies | null>(
       "GET",
       `/admin/config/vendors?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
