@@ -5,15 +5,15 @@
 This is the numeric backing for the "WCAG AA contrast" exit criterion of P6 (`docs/roadmap.md`) and
 the semantic-colour rule in `docs/ui-ux.md` §1. It records the measured contrast ratio of every
 colour pair the interface actually renders, in both themes, so "AA contrast" is a checked number
-rather than a claim. The palette lives once, in `packages/shared/styles/tokens.css`, which both
-the till and the console import.
+rather than a claim. The palette lives once, in `packages/shared/styles/palette.css`, which both
+the till and the console import through `tokens.css`.
 
 ## How the numbers are produced
 
 The tokens are authored in `oklch(L C H)`. The audit converts each to sRGB with the standard Oklab
 matrix, then applies the WCAG 2.1 relative-luminance and contrast-ratio formulae. It is not a
 hand-estimate: `packages/shared/scripts/wcag-contrast.mjs`, which both front ends run, parses the
-`:root` (light) and `:root[data-theme="dark"]` (explicit dark) blocks straight out of `tokens.css`,
+`:root` (light) and `:root[data-theme="dark"]` (explicit dark) blocks straight out of `palette.css`,
 so the check tracks the tokens and cannot drift. Run it with `pnpm contrast`; the `build` script and
 the `ui`/`dashboard` CI jobs invoke it, and it **exits non-zero if any text pair falls below AA
 4.5:1, or the focus ring below 3:1 or near `danger`'s hue** — so a token edit that breaks either
@@ -40,6 +40,10 @@ even where a token is later reused at a smaller size.
 | `accent` | `canvas` | text | 4.97:1 | 4.5:1 | ✅ |
 | `danger` | `surface` | text | 5.35:1 | 4.5:1 | ✅ |
 | `ok` | `surface` | text | 5.16:1 | 4.5:1 | ✅ |
+| `warning-ink` | `warning` | text | 6.60:1 | 4.5:1 | ✅ |
+| `warning-ink` | `surface` | text | 7.64:1 | 4.5:1 | ✅ |
+| `info-ink` | `info` | text | 6.50:1 | 4.5:1 | ✅ |
+| `info-ink` | `surface` | text | 7.51:1 | 4.5:1 | ✅ |
 | `line` | `surface` | non-text | 1.35:1 | — (exempt) | see below |
 | `free` | `canvas` | non-text | 2.52:1 | — (exempt) | see below |
 | `occupied` | `canvas` | non-text | 3.66:1 | — (exempt) | see below |
@@ -62,6 +66,10 @@ even where a token is later reused at a smaller size.
 | `accent` | `canvas` | text | 4.89:1 | 4.5:1 | ✅ |
 | `danger` | `surface` | text | 4.84:1 | 4.5:1 | ✅ |
 | `ok` | `surface` | text | 6.51:1 | 4.5:1 | ✅ |
+| `warning-ink` | `warning` | text | 9.53:1 | 4.5:1 | ✅ |
+| `warning-ink` | `surface` | text | 12.30:1 | 4.5:1 | ✅ |
+| `info-ink` | `info` | text | 8.94:1 | 4.5:1 | ✅ |
+| `info-ink` | `surface` | text | 11.64:1 | 4.5:1 | ✅ |
 | `line` | `surface` | non-text | 1.40:1 | — (exempt) | see below |
 | `free` | `canvas` | non-text | 3.94:1 | 3.0:1 | ✅ |
 | `occupied` | `canvas` | non-text | 5.34:1 | 3.0:1 | ✅ |
@@ -80,7 +88,8 @@ even where a token is later reused at a smaller size.
 
 ## The focus ring
 
-The focus ring has its own token, `--focus`, and the gate holds it to two rules in every palette.
+The focus ring has its own token, `--focus`, declared once in the shared `palette.css`, and the gate holds
+it to two rules in every palette. Both front ends paint that one value.
 
 | Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
 |---|---|---|---|---|---|---|
