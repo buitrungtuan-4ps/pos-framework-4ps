@@ -48,6 +48,15 @@ Docker network with no egress except `pos_cloud`'s webhook deliveries. Each cont
 its log size and its memory/CPU/pids so one runaway service cannot starve the box — the four
 backends fit ~1.4 GB, sized for a small VPS.
 
+This lane runs **one** `pos_cloud` container, which is enough for a cell on one box. The binary
+itself may run as several nodes over one database
+([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)):
+each background job runs on the node holding its PostgreSQL lease and moves when that node dies. A
+cell that wants a second node for failover runs it on [Kubernetes](../k8s/README.md) or behind its
+own load balancer, not with `docker compose --scale`, because the Caddyfile names one upstream. The
+optional `[job_lease]` table in `cloud.toml` (`heartbeat_secs` 5, `lease_secs` 20) tunes the leases;
+[`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §10 says what it does.
+
 ## Secrets — generated on the box, never committed
 
 `compose.yml` reads these files under `secrets/`, all git-ignored and **generated on the
