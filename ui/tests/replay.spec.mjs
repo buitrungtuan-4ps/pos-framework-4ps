@@ -3313,6 +3313,61 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
   }
 });
 
+// The discount panel on every device class (step 0.7 of the UI plan). It opens with its heading on
+// screen, as the phone's did (ADR-0304 decision 3) and the terminal's and tablet's did not; the
+// entry mode chosen is filled and checked, not a border a shade different; a percentage is typed on
+// a pad with no `000`; and who may take it off is said once. Then a percentage is taken off. Checked
+// without clicking first, because a click scrolls to what it clicks.
+for (const device of [
+  { name: "a phone", width: 390, height: 844 },
+  { name: "a tablet upright", width: 820, height: 1180 },
+  { name: "a terminal", width: 1366, height: 768 },
+]) {
+  test(`on ${device.name}, the discount panel opens in view, marks its mode and takes a percentage`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendThenTakePayment(page);
+      await page.locator('[data-step="askDiscount"]').click();
+      const panel = page.locator('[data-outcome="discount-panel"]');
+      await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#discount-amount")).toBeInViewport({ ratio: 1 });
+
+      const byAmount = panel.getByRole("button", { name: "Amount", exact: true });
+      const byRate = panel.getByRole("button", { name: "Percentage", exact: true });
+      const pad = panel.locator('[data-step="discountKeypad"]');
+      await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+      await expect(byAmount.locator("svg")).toHaveCount(1);
+      await expect(byRate.locator("svg")).toHaveCount(0);
+      await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(1);
+      await expect(panel.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
+
+      await byRate.click();
+      await expect(byRate).toHaveAttribute("aria-pressed", "true");
+      await expect(byRate.locator("svg")).toHaveCount(1);
+      await expect(byAmount.locator("svg")).toHaveCount(0);
+      await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(0);
+
+      await pad.getByRole("button", { name: "1", exact: true }).click();
+      await pad.getByRole("button", { name: "0", exact: true }).click();
+      await expect(page.locator("#discount-amount")).toHaveValue("10");
+      const code = page.locator("#discount-approver-code");
+      if ((await code.count()) > 0) {
+        await code.fill(edge.staffCode);
+        await page.locator("#discount-approver-pin").fill(edge.staffPin);
+      }
+      await page.locator('[data-step="discountReason"]').first().click();
+      await expect(page.locator('[data-outcome="bill-discounted"]')).toBeVisible();
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //
 // `docs/ui-ux.md` §1 principle 9 asks a tablet for "large item grid, bill slides up; usable
