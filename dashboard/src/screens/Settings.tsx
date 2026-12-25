@@ -13,9 +13,13 @@
 // A value is written for every store, one brand, one country, one store group or one store, and a
 // store runs the value of the most specific of those that sets one (ADR-0318 adds the country: the
 // tenant's stores whose published locale names it; `settings/CountryDefaults.tsx` seeds one from its
-// pack). The scope picker says where the operator is
-// writing; each setting then shows the value written there and, for one store, what that store
-// actually runs and which level it comes from. A write publishes to every store it reaches in the
+// pack). The scope picker says where the operator is writing. Its levels are the scopes the
+// register's settings take (`lib/setting-scopes.ts`), never a list here; a setting that cannot be
+// held at the chosen level says so on its card. For a role that sees the pending-changes bar, the
+// bar's "Áp dụng cho" is the picker and this screen draws none of its own (ADR-0262 decision 4,
+// ADR-0323 decision 5): the store level is then the store in context. Each setting then shows the
+// value written there and, for one store, what that store actually runs and which level it comes
+// from. A write publishes to every store it reaches in the
 // same request and answers per store, so the screen lists each store's outcome and offers to
 // publish again to the ones that failed. "Saved" alone would be the lie ADR-0122's batch report was
 // written against.
@@ -57,7 +61,7 @@
 // Nothing on this screen is personal data: setting values, store, brand and group names, the
 // release each store runs, and role names with a count of the people holding each.
 
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
 
 import { ApiError, api } from "../api/client";
 import { applyCountryDefaults as seedCountry, countryPlaces } from "../api/country-scope";
@@ -70,6 +74,8 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { countryName, ownRouteNote, writtenNote } from "../lib/setting-source";
 import { reachedStores } from "../lib/setting-reach";
+import { applyScope, mayApplyScope, setApplyScope, setOfferedLevels } from "../lib/apply-scope";
+import { barLevels, barOpening, openingLevel, placeOf, scopeLevels } from "../lib/setting-scopes";
 import { honouredByEveryRelease, releaseStanding } from "../lib/semver";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import {
@@ -94,7 +100,7 @@ import { PermissionsReadinessPanel } from "../components/PermissionsReadiness";
 import { isTemplates, templateCount } from "../lib/receipt-templates";
 import { LIST_KINDS, listLabel, listTakes, StructuredEditor } from "./settings/OrderChannelsEditor";
 import { CountryDefaults } from "./settings/CountryDefaults";
-import { ScopeTarget } from "./settings/ScopeTarget";
+import { ScopeChoice } from "./settings/ScopeTarget";
 import { toast } from "../components/Toast";
 import type {
   CountryDefaultsReport,
@@ -111,15 +117,6 @@ const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
 const COUNTRY: SettingScope = "SETTING_SCOPE_COUNTRY";
 const GROUP: SettingScope = "SETTING_SCOPE_STORE_GROUP";
 const STORE: SettingScope = "SETTING_SCOPE_STORE";
-
-/** The five scopes, widest first, as the picker offers them. */
-const SCOPES: readonly { readonly scope: SettingScope; readonly label: MessageKey }[] = [
-  { scope: TENANT, label: "settings.scope.tenant" },
-  { scope: BRAND, label: "settings.scope.brand" },
-  { scope: COUNTRY, label: "settings.scope.country" },
-  { scope: GROUP, label: "settings.scope.group" },
-  { scope: STORE, label: "settings.scope.store" },
-];
 
 /** The kinds of value this console can edit; any other is shown and not offered. */
 const CHOICE = "SETTING_KIND_CHOICE";
@@ -356,9 +353,13 @@ export function Settings() {
   // cannot be read cost the Country scope and not the screen.
   const places = createAdminResource((tenant) => countryPlaces(tenant), { scope: "tenant" });
 
-  const [kind, setKind] = createSignal<SettingScope>(TENANT);
-  // The brand, group or store the value is for; unused for every store, whose id is the tenant's.
-  const [target, setTarget] = createSignal("");
+  // This screen's own level and place, for a role the bar is not shown to; the brand, country, group
+  // or store the value is for, unused for every store, whose id is the tenant's.
+  const [ownKind, setKind] = createSignal<SettingScope>(TENANT);
+  const [ownTarget, setTarget] = createSignal("");
+  const followsBar = () => mayApplyScope();
+  const kind = () => (followsBar() ? placeOf(applyScope(), storeId()).kind : ownKind());
+  const target = () => (followsBar() ? placeOf(applyScope(), storeId()).target : ownTarget());
   // A value picked and not yet saved, per setting: a token, a number (`null` for a number field left
   // empty) or a boolean.
   const [drafts, setDrafts] = createSignal<Readonly<Record<string, Json>>>({});
@@ -381,6 +382,7 @@ export function Settings() {
   };
 
   const catalogue = () => layout.value()?.catalogue ?? [];
+  const levels = createMemo(() => scopeLevels(catalogue()), [], { equals: (a, b) => a.join() === b.join() });
   const stores = () => layout.value()?.stores ?? [];
   const brands = () => layout.value()?.brands ?? [];
   const groups = () => layout.value()?.groups ?? [];
@@ -400,29 +402,38 @@ export function Settings() {
   // one shop sees what it runs; without one, it opens on every store. The context changing — a
   // shared link, the top bar — starts over from it.
   createEffect(
-    on([tenantId, storeId], ([, store]) => {
-      setKind(store ? STORE : TENANT);
-      setTarget(store);
-      setDrafts({});
-      setReport(null);
-      writing.close();
+    on([tenantId, storeId, levels], ([, store, offered]) => {
+      const opening = openingLevel(offered, store);
+      const bar = barOpening(opening);
+      if (followsBar() && bar !== null) {
+        setApplyScope(bar);
+      }
+      setKind(opening);
+      setTarget(opening === STORE ? store : "");
     }),
   );
 
+  // While this screen is open the bar offers only the levels its settings take.
+  createEffect(() => setOfferedLevels(followsBar() && levels().length > 0 ? barLevels(levels()) : null));
+  onCleanup(() => setOfferedLevels(null));
+  // Another level or place, from either picker, starts over: a draft belongs to where it was picked.
+  let shown = "";
+  createEffect(() => {
+    const now = `${kind()}:${scopeId()}`;
+    if (now !== shown) {
+      shown = now;
+      untrack(() => {
+        setDrafts({});
+        setReport(null);
+        writing.close();
+      });
+    }
+  });
+
   const chooseKind = (next: string) => {
-    const scope = SCOPES.find((entry) => entry.scope === next)?.scope ?? TENANT;
+    const scope = levels().find((entry) => entry === next) ?? openingLevel(levels(), "");
     setKind(scope);
     setTarget(scope === STORE ? storeId() : "");
-    setDrafts({});
-    setReport(null);
-    writing.close();
-  };
-
-  const chooseTarget = (next: string) => {
-    setTarget(next);
-    setDrafts({});
-    setReport(null);
-    writing.close();
   };
 
   /** The stores a value written here reaches — the same rule the cloud applies to a write. */
@@ -1073,24 +1084,20 @@ export function Settings() {
           <div class="flex flex-col gap-4">
             <Card title={t("settings.scopeTitle")}>
               <div class="flex max-w-xl flex-col gap-4">
-                <SelectField
-                  label={t("settings.scopeKind")}
-                  value={kind()}
-                  options={SCOPES.map((entry) => ({ value: entry.scope, label: t(entry.label) }))}
-                  onChange={chooseKind}
-                  hint={t("settings.scopeHint")}
-                  disabled={writing.saving()}
-                />
-                <ScopeTarget
-                  kind={kind()}
-                  target={target()}
-                  brands={brands()}
-                  groups={groups()}
-                  stores={stores()}
-                  countries={places.value()?.countries ?? []}
-                  disabled={writing.saving()}
-                  onChange={chooseTarget}
-                />
+                <Show when={!followsBar()} fallback={<p class="text-sm text-ink-muted">{t("settings.scopeFromBar")} {t("settings.scopeHint")}</p>}>
+                  <ScopeChoice
+                    levels={levels()}
+                    onKind={chooseKind}
+                    kind={kind()}
+                    target={target()}
+                    brands={brands()}
+                    groups={groups()}
+                    stores={stores()}
+                    countries={places.value()?.countries ?? []}
+                    disabled={writing.saving()}
+                    onChange={setTarget}
+                  />
+                </Show>
                 <Show when={kind() !== STORE && chosen()}>
                   <p class="text-sm text-ink-muted">
                     {t("settings.reaches", { count: reached().length })}
@@ -1163,7 +1170,7 @@ export function Settings() {
 
             <Show
               when={chosen()}
-              fallback={<p class="text-sm text-ink-muted">{t("settings.chooseTarget")}</p>}
+              fallback={<p class="text-sm text-ink-muted">{t(followsBar() ? "settings.chooseInBar" : "settings.chooseTarget")}</p>}
             >
               <Show
                 when={catalogue().length > 0}
