@@ -15,8 +15,10 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod job_lease;
 mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use job_lease::JobLeaseConfig;
 pub use projector::ProjectorConfig;
 
 /// How many messages one cursor pull gathers, when the config does not say.
@@ -244,6 +246,10 @@ pub struct CloudConfig {
     /// How often the rollup projector sweeps the fleet to keep dashboards current, in seconds.
     #[serde(default = "default_projector_interval_secs")]
     pub projector_interval_secs: u64,
+    /// How the background jobs' leases are held (`[job_lease]`,
+    /// [ADR-0309](../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
+    #[serde(default)]
+    pub job_lease: JobLeaseConfig,
     /// `[projector]`: how many stores a pass projects at once, and how long kept bills last.
     #[serde(default)]
     pub projector: ProjectorConfig,
@@ -698,6 +704,7 @@ impl CloudConfig {
                 self.operational_retention_days
             ));
         }
+        self.job_lease.validate()?;
         self.projector.validate()?;
         self.event_archive.validate()?;
         self.validate_alert_webhook()?;

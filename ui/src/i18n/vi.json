@@ -536,6 +536,8 @@
   "pay.discount": "Giảm giá",
   "pay.discount_amount": "Giảm bao nhiêu",
   "pay.discount_applied": "Giảm giá",
+  "pay.discount_limit": "Hạn mức của bạn: {amount} mỗi lần giảm. Cao hơn cần quản lý duyệt.",
+  "pay.discount_limit_none": "Mọi khoản giảm đều cần quản lý duyệt.",
   "pay.discount_manager": "Quản lý phải duyệt khoản giảm này.",
   "pay.discount_not_made": "Giảm giá chưa được áp dụng. Hóa đơn vẫn như cũ.",
   "pay.discount_over_limit": "Khoản giảm vượt hạn mức của bạn cần mã và PIN của quản lý.",
