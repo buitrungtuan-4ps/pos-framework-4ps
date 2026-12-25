@@ -133,7 +133,7 @@ What the model reproduces from the formulas, checked against the tables: **event
 
 ## 9. The rollup projector at fleet scale (measured)
 
-Every `projector_interval_secs` (30 s), the projector visits every active store. Since [ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md) a store's rollup is kept in rows: a head with the cursor in its own column, a row per business day, and a row per settled bill and per order a later event may correct. A pass reads the cursor column, then the events after it; a store with nothing new costs those two reads. Otherwise it loads the head, the kept rows its new events name and the days they touch, folds, and writes back only what changed, with the cursor, in one transaction.
+Every `projector_interval_secs` (30 s), the projector visits every active store, `[projector] concurrency` of them at a time (default 8). Since [ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md) a store's rollup is kept in rows: a head with the cursor in its own column, a row per business day, and a row per settled bill and per order a later event may correct. A pass reads the cursor column, then the events after it; a store with nothing new costs those two reads. Otherwise it loads the head, the kept rows its new events name and the days they touch, folds, and writes back only what changed, with the cursor, in one transaction.
 
 Measured against PostgreSQL 16 for one store selling 500 bills a day (synthetic full-service data, one void in fifty bills), debug build, loopback:
 
@@ -144,3 +144,14 @@ Measured against PostgreSQL 16 for one store selling 500 bills a day (synthetic 
 | 30 | 390 ms | 1,000 ms, 300 KB | 3 ms | 20 ms, 3.6 KB |
 
 The blob was 7.5 MB at day 30 and grew every day. The head stays a few kilobytes (2.5 KB at day 30) and a day row about 2 KB, whatever the store's age. Kept rows average about 650 bytes a bill and 360 bytes an order; they are not loaded unless an event names them.
+
+Settled bills and orders are kept `[projector] kept_days` business days (default 7) from the store's newest day, then deleted after a pass that folded events; at 500 bills a day that is about 8,000 rows a store. The same store's 30 days pruned to 7 went from 28 MB to 7 MB of kept rows.
+
+A whole fleet, measured the same way: 1,000 stores, each with 30 day rows and one day of kept rows (about a million kept rows in all), events in PostgreSQL, on a shared 4-core machine at load average 13–16, so the figures are pessimistic:
+
+| Fleet pass, 1,000 stores | Concurrency 1 | Concurrency 8 | Concurrency 32 |
+|---|---|---|---|
+| Nothing new anywhere | 0.6–2.3 s | 0.6 s | 0.6–0.9 s |
+| One new bill (18 events) at every store | 17.1 s | 7.0 s | 6.6 s |
+
+Both fit inside the 30 s interval. The one-blob projector, from the single-store figures above, would have taken about 390 s for the idle pass and about 1,000 s for the busy one at day 30, and both grew with every trading day. Concurrency overlaps database round trips on one task; above about 8 the folds' own CPU, on that one task, is what remains, and the database pool (16 connections) caps it.
