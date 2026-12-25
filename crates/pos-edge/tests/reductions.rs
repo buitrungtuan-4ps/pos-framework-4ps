@@ -45,6 +45,10 @@ use pos_proto::reason_codes::{
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
 
+/// A discount entered as a rate (ADR-0314), over this file's store.
+#[path = "reductions/rate.rs"]
+mod rate;
+
 /// A fixed 16-byte salt, so a hashed fixture is deterministic. Never used in production.
 const SALT: &[u8] = b"a-fixed-test-slt";
 

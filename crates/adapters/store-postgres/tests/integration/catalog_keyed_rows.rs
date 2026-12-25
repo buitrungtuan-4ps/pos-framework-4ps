@@ -295,7 +295,7 @@ fn a_layout_button_relabel_applies_only_at_the_version_the_read_carried() {
 }
 
 /// A display category's parent and order are stored, read back and changed by its update
-/// (migrations 0114 and 0127, ADR-0288 and ADR-0312); a top-level one reads back with no parent.
+/// (migrations 0114 and 0131, ADR-0288 and ADR-0312); a top-level one reads back with no parent.
 #[test]
 fn a_display_category_keeps_its_parent() {
     block_on(async {
@@ -323,7 +323,7 @@ fn a_display_category_keeps_its_parent() {
         let sort_of = |rows: &[store_postgres::CatalogTaxonomyRow], id: &str| {
             rows.iter().find(|row| row.id == id).map(|row| row.sort)
         };
-        // Its order among its siblings is stored and changed with it (migration 0127, ADR-0312).
+        // Its order among its siblings is stored and changed with it (migration 0131, ADR-0312).
         assert_eq!(sort_of(&rows, "drinks"), Some(0));
         assert_eq!(sort_of(&rows, "wine"), Some(3));
 

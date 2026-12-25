@@ -44,6 +44,7 @@ billing.bill.discount	param=reason_code_id:ACTION_PARAM_KIND_ID:required
 billing.bill.discount	permission=billing.discount.apply
 billing.bill.discount	permission=billing.discount.override_ceiling
 billing.bill.discount	refusal=APPROVAL_REQUIRED
+billing.bill.discount	refusal=DISCOUNT_ENTRY_OFF
 billing.bill.discount	refusal=REASON_CODE_NOT_VALID
 billing.bill.discount	refusal=REDUCTION_EXCEEDS_BILL
 billing.bill.discount	route=POST /api/bills/{id}/discount

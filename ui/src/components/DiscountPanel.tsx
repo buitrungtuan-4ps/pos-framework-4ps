@@ -5,14 +5,13 @@
 // and the same shape the bill void has. The amount and the manager's badge are **typed**, and typing
 // is not a tap, exactly as the shift float and the void's PIN are not.
 //
-// The manager is not this screen's rule. `billing.discount.apply` is granted to a server and carries
-// no PIN flag — but no store publishes the discount ceiling that permission's own description refers
-// to, so the edge reads the ceiling as zero and answers `403` naming
-// `billing.discount.override_ceiling`. The fields are here because that is the answer today; when a
-// store publishes a ceiling, a small discount will start going through and this panel will not have
-// to change. Where the store enforces each person's own set, the fields are offered only to a person
-// who holds the override with approval, and the button only to one who holds
-// `billing.discount.apply`, which every discount needs whatever its size.
+// The manager is the edge's rule, not this screen's. `billing.discount.apply` is granted to a server
+// and carries no PIN flag; each discount above the person's ceiling (ADR-0303) needs
+// `billing.discount.override_ceiling` and a manager. The edge sends the ceiling with the session
+// (ADR-0313), so the panel shows it — "Your limit: 20,000₫" — before the cashier tries, and, where
+// the store enforces each person's own set, asks for the manager before sending an amount above it.
+// The fields are offered only to a person who holds the override with approval, and the button only
+// to one who holds `billing.discount.apply`, which every discount needs whatever its size.
 
 import { For, Show, createSignal, type Accessor } from "solid-js";
 
@@ -20,10 +19,10 @@ import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reveal } from "../lib/reveal";
 import { errorMessage } from "../lib/errors";
-import { money } from "../lib/money";
-import { asksApprover, permissionsEnforced } from "../state/permissions";
+import { money, parsePercent } from "../lib/money";
+import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
-import { reasonsFor } from "../state/store";
+import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
 import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 import { ApproverFields, type Approver } from "./ApproverFields";
@@ -47,6 +46,13 @@ export function useDiscount(options: {
   due?: Accessor<number | null>;
 }) {
   const [open, setOpen] = createSignal(false);
+  // Whether what is typed is a percentage (ADR-0314): only where the store takes both does the
+  // person choose; a store that takes one form decides it.
+  const [byRate, chooseRate] = createSignal(false);
+  const rateEntry = () =>
+    store.discountEntry === "DISCOUNT_ENTRY_RATE" ||
+    (store.discountEntry === "DISCOUNT_ENTRY_AMOUNT_AND_RATE" && byRate());
+  const choosable = () => store.discountEntry === "DISCOUNT_ENTRY_AMOUNT_AND_RATE";
   // What comes off, as typed. A string, not a number, because a half-typed "1" must stay "1" rather
   // than becoming a figure the screen then reformats under the operator's fingers.
   const [text, setText] = createSignal("");
@@ -54,6 +60,9 @@ export function useDiscount(options: {
   // Minor units, or null while what has been typed is not a number the till can send. Integer the
   // whole way (ADR-0028): the field takes digits and nothing else, so there is no decimal to lose.
   const amount = () => {
+    if (rateEntry()) {
+      return null;
+    }
     const typed = text().trim();
     if (typed === "" || !/^[0-9]+$/.test(typed)) {
       return null;
@@ -62,24 +71,41 @@ export function useDiscount(options: {
     return value > 0 ? value : null;
   };
 
+  // What is sent: the amount, or the rate the edge turns into one. Null while neither is typed.
+  const ask = (): DiscountAsk | null => {
+    if (rateEntry()) {
+      const rate = parsePercent(text());
+      return rate === null ? null : { rate };
+    }
+    const value = amount();
+    return value === null ? null : { amount: money(options.currency(), value) };
+  };
+
   // The reason buttons stay disabled until there is an amount and a manager, for the reason the
   // void's are: a button that can only produce a refusal teaches an operator the till is unreliable.
   //
   // Where the store enforces each person's own set, a person holding the override with approval is
-  // offered the manager's fields rather than made to fill them: the till does not know their
-  // ceiling, so a discount within it goes through alone, and one above it is refused until a
-  // manager approves (ADR-0158). One half-typed is waited for, never dropped.
+  // offered the manager's fields rather than made to fill them: a discount within their ceiling goes
+  // through alone (ADR-0158). One above the ceiling the edge sent (ADR-0313) waits for the manager
+  // before it is sent rather than being refused after; with no figure from the edge, the edge's
+  // answer decides, as before. One half-typed is waited for, never dropped.
   const asks = () => asksApprover("billing.discount.override_ceiling");
   const optional = () => asks() && permissionsEnforced();
+  const overLimit = () => {
+    const ceiling = discountCeiling();
+    const value = amount();
+    return ceiling !== null && value !== null && value > ceiling;
+  };
   const ready = () =>
-    amount() !== null &&
+    ask() !== null &&
     (options.approver.typed() ||
       !asks() ||
-      (optional() && options.approver.code().trim() === "" && options.approver.pin() === ""));
+      (optional() && !overLimit() && options.approver.code().trim() === "" && options.approver.pin() === ""));
 
   const closeDiscount = () => {
     setOpen(false);
     setText("");
+    chooseRate(false);
     options.approver.clear();
   };
 
@@ -107,24 +133,30 @@ export function useDiscount(options: {
   );
   const discountReason = (reasonCodeId: string) => {
     const id = options.billId();
-    const value = amount();
-    if (id === null || value === null) {
+    const asked = ask();
+    if (id === null || asked === null) {
       return;
     }
+    const value = amount();
     options.report(null);
     const approver = asks() ? options.approver.approval() : undefined;
     sentWithout = approver === undefined;
-    act.send(id, money(options.currency(), value), reasonCodeId, approver, () =>
+    act.send(id, asked, reasonCodeId, approver, () =>
       discountRefusal({
         amount: value,
         due: options.due?.() ?? null,
-        needsApprover: asks() && !optional(),
+        needsApprover: asks() && (!optional() || overLimit()),
         approval: approver,
       }),
     );
   };
 
-  return { open, text, setText, asks, optional, ready, closeDiscount, askDiscount, discountReason, act };
+  const pickRate = (rate: boolean) => {
+    chooseRate(rate);
+    setText("");
+  };
+
+  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act };
 }
 
 /**
@@ -141,18 +173,36 @@ export function DiscountPanel(props: {
   return (
     <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
       <h2 class="font-semibold">{t("pay.discount_title")}</h2>
+      <Show when={props.state.choosable()}>
+        <div class="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
+          <For each={[false, true]}>
+            {(rate) => (
+              <button
+                type="button"
+                class="min-h-touch rounded-token border border-line px-3"
+                classList={{ "border-accent": props.state.rateEntry() === rate }}
+                aria-pressed={props.state.rateEntry() === rate}
+                onClick={() => props.state.pickRate(rate)}
+              >
+                {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <label class="mt-2 block text-sm">
-        {t("pay.discount_amount")}
+        {t(props.state.rateEntry() ? "pay.discount_rate" : "pay.discount_amount")}
         <input
           id="discount-amount"
           type="text"
-          inputmode="numeric"
+          inputmode={props.state.rateEntry() ? "decimal" : "numeric"}
           class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2 tabular-nums"
           value={props.state.text()}
           onInput={(event) => props.state.setText(event.currentTarget.value)}
         />
       </label>
       <Keypad value={props.state.text()} onChange={props.state.setText} data-step="discountKeypad" />
+      <DiscountLimit currency={props.state.currency()} />
       <Show when={props.state.asks()}>
         <p class="mt-2 text-sm text-ink-muted">
           {t(props.state.optional() ? "pay.discount_over_limit" : "pay.discount_manager")}
@@ -195,5 +245,22 @@ export function DiscountPanel(props: {
         {t("common.cancel")}
       </button>
     </div>
+  );
+}
+
+/**
+ * The signed-in person's own limit for one discount, as the edge applies it (ADR-0313): "Your
+ * limit: 20,000₫", or that every discount needs a manager where it is zero. Nothing until the edge
+ * has said.
+ */
+function DiscountLimit(props: { currency: string }) {
+  return (
+    <Show when={discountCeiling() !== null}>
+      <p class="mt-2 text-sm text-ink-muted" data-outcome="discount-limit">
+        {(discountCeiling() ?? 0) > 0
+          ? t("pay.discount_limit", { amount: formatAmount(money(props.currency, discountCeiling() ?? 0)) })
+          : t("pay.discount_limit_none")}
+      </p>
+    </Show>
   );
 }

@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 Pizza 4P's. All rights reserved.
 -- Proprietary and confidential. Internal use only. See LICENSE.
 --
--- 0127 — a display category has an authored order
+-- 0131 — a display category has an authored order
 -- ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
 -- decision 1).
 --

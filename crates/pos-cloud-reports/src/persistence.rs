@@ -1,13 +1,22 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The rollup store over PostgreSQL.
+//! The rollup store over PostgreSQL: the one-blob table, read once to migrate a store, and the
+//! rows by day and by bill every pass reads and writes (ADR-0305).
 
-use store_postgres::PostgresRollups;
+use std::collections::BTreeMap;
 
-use pos_proto::ids::{StoreId, TenantId};
+use store_postgres::{
+    PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    RollupWriteError,
+};
+
+use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups};
+use crate::dashboard::rollup::RollupWindow;
+use crate::dashboard::rows::store::{DayColumn, HeadCursor, KeptRows, RowChanges, Select};
+use crate::dashboard::rows::{BillRow, DayRow, OrderRow, RollupHead, order_business_date};
 
 impl RollupStore for PostgresRollups {
     async fn load(
@@ -42,6 +51,305 @@ impl RollupStore for PostgresRollups {
             .await
             .map_err(|error| RollupError::store(error.to_string()))
     }
+
+    async fn head_cursor(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<HeadCursor, RollupError> {
+        let cursor = PostgresRollups::head_cursor(self, tenant, store_id)
+            .await
+            .map_err(store_error)?;
+        match cursor {
+            None => Ok(HeadCursor::NoRows),
+            Some(cursor) => Ok(HeadCursor::At(cursor.as_deref().map(event_id).transpose()?)),
+        }
+    }
+
+    async fn load_head(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<RollupHead, RollupError> {
+        match PostgresRollups::load_head(self, tenant, store_id)
+            .await
+            .map_err(store_error)?
+        {
+            Some((_, head)) => decode(&head),
+            None => Ok(RollupHead::default()),
+        }
+    }
+
+    async fn load_kept(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        select: Select<'_>,
+    ) -> Result<KeptRows, RollupError> {
+        let keys: Option<Vec<(String, String)>> = match select {
+            Select::Keys(ids) => Some(
+                ids.iter()
+                    .flat_map(|id| {
+                        [
+                            (BILL.to_owned(), id.clone()),
+                            (ORDER.to_owned(), id.clone()),
+                        ]
+                    })
+                    .collect(),
+            ),
+            Select::All => None,
+        };
+        let rows = PostgresRollups::load_kept(self, tenant, store_id, keys.as_deref())
+            .await
+            .map_err(store_error)?;
+        let (mut bills, mut orders) = (BTreeMap::new(), BTreeMap::new());
+        for row in rows {
+            if row.kind == BILL {
+                bills.insert(row.kept_id, decode(&row.value)?);
+            } else {
+                orders.insert(row.kept_id, decode(&row.value)?);
+            }
+        }
+        Ok((bills, orders))
+    }
+
+    async fn load_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        select: Select<'_>,
+    ) -> Result<BTreeMap<String, DayRow>, RollupError> {
+        let dates: Option<Vec<String>> = match select {
+            Select::Keys(dates) => Some(dates.iter().cloned().collect()),
+            Select::All => None,
+        };
+        let rows = PostgresRollups::load_days(self, tenant, store_id, dates.as_deref())
+            .await
+            .map_err(store_error)?;
+        rows.into_iter()
+            .map(|row| Ok((row.business_date.clone(), day_row(&row)?)))
+            .collect()
+    }
+
+    async fn write_rows(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        changes: &RowChanges,
+    ) -> Result<(), RollupError> {
+        let write = rows_write(changes)?;
+        PostgresRollups::write_rows(self, tenant, store_id, &write)
+            .await
+            .map_err(|error| match error {
+                RollupWriteError::Conflict(reason) => RollupError::Conflict(reason.to_owned()),
+                RollupWriteError::Port(error) => store_error(error),
+            })
+    }
+
+    async fn read_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: DayColumn,
+        window: &RollupWindow,
+    ) -> Result<Vec<(String, DayRow)>, RollupError> {
+        let (from, to, limit) = window.bounds();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = PostgresRollups::read_days(
+            self,
+            tenant,
+            store_id,
+            day_column(column),
+            (from, to),
+            limit,
+        )
+        .await
+        .map_err(store_error)?;
+        rows.into_iter()
+            .map(|(date, json)| {
+                let mut day = DayRow::default();
+                match column {
+                    DayColumn::Activity => day.activity = Some(decode(&json)?),
+                    DayColumn::Revenue => day.revenue = Some(decode(&json)?),
+                    DayColumn::Cash => day.cash = Some(decode(&json)?),
+                    DayColumn::Vendors => day.vendors = Some(decode(&json)?),
+                }
+                Ok((date, day))
+            })
+            .collect()
+    }
+
+    async fn newest_day(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: DayColumn,
+    ) -> Result<Option<String>, RollupError> {
+        PostgresRollups::newest_day(self, tenant, store_id, day_column(column))
+            .await
+            .map_err(store_error)
+    }
+
+    async fn prune_kept(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        keep_days: u32,
+    ) -> Result<u64, RollupError> {
+        PostgresRollups::prune_kept(self, tenant, store_id, keep_days)
+            .await
+            .map_err(store_error)
+    }
+}
+
+/// `rollup_kept.kind` of a settled bill.
+const BILL: &str = "BILL";
+/// `rollup_kept.kind` of an order's lines.
+const ORDER: &str = "ORDER";
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as a `map_err` function"
+)]
+fn store_error(error: pos_ports::PortError) -> RollupError {
+    RollupError::store(error.to_string())
+}
+
+fn event_id(text: &str) -> Result<EventId, RollupError> {
+    text.parse()
+        .map_err(|_| RollupError::store("a stored rollup cursor is not an event id"))
+}
+
+fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, RollupError> {
+    serde_json::from_str(json).map_err(|error| {
+        RollupError::store(format!("decoding a stored rollup row failed: {error}"))
+    })
+}
+
+fn encode<T: serde::Serialize>(value: &T) -> Result<String, RollupError> {
+    serde_json::to_string(value)
+        .map_err(|error| RollupError::store(format!("encoding a rollup row failed: {error}")))
+}
+
+fn encode_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>, RollupError> {
+    value.map(encode).transpose()
+}
+
+const fn day_column(column: DayColumn) -> RollupDayColumn {
+    match column {
+        DayColumn::Activity => RollupDayColumn::Activity,
+        DayColumn::Revenue => RollupDayColumn::Revenue,
+        DayColumn::Cash => RollupDayColumn::Cash,
+        DayColumn::Vendors => RollupDayColumn::Vendors,
+    }
+}
+
+fn day_row(row: &RollupDayText) -> Result<DayRow, RollupError> {
+    Ok(DayRow {
+        activity: row.activity.as_deref().map(decode).transpose()?,
+        revenue: row.revenue.as_deref().map(decode).transpose()?,
+        cash: row.cash.as_deref().map(decode).transpose()?,
+        vendors: row.vendors.as_deref().map(decode).transpose()?,
+    })
+}
+
+fn day_text(date: &str, day: &DayRow) -> Result<RollupDayText, RollupError> {
+    Ok(RollupDayText {
+        business_date: date.to_owned(),
+        activity: encode_opt(day.activity.as_ref())?,
+        revenue: encode_opt(day.revenue.as_ref())?,
+        cash: encode_opt(day.cash.as_ref())?,
+        vendors: encode_opt(day.vendors.as_ref())?,
+    })
+}
+
+/// One pass's changes as the tables' write. A day the pass let go is written with no figures; a
+/// kept row is dated by its newest day, or the pass's where it has none (an order with no line).
+fn rows_write(changes: &RowChanges) -> Result<RollupRowsWrite, RollupError> {
+    let days = |rows: &BTreeMap<String, DayRow>| {
+        rows.iter()
+            .map(|(date, day)| day_text(date, day))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let newest = changes.newest_date.as_str();
+    let bill = |(id, row): (&String, &BillRow)| {
+        Ok::<_, RollupError>(kept_text(
+            BILL,
+            id,
+            row.business_date().unwrap_or(newest),
+            encode(row)?,
+        ))
+    };
+    let order = |(id, row): (&String, &OrderRow)| {
+        Ok::<_, RollupError>(kept_text(
+            ORDER,
+            id,
+            order_business_date(row).unwrap_or(newest),
+            encode(row)?,
+        ))
+    };
+    let mut days_updated = days(&changes.days.updated)?;
+    days_updated.extend(changes.days.deleted.iter().map(|date| RollupDayText {
+        business_date: date.clone(),
+        ..RollupDayText::default()
+    }));
+    let mut kept_inserted: Vec<_> = changes
+        .bills
+        .inserted
+        .iter()
+        .map(bill)
+        .collect::<Result<_, _>>()?;
+    kept_inserted.extend(
+        changes
+            .orders
+            .inserted
+            .iter()
+            .map(order)
+            .collect::<Result<Vec<_>, _>>()?,
+    );
+    let mut kept_updated: Vec<_> = changes
+        .bills
+        .updated
+        .iter()
+        .map(bill)
+        .collect::<Result<_, _>>()?;
+    kept_updated.extend(
+        changes
+            .orders
+            .updated
+            .iter()
+            .map(order)
+            .collect::<Result<Vec<_>, _>>()?,
+    );
+    let deleted = |kind: &str, ids: &std::collections::BTreeSet<String>| {
+        ids.iter()
+            .map(|id| (kind.to_owned(), id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut kept_deleted = deleted(BILL, &changes.bills.deleted);
+    kept_deleted.extend(deleted(ORDER, &changes.orders.deleted));
+    Ok(RollupRowsWrite {
+        loaded_cursor: match changes.loaded_cursor {
+            HeadCursor::NoRows => None,
+            HeadCursor::At(cursor) => Some(cursor.map(|id| id.to_string())),
+        },
+        cursor: changes.cursor.map(|id| id.to_string()),
+        head: encode(&changes.head)?,
+        days_inserted: days(&changes.days.inserted)?,
+        days_updated,
+        kept_inserted,
+        kept_updated,
+        kept_deleted,
+    })
+}
+
+fn kept_text(kind: &str, id: &str, date: &str, value: String) -> RollupKeptText {
+    RollupKeptText {
+        kind: kind.to_owned(),
+        kept_id: id.to_owned(),
+        business_date: date.to_owned(),
+        value,
+    }
 }
 
 impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValues {
@@ -49,7 +357,7 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<pos_proto::ids::EventId>, pos_ports::PortError> {
+    ) -> Result<Option<EventId>, pos_ports::PortError> {
         self.cursor(tenant, store_id)
             .await?
             .map(|text| {
@@ -68,7 +376,7 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         tenant: TenantId,
         store_id: StoreId,
         changes: &[crate::custom_data::CustomValueChange],
-        cursor: pos_proto::ids::EventId,
+        cursor: EventId,
     ) -> Result<(), pos_ports::PortError> {
         let writes = changes
             .iter()

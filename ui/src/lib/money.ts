@@ -264,3 +264,18 @@ export function parseWhole(text: string, exponent: number): number | null {
   }
   return Number(cleaned) * 10 ** exponent;
 }
+
+// A percentage a cashier typed, as an exact rate in basis points (ADR-0314): "10" is 1000/10000,
+// "12.5" or "12,5" is 1250/10000. Above 0% and at most 100%, with at most two decimals; anything
+// else is `null`. Integer digits the whole way, never a float, and the till never applies it: the
+// edge turns it into an amount by the store's rounding.
+export function parsePercent(text: string): Ratio | null {
+  const match = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(text.trim());
+  if (match === null) {
+    return null;
+  }
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const basisPoints = whole * 100 + fraction;
+  return basisPoints > 0 && basisPoints <= 10_000 ? { numerator: basisPoints, denominator: 10_000 } : null;
+}

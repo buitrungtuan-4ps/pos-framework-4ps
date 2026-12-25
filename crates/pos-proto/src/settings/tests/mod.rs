@@ -15,6 +15,7 @@ use super::{
 };
 use crate::backup::{DEFAULT_INTERVAL_HOURS, PublishedBackup};
 use crate::billing::PublishedBilling;
+use crate::config_history::PublishedConfigHistory;
 use crate::counter::PublishedCounter;
 use crate::locale::LocaleSettings;
 use crate::package::PublishedPackage;
@@ -566,6 +567,9 @@ fn qr_read_back(document: Value, field: &str) -> Option<Value> {
         "kitchen_release_outside_hours" => {
             Some(json!(qr.kitchen_release_outside_hours().as_wire()))
         }
+        "sold_out_display" => Some(json!(qr.sold_out_display().as_wire())),
+        "menu_refresh_secs" => Some(json!(qr.menu_refresh_secs())),
+        "guest_reads_per_window" => Some(json!(qr.guest_reads_per_window())),
         _ => None,
     }
 }
@@ -697,16 +701,11 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedReceipt::NODE => read_back_receipt(field, document),
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
+        PublishedConfigHistory::NODE => read_back_config_history(field, &document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
         crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
         _ => None,
     }
-}
-
-/// [`read_back`] for the `store_lan_tls` node (ADR-0281).
-fn read_back_store_lan(field: &str, document: Value) -> Option<Value> {
-    let node: crate::store_lan::PublishedStoreLanTls = serde_json::from_value(document).ok()?;
-    (field == "mode").then(|| json!(node.mode().as_wire()))
 }
 
 /// [`read_back`] for the `menu_screen` node (ADR-0312): an absent category reads as `null`.
@@ -729,6 +728,8 @@ fn read_back_billing(field: &str, document: Value) -> Option<Value> {
         "part_payments" => Some(json!(billing.part_payments())),
         "price_override_max_multiple" => Some(json!(billing.price_override_max_multiple())),
         "card_confirm_approval" => Some(json!(billing.card_confirm_approval().as_wire())),
+        "discount_entry" => Some(json!(billing.discount_entry().as_wire())),
+        "discount_rate_rounding" => Some(json!(billing.discount_rate_rounding().as_wire())),
         _ => None,
     }
 }
@@ -761,6 +762,21 @@ fn read_back_backup(field: &str, document: Value) -> Option<Value> {
         "interval_hours" => Some(json!(
             backup.interval_hours().unwrap_or(DEFAULT_INTERVAL_HOURS)
         )),
+        _ => None,
+    }
+}
+
+/// [`read_back`] for the `store_lan` node: its one field, `mode`.
+fn read_back_store_lan(field: &str, document: Value) -> Option<Value> {
+    let node: crate::store_lan::PublishedStoreLanTls = serde_json::from_value(document).ok()?;
+    (field == "mode").then(|| json!(node.mode().as_wire()))
+}
+
+/// [`read_back`] for the `config_history` node (ADR-0306): an unset figure reads as the default.
+fn read_back_config_history(field: &str, document: &Value) -> Option<Value> {
+    let node = PublishedConfigHistory::of(&json!({ PublishedConfigHistory::NODE: document }));
+    match field {
+        "versions_kept" => Some(json!(node.versions_kept())),
         _ => None,
     }
 }

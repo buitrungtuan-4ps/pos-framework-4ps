@@ -18,7 +18,8 @@ use crate::app::tests::{a_line, actor, cash, identity, vnd};
 use crate::app::{Edge, EdgeSession, StaffAuth, StaffRoster};
 use crate::receipt::InMemoryReceipts;
 
-/// The actor sees takings only; `MGR-1` (employee 11) also reads the X's expected cash.
+/// The actor sees takings only; `MGR-1` (employee 11) reads the X and its expected cash;
+/// `LEAD-1` (employee 12) reads the X without the expected cash (ADR-0315).
 fn edge() -> Edge<FakeStore> {
     let mut staff = StaffRoster::new();
     for (code, id, permissions) in [
@@ -30,6 +31,13 @@ fn edge() -> Edge<FakeStore> {
         (
             "MGR-1",
             11,
+            PermissionSet::EMPTY
+                .with(Permission::ReadShiftX)
+                .with(Permission::ReadExpectedCash),
+        ),
+        (
+            "LEAD-1",
+            12,
             PermissionSet::EMPTY.with(Permission::ReadShiftX),
         ),
     ] {
@@ -58,6 +66,13 @@ fn edge() -> Edge<FakeStore> {
 fn manager() -> Actor {
     Actor {
         employee_id: EmployeeId::new(Ulid::from_u128(11)),
+        ..actor()
+    }
+}
+
+fn lead() -> Actor {
+    Actor {
+        employee_id: EmployeeId::new(Ulid::from_u128(12)),
         ..actor()
     }
 }
@@ -101,10 +116,15 @@ fn an_x_reads_the_shift_as_it_stands_and_resets_nothing() {
             x,
             "reading again reads the same"
         );
-        // A blind-close store keeps the expectation from anybody without `reports.shift.read_x`.
-        let blind = edge.shift_x(actor(), opened.shift_id).expect("reads");
-        assert_eq!(blind.figures.expected_cash, None);
-        assert_eq!(blind.figures.sales, vnd(330_000));
+        // A blind-close store keeps the expectation from anybody without
+        // `reports.shift.read_expected_cash` until the count is in, whoever reads the X (ADR-0315).
+        for reader in [actor(), lead()] {
+            let blind = edge.shift_x(reader, opened.shift_id).expect("reads");
+            assert_eq!(blind.figures.expected_cash, None);
+            assert_eq!(blind.figures.sales, vnd(330_000));
+            let store = edge.store_x(reader).expect("reads the store");
+            assert_eq!(store.totals.and_then(|totals| totals.expected_cash), None);
+        }
 
         let store = edge.store_x(manager()).expect("reads the store");
         assert!(!store.all_closed);
@@ -114,6 +134,11 @@ fn an_x_reads_the_shift_as_it_stands_and_resets_nothing() {
         edge.count_shift(actor(), opened.shift_id, 665_000)
             .await
             .expect("counts");
+        // Once the blind count is in, the expectation explains the variance to every reader.
+        for reader in [actor(), lead()] {
+            let counted = edge.shift_x(reader, opened.shift_id).expect("reads");
+            assert_eq!(counted.figures.expected_cash, Some(vnd(665_000)));
+        }
         let closed = edge
             .close_shift(actor(), opened.shift_id)
             .await

@@ -7,11 +7,10 @@ import { type ApiError, api } from "../api/client";
 import type { ApproverRequest, CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
-import type { Money } from "../lib/money";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
 import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
 import { writesPending } from "./edge-write";
-import { applyDiscount, waiveFee } from "./store";
+import { applyDiscount, type DiscountAsk, waiveFee } from "./store";
 
 /** The first of an act's checks that refuses, as the operator's sentence, or null. */
 function firstRefusal(checks: readonly (readonly [string, boolean])[], checked: readonly string[]): string | null {
@@ -25,7 +24,8 @@ function firstRefusal(checks: readonly (readonly [string, boolean])[], checked: 
 
 /** What the till can tell about a discount before sending it. */
 export function discountRefusal(options: {
-  readonly amount: number;
+  /** The amount, or null for a rate, whose amount only the edge works out. */
+  readonly amount: number | null;
   readonly due: number | null;
   readonly needsApprover: boolean;
   readonly approval: ApproverRequest | undefined;
@@ -34,7 +34,7 @@ export function discountRefusal(options: {
     [
       [WRITES_PENDING, writesPending()],
       ["APPROVAL_REQUIRED", options.needsApprover && options.approval === undefined],
-      ["REDUCTION_EXCEEDS_BILL", options.due !== null && options.amount > options.due],
+      ["REDUCTION_EXCEEDS_BILL", options.due !== null && options.amount !== null && options.amount > options.due],
     ],
     PRECHECKED["billing.bill.discount"] ?? [],
   );
@@ -59,7 +59,7 @@ export function waiveRefusal(options: {
 export interface DiscountAct extends MoneyAct<CheckResponse> {
   readonly send: (
     billId: string,
-    amount: Money,
+    ask: DiscountAsk,
     reasonCodeId: string,
     approval: ApproverRequest | undefined,
     precheck: () => string | null,
@@ -84,11 +84,11 @@ export function useDiscountAct(
       : { refused: t("pay.discount_not_made") };
   };
   const act = useMoneyAct<CheckResponse>({ recheck, committed: onApplied, refusalMessage });
-  const send: DiscountAct["send"] = (billId, amount, reasonCodeId, approval, precheck) => {
+  const send: DiscountAct["send"] = (billId, ask, reasonCodeId, approval, precheck) => {
     before = null;
     void act.run(billId, precheck, async () => {
       before = (await api.billCheck(billId)).discount_total.amount_minor;
-      return applyDiscount(billId, amount, reasonCodeId, approval);
+      return applyDiscount(billId, ask, reasonCodeId, approval);
     });
   };
   return { ...act, send };

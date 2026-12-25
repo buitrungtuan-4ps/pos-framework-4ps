@@ -35,6 +35,7 @@ Generated from `crates/pos-core/src/permission.rs`. Do not edit by hand — run 
 | `cash.movement.record` | CASH_AND_SHIFTS | MEDIUM | · | ✓ | ✓ | ✓ | ✓ | · | · |
 | `reports.takings.view` | REPORTS | MEDIUM | · | ✓ | ✓ | ✓ | · | · | · |
 | `reports.shift.read_x` | REPORTS | MEDIUM | · | ✓ | ✓ | · | · | · | · |
+| `reports.shift.read_expected_cash` | REPORTS | MEDIUM | · | ✓ | ✓ | · | · | · | · |
 | `inventory.stocktake.perform` | MENU_AND_INVENTORY | MEDIUM | · | ✓ | ✓ | ✓ | · | · | · |
 | `inventory.receipt.record` | MENU_AND_INVENTORY | LOW | · | ✓ | ✓ | ✓ | · | · | · |
 | `inventory.waste.record` | MENU_AND_INVENTORY | LOW | · | ✓ | ✓ | ✓ | · | · | ✓ |

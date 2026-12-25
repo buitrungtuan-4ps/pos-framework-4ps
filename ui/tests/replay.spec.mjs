@@ -9463,6 +9463,37 @@ test("a void the store asks a manager for waits for one at the till, and the edg
   }
 });
 
+// A discount ceiling (ADR-0158), on the `approvals` store, whose employee may take up to 20,000₫ off
+// alone: a discount within it goes through with no manager typed, and one above it waits for the
+// manager's badge and PIN, which the till offers rather than demands.
+test("a discount within the employee's ceiling needs nobody, and one above it waits for a manager", async ({
+  page,
+}) => {
+  const edge = await startEdge("approvals");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addByName(page, "salad");
+    await sendThenTakePayment(page);
+
+    await page.locator('[data-step="askDiscount"]').click();
+    await page.locator("#discount-amount").fill("20000");
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await page.locator('[data-step="discountReason"]').first().click();
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+
+    // One above the ceiling waits for the manager before it is sent (ADR-0313): the reasons stay
+    // shut until the manager's code and PIN are typed, so nothing reaches the store server.
+    await page.locator('[data-step="askDiscount"]').click();
+    await page.locator("#discount-amount").fill("20001");
+    await expect(page.getByText("A discount above your limit needs a manager's code and PIN.")).toBeVisible();
+    await expect(page.locator('[data-step="discountReason"]').first()).toBeDisabled();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A bar's tabs (ADR-0221), on the demo store that keeps them with a guest's label
 // (`POS_DEMO_PROFILE=bar`): a tab opens with the day's number and takes a round, the Tabs screen
 // lists it by that number, it is paid at the counter as any counter order and leaves the list; a
