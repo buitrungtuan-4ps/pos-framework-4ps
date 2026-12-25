@@ -332,6 +332,10 @@ pub struct CloudConfig {
     /// never touched.
     #[serde(default = "default_operational_retention_days")]
     pub operational_retention_days: u32,
+    /// How the event partition and archive job runs (ADR-0308). Archiving is off by default; how
+    /// long events stay is the cell database's policy rows, not this.
+    #[serde(default)]
+    pub event_archive: crate::event_archive::EventArchiveConfig,
     /// How often the archive-retention sweep runs, in seconds. Defaults to daily.
     #[serde(default = "default_retention_sweep_interval_secs")]
     pub archive_retention_sweep_interval_secs: u64,
@@ -702,6 +706,7 @@ impl CloudConfig {
         }
         self.job_lease.validate()?;
         self.projector.validate()?;
+        self.event_archive.validate()?;
         self.validate_alert_webhook()?;
         self.webhook_allowed_hosts()?;
         if let Some(email) = &self.alert_email {

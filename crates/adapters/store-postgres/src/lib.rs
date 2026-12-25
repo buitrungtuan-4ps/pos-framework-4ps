@@ -31,6 +31,7 @@ mod catalog;
 mod claims;
 mod config_releases;
 mod config_saved;
+mod config_tree_versions;
 mod config_trees;
 mod connections;
 mod custom_values;
@@ -61,6 +62,7 @@ mod ota;
 mod packages;
 mod people;
 mod people_republishes;
+mod qr_guest;
 mod reason_codes;
 mod reconcile;
 mod registry;
@@ -102,6 +104,7 @@ pub use catalog::{
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
 pub use config_saved::ConfigSaved;
+pub use config_tree_versions::StoredVersion;
 pub use config_trees::{
     BumpOutcome, PostgresConfigTrees, StoredBump, StoredRegionAcknowledgement, StoredRegionWrite,
     StoredRetire, StoredSettle,
@@ -141,6 +144,7 @@ pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
+pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};

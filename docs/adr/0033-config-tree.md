@@ -103,3 +103,8 @@ must never reach it, and a store that has been offline for a while must be able 
   ADR-0122 records why a fifth merge level was rejected rather than merely deferred: it would make
   composition a multi-row read on the store's sync path, and it could not be undone by deleting the
   groups.
+- **Amended by [ADR-0306](0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md):**
+  the published history is no longer part of the `config_trees` document. Each version is a row of
+  `config_tree_versions`; the row keeps the layers, *K* and the head; a store poll compares the held
+  version with the head before reading anything; and how many versions are kept is the
+  `config_history.versions_kept` setting (default 100), never fewer than *K* + 1. *K* stays 20.
