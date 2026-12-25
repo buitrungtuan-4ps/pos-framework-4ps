@@ -26,6 +26,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0320](../adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md) One UI standard: independent regions, CSS tokens, a kit grown in slices, and the gates that hold it
+- [ADR-0323](../adr/0323-settings-are-authored-then-published.md) Settings are authored, then published
 
 ## Citations of ADRs that do not exist
 
