@@ -61,9 +61,9 @@ function OrderHeading(props: { order: CounterOrder }) {
   );
 }
 
-// The table pay screen's guard on the cash snap, kept in step with `Pay.tsx` by hand rather than
-// shared: this is its second use, and `docs/design-principles.md` extracts on the third. `Pay.tsx`
-// carries the reasoning. Asked of the store's own keys, in its order, so it compares each key with
+// The table pay screen's guard on the cash snap, kept in step with `state/pay-figures.ts` by hand
+// rather than shared: this is its second use, and `docs/design-principles.md` extracts on the third.
+// `state/pay-figures.ts` carries the reasoning. Asked of the store's own keys, in its order, so it compares each key with
 // every other rather than with the one before it.
 function distinctAndSpendable(keys: readonly number[]): boolean {
   return keys.every((amount, index) => amount > 0 && keys.indexOf(amount) === index);
