@@ -906,6 +906,7 @@
   "order.choose_kitchen_only": "chỉ in cho bếp",
   "order.choose_half": "½ {name}",
   "order.choose_times": "×{count}",
+  "order.choose_missing": "{group}: chọn thêm {count} để thêm món",
   "order.choose_less": "Bớt một {name}",
   "order.choose_for": "Cho {name}",
   "order.combo_sheet": "Combo: chọn món cho từng phần. Máy tính tiền theo giá combo.",

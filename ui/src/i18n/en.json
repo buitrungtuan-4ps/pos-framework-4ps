@@ -906,6 +906,7 @@
   "order.choose_kitchen_only": "for the kitchen only",
   "order.choose_half": "½ {name}",
   "order.choose_times": "×{count}",
+  "order.choose_missing": "{group}: choose {count, plural, one {one more} other {# more}} to add this",
   "order.choose_less": "One less {name}",
   "order.choose_for": "For {name}",
   "order.combo_sheet": "A combo: choose the dishes for each part. The till charges the combo's price.",

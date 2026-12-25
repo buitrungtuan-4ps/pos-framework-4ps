@@ -4,10 +4,10 @@
 // The size decides the class here, as on a device the store has published no class for
 // (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal.
 
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
-import { expectDialogsInView, expectResultInView, tapInView } from "./visibility.mjs";
+import { expectDialogsInView, expectReachable, expectResultInView, tapInView } from "./visibility.mjs";
 
 const DEVICES = [
   { name: "phone", width: 390, height: 844 },
@@ -65,4 +65,58 @@ for (const device of DEVICES) {
       }
     });
   }
+}
+
+/** Whether whatever is drawn at the centre of `locator` belongs to an open modal dialog. */
+function underDialog(locator) {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return top !== null && top.closest("dialog[open]") !== null && !element.closest("dialog[open]");
+  });
+}
+
+// The item chooser is a sheet over the whole screen on every class, a terminal included (ADR-0321
+// decision 2): open, it is wholly on screen, Send and Take payment under it cannot be pressed, and
+// Add, pressed short, points at the slot still empty, on screen.
+for (const device of DEVICES) {
+  test(`the chooser covers the screen: ${device.name} ${device.width}x${device.height}`, async ({ browser }) => {
+    const edge = await startEdge();
+    const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, hasTouch: true });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+      await page.locator("#pair-submit").click();
+      await page.locator("#signin-code").fill(edge.staffCode);
+      await page.locator("#signin-pin").fill(edge.staffPin);
+      await tapInView(page, "submit", ['[data-outcome="floor"]']);
+      await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
+      await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
+      await tapInView(page, "onItem", LINE_SHOWN);
+
+      // The demo's lunch set: a main and a drink, each slot required.
+      await page.locator("#menu-search").fill("lunch");
+      await tapInView(page, "onItem", ['[data-outcome="combo-sheet"]']);
+      for (const step of ["fireOrder", "takePayment"]) {
+        const under = page.locator(`[data-step="${step}"]`).filter({ visible: true }).first();
+        await expect(under, `\`${step}\` is drawn under the chooser`).toHaveCount(1);
+        expect(await underDialog(under), `\`${step}\` can be pressed while the chooser is open`).toBe(true);
+      }
+
+      await tapInView(page, "confirmItem", ["[data-choice-gap]"]);
+      await expect(page.locator("[data-choice-gap]")).toBeFocused();
+      await expect(page.locator('[data-outcome="choice-gap"]')).toBeVisible();
+
+      const dish = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+      for (const name of ["Fried rice", "Lime soda"]) {
+        await expectReachable(dish(name), name);
+        await dish(name).click();
+      }
+      await tapInView(page, "confirmItem", LINE_SHOWN);
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    } finally {
+      await context.close();
+      await edge.stop();
+    }
+  });
 }
