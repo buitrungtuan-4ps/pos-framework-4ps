@@ -80,7 +80,14 @@ async fn catch_up<St, Rg, Grp, Cfg, A, C>(
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    let Ok(layout) = TenantLayout::load(&state.registry, &state.groups, tenant_id).await else {
+    let Ok(layout) = TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await
+    else {
         tracing::warn!(%store_id, "the store's layout could not be read to catch its package up");
         return;
     };

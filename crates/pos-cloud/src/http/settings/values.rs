@@ -44,9 +44,10 @@ pub(super) struct SettingsTenantQuery {
 pub(super) struct PutSettingRequest {
     tenant_id: String,
     setting_key: String,
-    /// `SETTING_SCOPE_TENANT`, `_BRAND`, `_STORE_GROUP` or `_STORE`.
+    /// `SETTING_SCOPE_TENANT`, `_BRAND`, `_COUNTRY`, `_STORE_GROUP` or `_STORE`.
     scope: String,
-    /// The tenant, brand, store group or store the value is for.
+    /// The tenant, brand, store group or store the value is for, or at `_COUNTRY` an ISO 3166-1
+    /// alpha-2 code such as `VN`.
     scope_id: String,
     #[schema(value_type = SettingValueSchema)]
     value: serde_json::Value,
@@ -68,7 +69,7 @@ pub(super) struct PutSettingRequest {
     extensions(("x-permission" = json!("console.config.publish"))),
     request_body(
         content = PutSettingRequest, description = "The tenant, the setting's key, the scope (SETTING_SCOPE_TENANT, _BRAND, \
-                       _STORE_GROUP or _STORE), the id it is for, the value, and \
+                       _COUNTRY, _STORE_GROUP or _STORE), the id it is for, the value, and \
                        notice_confirmed (default false), true when the person confirmed the \
                        notice of a value its catalogue entry's confirm names, and \
                        pack_country_code, the country whose pack the value was taken from, \
@@ -152,7 +153,7 @@ where
             Ok(checked) => checked,
             Err(refusal) => return setting_refusal_response(&refusal),
         };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match state.layout(tenant_id).await {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
@@ -308,8 +309,8 @@ pub(super) struct ClearSettingQuery {
     params(
         ("tenant_id" = String, Query, description = "The tenant (a 26-character ULID)"),
         ("setting_key" = String, Query, description = "The setting's key, node.field"),
-        ("scope" = String, Query, description = "SETTING_SCOPE_TENANT, _BRAND, _STORE_GROUP or _STORE"),
-        ("scope_id" = String, Query, description = "The tenant, brand, store group or store the value was written for"),
+        ("scope" = String, Query, description = "SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE"),
+        ("scope_id" = String, Query, description = "The tenant, brand, country code, store group or store the value was written for"),
     ),
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Cleared, and every store it reached republished, with the \
@@ -380,7 +381,7 @@ where
     let Some(held) = held else {
         return not_found("setting value");
     };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match state.layout(tenant_id).await {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };

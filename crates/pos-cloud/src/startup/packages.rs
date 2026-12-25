@@ -65,3 +65,26 @@ pub(super) fn starting_settings(
         Arc::clone(audit),
     )
 }
+
+/// The locale publish's stores: the configuration trees the `locale` node is written onto, and
+/// what republishes a store's settings when its country changes (ADR-0318 decision 4), over the
+/// same stores the settings routes use.
+pub(super) fn locale_stores(
+    store: &PostgresStore,
+    audit: &Arc<dyn AuditRecorder>,
+) -> (
+    store_postgres::PostgresConfigTrees,
+    Option<Arc<dyn pos_cloud::settings_republish::SettingsRepublish>>,
+) {
+    let republish = http::settings_republish(
+        &countries::registry(),
+        settings_store(store),
+        store.registry(),
+        store.store_groups(),
+        store.config_trees(),
+        store.admin(),
+        SystemClock,
+        Arc::clone(audit),
+    );
+    (store.config_trees(), Some(republish))
+}

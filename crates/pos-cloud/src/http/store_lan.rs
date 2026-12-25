@@ -37,6 +37,7 @@ use serde::Deserialize;
 
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::config_tree::ConfigTreeStore;
 use crate::http::Json;
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
@@ -69,25 +70,29 @@ impl StoreLanDevices for store_postgres::PostgresConfigTrees {
 
 /// The routes' state: the CA when the cloud has one, and what the guards and the store list read.
 #[derive(Clone)]
-pub(crate) struct StoreLanState<K, St, Rg, Grp, A, C, D> {
+pub(crate) struct StoreLanState<K, St, Rg, Grp, Cfg, A, C, D> {
     ca: Option<Arc<dyn StoreLanCa>>,
     devices: D,
     api_keys: K,
     settings: St,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
     admin: A,
     clock: C,
 }
 
+/// The extracted state both routes take.
+type LanState<K, St, Rg, Grp, Cfg, A, C, D> = State<StoreLanState<K, St, Rg, Grp, Cfg, A, C, D>>;
+
 /// `GET /admin/store-lan-tls` and `POST /sync/stores/{store_id}/store-lan-intermediate`, over `ca`
 /// (`None` for a cloud with no environment key).
-pub fn store_lan_router<K, St, Rg, Grp, A, C, D>(
+pub fn store_lan_router<K, St, Rg, Grp, Cfg, A, C, D>(
     (ca, devices): (Option<Arc<dyn StoreLanCa>>, D),
     api_keys: K,
     settings: St,
     registry: Rg,
-    groups: Grp,
+    (groups, config_trees): (Grp, Cfg),
     admin: A,
     clock: C,
 ) -> Router
@@ -96,6 +101,7 @@ where
     St: SettingsStore + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     D: StoreLanDevices + Clone + 'static,
@@ -103,11 +109,11 @@ where
     Router::new()
         .route(
             "/admin/store-lan-tls",
-            get(admin_store_lan_tls::<K, St, Rg, Grp, A, C, D>),
+            get(admin_store_lan_tls::<K, St, Rg, Grp, Cfg, A, C, D>),
         )
         .route(
             "/sync/stores/{store_id}/store-lan-intermediate",
-            post(renew_store_lan_intermediate::<K, St, Rg, Grp, A, C, D>),
+            post(renew_store_lan_intermediate::<K, St, Rg, Grp, Cfg, A, C, D>),
         )
         .with_state(StoreLanState {
             ca,
@@ -116,6 +122,7 @@ where
             settings,
             registry,
             groups,
+            config_trees,
             admin,
             clock,
         })
@@ -204,8 +211,8 @@ fn ca_unavailable() -> Response {
     tag = "devices",
 )]
 /// `GET /admin/store-lan-tls`: the root's fingerprint and each store's HTTPS standing.
-pub(crate) async fn admin_store_lan_tls<K, St, Rg, Grp, A, C, D>(
-    State(state): State<StoreLanState<K, St, Rg, Grp, A, C, D>>,
+pub(crate) async fn admin_store_lan_tls<K, St, Rg, Grp, Cfg, A, C, D>(
+    State(state): LanState<K, St, Rg, Grp, Cfg, A, C, D>,
     headers: HeaderMap,
     Query(query): Query<StoreLanQuery>,
 ) -> Response
@@ -214,6 +221,7 @@ where
     St: SettingsStore + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     D: StoreLanDevices + Clone + 'static,
@@ -232,7 +240,14 @@ where
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
     };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await
+    {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
@@ -352,8 +367,8 @@ pub(crate) struct RenewIntermediateRequest {
     tag = "store sync",
 )]
 /// `POST /sync/stores/{store_id}/store-lan-intermediate`: a store server's new intermediate.
-pub(crate) async fn renew_store_lan_intermediate<K, St, Rg, Grp, A, C, D>(
-    State(state): State<StoreLanState<K, St, Rg, Grp, A, C, D>>,
+pub(crate) async fn renew_store_lan_intermediate<K, St, Rg, Grp, Cfg, A, C, D>(
+    State(state): LanState<K, St, Rg, Grp, Cfg, A, C, D>,
     headers: HeaderMap,
     Path(store_id): Path<String>,
     Json(request): Json<RenewIntermediateRequest>,

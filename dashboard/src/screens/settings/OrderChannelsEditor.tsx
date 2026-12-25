@@ -14,6 +14,7 @@ import { Button, CheckboxField, SelectField, SwitchField, TextField } from "../.
 import { ReceiptTemplatesEditor } from "./receipt/ReceiptTemplatesEditor";
 import { PrintBindingsEditor } from "./receipt/PrintBindingsEditor";
 import { DocumentTemplatesEditor } from "./receipt/DocumentTemplatesEditor";
+import { categoryLabel, categoryTakes, DISPLAY_CATEGORY_KIND, DisplayCategoryEditor } from "./DisplayCategoryEditor";
 import { isBindings, PRINT_BINDINGS_KIND } from "../../lib/print-bindings";
 import { DOCUMENT_TEMPLATES_KIND, isNamedTemplates } from "../../lib/document-templates";
 import { t, tFromServer } from "../../i18n";
@@ -213,6 +214,8 @@ export const LIST_KINDS: readonly string[] = [
   SALE_SOURCES_KIND,
   PRINT_BINDINGS_KIND,
   DOCUMENT_TEMPLATES_KIND,
+  // One display category rather than a list, drawn by the same dispatch (ADR-0312 decision 3).
+  DISPLAY_CATEGORY_KIND,
 ];
 
 /** The count key of a list kind's label. */
@@ -225,6 +228,7 @@ const countKey = (kind: string) =>
 
 /** Whether a list value is one the register takes, as far as the console can tell. */
 export function listTakes(kind: string, value: Json | undefined): boolean {
+  if (kind === DISPLAY_CATEGORY_KIND) return categoryTakes(value);
   if (!Array.isArray(value)) return false;
   if (kind === PRINT_BINDINGS_KIND) return isBindings(value);
   if (kind === DOCUMENT_TEMPLATES_KIND) return isNamedTemplates(value);
@@ -234,6 +238,7 @@ export function listTakes(kind: string, value: Json | undefined): boolean {
 
 /** A list value's label, how many entries it holds; `undefined` for any other kind. */
 export function listLabel(kind: string, value: Json): string | undefined {
+  if (kind === DISPLAY_CATEGORY_KIND) return categoryLabel(value);
   if (!LIST_KINDS.includes(kind) || !Array.isArray(value)) return undefined;
   return t(countKey(kind), { count: value.length });
 }
@@ -250,6 +255,9 @@ export function StructuredEditor(props: {
   disabled: boolean;
   onChange: (value: Json) => void;
 }) {
+  if (props.kind === DISPLAY_CATEGORY_KIND) {
+    return <DisplayCategoryEditor tenantId={props.tenantId} value={props.value} disabled={props.disabled} onChange={props.onChange} />;
+  }
   return (
     <Show when={LIST_KINDS.includes(props.kind)}
       fallback={<ReceiptTemplatesEditor tenantId={props.tenantId} value={props.value} onChange={props.onChange} disabled={props.disabled} />}>

@@ -9,6 +9,16 @@ use axum::http::StatusCode;
 use pos_proto::ids::StoreId;
 use tower::ServiceExt;
 
+/// A country's pack seeds the tenant's values for that country, on request (ADR-0318 decision 8).
+#[path = "settings_country/country_defaults.rs"]
+mod country_defaults;
+/// A store that moves country runs its new country's values (ADR-0318 decision 4).
+#[path = "settings_country/country_move.rs"]
+mod country_move;
+/// Values written for a country (ADR-0318).
+#[path = "settings_country/scope.rs"]
+mod scope;
+
 use crate::{
     FakeConfigTrees, admin_cookie, get_with_cookie, json_body, post_with_cookie, put_with_cookie,
     settings_app, settings_stores, tenant, tenant_layer_node,
@@ -17,7 +27,7 @@ use crate::{
 const VARIANCE_REASON: &str = "shift.variance_reason_minor";
 
 /// Gives `store` a published `locale` naming `country`, as the console's locale publish does.
-fn in_country(config_trees: &FakeConfigTrees, store: StoreId, country: &str) {
+pub(super) fn in_country(config_trees: &FakeConfigTrees, store: StoreId, country: &str) {
     config_trees.seed_store_layer(
         tenant(),
         store,

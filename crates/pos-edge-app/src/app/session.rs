@@ -327,6 +327,11 @@ pub struct EdgeSession {
     /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)): 120
     /// seconds in the bootstrap and wherever the node sets none.
     pub kiosk: pos_proto::kiosk::PublishedKiosk,
+    /// The display category the order screen opens on and the one drawn as its favourites row,
+    /// from the `menu_screen` node
+    /// ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
+    /// decision 3): neither in the bootstrap and wherever the node sets none.
+    pub menu_screen: pos_proto::menu_screen::PublishedMenuScreen,
     /// Whether the store server serves HTTPS on the LAN, from the `store_lan_tls` node
     /// ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
     /// decision 5): `OFF` in the bootstrap and wherever the node sets none.

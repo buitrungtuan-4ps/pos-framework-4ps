@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::requests::people_error_response;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::config_tree::ConfigTreeStore;
 use crate::people::{AssignmentStore, Employee, EmployeeStore, RoleTemplate, RoleTemplateStore};
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
@@ -32,14 +33,16 @@ use pos_cloud_config::route::{TenantLayout, settings_store_error_response};
 
 /// The collaborators the readiness read needs: the people store, for the roles, the people and the
 /// assignments that reach a store; the settings, the registry and the store groups that resolve the
-/// store's `permissions.enforced`; and the admin and clock the session guard uses. It writes
+/// store's `permissions.enforced`, with the configuration store that says each store's country
+/// (ADR-0318); and the admin and clock the session guard uses. It writes
 /// nothing, so it carries no audit recorder.
 #[derive(Clone)]
-struct ReadinessState<P, St, Rg, Grp, A, C> {
+struct ReadinessState<P, St, Rg, Grp, Cfg, A, C> {
     people: P,
     settings: St,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
     admin: A,
     clock: C,
 }
@@ -51,11 +54,12 @@ struct ReadinessState<P, St, Rg, Grp, A, C> {
 /// whether the store enforces each person's own permissions and which level says so. Behind
 /// [`ConsolePermission::ReadPeople`], because it reads the store's roles and assignments. The answer
 /// names roles and counts people, and names no person.
-pub fn permissions_readiness_router<P, St, Rg, Grp, A, C>(
+pub fn permissions_readiness_router<P, St, Rg, Grp, Cfg, A, C>(
     people: P,
     settings: St,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
     admin: A,
     clock: C,
 ) -> Router
@@ -64,23 +68,25 @@ where
     St: SettingsStore + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
     Router::new()
         .route(
             "/admin/stores/{store_id}/permissions/readiness",
-            get(admin_permissions_readiness::<P, St, Rg, Grp, A, C>),
+            get(admin_permissions_readiness::<P, St, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/people/readiness",
-            get(admin_tenant_permissions_readiness::<P, St, Rg, Grp, A, C>),
+            get(admin_tenant_permissions_readiness::<P, St, Rg, Grp, Cfg, A, C>),
         )
         .with_state(ReadinessState {
             people,
             settings,
             registry,
             groups,
+            config_trees,
             admin,
             clock,
         })
@@ -103,7 +109,8 @@ struct PermissionsReadiness {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     enforced_scope: Option<&'static str>,
-    /// The tenant, brand, store group or store that value was written for, beside `enforced_scope`.
+    /// The tenant, brand, country, store group or store that value was written for, beside
+    /// `enforced_scope`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     enforced_scope_id: Option<String>,
@@ -251,8 +258,8 @@ where
 /// reaches the store, whatever its scope, held by an active person, with an active role. Each is
 /// compared with the permission catalogue and nothing else; what anybody did at the till is not
 /// read (ADR-0070).
-async fn admin_permissions_readiness<P, St, Rg, Grp, A, C>(
-    State(state): State<ReadinessState<P, St, Rg, Grp, A, C>>,
+async fn admin_permissions_readiness<P, St, Rg, Grp, Cfg, A, C>(
+    State(state): State<ReadinessState<P, St, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
     Path(store_id): Path<String>,
     Query(query): Query<ReadinessQuery>,
@@ -262,6 +269,7 @@ where
     St: SettingsStore + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -280,7 +288,14 @@ where
             Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
             Err(refusal) => return refusal,
         };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await
+    {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
@@ -368,8 +383,8 @@ struct TenantPermissionsReadiness {
 ///
 /// Each store is resolved and judged exactly as the store read does it; the tenant's people and
 /// roles are read once. What anybody did at the till is not read (ADR-0070).
-async fn admin_tenant_permissions_readiness<P, St, Rg, Grp, A, C>(
-    State(state): State<ReadinessState<P, St, Rg, Grp, A, C>>,
+async fn admin_tenant_permissions_readiness<P, St, Rg, Grp, Cfg, A, C>(
+    State(state): State<ReadinessState<P, St, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
     Query(query): Query<ReadinessQuery>,
 ) -> Response
@@ -378,6 +393,7 @@ where
     St: SettingsStore + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -395,7 +411,14 @@ where
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
     };
-    let layout = match TenantLayout::load(&state.registry, &state.groups, tenant_id).await {
+    let layout = match TenantLayout::load(
+        &state.registry,
+        &state.groups,
+        &state.config_trees,
+        tenant_id,
+    )
+    .await
+    {
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };

@@ -570,7 +570,7 @@
           }
         ],
         "requestBody": {
-          "description": "`amount`, in minor units and greater than zero, and `reason_code_id`, with `approver_code` and `approver_pin` where the discount needs a manager. Both are secrets and are never logged",
+          "description": "Exactly one of `amount`, in minor units and greater than zero, and `rate`, an exact ratio above 0% and at most 100% of what is left to reduce (ADR-0314); `reason_code_id`; and `approver_code` and `approver_pin` where the discount needs a manager. Both are secrets and are never logged",
           "content": {
             "application/json": {
               "schema": {
@@ -592,7 +592,7 @@
             }
           },
           "400": {
-            "description": "The id is not a ULID, or the amount is not greater than zero"
+            "description": "The id is not a ULID; neither or both of an amount and a rate; the amount is not greater than zero; or the rate is not above 0% and at most 100%"
           },
           "401": {
             "description": "This device is not paired: no token, or one the edge does not accept"
@@ -601,7 +601,7 @@
             "description": "Nobody is signed in on this device, or the sign-in lapsed; the discount needs a manager's approval that was missing or refused, or the approver is locked out; or this box was superseded by a replacement"
           },
           "409": {
-            "description": "Refused: the person lacks the permission, or the record is not in a state the command applies to. `pos-error-reason` names which"
+            "description": "Refused: the person lacks the permission, the record is not in a state the command applies to, the store does not take a discount entered that way (`DISCOUNT_ENTRY_OFF`), or the rate comes to nothing on this bill (`DISCOUNT_ROUNDS_TO_NOTHING`). `pos-error-reason` names which"
           },
           "500": {
             "description": "The edge could not apply the command"
@@ -4221,7 +4221,7 @@
         "operationId": "current_session",
         "responses": {
           "200": {
-            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one",
+            "description": "Whether anyone is signed in on this device and who; the box's lease standing; whether anyone can sign in; the person's permissions, held directly and with approval, and their discount ceiling; the till's idle lock; the opening float; the store's display language; and this device's class, where its till names one",
             "content": {
               "application/json": {
                 "schema": {
@@ -4914,7 +4914,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The shift's X: sales, bills, tenders, discounts, voids after payment, paid in and out, dropped to safe, and the expected cash except in a blind-close store for a reader without reports.shift.read_x. Resets nothing",
+            "description": "The shift's X: sales, bills, tenders, discounts, voids after payment, paid in and out, dropped to safe, and the expected cash except in a blind-close store for a reader without reports.shift.read_expected_cash before the count. Resets nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -7422,15 +7422,21 @@
       },
       "DiscountRequest": {
         "type": "object",
-        "description": "A discount as a till asks for it: how much, why, and the manager standing at the till for it.\n\nThe approval is optional in the shape and required by the act today, exactly as a line void's\nis. No store publishes a discount ceiling, so the domain reads the ceiling as zero and every\ndiscount needs `billing.discount.override_ceiling` — but the till sends the same request either\nway, and the edge answers `403` when the manager is the missing piece. When a ceiling is\npublished, a discount under it will start succeeding without one, with no change here.",
+        "description": "A discount as a till asks for it: how much, why, and the manager standing at the till for it.\n\nHow much is exactly one of `amount` and `rate`\n([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)\ndecision 1). The approval is optional in the shape: a discount within the person's ceiling\n(ADR-0303) goes through without one, and the edge answers `403` when a manager is the missing\npiece.",
         "required": [
-          "amount",
           "reason_code_id"
         ],
         "properties": {
           "amount": {
-            "$ref": "#/components/schemas/Money",
-            "description": "How much comes off, in minor units. Never a percentage: `billing.discount.applied` records\nan `amount`, so a percentage would have to be resolved somewhere, and resolving it at the\ntill would put the arithmetic on the device that does not own the price book (§14.2)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "How much comes off, in minor units, greater than zero. `billing.discount.applied` records\nan amount whichever way the discount was entered."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approver_code": {
             "type": [
@@ -7442,6 +7448,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "rate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ratio",
+                "description": "Or what share of what is left to reduce on the bill comes off: an exact ratio above 0% and\nat most 100% (`{\"numerator\": 10, \"denominator\": 100}` is 10%). The edge turns it into an\namount, once, by the store's `billing.discount_rate_rounding`, so the till never computes\nmoney (§14.2)."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reason_code_id": {
@@ -8059,6 +8076,14 @@
               "$ref": "#/components/schemas/CategoryResponse"
             },
             "description": "The display categories, in the order the console arranged them. Empty when nothing has been\nlaid out, which the till reads as \"draw the flat price book\"."
+          },
+          "default_category_id": {
+            "$ref": "#/components/schemas/DisplayCategoryId",
+            "description": "The top-level category the order screen opens on, from the store's `menu_screen` node\n([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)\ndecision 3). Left out where the node names none, or names one that is not a top-level\ncategory of this plan: the till opens on the first tab."
+          },
+          "favourites_category_id": {
+            "$ref": "#/components/schemas/DisplayCategoryId",
+            "description": "The top-level category whose buttons the till draws as a row above the tabs, and does not\noffer as a tab, from the same node. Left out where it names none, or one this plan does not\nhold at the top: no favourites row."
           }
         }
       },
@@ -8642,6 +8667,7 @@
           "order_types",
           "sale_sources",
           "check_before_payment",
+          "discount_entry",
           "scan_keystroke_window_ms",
           "weighing_manual_entry",
           "weighing_min_grams",
@@ -8692,6 +8718,10 @@
           "delivery_recipient": {
             "type": "boolean",
             "description": "Whether staff may type a delivery order's recipient: the store's `counter.delivery_recipient`\non (ADR-0265). The till then asks for a name, phone and address on a delivery order, kept on\nthe store only."
+          },
+          "discount_entry": {
+            "type": "string",
+            "description": "Which ways the till offers to enter a discount, a `DISCOUNT_ENTRY_*` token from the store's\n`billing` node\n([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)\ndecision 5): `DISCOUNT_ENTRY_AMOUNT_AND_RATE` until a store narrows it. A till reading an edge\nolder than the field offers an amount only, as before."
           },
           "items": {
             "type": "array",
@@ -10628,6 +10658,10 @@
             "$ref": "#/components/schemas/OpenDeviceClass_DeviceClass",
             "description": "The class of device this one is, where the store's `devices` node names one on the\n`TERMINAL` entry the device is bound to through its print-agent binding\n([ADR-0201](../../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3,\n[ADR-0112](../../../../docs/adr/0112-print-agents.md)). Absent means \"read it from the\nscreen\": no terminal names a class, this device is bound to none, or the binding could not\nbe read. A fact about the device, sent whoever is signed in; the till chooses a package\nscreen's variant by it."
           },
+          "discount_ceiling": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The most one discount may take off before it needs a manager, for the signed-in person, in\nthe store's currency: the figure the edge applies to their next discount\n([ADR-0313](../../../../docs/adr/0313-the-till-shows-a-person-their-own-discount-ceiling.md)).\nA person whose roles configure none is sent zero, because zero is what the edge enforces.\nAbsent when nobody is signed in. About the person reading it; never logged."
+          },
           "display_language": {
             "type": "string",
             "description": "The store's display language (a BCP 47 tag from the `locale` node), absent when it sets\nnone — the one `locale` fact sent before sign-in. `GET /api/locale` answers only a signed-in\nperson, so without it a device that has never signed in draws its sign-in screen in English\non a Vietnamese store (pilot run 2, N8). A fact about the store, not the person."
@@ -12261,7 +12295,7 @@
           },
           "expected_amount": {
             "$ref": "#/components/schemas/Money",
-            "description": "The cash the drawer should hold. Absent in a blind-close store for a reader without\n`reports.shift.read_x`."
+            "description": "The cash the drawer should hold. Absent in a blind-close store for a reader without\n`reports.shift.read_expected_cash` until the shift's blind count is in (ADR-0315)."
           },
           "paid_in_amount": {
             "$ref": "#/components/schemas/Money"

@@ -16,9 +16,9 @@ use crate::store::PostgresStore;
 /// ([ADR-0195](../../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md): the cloud
 /// wakes the store).
 ///
-/// A save is one autocommit statement on its own pooled connection ([`PostgresConfigTrees::save_state`]
-/// takes no transaction), so when the caller tells this, the row is committed and every other
-/// connection reads it. The hook must not block: it runs on the saving request's task.
+/// A save is one transaction on its own pooled connection, committed before
+/// [`PostgresConfigTrees::save_state_keeping`] returns (ADR-0306), so when the caller tells this, the
+/// row and its new version are committed and every other connection reads them. The hook must not block: it runs on the saving request's task.
 #[derive(Clone)]
 pub struct ConfigSaved(Arc<dyn Fn(TenantId, StoreId, ConfigVersionId) + Send + Sync>);
 

@@ -194,7 +194,7 @@ fn fees_and_settings_app() -> (axum::Router, FakeConfigTrees) {
         ))
         .merge(http::config_locale_router(
             &pos_cloud::countries::registry(),
-            config_trees.clone(),
+            (config_trees.clone(), None),
             admin,
             clock(),
             Arc::new(NoopAuditRecorder),

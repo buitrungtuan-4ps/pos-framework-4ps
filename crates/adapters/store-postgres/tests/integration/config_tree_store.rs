@@ -631,3 +631,51 @@ fn an_empty_print_agent_report_replaces_the_list_and_an_absent_one_leaves_it() {
         );
     });
 }
+
+/// The stores' countries are read from each tree's current layers alone, one row per store of the
+/// tenant, never another tenant's and never a version (which ADR-0306 keeps in its own table)
+/// ([ADR-0318](../../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+/// decision 3).
+#[test]
+fn the_layers_of_every_tree_of_a_tenant_are_read_without_their_history() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x3180_000A));
+        let other = TenantId::new(Ulid::from_u128(0x3180_000B));
+        let (vietnam, japan) = (
+            StoreId::new(Ulid::from_u128(0x3180_0001)),
+            StoreId::new(Ulid::from_u128(0x3180_0002)),
+        );
+        let state = |country: &str| {
+            format!(
+                r#"{{"k":20,"layers":[{{}},{{}},{{"locale":{{"country_code":"{country}"}}}},{{}}],"history":[]}}"#
+            )
+        };
+        for (tenant, store_id, country) in [
+            (tenant, vietnam, "VN"),
+            (tenant, japan, "JP"),
+            (other, vietnam, "IN"),
+        ] {
+            trees
+                .save_state(tenant, store_id, &state(country), None)
+                .await
+                .expect("save");
+        }
+
+        let mut rows = trees.load_layers(tenant).await.expect("read the layers");
+        rows.sort();
+        let read: Vec<(String, serde_json::Value)> = rows
+            .into_iter()
+            .map(|(store_id, layers)| (store_id, parsed(&layers)))
+            .collect();
+        let layers = |country: &str| serde_json::json!([{}, {}, { "locale": { "country_code": country } }, {}]);
+        assert_eq!(
+            read,
+            vec![
+                (vietnam.to_string(), layers("VN")),
+                (japan.to_string(), layers("JP")),
+            ]
+        );
+    });
+}

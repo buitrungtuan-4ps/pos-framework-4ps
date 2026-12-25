@@ -13,7 +13,7 @@ default: preflight
 # The gate. Ordered so the cheapest failure surfaces first: a contributor with a
 # naming mistake should not wait for a full clippy pass to hear about it.
 # ---------------------------------------------------------------------------
-preflight: fmt-check lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes permissions-declared codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files api-types hand-types repo-map i18n clippy clippy-backbone test deny
+preflight: fmt-check conflict-markers lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes permissions-declared codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files api-types hand-types repo-map i18n clippy clippy-backbone test deny
     @echo "preflight ok — ready for a pull request"
 
 fmt:
@@ -211,6 +211,10 @@ repo-map:
 # language a country declares but nobody has reviewed yet is named (packages/shared/i18n/languages.json).
 i18n:
     cargo run -q -p xtask -- i18n
+
+# No tracked source or document file outside vendor/ keeps a line a merge conflict left behind.
+conflict-markers:
+    cargo run -q -p xtask -- conflict-markers
 
 # No external vendor's brand name may appear in pos-core / pos-proto production code — the
 # automated half of the integration doctrine (ADR-0083).

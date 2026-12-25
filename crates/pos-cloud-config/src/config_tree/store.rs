@@ -11,11 +11,13 @@
 //! exactly as the rollup read model is. A table in `store-postgres`; a fake in tests.
 
 use core::future::Future;
+use std::collections::BTreeMap;
 
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 
-use super::ConfigTreeState;
+use super::{ConfigTreeState, PublishedVersion};
 use crate::version::{UpdateOutcome, Version, Versioned};
 
 /// One bound print agent, as the store last reported it
@@ -42,8 +44,9 @@ pub struct PrintAgentStanding {
     pub oldest_unacknowledged_secs: Option<u64>,
 }
 
-/// Persists and loads a store's config-tree state, keyed by `(tenant, store)`.
-pub trait ConfigTreeStore {
+/// Persists and loads a store's config-tree state, keyed by `(tenant, store)`. `Sync`, because one
+/// handle serves every request at once.
+pub trait ConfigTreeStore: Sync {
     /// Loads a store's tree state with the [`Version`] it was read at, or `None` if it has never
     /// been published to.
     ///
@@ -56,6 +59,141 @@ pub trait ConfigTreeStore {
         tenant: TenantId,
         store: StoreId,
     ) -> impl Future<Output = Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError>> + Send;
+
+    /// The store's current version, without reading any document
+    /// ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)
+    /// decision 4): `None` when the store has no tree, and a [`TreeHead`] whose `version` is `None`
+    /// when it has one with nothing published yet.
+    ///
+    /// The store poll asks this first and answers `up_to_date` from it alone when the store already
+    /// holds that version, which is almost every poll. The default reads it from [`Self::load`]; a
+    /// store that keeps the head apart from the history answers from the head alone.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the store could not be read.
+    fn head(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> impl Future<Output = Result<Option<TreeHead>, ConfigStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            Ok(self.load(tenant, store).await?.map(|tree| TreeHead {
+                version: tree.record.history.last().map(|version| version.id),
+            }))
+        }
+    }
+
+    /// What a store poll needs when the store is behind (ADR-0306 decision 4): the tree with a
+    /// history holding the current version and, when it is within *K* of current, the version the
+    /// store holds, so [`ConfigTree::update_for`](super::ConfigTree::update_for) sends a delta from
+    /// it, or a snapshot when it is absent. The default is [`Self::load`], whose history holds both
+    /// whenever the store keeps them.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the store could not be read.
+    fn load_for_sync(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        held: Option<ConfigVersionId>,
+    ) -> impl Future<Output = Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        let _ = held;
+        self.load(tenant, store)
+    }
+
+    /// Every version the store still keeps, oldest first — the console's version list (ADR-0069
+    /// G2) — or `None` when the store has no tree.
+    ///
+    /// [`Self::load`] returns only the newest versions a delta can be computed from (ADR-0306
+    /// decision 3); this is the whole retained history.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the store could not be read.
+    fn version_ids(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> impl Future<Output = Result<Option<Vec<ConfigVersionId>>, ConfigStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            Ok(self.load(tenant, store).await?.map(|tree| {
+                tree.record
+                    .history
+                    .iter()
+                    .map(|version| version.id)
+                    .collect()
+            }))
+        }
+    }
+
+    /// One retained version, with its effective document: what the console compares and what a
+    /// rollback restores (ADR-0306 decision 5).
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the store could not be read.
+    fn version(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        version_id: ConfigVersionId,
+    ) -> impl Future<Output = Result<VersionLookup, ConfigStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            Ok(match self.load(tenant, store).await? {
+                None => VersionLookup::NoTree,
+                Some(tree) => tree
+                    .record
+                    .history
+                    .into_iter()
+                    .find(|version| version.id == version_id)
+                    .map_or(VersionLookup::Missing, VersionLookup::Found),
+            })
+        }
+    }
+
+    /// Each node a retained version named, with the newest version that named it — the console's
+    /// "which node is stale" read (finding F6) — or `None` when the store has no tree.
+    ///
+    /// A version that names no node is silence, not absence ([`PublishedVersion::nodes`]), so it
+    /// moves no node's date. The default walks [`Self::load`]'s history.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the store could not be read.
+    fn node_versions(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> impl Future<Output = Result<Option<BTreeMap<String, ConfigVersionId>>, ConfigStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            Ok(self.load(tenant, store).await?.map(|tree| {
+                let mut dated = BTreeMap::new();
+                for version in &tree.record.history {
+                    for node in &version.nodes {
+                        dated.insert(node.clone(), version.id);
+                    }
+                }
+                dated
+            }))
+        }
+    }
 
     /// Persists a store's tree state, replacing the prior one **only if it is still at `expected`**
     /// ([ADR-0095](../../../../docs/adr/0095-conditional-writes-for-collections.md)).
@@ -228,6 +366,64 @@ pub trait ConfigTreeStore {
         let _ = (tenant, store, seen_at, beat);
         async { Ok(()) }
     }
+
+    /// The country each of `stores` has published in its `locale` node, for the stores that name
+    /// one ([ADR-0318](../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
+    /// decision 3); a store with no tree or no country is left out.
+    ///
+    /// The default loads each tree ([`countries_by_loading`]). A store backed by a database reads
+    /// the current layers alone, in one query, rather than every tree's history.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if a tree could not be read.
+    fn published_countries(
+        &self,
+        tenant: TenantId,
+        stores: &[StoreId],
+    ) -> impl Future<Output = Result<Vec<(StoreId, CountryCode)>, ConfigStoreError>> + Send {
+        countries_by_loading(self, tenant, stores)
+    }
+}
+
+/// [`ConfigTreeStore::published_countries`] by loading each store's tree in turn: right for a fake,
+/// and for a store with few trees.
+///
+/// # Errors
+///
+/// [`ConfigStoreError`] if a tree could not be read.
+pub async fn countries_by_loading<S: ConfigTreeStore + ?Sized>(
+    trees: &S,
+    tenant: TenantId,
+    stores: &[StoreId],
+) -> Result<Vec<(StoreId, CountryCode)>, ConfigStoreError> {
+    let mut countries = Vec::with_capacity(stores.len());
+    for store in stores {
+        let tree = trees.load(tenant, *store).await?;
+        if let Some(country) = tree.and_then(|tree| tree.record.published_country()) {
+            countries.push((*store, country));
+        }
+    }
+    Ok(countries)
+}
+
+/// A store's current configuration version, as [`ConfigTreeStore::head`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeHead {
+    /// The version the store should run, or `None` when its tree has published nothing yet.
+    pub version: Option<ConfigVersionId>,
+}
+
+/// What [`ConfigTreeStore::version`] found.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VersionLookup {
+    /// The store has no tree: nothing was ever published to it.
+    NoTree,
+    /// The store has a tree, and keeps no version with that id: never published, or no longer
+    /// kept (ADR-0306 decision 6).
+    Missing,
+    /// The version, with its effective document.
+    Found(PublishedVersion),
 }
 
 /// What one heartbeat said about the store LAN
@@ -402,5 +598,166 @@ impl ConfigStoreError {
     #[must_use]
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The history reads' defaults, over a store that keeps the whole history in its state, as an
+    //! in-memory store does.
+
+    use std::collections::BTreeMap;
+
+    use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+    use pos_proto::time::Timestamp;
+    use pos_proto::ulid::Ulid;
+    use serde_json::json;
+
+    use super::{ConfigStoreError, ConfigTreeStore, TreeHead, VersionLookup};
+    use crate::config_tree::{ConfigTreeState, DEFAULT_K, PublishedVersion};
+    use crate::version::{UpdateOutcome, Version, Versioned};
+
+    /// One tree, or none, held as it was built.
+    struct Held(Option<ConfigTreeState>);
+
+    impl ConfigTreeStore for Held {
+        async fn load(
+            &self,
+            _tenant: TenantId,
+            _store: StoreId,
+        ) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
+            Ok(self
+                .0
+                .clone()
+                .map(|state| Versioned::new(state, Version::new("1"))))
+        }
+
+        async fn save(
+            &self,
+            _tenant: TenantId,
+            _store: StoreId,
+            _state: &ConfigTreeState,
+            _expected: Option<&Version>,
+        ) -> Result<UpdateOutcome, ConfigStoreError> {
+            Ok(UpdateOutcome::NotFound)
+        }
+
+        async fn record_store_seen(
+            &self,
+            _tenant: TenantId,
+            _store: StoreId,
+            _held_version: Option<ConfigVersionId>,
+            _seen_at: Timestamp,
+        ) -> Result<(), ConfigStoreError> {
+            Ok(())
+        }
+
+        async fn record_store_heartbeat(
+            &self,
+            _tenant: TenantId,
+            _store: StoreId,
+            _seen_at: Timestamp,
+            _outbox_depth: Option<u64>,
+            _lease_generation: Option<u64>,
+            _print_agents: Option<Vec<super::PrintAgentStanding>>,
+        ) -> Result<(), ConfigStoreError> {
+            Ok(())
+        }
+    }
+
+    fn version(n: u128) -> ConfigVersionId {
+        ConfigVersionId::new(Ulid::from_u128(n))
+    }
+
+    fn ids() -> (TenantId, StoreId) {
+        (
+            TenantId::new(Ulid::from_u128(1)),
+            StoreId::new(Ulid::from_u128(2)),
+        )
+    }
+
+    fn published(n: u128, nodes: &[&str]) -> PublishedVersion {
+        PublishedVersion {
+            id: version(n),
+            effective: json!({ "n": n }),
+            nodes: nodes.iter().map(|node| (*node).to_owned()).collect(),
+        }
+    }
+
+    fn tree(history: Vec<PublishedVersion>) -> Held {
+        Held(Some(ConfigTreeState {
+            layers: std::array::from_fn(|_| json!({})),
+            history,
+            k: DEFAULT_K,
+        }))
+    }
+
+    #[tokio::test]
+    async fn the_head_is_the_newest_version_and_none_before_the_first_publish() {
+        let (tenant, store) = ids();
+        let held = tree(vec![published(1, &[]), published(2, &[])]);
+        assert_eq!(
+            held.head(tenant, store).await.expect("reads"),
+            Some(TreeHead {
+                version: Some(version(2))
+            })
+        );
+        assert_eq!(
+            tree(Vec::new()).head(tenant, store).await.expect("reads"),
+            Some(TreeHead { version: None }),
+            "a tree with nothing published has a head with no version"
+        );
+        assert_eq!(Held(None).head(tenant, store).await.expect("reads"), None);
+    }
+
+    #[tokio::test]
+    async fn the_version_list_is_oldest_first_and_one_version_is_found_or_missing() {
+        let (tenant, store) = ids();
+        let held = tree(vec![published(1, &[]), published(2, &[])]);
+        assert_eq!(
+            held.version_ids(tenant, store).await.expect("reads"),
+            Some(vec![version(1), version(2)])
+        );
+        assert_eq!(
+            held.version(tenant, store, version(1))
+                .await
+                .expect("reads"),
+            VersionLookup::Found(published(1, &[]))
+        );
+        assert_eq!(
+            held.version(tenant, store, version(9))
+                .await
+                .expect("reads"),
+            VersionLookup::Missing
+        );
+        assert_eq!(
+            Held(None)
+                .version(tenant, store, version(1))
+                .await
+                .expect("reads"),
+            VersionLookup::NoTree
+        );
+    }
+
+    #[tokio::test]
+    async fn a_node_is_dated_by_the_newest_version_naming_it_and_silence_moves_nothing() {
+        let (tenant, store) = ids();
+        let held = tree(vec![
+            published(1, &["menu", "tax"]),
+            published(2, &["tax"]),
+            published(3, &[]),
+        ]);
+        let dated = held
+            .node_versions(tenant, store)
+            .await
+            .expect("reads")
+            .expect("a tree");
+        assert_eq!(
+            dated,
+            BTreeMap::from([
+                ("menu".to_owned(), version(1)),
+                ("tax".to_owned(), version(2)),
+            ])
+        );
     }
 }

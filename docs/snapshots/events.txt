@@ -76,6 +76,7 @@ billing.discount.applied	field=bill_id
 billing.discount.applied	field=campaign_id
 billing.discount.applied	field=kind
 billing.discount.applied	field=order_line_id
+billing.discount.applied	field=rate
 billing.discount.applied	field=reason_code_id
 billing.discount.applied	schema_version=1
 billing.fee.waived	field=bill_id

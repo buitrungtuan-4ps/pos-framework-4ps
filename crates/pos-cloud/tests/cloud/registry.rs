@@ -26,10 +26,21 @@ use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    FakeAudit, FakeConfigTrees, FakePeople, FakeRegistry, admin_cookie, create_tenant,
+    FakeAudit, FakeConfigTrees, FakePeople, FakeRegistry, admin_cookie, create_tenant, get,
     get_with_cookie, json_body, patch_with_etag, post_with_cookie, provisioned_admin, registry_app,
     registry_app_over, registry_app_over_people, registry_app_with_audit,
 };
+
+#[tokio::test]
+async fn registry_is_behind_the_session_guard() {
+    let router = registry_app(provisioned_admin(), FakeRegistry::default());
+    // No session cookie → the guard denies before any listing is revealed.
+    let denied = router
+        .oneshot(get("/admin/tenants", None))
+        .await
+        .expect("route unauthenticated");
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+}
 
 #[tokio::test]
 async fn registry_writes_record_to_the_audit_trail() {
