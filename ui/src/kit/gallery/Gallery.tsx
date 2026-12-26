@@ -32,6 +32,8 @@ import { ReasonList } from "../ReasonList";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
+import { SegmentedControl } from "../SegmentedControl";
+import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
   BILL_LINES,
@@ -48,8 +50,10 @@ import {
   PIN_LABELS,
   REASONS,
   REFUSAL,
+  SEGMENTS,
   SHEET_TEXT,
   THEMES,
+  TENDERS,
   TICKET,
   VENDOR,
 } from "./fixtures";
@@ -348,6 +352,45 @@ function Reasons(): JSX.Element {
   );
 }
 
+/** The pay screen's presets: chosen, plain, disabled, and a key that opens a pad. */
+function Tenders(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="TenderKey/cash">
+        <div class="grid grid-cols-2 gap-2">
+          <TenderKey label={TENDERS.exact} amount={TENDERS.due} selected onClick={none} />
+          <TenderKey label={TENDERS.note} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.note} disabled onClick={none} />
+          <TenderKey label={TENDERS.other} expanded={false} onClick={none} />
+        </div>
+      </Specimen>
+      <Specimen name="TenderKey/tip">
+        <div class="grid grid-cols-4 gap-2">
+          <TenderKey label={TENDERS.none} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.tip} amount={TENDERS.tipAmount} selected onClick={none} />
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/** Two modes with the second on, and three long ones with the first on. */
+function Segments(): JSX.Element {
+  const [two, setTwo] = createSignal<string>("rate");
+  const [three, setThree] = createSignal<string>("amount");
+  return (
+    <>
+      <Specimen name="SegmentedControl/two">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.two} value={two()} onChange={setTwo} />
+      </Specimen>
+      <Specimen name="SegmentedControl/three-long">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.three} value={three()} onChange={setThree} />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -397,6 +440,8 @@ export function Gallery(): JSX.Element {
       </Specimen>
       <Kitchen />
       <Reasons />
+      <Tenders />
+      <Segments />
     </main>
   );
 }
