@@ -196,6 +196,17 @@ where
         Err(refused) => return varies_on_token(refused),
     };
     let table = admitted.table;
+    if headers
+        .get(super::GUEST_ADDRESS_HEADER)
+        .is_some_and(|value| value == "table")
+    {
+        state.services.old_addresses.record(
+            table.tenant_id,
+            table.store_id,
+            table.table_id,
+            state.clock.now(),
+        );
+    }
     // A set that cannot be read leaves the menu as published: the till still refuses a sold-out
     // line on send, so a guest is never sold what the kitchen cannot make.
     let sold_out = state

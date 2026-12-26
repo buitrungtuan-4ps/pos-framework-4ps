@@ -10,18 +10,19 @@ use pos_cloud_api::console::require_permission;
 use pos_cloud_api::response::parse_ulid_fields;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::compilers::{QrGuardrailFields, qr_guardrail_node};
 use super::{ConfigChannelsState, ConfigNodeQuery, publish_store_settings_node};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
+use crate::http::config_drafts::{held_body, publish_by_default};
 use crate::http::{Json, read_store_node_as_run};
 use pos_proto::qr::PublishedQr;
 
 /// A `qr.business_hours` window in a `PUT /admin/config/qr` body.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(in crate::http) struct QrBusinessHoursRequest {
     pub(in crate::http) open_hour: u8,
     pub(in crate::http) close_hour: u8,
@@ -32,7 +33,7 @@ pub(in crate::http) struct QrBusinessHoursRequest {
 /// A `PUT /admin/config/qr` body: the store and the QR guardrail settings (P11b/ADR-0057). Composed
 /// into the `qr` node the cloud's QR intake reads (`qr_http::qr_config_for`) and the edge reads for its
 /// staff-confirmation decision.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(super) struct PublishQrRequest {
     tenant_id: String,
     store_id: String,
@@ -45,6 +46,9 @@ pub(super) struct PublishQrRequest {
     rate_window_secs: u64,
     #[serde(default)]
     business_hours: Option<QrBusinessHoursRequest>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 #[utoipa::path(
@@ -106,10 +110,11 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishQrRequest, description = "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `business_hours`, an opening and closing hour",
+        content = PublishQrRequest, description = "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `business_hours`, an opening and closing hour, and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `qr`, replacing any earlier one. Nothing is published. Audited as `config.qr.save` (ADR-0331)"),
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `qr` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. Audited with the node's value"),
@@ -153,6 +158,7 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
+    let draft = held_body(&request, request.publish);
     let node = match qr_guardrail_node(&QrGuardrailFields {
         enabled: request.enabled,
         staff_confirmation_required: request.staff_confirmation_required,
@@ -171,6 +177,7 @@ where
         "qr",
         "config.qr.publish",
         node,
+        draft,
     )
     .await
 }

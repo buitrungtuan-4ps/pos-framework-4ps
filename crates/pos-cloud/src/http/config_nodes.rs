@@ -24,12 +24,14 @@ use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::wire_enum::{Open, WireEnum};
 use qr::{admin_publish_qr, admin_read_qr};
 use retention::{admin_publish_retention, admin_read_retention};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use vendors::{admin_publish_vendors, admin_read_vendors};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore};
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::http::config_drafts::DraftNodes;
+use crate::http::config_drafts::{publish_by_default, save_node_draft, with_version};
 use crate::http::{Json, PublishedConfig, accepted_tokens, enum_refusal, publish_config_nodes};
 
 // `pub(super)`: the locale node checks in `locale_node.rs` and the unit tests in `http.rs` reach
@@ -77,6 +79,8 @@ pub(super) use tax::tax_nodes;
 #[derive(Clone)]
 struct ConfigChannelsState<Cfg, A, C> {
     config_trees: Cfg,
+    /// Where a `PUT` that sends `publish: false` saves its body (ADR-0331).
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -90,21 +94,27 @@ struct ConfigNodeQuery {
 }
 
 /// A `PUT /admin/config/channels` body: the `(tenant, store)` and the enabled sales-channel tokens.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 struct PublishChannelsRequest {
     tenant_id: String,
     store_id: String,
     #[serde(default)]
     enabled: Vec<String>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 /// A `PUT /admin/config/tender` body: the `(tenant, store)` and the accepted payment-method tokens.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 struct PublishTenderRequest {
     tenant_id: String,
     store_id: String,
     #[serde(default)]
     accepted: Vec<String>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 /// A `PUT /admin/config/origins` body: the `(tenant, store)` and the origins that store's edge
@@ -156,12 +166,29 @@ async fn publish_store_settings_node<Cfg, A, C>(
     node_key: &str,
     action: &str,
     node_value: serde_json::Value,
+    draft: Option<serde_json::Value>,
 ) -> Response
 where
     Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
     let nodes = vec![(node_key.to_owned(), node_value.clone())];
+    if let Some(body) = draft {
+        return save_node_draft(
+            (
+                &state.config_trees,
+                &state.clock,
+                state.drafts.store(),
+                &state.audit,
+            ),
+            context,
+            (tenant_id, store_id),
+            node_key,
+            body,
+            nodes,
+        )
+        .await;
+    }
     let id = match publish_config_nodes(
         &state.config_trees,
         &state.clock,
@@ -185,7 +212,7 @@ where
             "store",
             &store_id.to_string(),
             None,
-            Some(node_value),
+            Some(with_version(node_value, &id.to_string())),
         )
         .await;
         (
@@ -206,6 +233,7 @@ where
 /// so there is no dedicated authoring permission. The edge applies each node as a policy gate.
 pub fn config_channels_router<Cfg, A, C>(
     config_trees: Cfg,
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -242,6 +270,7 @@ where
         )
         .with_state(ConfigChannelsState {
             config_trees,
+            drafts,
             admin,
             clock,
             audit,

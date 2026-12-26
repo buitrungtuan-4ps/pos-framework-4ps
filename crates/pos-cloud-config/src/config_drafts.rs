@@ -14,10 +14,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use store_postgres::PostgresConfigDrafts;
+
+use crate::config_tree::ConfigTreeStore;
+use crate::publish::check_store_nodes;
+use crate::route::config_store_error_response;
 
 /// The nodes a draft may be saved for: the Store-layer nodes a console form writes whole
 /// (ADR-0331 context). Any other node is refused before it reaches the store.
@@ -49,7 +54,7 @@ pub struct ConfigDraft {
     pub node_keys: Vec<String>,
     /// The newest version that wrote any of the node's keys when the draft was saved, or `null`
     /// when none had. A later one makes the draft stale (ADR-0331 decision 5).
-    #[schema(value_type = Option<String>)]
+    #[schema(value_type = Option<String>, required = true)]
     pub base_version_id: Option<ConfigVersionId>,
     /// The admin who saved it, by id.
     pub saved_by: String,
@@ -118,6 +123,67 @@ pub fn newest_version_of(
     keys.iter()
         .filter_map(|key| versions.get(key).copied())
         .max()
+}
+
+/// The `503` a draft-store failure answers with; the cause goes to the server's log only.
+#[must_use]
+pub fn drafts_unavailable(error: &ConfigDraftsError) -> axum::response::Response {
+    tracing::error!(%error, "the config draft store failed");
+    pos_cloud_api::response::service_unavailable("configuration drafts")
+}
+
+/// The newest version that wrote any of `keys` at a store, as the store reads now.
+///
+/// # Errors
+///
+/// The `503` to answer when the config-tree store could not be read.
+pub async fn base_version<Cfg: ConfigTreeStore + Sync>(
+    config_trees: &Cfg,
+    tenant: TenantId,
+    store: StoreId,
+    keys: &[String],
+) -> Result<Option<ConfigVersionId>, axum::response::Response> {
+    let versions = config_trees
+        .node_versions(tenant, store)
+        .await
+        .map_err(|error| config_store_error_response(&error))?;
+    Ok(newest_version_of(versions.as_ref(), keys))
+}
+
+/// Saves `body` as `node`'s draft at a store after every check a publish of `nodes` (what `body`
+/// compiles to) would run, and answers the draft saved (ADR-0331 decision 2). Publishes nothing and
+/// audits nothing: the route records its own `config.<node>.save`.
+///
+/// # Errors
+///
+/// The publish's own refusal, or a `503` when a store could not be read or written.
+pub async fn save_draft<Cfg, C>(
+    (config_trees, clock, drafts): (&Cfg, &C, &dyn ConfigDrafts),
+    (tenant, store): (TenantId, StoreId),
+    node: &str,
+    body: serde_json::Value,
+    nodes: Vec<(String, serde_json::Value)>,
+    saved_by: &str,
+) -> Result<ConfigDraft, axum::response::Response>
+where
+    Cfg: ConfigTreeStore + Sync,
+    C: ClockSource,
+{
+    let node_keys: Vec<String> = nodes.iter().map(|(key, _)| key.clone()).collect();
+    check_store_nodes(config_trees, clock, tenant, store, nodes).await?;
+    let draft = ConfigDraft {
+        node: node.to_owned(),
+        body,
+        base_version_id: base_version(config_trees, tenant, store, &node_keys).await?,
+        node_keys,
+        saved_by: saved_by.to_owned(),
+        save_time: clock.now(),
+    };
+    drafts
+        .put(tenant, store, &draft)
+        .await
+        .map_err(|error| drafts_unavailable(&error))?;
+    Ok(draft)
 }
 
 /// The most drafts the in-memory store holds across every tenant.

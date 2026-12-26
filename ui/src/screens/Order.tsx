@@ -3,7 +3,9 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/r
 
 import { api } from "../api/client";
 import { t } from "../i18n";
-import { createChangedLine, keepInView } from "../lib/changed-line";
+import { createChangedLine } from "../lib/changed-line";
+import { ActionBar } from "../kit/ActionBar";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
@@ -662,11 +664,12 @@ export function Order() {
     order_move: () => <MoveTablePanel open={moving() && movable()} label={label()} error={moveError()} freeTables={freeTables()} onCancel={() => setMoving(false)} moveTo={moveTo} />,
     // The bill, where the package's `order_layout` puts it (ADR-0312): in the column beside the menu
     // (`side`; above it below a terminal's width), or as a bar (`bar`) that slides up from the bottom
-    // of the screen: closed, it shows the bar saying what is on it, the seat row, and the two buttons
+    // of the screen, the kit `Screen` it sits in (fixed to the page on a frame too short to bound):
+    // closed, it shows the bar saying what is on it, the seat row, and the two buttons
     // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
     // the menu, with the bar at its top to close it and the two buttons as its footer. `bill-bar:` is
     // the bar's variant (`app.css`).
-    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85dvh] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
+    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
         <button
           type="button"
           class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
@@ -684,8 +687,9 @@ export function Order() {
 
         {/* Everything between the bar and the two buttons scrolls, and the buttons stay under it:
             beside the menu on a terminal (`bill-side:`, `app.css`), and in the open bill's sheet on
-            a phone or a tablet, whose footer they are however long the bill (step 0.5). */}
-        <div class="bill-side:min-h-0 bill-side:flex-1 bill-side:overflow-y-auto bill-bar:min-h-0 bill-bar:overflow-y-auto">
+            a phone or a tablet, whose footer they are however long the bill (step 0.5). The line a
+            tap last added or changed is kept in view there (ADR-0321 decision 3). */}
+        <ScrollRegion changed={changedLine()} shown={billOpen()}>
         {/* A refusal, directly under the table's header on a phone and a terminal, where the bar
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
             is open or closed: the open bill covers the top of a tablet's screen. While a sheet is
@@ -704,7 +708,6 @@ export function Order() {
           >
             {(line) => (
               <li
-                ref={(element) => keepInView(element, () => changedLine() === line.orderLineId, billOpen)}
                 class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3"
                 data-outcome="line-added"
                 data-changed={changedLine() === line.orderLineId ? "" : undefined}
@@ -920,7 +923,7 @@ export function Order() {
           )}
         </Show>
 
-        </div>
+        </ScrollRegion>
         {/*
           The two acts that end this screen, anchored to the bottom of a phone.
 
@@ -929,13 +932,12 @@ export function Order() {
           the check total, which on a handheld puts them below however many lines the table has
           ordered. A server taking a large table's order had to scroll to send it.
 
-          Sticky rather than fixed: fixed would take the buttons out of the flow and float them over
-          the last line of the order, and the line under your thumb is the one you were reading. In
-          the bar they sit under the bill, so the anchor is released there (`bill-bar:static`). In a
-          terminal's column they are the column's last row, under the part that scrolls, so no
-          length of bill puts them below the screen (`bill-side:`).
+          An `ActionBar`: never inside the part that scrolls. In the bar they sit under the bill, so
+          the anchor is released there (`bill-bar:static`). In a terminal's column they are the
+          column's last row, under the part that scrolls (`bill-side:`). Elsewhere (a published
+          `side` bill below a terminal's width) they stick to the foot of the scrolling screen.
         */}
-        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
+        <ActionBar class="-mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
           {/* Send one course at a time, above the button that sends everything (ADR-0130). */}
           <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
 
@@ -988,7 +990,7 @@ export function Order() {
             </button>
             </Show>
           </Show>
-        </div>
+        </ActionBar>
       </div>,
     // On a tablet the menu is the screen, with room at its foot for the closed panel.
     menu_toolbar: () => <MenuToolbar marking={marking()} billed={billed()} startMarking={startMarking} stopMarking={() => setMarking(false)} />,
