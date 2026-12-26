@@ -686,6 +686,8 @@ export function Order() {
         onOpenChange={setBillOpen}
         data-outcome="bill-bar"
       >
+        {/* Send one course at a time, a strip pinned at the bill's top (`../components/CourseSends`). */}
+        <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
         {/* Whose dish the next items are, pinned above the lines (`../components/SeatPicker`). */}
         <Show when={showSeats()}>
           <SeatPicker count={seatCount()} chosen={seatFor(params.id)} chooseSeat={(seat) => chooseSeat(params.id, seat)} />
@@ -920,9 +922,6 @@ export function Order() {
           `side` bill below a terminal's width) they stick to the foot of the scrolling screen.
         */}
         <ActionBar class="-mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
-          {/* Send one course at a time, above the button that sends everything (ADR-0130). */}
-          <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
-
           <Show when={can("sales.line.fire")}>
           <button
             type="button"
