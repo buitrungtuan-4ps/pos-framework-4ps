@@ -46,6 +46,8 @@ export function Button(props: {
   "aria-label"?: string;
   /** The id of the line that says why the button is disabled, where one does. */
   "aria-describedby"?: string;
+  /** For a button that opens or closes something drawn beside it; absent where it does not. */
+  "aria-expanded"?: boolean;
   /** Placement only (ADR-0320 decision 5). */
   class?: string;
   "data-step"?: string;
@@ -61,6 +63,7 @@ export function Button(props: {
       aria-busy={props.busy === true ? true : undefined}
       aria-label={props["aria-label"]}
       aria-describedby={props["aria-describedby"]}
+      aria-expanded={props["aria-expanded"]}
       data-step={props["data-step"]}
       data-outcome={props["data-outcome"]}
       onClick={() => props.onClick()}

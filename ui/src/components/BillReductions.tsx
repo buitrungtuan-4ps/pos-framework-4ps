@@ -14,7 +14,6 @@ import { can } from "../state/permissions";
 import { reasonsFor } from "../state/store";
 import { useVoidAct } from "../state/void-act";
 import { PendingSettle } from "./PendingSettle";
-import { RefusalPanel } from "./RefusalPanel";
 import { createApprover } from "./ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "./DiscountPanel";
 import { WhyNoReason } from "./StoreData";
@@ -101,9 +100,15 @@ export function BillReductions(props: {
         }
       >
         <Show when={voidAct.phase() === "idle"} fallback={<PendingSettle act="void" phase={voidAct.phase()} amount="" onLeave={() => props.onVoided()} />}>
-          <VoidBillPanel state={voiding} approver={approver} data-step="voidBillReason" onSubmit={(id) => voiding.voidBillReason(id)} />
+          <VoidBillPanel
+            state={voiding}
+            approver={approver}
+            refusal={voidAct.refusal()}
+            onDismiss={voidAct.dismiss}
+            data-step="voidBillReason"
+            onSubmit={(id) => voiding.voidBillReason(id)}
+          />
         </Show>
-        <RefusalPanel message={voidAct.refusal()} onDismiss={voidAct.dismiss} />
       </Show>
     </>
   );

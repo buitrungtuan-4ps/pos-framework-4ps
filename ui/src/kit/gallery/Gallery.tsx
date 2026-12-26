@@ -24,6 +24,8 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Keypad as KitKeypad } from "../Keypad";
+import { MenuTile } from "../MenuTile";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
@@ -33,6 +35,7 @@ import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
 import { SegmentedControl } from "../SegmentedControl";
+import { SplitPane } from "../SplitPane";
 import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
@@ -42,6 +45,8 @@ import {
   CHOICE_ROWS,
   CLASSES,
   DISHES,
+  KEYPAD,
+  MENU_TILES,
   NAV_ITEMS,
   NAV_ITEMS_LONG,
   NAV_LABEL,
@@ -414,6 +419,74 @@ function Segments(): JSX.Element {
   );
 }
 
+/** The menu's tiles in the grid the screen draws them in, selling and then marking dishes out. */
+function Tiles(): JSX.Element {
+  return (
+    <>
+      <Specimen name="MenuTile/selling">
+        <MenuGrid>
+          <For each={MENU_TILES}>
+            {(tile) => <MenuTile label={tile.label} detail={tile.detail} badge={"badge" in tile ? tile.badge : undefined} struck={"struck" in tile} onClick={() => undefined} />}
+          </For>
+        </MenuGrid>
+      </Specimen>
+      <Specimen name="MenuTile/marking">
+        <MenuGrid>
+          <For each={MENU_TILES}>
+            {(tile) => <MenuTile label={tile.label} detail={tile.detail} struck={"struck" in tile} pressed={"struck" in tile} onClick={() => undefined} />}
+          </For>
+        </MenuGrid>
+      </Specimen>
+    </>
+  );
+}
+
+/**
+ * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
+ * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
+ */
+function BoundPad(): JSX.Element {
+  const [bound, setBound] = createSignal("600000");
+  return (
+    <Specimen name="Keypad/bound">
+      <p id="kit-keypad-field-label" class="text-sm text-ink-muted">{KEYPAD.field}</p>
+      <output id="kit-keypad-field" aria-labelledby="kit-keypad-field-label" class="block rounded-token border border-focus bg-surface px-2 text-2xl font-semibold tabular-nums" data-bound="">
+        {bound()}
+      </output>
+      <KitKeypad value={bound()} onChange={setBound} words={KEYPAD} thousands target="kit-keypad-field" />
+    </Specimen>
+  );
+}
+
+/**
+ * The pay screen's two panes over its action bar: side by side on a terminal; below it one column,
+ * the blocks in the order they are numbered, so the end pane's first block reads second.
+ */
+function Panes(): JSX.Element {
+  const block = "rounded-token border border-line bg-surface-raised px-3 py-2";
+  return (
+    <Specimen name="SplitPane/pay">
+      <SplitPane
+        start={
+          <>
+            <p class={`order-1 ${block} text-2xl font-semibold tabular-nums`}>{TENDERS.due}</p>
+            <p class={`order-3 mt-2 ${block}`}>{DISHES[1]}</p>
+          </>
+        }
+        end={
+          <>
+            <p class={`order-2 mt-2 terminal:mt-0 ${block}`}>{TENDERS.exact}</p>
+            <p class={`order-4 mt-2 ${block}`}>{TENDERS.other}</p>
+          </>
+        }
+      />
+      <ActionBar class="mt-2 bg-canvas py-2">
+        <button type="button" class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink">{DISHES[2]}</button>
+      </ActionBar>
+    </Specimen>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -465,6 +538,9 @@ export function Gallery(): JSX.Element {
       <Reasons />
       <Tenders />
       <Segments />
+      <BoundPad />
+      <Tiles />
+      <Panes />
     </main>
   );
 }

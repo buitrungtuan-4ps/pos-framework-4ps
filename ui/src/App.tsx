@@ -188,7 +188,7 @@ export function App() {
   }
   if (window.location.pathname.startsWith("/claim")) {
     return (
-      <main class="min-h-full" data-outcome="claim">
+      <main class="flex h-full flex-col" data-outcome="claim">
         <Claim />
       </main>
     );

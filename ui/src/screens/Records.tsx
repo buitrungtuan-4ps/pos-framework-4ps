@@ -16,12 +16,14 @@ import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
 import { ApiError, api } from "../api/client";
 import type { CustomDataResponse, CustomField, ObjectType, ValueRequest } from "../api/schemas";
 import { ReadFailed } from "../components/StoreData";
+import { Button } from "../kit/Button";
 import { t, type MessageKey } from "../i18n";
 import { drafted, wire, type Drafted } from "../lib/custom-values";
 import { printOutcomeKey } from "../lib/print";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { packageLabel } from "../package/words";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 import { customData } from "../state/custom-data";
 import { can, holdsOwn } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
@@ -140,15 +142,9 @@ function SlipButton(props: { customRecordId: string }) {
     );
   return (
     <Show when={can("data.record.write")}>
-      <button
-        type="button"
-        class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-        disabled={print.printing()}
-        data-step="printSlip"
-        onClick={printSlip}
-      >
+      <Button class="mt-3" disabled={print.printing()} data-step="printSlip" onClick={() => printSlip()}>
         {t(print.printing() ? "common.sending" : "records.print_slip")}
-      </button>
+      </Button>
       <Show when={outcome()}>
         {(printed) => (
           <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="record-slip">
@@ -256,9 +252,9 @@ function RecordForm(props: FormProps) {
         )}
       </For>
       <Show when={held() && form.shown() === null && holdsOwn("data.personal.read")}>
-        <button type="button" class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm" data-step="showPersonal" onClick={() => void form.showPersonal()}>
+        <Button class="mt-3" data-step="showPersonal" onClick={() => void form.showPersonal()}>
           {t("records.show_personal")}
-        </button>
+        </Button>
       </Show>
       <Show when={props.record?.custom_record_id}>{(recordId) => <SlipButton customRecordId={recordId()} />}</Show>
       <ConsentBoxes purposes={form.purposes()} given={form.consented()} onTick={form.tick} />
@@ -270,18 +266,15 @@ function RecordForm(props: FormProps) {
         )}
       </Show>
       <div class="mt-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
+        <Button
+          kind="primary"
           disabled={form.saving() || form.purposes().some((purpose) => !form.consented().has(purpose))}
           data-step="saveRecord"
           onClick={() => void form.saveRecord()}
         >
           {t("records.save")}
-        </button>
-        <button type="button" class="min-h-touch rounded-token border border-line" onClick={() => props.onCancel()}>
-          {t("common.cancel")}
-        </button>
+        </Button>
+        <Button onClick={() => props.onCancel()}>{t("common.cancel")}</Button>
       </div>
     </div>
   );
@@ -358,9 +351,9 @@ function RecordsBody() {
         <>
           <KindTabs shown={shown()} onChoose={(id) => (setKindId(id), setEditing(null))} />
           <Show when={can("data.record.write") && shown().deprecated !== true && editing() === null}>
-            <button type="button" class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink" data-step="newRecord" onClick={() => newRecord()}>
+            <Button kind="primary" class="mt-4 w-full" data-step="newRecord" onClick={() => newRecord()}>
               {t("records.new", { kind: packageLabel(shown().label_key) })}
-            </button>
+            </Button>
           </Show>
           <Show when={saved()} keyed>
             {(record) => (
@@ -396,9 +389,12 @@ function RecordsBody() {
 export function Records() {
   // The region the default package's `records` screen arranges (`../package/regions.tsx`).
   const regions: Regions = { records_body: () => <RecordsBody /> };
+  // On the kit's frame (`../package/screen-frame.tsx`): the title pinned, the records scrolling under it.
   return (
-    <RegionsContext.Provider value={regions}>
-      <PackageScreen screenId="records" host={NO_ACTS} />
-    </RegionsContext.Provider>
+    <KitFrame.Provider value={true}>
+      <RegionsContext.Provider value={regions}>
+        <PackageScreen screenId="records" host={NO_ACTS} />
+      </RegionsContext.Provider>
+    </KitFrame.Provider>
   );
 }

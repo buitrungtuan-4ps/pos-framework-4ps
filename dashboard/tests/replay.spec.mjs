@@ -915,6 +915,151 @@ test("a setting edited in the Settings area is pending, reverts, and applies fro
   await context.close();
 });
 
+// A node group in the Settings area (step 4.3; ADR-0331): the store profile edited there is saved
+// as the store's draft, said with who saved it, and nothing reaches the store until Apply. The old
+// Store settings screen links to the group. Its name is fake and unique to this replay.
+test("a store profile saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/store-settings?store=${store}`);
+  await page.locator('[data-moved-to-settings="store"] a').click();
+  await expect(page).toHaveURL(/node=store/);
+  const detail = page.locator('[data-node-detail="store"]');
+  await detail.getByLabel(/^(Registered name|Tên đăng ký)/).fill("Replay Pizza Co. (fake)");
+  await detail.getByRole("button", { name: /^(Save draft|Lưu bản nháp)$/ }).nth(1).click();
+  const draft = page.locator('[data-node-draft="store_profile"]');
+  await expect(draft.locator("[data-draft-saved]")).toContainText(/not applied|chưa áp dụng/);
+  await expect(page.locator('[data-node-group="store"]')).toContainText(/1 draft|1 bản nháp/);
+  const before = await cloud.call("GET", `/admin/stores/${store}/config?tenant_id=${tenant}`).catch(() => null);
+  expect(before?.store_profile?.legal_name).not.toBe("Replay Pizza Co. (fake)");
+  await draft.locator('[data-step="reviewDraft"]').click();
+  await expect(draft.locator("[data-draft-diff]")).toContainText("Replay Pizza Co. (fake)");
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const after = await cloud.call("GET", `/admin/stores/${store}/config?tenant_id=${tenant}`);
+  expect(after.store_profile.legal_name).toBe("Replay Pizza Co. (fake)");
+  const left = await cloud.call("GET", `/admin/config/drafts?tenant_id=${tenant}&store_id=${store}`);
+  expect(left.drafts).toEqual([]);
+  await context.close();
+});
+
+// The "Sales channels and payment methods" group (step 4.3; ADR-0331): a payment method turned off
+// there is a draft the store does not run yet, and Apply makes it live. Channels links to it.
+test("payment methods saved as a draft in Settings apply from their group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="channels"] a').first().click();
+  await expect(page).toHaveURL(/node=channels/);
+  const editor = page.locator('[data-node-editor="channels"]');
+  const voucher = editor.getByLabel("Voucher", { exact: true });
+  await expect(voucher).toBeChecked();
+  await voucher.uncheck();
+  await editor.locator('[data-step="saveDraft-tender"]').click();
+  const draft = page.locator('[data-node-draft="tender"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  // Saved, not applied: the store still accepts vouchers, or has no list at all (everything).
+  const running = await cloud.call("GET", `/admin/config/tender?tenant_id=${tenant}&store_id=${store}`).catch(() => null);
+  expect(running === null || running.accepted.includes("PAYMENT_METHOD_VOUCHER")).toBe(true);
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/tender?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.accepted).not.toContain("PAYMENT_METHOD_VOUCHER");
+  await context.close();
+});
+
+// The "QR ordering limits" group (step 4.3; ADR-0331): a per-table limit saved there is a draft,
+// its change is reviewed, and Apply makes it what the store runs.
+test("a QR limit saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="qr"] a').click();
+  await expect(page).toHaveURL(/node=qr/);
+  const editor = page.locator('[data-node-editor="qr"]');
+  await editor.getByLabel(/^(Open orders per table|Số đơn đang mở mỗi bàn)/).fill("7");
+  await editor.locator('[data-step="saveDraft-qr"]').click();
+  const draft = page.locator('[data-node-draft="qr"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  await draft.locator('[data-step="reviewDraft"]').click();
+  await expect(draft.locator("[data-draft-diff]")).toContainText("per_table_limit: 7");
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/qr?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.per_table_limit).toBe(7);
+  await context.close();
+});
+
+// The "Delivery app policies" group (step 4.3; ADR-0331): a policy added there for a fake delivery
+// app is a draft, and Apply makes it the store's.
+test("a delivery app policy saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="vendors"] a').click();
+  await expect(page).toHaveURL(/node=vendors/);
+  const editor = page.locator('[data-node-editor="vendors"]');
+  await editor.getByRole("button", { name: /^(Add vendor|Thêm đối tác)$/ }).click();
+  const row = editor.locator("[data-vendor-row]").last();
+  await row.getByLabel(/^(Vendor|Đối tác)$/).fill("fake_eats");
+  await editor.locator('[data-step="saveDraft-vendors"]').click();
+  const draft = page.locator('[data-node-draft="vendors"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/vendors?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.policies.map((policy) => policy.vendor)).toContain("fake_eats");
+  await context.close();
+});
+
+// The "Features" group (step 4.3; ADR-0331): a capability switch flipped there is a draft, the store
+// runs the old value until Apply, and Apply makes it the store's.
+test("a capability switch saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const configPath = `/admin/stores/${store}/config?tenant_id=${tenant}`;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings/advanced?store=${store}`);
+  await page.locator('[data-moved-to-settings="capabilities"] a').click();
+  await expect(page).toHaveURL(/node=capabilities/);
+  const tips = page.locator('[data-node-editor="capabilities"]').getByLabel(/^(Tips|Tiền tip)$/);
+  const wasOn = await tips.isChecked();
+  const before = (await cloud.call("GET", configPath))?.tips_enabled;
+  await tips.setChecked(!wasOn);
+  await page.locator('[data-step="saveDraft-capabilities"]').click();
+  const draft = page.locator('[data-node-draft="capabilities"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  expect((await cloud.call("GET", configPath))?.tips_enabled).toBe(before);
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  expect((await cloud.call("GET", configPath)).tips_enabled).toBe(!wasOn);
+  await context.close();
+});
+
+// The raw editor is the Settings area's "Advanced" (step 4.5): its old address still lands there, and
+// the Settings area lists it.
+test("the raw configuration editor sits at /settings/advanced, and /config still lands there", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/config?store=${store}`);
+  await expect(page).toHaveURL(/\/settings\/advanced/);
+  await expect(page.getByTestId("effective-json")).toBeVisible();
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}`);
+  await page.locator("[data-settings-advanced]").click();
+  await expect(page).toHaveURL(/\/settings\/advanced/);
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

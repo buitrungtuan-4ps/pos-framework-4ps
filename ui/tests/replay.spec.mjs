@@ -4045,6 +4045,9 @@ test("a bill larger than the largest note takes any amount handed over", async (
 
     await page.locator('[data-step="typeTender"]').click();
     const keypad = page.locator('[data-step="tenderKeypad"]');
+    // The pad names the field it types into, and that field wears the mark.
+    await expect(keypad).toHaveAttribute("aria-controls", "typed-tender");
+    await expect(page.locator("#typed-tender")).toHaveAttribute("data-bound", "");
     for (const digit of ["6", "0", "0", "0", "0", "0"]) {
       await keypad.getByRole("button", { name: digit, exact: true }).click();
     }
@@ -5635,6 +5638,10 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+    // The pass is on the kit's frame: its tickets in the one scrolling region, its title above it.
+    await expect(page.locator("[data-screen] [data-scroll-region] [data-board]")).toBeVisible();
+    await expect(page.locator("[data-screen] h1")).toBeVisible();
+    await expect(page.locator("[data-screen] [data-scroll-region] h1")).toHaveCount(0);
   } finally {
     await edge.stop();
   }
@@ -6848,6 +6855,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await page.locator('[data-step="askVoidBill"]').click();
     await expect(page.locator("#void-bill-approver-code")).toBeVisible();
     await expect(page.locator('[data-step="voidBillReason"]').first()).toBeDisabled();
+    // The void is a modal sheet: closed before the status bar's link can be followed.
+    await page.locator('[data-outcome="void-bill-sheet"]').getByRole("button", { name: "Cancel" }).click();
 
     // Directly: the drawer opens with nobody's PIN, and the shift itself is not theirs to open.
     await navigateTo(page, "/shift");
@@ -9722,6 +9731,8 @@ test("a refused void keeps the panel and its refusal must be dismissed", async (
     await openVoidPanel(page, edge);
     await page.locator('[data-step="voidBillReason"]').first().click();
     await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    // Said in the void's sheet, at its reasons, not under it where a modal leaves it unreadable.
+    await expect(page.locator('[data-outcome="void-bill-sheet"] [data-outcome="money-refused"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-voided"]')).toHaveCount(0);
     await expect(page.locator("#void-bill-approver-code")).toHaveValue(edge.staffCode);
     await page.locator('[data-step="dismissRefusal"]').click();

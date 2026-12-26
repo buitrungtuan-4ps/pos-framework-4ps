@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import type { ClaimStatus } from "../api/schemas";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
+import { Screen } from "../kit/Screen";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { t } from "../i18n";
 import { createScreenRead } from "../state/screen-read";
 
@@ -39,8 +41,9 @@ export function Claim() {
     Math.max(0, Math.ceil((expiresAtMs - now()) / 60_000));
 
   return (
-    <section class="mx-auto max-w-md p-4">
-      <PageHeader title={t("claim.title")} />
+    <Screen header={<div class="mx-auto max-w-md px-4 pt-4"><PageHeader title={t("claim.title")} /></div>}>
+    <ScrollRegion body>
+    <section class="mx-auto max-w-md px-4 pb-4">
       <ReadFailed read={statusRead} />
       <Switch>
         <Match when={status()?.state === "WAITING" && status()}>
@@ -87,5 +90,7 @@ export function Claim() {
         </Match>
       </Switch>
     </section>
+    </ScrollRegion>
+    </Screen>
   );
 }

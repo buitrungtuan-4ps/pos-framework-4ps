@@ -64,6 +64,9 @@ export const TICKET = {
 /** Cash presets as the pay screen words them, amounts already formatted. */
 export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
 
+/** A keypad's words and the field it is bound to, named the long way. */
+export const KEYPAD = { label: "Bàn phím số", clear: "Xóa số tiền", clearShort: "C", backspace: "Xóa chữ số cuối", field: "Khách đưa" } as const;
+
 /** A discount's modes, short and long. */
 export const SEGMENTS = {
   label: "Cách nhập giảm giá",
@@ -108,3 +111,11 @@ export const NAV_LABEL = "Màn hình";
 
 /** The screen the nav's specimens are drawn on. */
 export const NAV_SHOWN = "/shift";
+
+/** Menu tiles: a price, a repeat-tapped dish with its badge, a long name, a dish run out of. */
+export const MENU_TILES = [
+  { label: DISHES[0], detail: "185.000" },
+  { label: DISHES[2], detail: "45.000", badge: "×2" },
+  { label: DISHES[1], detail: "320.000", badge: "×12" },
+  { label: DISHES[3], detail: "Hết món", struck: true },
+] as const;
