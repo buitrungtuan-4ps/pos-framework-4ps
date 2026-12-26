@@ -30,8 +30,8 @@
 import { createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
-import { PAPER_WIDTHS } from "../api/types";
-import type { Json, PaperWidth } from "../api/types";
+import { PAPER_WIDTHS, type KnownPaperWidth } from "../lib/paper-widths";
+import type { Json } from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { storeCurrency } from "../lib/fees";
 import { onScopedContext, RequireContext } from "../lib/scoped";
@@ -70,12 +70,12 @@ import { HiddenNotices } from "../components/hidden-notices";
 
 // What each paper is called on screen (ADR-0160). 80 mm at 42 characters a line is what every
 // printer was taken to be before an operator could say, so it is what a printer nobody set shows.
-const PAPER_LABELS: Record<PaperWidth, MessageKey> = {
+const PAPER_LABELS: Record<KnownPaperWidth, MessageKey> = {
   PAPER_WIDTH_MILLIMETRES_80: "devices.paper.millimetres80",
   PAPER_WIDTH_MILLIMETRES_80_COLUMNS_48: "devices.paper.millimetres80Columns48",
   PAPER_WIDTH_MILLIMETRES_58: "devices.paper.millimetres58",
 };
-const UNSET_PAPER: PaperWidth = "PAPER_WIDTH_MILLIMETRES_80";
+const UNSET_PAPER: KnownPaperWidth = "PAPER_WIDTH_MILLIMETRES_80";
 // A paper a newer cloud named shows as its token, never as another paper's name.
 const paperLabel = (paper: string | null): string => tokenLabel(PAPER_LABELS, paper ?? UNSET_PAPER);
 

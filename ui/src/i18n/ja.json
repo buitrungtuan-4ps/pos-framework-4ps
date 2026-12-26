@@ -908,6 +908,7 @@
   "order.choose_kitchen_only": "キッチンのみ",
   "order.choose_half": "½ {name}",
   "order.choose_times": "×{count}",
+  "order.choose_missing": "{group}：あと {count} 個選ぶと追加できます",
   "order.choose_less": "{name} を1つ減らす",
   "order.choose_for": "{name} の選択",
   "order.combo_sheet": "セット：各パートの品を選んでください。価格はセット価格です。",

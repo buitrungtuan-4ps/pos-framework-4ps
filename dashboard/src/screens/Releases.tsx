@@ -33,11 +33,6 @@ import { useSearchParams } from "@solidjs/router";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type {
-  ReleaseNode,
-  ReleaseStatus,
-  ScheduledPublishStatus,
-} from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage } from "../lib/errors";
 import { formatInstant, formatInstantIn } from "../lib/format";
@@ -65,7 +60,14 @@ import {
 } from "../components/kit";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
-import type { Release, ReleasePair, ReleaseReport } from "../api/schemas";
+import type {
+  Release,
+  ReleasePair,
+  ReleaseReport,
+  ReleaseNode,
+  ReleaseStatus,
+  ScheduledPublishStatus,
+} from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
 /** How each release state is drawn. `partial` is danger; `applied` is the only unqualified good. */

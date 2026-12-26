@@ -13,9 +13,9 @@
 //
 // Nothing here is personal data: a fee's code, its names, its figures and the items it counts.
 
-import type { FeeItems, FeeKind, FeeRuleFields, FeeTax, Json } from "../api/types";
+import type { Json } from "../api/types";
 import type { KnownSalesChannel } from "./channels";
-import type { Money, Ratio } from "../api/schemas";
+import type { FeeRuleFields, Money, Ratio } from "../api/schemas";
 
 /** A rule as the form edits it. */
 export interface FeeDraft {
@@ -47,6 +47,18 @@ export interface FeeDraft {
   readonly waivable: boolean;
   readonly active: boolean;
 }
+
+// A rule's kind, lines and tax are open tokens on the wire (`lib/tokens.ts`); these are the ones the
+// form offers. A token a newer cloud sent is kept on save.
+
+/** How a fee is charged: a share of its lines, an amount per bill, or an amount per unit. */
+export type FeeKind = "FEE_KIND_PERCENT" | "FEE_KIND_AMOUNT_PER_BILL" | "FEE_KIND_AMOUNT_PER_UNIT";
+
+/** Which lines a fee counts: every line, only those listed, or every line but those listed. */
+export type FeeItems = "FEE_ITEMS_ALL" | "FEE_ITEMS_INCLUDE" | "FEE_ITEMS_EXCLUDE";
+
+/** How a fee is taxed: not at all, the way its lines are, or at one named tax class. */
+export type FeeTax = "FEE_TAX_NOT_TAXABLE" | "FEE_TAX_FOLLOW_LINES" | "FEE_TAX_TAX_CLASS";
 
 /** The kinds a rule can be, in the order the form offers them. */
 export const FEE_KINDS: readonly FeeKind[] = [
@@ -113,7 +125,7 @@ export function draftFromRule(rule: FeeRuleFields, fallbackCurrency: string): Fe
     displayName: rule.display_name,
     translations: { ...(rule.display_name_translations ?? {}) },
     kind,
-    percent: rule.rate === undefined ? "" : percentText(rule.rate),
+    percent: rule.rate == null ? "" : percentText(rule.rate),
     amountMinor: rule.amount?.amount_minor ?? null,
     currency: rule.amount?.currency_code ?? fallbackCurrency,
     channels: [...(rule.channels ?? [])],

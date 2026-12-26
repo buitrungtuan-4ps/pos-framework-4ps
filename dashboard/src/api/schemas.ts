@@ -201,3 +201,79 @@ export type UploadedMedia = Schemas["UploadedMedia"];
 export type EntityStatus = Schemas["EntityStatus"];
 /** The item master's CSV import report (F15): the translation rail's report, a row per CSV row. */
 export type ItemImportReport = Schemas["ImportReport"];
+
+// A store's channel nodes, config releases and the OTA publishes (ADR-0052, ADR-0078, ADR-0080,
+// ADR-0125). A publish's body is the document's request less the tenant and store the client adds.
+export type PublishedQr = Schemas["PublishedQr"];
+export type QrGuardrails = Omit<Schemas["PublishQrRequest"], "tenant_id" | "store_id">;
+export type VendorPolicy = Schemas["PublishedVendorPolicy"];
+export type VendorPolicies = Schemas["PublishedVendorPolicies"];
+export type ReleaseStatus = Schemas["ReleaseStatus"];
+export type ScheduledPublishStatus = Schemas["ScheduledPublishStatus"];
+/** One node of a release, and the arguments its compiler needs: the pair a batch publish takes. */
+export type ReleaseNode = Schemas["ReleaseNodeRequest"];
+/** What a batch did at one member (ADR-0122 §6). Three outcomes, never two. */
+export type BatchOutcome = Schemas["BatchOutcome"];
+export type PublishRolloutRequest = Schemas["PublishRolloutRequest"];
+export type PublishPlacementRequest = Schemas["PublishPlacementRequest"];
+
+// Console admins and paged lists (ADR-0067, ADR-0094, ADR-0098).
+/** A console admin's least-privilege tier (ADR-0067). `owner` manages other admins; `viewer` is read-only. */
+export type AdminRole = Schemas["AdminRole"];
+/** Whether a console admin can sign in (ADR-0067). A suspended admin keeps its history but cannot. */
+export type AdminStatus = Schemas["AdminStatus"];
+/**
+ * The version a record was read at (ADR-0094). Send it back in `If-Match` to write; a write against
+ * a version the record no longer holds is refused with `412`. Opaque: never parse, compare or build
+ * one.
+ */
+export type ETag = Schemas["Version"];
+/**
+ * One page of a list, and the size of the set it came from (ADR-0098): the document's `PagedBody_*`
+ * shape, which is the same for every row type. `total` counts everything that matched; `limit` and
+ * `offset` are echoed back. A list read without `limit` still answers a bare array.
+ */
+export type Page<T> = Omit<Schemas["PagedBody_AuditEntryView"], "items"> & {
+  readonly items: readonly T[];
+};
+
+// Fees (ADR-0159). A rule is written as `FeeRuleBody` and read back as the published fee plus the
+// item categories an include or exclude list names, which the cloud compiles into items.
+/** Where a fee rule is written: every store of the tenant, every store of one brand, or one store. */
+export type FeeScope = Schemas["FeeScope"];
+export type FeeRuleFields = Schemas["FeeRuleBody"];
+export type FeeRule = Schemas["FeeRuleView"];
+export type FeeWritten = Schemas["FeeWritten"];
+export type FeePublishOutcome = Schemas["FeePublishOutcome"];
+export type EffectiveFee = Schemas["EffectiveFee"];
+export type EffectiveFees = Schemas["EffectiveFees"];
+export type PreviewFeeRule = Schemas["PreviewFeeRule"];
+export type SampleLineInput = Schemas["SampleLineRequest"];
+
+// Integration connections (ADR-0153). A write's body is the document's request less `tenant_id`.
+/** Which layer of the config tree a connection serves. */
+export type ConnectionScopeLevel = Schemas["ScopeLevel"];
+/**
+ * A connection write. `secrets` holds only what this write sets: a secret left out keeps the stored
+ * value, and `clear_secrets` removes one on purpose.
+ */
+export type ConnectionInput = Omit<Schemas["ConnectionRequest"], "tenant_id">;
+/** A connection setting's value as the operator typed it: the plain JSON the field's kind implies. */
+export type SettingValue = Schemas["BTreeMap"][string];
+
+// Reason codes (ADR-0115) and the settings publish outcome (ADR-0323). A write's body is the
+// document's request less `tenant_id`.
+export type ReasonCode = Schemas["Versioned_PublishedReasonCode"];
+export type ReasonCodeInput = Omit<Schemas["ReasonCodeRequest"], "tenant_id">;
+export type ReasonCodePublishResult = Schemas["ReasonCodesPublished"];
+/**
+ * How one store's settings publish went. Three outcomes, never two, and `HELD` when the write
+ * saved the value without publishing it (`publish: false`, ADR-0323).
+ */
+export type SettingPublishOutcome = Schemas["SettingPublishOutcome"];
+/**
+ * Where a setting is written (ADR-0160 decision 3, ADR-0318): `SETTING_SCOPE_TENANT`, `_BRAND`,
+ * `_COUNTRY`, `_STORE_GROUP` or `_STORE`. An open token: the register may name a scope this console
+ * does not ship a label for yet, which `lib/setting-scopes.ts` shows raw.
+ */
+export type SettingScope = Schemas["OpenSettingScope_SettingScope"];

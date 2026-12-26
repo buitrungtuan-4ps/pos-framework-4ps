@@ -356,8 +356,16 @@ async function round(page, acts, requests) {
     }
     const tableUrl = page.url();
 
-    // Adding a line, which waits for the edge.
+    // Adding a line, which waits for the edge. A repeat tap raises an identical unsent line instead
+    // of adding one (ADR-0321 decision 6), so what is unsent is sent first, untimed: a sent line is
+    // never raised, and each timed tap is a line of its own.
+    const send = page.locator('[data-step="fireOrder"]').first();
     for (let i = 0; i < LINES_PER_ROUND; i += 1) {
+      if (await send.isEnabled()) {
+        await send.click();
+        await expect(send).toBeDisabled();
+        await confirmed(page);
+      }
       const item = page.locator('[data-step="onItem"]').first();
       await measure(page, acts, "add a line", item, { count: '[data-outcome="line-added"]' });
       await confirmed(page);

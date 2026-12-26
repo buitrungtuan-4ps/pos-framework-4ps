@@ -4,6 +4,7 @@
 // What the regions share: words, DOM building, the token, and the menu's bounds and money in integer
 // minor units (ADR-0324 decisions 3, 4). Everything is built from DOM nodes, never from markup.
 
+import { formatMoney } from "./money.js";
 import { get } from "./store.js";
 
 export const LANGUAGES = ["en", "vi", "ja"];
@@ -11,7 +12,7 @@ export const LANGUAGES = ["en", "vi", "ja"];
 // The table's signed token, from the address's `#t=` fragment, which a browser never sends.
 export const token = (() => {
   const match = /^#t=([A-Za-z0-9._-]{1,512})$/.exec(window.location.hash);
-  return match ? match[1] : null;
+  return match ? match[1] : "";
 })();
 
 // A request header, out of logs and history (ADR-0324 decision 5); `EventSource` keeps the query.
@@ -40,10 +41,17 @@ export function el(tagName, props, children) {
 
 // Replaces one region's nodes (`null` skipped), giving focus back to the control that had it.
 export function paint(region, nodes) {
-  const focused = region.contains(document.activeElement) ? document.activeElement.dataset?.focus : null;
+  const focused = region.contains(document.activeElement) ? document.activeElement?.getAttribute("data-focus") : null;
   region.replaceChildren(...nodes.filter((node) => node !== null));
   const again = focused && [...region.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focused);
   if (again && !again.disabled) again.focus();
+}
+
+// Lights `node` up for a moment (`.added`), again on every call.
+export function flash(node) {
+  node.classList.remove("added");
+  void node.offsetWidth;
+  node.classList.add("added");
 }
 
 // A language's own name, such as "Tiếng Việt" for `vi`, where the browser knows it.
@@ -96,7 +104,7 @@ export function limit(name) {
 }
 
 // The currency's decimals: as published, else the browser's count of digits; never a divisor.
-export function exponentOf(code) {
+function exponentOf(code) {
   const published = get("menu")?.currency_exponent;
   if (Number.isInteger(published) && published >= 0 && published <= 9) return published;
   try {
@@ -106,32 +114,22 @@ export function exponentOf(code) {
   }
 }
 
-// Integer minor units written by splitting and grouping their digits with the store's published
-// format (ADR-0136, ADR-0322); nothing is divided (ADR-0324 decision 4). TODO(ADR-0322): use
-// `packages/shared/format/money.js` and its test vectors once on main and served to this page.
+// Money drawn by the till's own integer formatter, `money.js` from `packages/shared/format/`, served
+// beside this file (ADR-0322 decision 4, ADR-0324 decision 4): the store's published format, its
+// marks checked here because the menu answer passes the node through whole.
 export function price(money) {
-  const amount = money.amount_minor;
-  if (!Number.isSafeInteger(amount)) return String(amount);
-  const format = get("menu")?.number_format || {};
+  if (!Number.isSafeInteger(money.amount_minor)) return String(money.amount_minor);
+  const published = get("menu")?.number_format || {};
   const mark = (value, fallback) => (typeof value === "string" && [...value].length === 1 ? value : fallback);
-  const decimal = mark(format.decimal_separator, ".");
-  const group = mark(format.group_separator, ",");
-  const size = Number.isInteger(format.digits_per_group) && format.digits_per_group > 0 ? format.digits_per_group : 3;
-  const exponent = exponentOf(money.currency_code);
-  const digits = String(Math.abs(amount)).padStart(exponent + 1, "0");
-  const whole = digits.slice(0, digits.length - exponent);
-  const groups = [];
-  for (let end = whole.length; end > 0; end -= size) groups.unshift(whole.slice(Math.max(0, end - size), end));
-  const number = groups.join(group) + (exponent > 0 ? decimal + digits.slice(digits.length - exponent) : "");
-  const symbol = typeof format.currency_symbol === "string" && format.currency_symbol ? format.currency_symbol : null;
-  const written = {
-    SYMBOL_POSITION_BEFORE: `${symbol}${number}`,
-    SYMBOL_POSITION_BEFORE_SPACED: `${symbol} ${number}`,
-    SYMBOL_POSITION_AFTER: `${number}${symbol}`,
-    SYMBOL_POSITION_AFTER_SPACED: `${number} ${symbol}`,
-  }[format.symbol_position];
-  // Fallback: the ISO code before the amount with a space, never a symbol guessed from the code.
-  return (amount < 0 ? "-" : "") + (symbol && written ? written : `${money.currency_code} ${number}`);
+  const size = published.digits_per_group;
+  const format = {
+    ...published,
+    decimal_separator: mark(published.decimal_separator, "."),
+    group_separator: mark(published.group_separator, ","),
+    digits_per_group: Number.isInteger(size) && size > 0 ? size : 3,
+    currency_symbol: typeof published.currency_symbol === "string" ? published.currency_symbol : undefined,
+  };
+  return formatMoney(money, { exponent: exponentOf(money.currency_code), format });
 }
 
 export function itemById(id) {

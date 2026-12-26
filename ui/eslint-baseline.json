@@ -19,7 +19,7 @@
     "max-lines-per-function": 1052
   },
   "src/screens/Pay.tsx": {
-    "max-lines-per-function": 762
+    "max-lines-per-function": 754
   },
   "src/screens/Shift.tsx": {
     "max-lines": 1009,
