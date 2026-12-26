@@ -3510,6 +3510,12 @@ test("a fired line is voided from a sheet: the manager above the reasons, and a 
     await page.locator("#void-line-approver-code").fill(edge.staffCode);
     await page.locator("#void-line-approver-pin").fill(edge.staffPin);
     await expect(reasons.first()).toBeEnabled();
+    // A refusal is said in the sheet, at the reasons, and the sheet stays open to try again.
+    await refusePost(page, "**/api/lines/*/void", "VOID_REASON_NOT_VALID");
+    await reasons.first().click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await page.unroute("**/api/lines/*/void");
     await reasons.first().click();
     await expect(page.locator('[data-outcome="line-voided"]')).toBeVisible();
     await expect(sheet).toHaveCount(0);

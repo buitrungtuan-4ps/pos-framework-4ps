@@ -35,6 +35,8 @@ export function VoidPanel(props: {
   reasons: readonly ReasonCodeEntry[];
   ready: boolean;
   voidReason: (reasonCodeId: string) => void;
+  /** The screen's refusal, said at the reasons: nothing under a modal sheet can be read (DS-23). */
+  error: string | null;
   onCancel: () => void;
 }) {
   return (
@@ -53,6 +55,13 @@ export function VoidPanel(props: {
             data-step="voidReason"
             onChange={(reason) => props.voidReason(reason)}
           />
+          <Show when={props.error}>
+            {(message) => (
+              <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
           <Button class="mt-3 w-full" onClick={() => props.onCancel()}>
             {t("common.cancel")}
           </Button>
