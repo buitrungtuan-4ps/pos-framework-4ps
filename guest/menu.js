@@ -4,6 +4,7 @@
 // The menu region (ADR-0324 decision 1): the list is rebuilt only when the menu answer changed, never
 // on a `304` or under an open choice; an order change updates each dish's count and Add in place.
 // Step 5.3: dishes sit under the menu's categories (ADR-0328), with sticky chips and a search.
+// A menu the cloud drew stays until the table's read, and the same menu is adopted (ADR-0330).
 
 import { add } from "./cart.js";
 import { get, watch } from "./store.js";
@@ -83,6 +84,8 @@ function grouped(menu) {
 }
 
 export function mountMenu(region) {
+  let drawn = region.dataset.menuTag;
+  let adopted;
   let rows = new Map();
   let dirty = false;
   let query = "";
@@ -124,29 +127,36 @@ export function mountMenu(region) {
   };
 
   const build = () => {
+    const menu = get("menu");
+    if (adopted === menu) return;
     if (region.querySelector(".choices")) {
       dirty = true;
       return;
     }
     dirty = false;
     rows = new Map();
-    const menu = get("menu");
     if (!menu) {
       const phase = get("phase");
+      if (drawn && !phase.error) return;
       const said = el("p", { class: phase.error ? "error" : "muted", role: phase.error ? "alert" : "status", text: t(phase.key) });
       return paint(region, get("uiReady") ? [said] : []);
     }
+    const adopt = drawn === get("menuTag");
+    drawn = undefined;
+    adopted = adopt && menu;
     const rowOf = (item) => {
-      const count = el("span", { class: "muted" });
-      const row = el("div", { class: "item", "aria-disabled": String(!item.available) }, [
-        el("span", { text: item.name }),
-        count,
-        el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
-      ]);
-      const button = el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}`,
-        onClick: () => choices(region, item, row, () => dirty && build()) });
-      row.appendChild(button);
-      rows.set(item.menu_item_id, { item, button, count, row, n: Infinity });
+      let row = adopt && region.querySelector(`[data-menu-item-id="${item.menu_item_id}"]`);
+      if (!row) {
+        row = el("div", { class: "item", "aria-disabled": String(!item.available) }, [
+          el("span", { text: item.name }),
+          el("span", { class: "muted" }),
+          el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
+          el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}` }),
+        ]);
+      }
+      const button = row.lastChild;
+      button.addEventListener("click", () => choices(region, item, row, () => dirty && build()));
+      rows.set(item.menu_item_id, { item, button, count: row.children[1], row, n: Infinity });
       return row;
     };
     const groups = grouped(menu);
@@ -154,21 +164,20 @@ export function mountMenu(region) {
       category ? el("h2", { id: `c-${category.display_category_id}`, text: category.name }) : null,
       ...items.map(rowOf),
     ]);
-    const field = el("input", { type: "search", focusKey: "search", "aria-label": t("guest.search"), placeholder: t("guest.search") });
-    field.value = query;
+    const field = (adopt && region.querySelector("input")) || el("input", { type: "search", focusKey: "search", "aria-label": t("guest.search"), placeholder: t("guest.search") });
+    if (!adopt) field.value = query;
     field.addEventListener("input", () => {
       query = field.value;
       search();
     });
-    const chips = groups.flatMap(([category]) => category
-      ? [el("button", { text: category.name, onClick: () => document.getElementById(`c-${category.display_category_id}`)?.scrollIntoView() })]
-      : []);
-    none = el("p", { class: "muted", role: "status", text: t("guest.no_match") });
-    paint(region, [
+    const chips = groups.flatMap(([category]) => category ? [el("a", { href: `#c-${category.display_category_id}`, text: category.name })] : []);
+    none = adopt ? region.lastChild : el("p", { class: "muted", role: "status", text: t("guest.no_match") });
+    if (!adopt) paint(region, [
       el("h1", { text: t("guest.menu") }),
       rows.size ? el("div", { class: "find" }, [field, chips.length ? el("nav", { "aria-label": t("guest.menu") }, chips) : null]) : null,
       ...(rows.size ? [...list, none] : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
     ]);
+    query = field.value;
     search();
     notice = null;
     staleness();

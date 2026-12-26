@@ -413,6 +413,21 @@ where
     }
 }
 
+/// The batch compiles of the nodes a draft is kept for that need no authoring store: capabilities,
+/// channels, tender, QR and vendor policies
+/// ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
+/// The same `impl`s [`batch_nodes`] registers, so a draft compiles as a batch and a preview do.
+#[must_use]
+pub(in crate::http) fn draft_batch_nodes() -> Vec<Arc<dyn BatchNode>> {
+    vec![
+        Arc::new(CapabilitiesBatchNode),
+        Arc::new(ChannelsBatchNode),
+        Arc::new(TenderBatchNode),
+        Arc::new(QrBatchNode),
+        Arc::new(VendorPoliciesBatchNode),
+    ]
+}
+
 /// Every node kind a batch can publish, in the order the console offers them.
 ///
 /// The one place the thirteen are assembled. `main.rs` calls this with the same store handles the

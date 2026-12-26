@@ -21,6 +21,9 @@ export const VENDOR = "Example Delivery";
 /** What a pad is named for a screen reader. */
 export const PAD_LABEL = "Mã nhân viên";
 
+/** A manager's badge and PIN fields, named the long way. */
+export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
+
 /** A line's options, two levels deep, one marked for the kitchen. */
 export const CHOICE_ROWS: readonly ChoiceRow[] = [
   { key: "a", text: "Size L", depth: 1, kitchenOnly: false },

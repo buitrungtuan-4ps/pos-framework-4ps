@@ -21,11 +21,12 @@ use pos_proto::{DisplayCategory, LayoutBook, SalesChannel};
 
 /// One display category as the guest sees it: a chip above the menu.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(super) struct GuestCategory {
-    display_category_id: DisplayCategoryId,
+    pub(super) display_category_id: DisplayCategoryId,
     /// The category's name. A display category carries one name in the catalogue, with no
     /// per-language names, so every language reads it (ADR-0328 decision 3).
-    name: DisplayName,
+    pub(super) name: DisplayName,
 }
 
 /// The categories in display order, and the category each of `listed` falls under. A `layout`
