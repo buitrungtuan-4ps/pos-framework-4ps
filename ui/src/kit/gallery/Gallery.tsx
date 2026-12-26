@@ -207,6 +207,20 @@ function Kitchen(): JSX.Element {
           <KitchenTicket />
         </Board>
       </Specimen>
+      <Specimen name="Ticket/with-act">
+        <Ticket
+          heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
+          foot={
+            <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
+              {TICKET.act}
+            </button>
+          }
+        >
+          <ul class="mt-1 flex w-full flex-col gap-1">
+            <For each={TICKET.dishes}>{(dish) => <li class="text-kds">{dish}</li>}</For>
+          </ul>
+        </Ticket>
+      </Specimen>
     </>
   );
 }

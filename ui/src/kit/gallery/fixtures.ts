@@ -41,6 +41,7 @@ export const TICKET = {
   lateAge: "12:48",
   dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
   foot: "Chạm để hoàn tất",
+  act: "Mang ra hết",
 } as const;
 
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */
