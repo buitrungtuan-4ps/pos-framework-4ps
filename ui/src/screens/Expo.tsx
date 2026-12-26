@@ -12,12 +12,70 @@ import {
 import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { Board } from "../kit/Board";
+import { Ticket } from "../kit/Ticket";
 
 interface TableGroup {
   orderId: string;
   // The table's published label, or "" for a counter order.
   label: string;
   lines: KitchenLine[];
+}
+
+// A counter ticket's heading: the guest's number, or the order's last four characters until the
+// counter list has numbered it.
+function counterLabel(orderId: string): string {
+  const number = queueNumberFor(orderId);
+  return number === undefined
+    ? t("kds.counter_order", { ref: orderId.slice(-4) })
+    : t("counter.queue_number", { number });
+}
+
+// One table's food on the pass, with "All away" for a person who may bump it.
+function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) => void }) {
+  return (
+    <Ticket
+      heading={
+        <span class="text-lg font-semibold">
+          {props.group.label === ""
+            ? counterLabel(props.group.orderId)
+            : t("common.table", { label: props.group.label })}
+        </span>
+      }
+      foot={
+        <Show when={can("sales.ticket.bump")}>
+          <button
+            type="button"
+            class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
+            data-step="runAway"
+            onClick={() => props.runAway(props.group.lines)}
+          >
+            {t("expo.all_away")}
+          </button>
+        </Show>
+      }
+    >
+      <ul class="mt-1 flex w-full flex-col gap-1">
+        <For each={props.group.lines}>
+          {(line) => (
+            <li>
+              <span class="kds:text-kds">{line.name}</span>
+              {/* The choices, on the same row and dimmed. The pass is checking a plated
+                  table against what was ordered, and "Margherita" alone cannot be checked
+                  against a 30cm. One row rather than the board's list, because the expeditor
+                  is counting dishes and a second line per dish would halve how many fit. */}
+              <Show when={line.modifiers.length > 0}>
+                <span class="text-ink-muted" data-outcome="pass-modifiers">
+                  {" "}
+                  · {line.modifiers.join(" · ")}
+                </span>
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
+    </Ticket>
+  );
 }
 
 // The pass: fired lines gathered by table, so the expeditor runs a whole table together. "All away"
@@ -57,12 +115,6 @@ export function Expo() {
       void refreshQueueNumbers(counter);
     }
   });
-  const counterLabel = (orderId: string) => {
-    const number = queueNumberFor(orderId);
-    return number === undefined
-      ? t("kds.counter_order", { ref: orderId.slice(-4) })
-      : t("counter.queue_number", { number });
-  };
 
   // The table leaves the pass on the tap; a refusal, or no answer, brings it back and says why.
   const bumper = createBumper();
@@ -77,7 +129,7 @@ export function Expo() {
   const regions: Regions = {
     expo_tickets: () => <>
     <WriteRefused message={bumper.refused()} outcome="pass-bump-refused" />
-    <div class="grid grid-cols-1 gap-3 tablet:grid-cols-2 terminal:grid-cols-3">
+    <Board columns={3}>
       <For
         each={groups()}
         fallback={
@@ -87,45 +139,10 @@ export function Expo() {
         }
       >
         {(group) => (
-          <div class="rounded-token border border-line bg-surface-raised p-4">
-            <p class="text-lg font-semibold">
-              {group.label === ""
-                ? counterLabel(group.orderId)
-                : t("common.table", { label: group.label })}
-            </p>
-            <ul class="mt-2 flex flex-col gap-1">
-              <For each={group.lines}>
-                {(line) => (
-                  <li>
-                    {line.name}
-                    {/* The choices, on the same row and dimmed. The pass is checking a plated
-                        table against what was ordered, and "Margherita" alone cannot be checked
-                        against a 30cm. One row rather than the board's list, because the expeditor
-                        is counting dishes and a second line per dish would halve how many fit. */}
-                    <Show when={line.modifiers.length > 0}>
-                      <span class="text-ink-muted" data-outcome="pass-modifiers">
-                        {" "}
-                        · {line.modifiers.join(" · ")}
-                      </span>
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
-            <Show when={can("sales.ticket.bump")}>
-            <button
-              type="button"
-              class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
-              data-step="runAway"
-              onClick={() => runAway(group.lines)}
-            >
-              {t("expo.all_away")}
-            </button>
-            </Show>
-          </div>
+          <PassTicket group={group} runAway={runAway} />
         )}
       </For>
-    </div>
+    </Board>
     <Show when={groups().length > 0}>
       <p class="mt-4 text-sm text-ink-muted">{t("expo.count", { count: groups().length })}</p>
     </Show>

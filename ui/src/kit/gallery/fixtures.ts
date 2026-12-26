@@ -23,7 +23,7 @@ export const VENDOR = "Example Delivery";
 export const PAD_LABEL = "Mã nhân viên";
 
 /** Button labels: an act, a way out, and a money act in its long Vietnamese form. */
-export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫" } as const;
+export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫", danger: "Ngừng dùng thiết bị này" } as const;
 
 /** A sheet's title and body, and a dialog's title, the Vietnamese long. */
 export const SHEET_TEXT = {
@@ -58,6 +58,7 @@ export const TICKET = {
   lateAge: "12:48",
   dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
   foot: "Chạm để hoàn tất",
+  act: "Mang ra hết",
 } as const;
 
 /** Cash presets as the pay screen words them, amounts already formatted. */

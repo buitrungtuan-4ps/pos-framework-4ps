@@ -5645,8 +5645,9 @@ test("a counter order on the kitchen board and the pass is called by the guest's
 
 // The kitchen's density set follows the device class (ADR-0321 decision 4): a device published as a
 // kitchen display draws the board at it, tickets 16px apart, and a tablet that opens the same board
-// keeps its own spacing, 12px. The class is the one `GET /api/session` names, so the kitchen display
-// is that answer with `device_class` set; the tablet names none and is read from its width.
+// keeps its own spacing, 12px; on the pass a dish is 28px on the kitchen display and 16px on the
+// tablet. The class is the one `GET /api/session` names, so the kitchen display is that answer with
+// `device_class` set; the tablet names none and is read from its width.
 test("the kitchen's density set is drawn on a kitchen display and not on a tablet", async ({ page }) => {
   const edge = await startEdge();
   try {
@@ -5662,6 +5663,9 @@ test("the kitchen's density set is drawn on a kitchen display and not on a table
     const board = page.locator("[data-board]");
     await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
     await expect(board).toHaveCSS("row-gap", "12px");
+    await navigateTo(page, "/expo");
+    const dish = page.locator('[data-board] li > span').first();
+    await expect(dish).toHaveCSS("font-size", "16px");
 
     await page.route("**/api/session", async (route) => {
       const response = await fetchWhole(route);
@@ -5670,6 +5674,9 @@ test("the kitchen's density set is drawn on a kitchen display and not on a table
     });
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-device-class", "kitchen_display");
+    await expect(dish).toHaveCSS("font-size", "28px");
+    await expect(board).toHaveCSS("row-gap", "16px");
+    await navigateTo(page, "/kds");
     await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
     await expect(board).toHaveCSS("row-gap", "16px");
   } finally {
@@ -6844,6 +6851,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await page.locator('[data-step="askVoidBill"]').click();
     await expect(page.locator("#void-bill-approver-code")).toBeVisible();
     await expect(page.locator('[data-step="voidBillReason"]').first()).toBeDisabled();
+    // The void is a modal sheet: closed before the status bar's link can be followed.
+    await page.locator('[data-outcome="void-bill-sheet"]').getByRole("button", { name: "Cancel" }).click();
 
     // Directly: the drawer opens with nobody's PIN, and the shift itself is not theirs to open.
     await navigateTo(page, "/shift");
@@ -9718,6 +9727,8 @@ test("a refused void keeps the panel and its refusal must be dismissed", async (
     await openVoidPanel(page, edge);
     await page.locator('[data-step="voidBillReason"]').first().click();
     await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    // Said in the void's sheet, at its reasons, not under it where a modal leaves it unreadable.
+    await expect(page.locator('[data-outcome="void-bill-sheet"] [data-outcome="money-refused"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-voided"]')).toHaveCount(0);
     await expect(page.locator("#void-bill-approver-code")).toHaveValue(edge.staffCode);
     await page.locator('[data-step="dismissRefusal"]').click();
