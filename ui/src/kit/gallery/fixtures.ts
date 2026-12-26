@@ -35,6 +35,9 @@ export const SHEET_TEXT = {
 /** A manager's badge and PIN fields, named the long way. */
 export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
+/** A store's reasons for an act, one long enough to wrap. */
+export const REASONS = SHEET_TEXT.body.map((label, index) => ({ id: `reason-${index}`, label }));
+
 /** A line's options, two levels deep, one marked for the kitchen. */
 export const CHOICE_ROWS: readonly ChoiceRow[] = [
   { key: "a", text: "Size L", depth: 1, kitchenOnly: false },
@@ -55,6 +58,27 @@ export const TICKET = {
   lateAge: "12:48",
   dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
   foot: "Chạm để hoàn tất",
+  act: "Mang ra hết",
+} as const;
+
+/** Cash presets as the pay screen words them, amounts already formatted. */
+export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
+
+/** A keypad's words and the field it is bound to, named the long way. */
+export const KEYPAD = { label: "Bàn phím số", clear: "Xóa số tiền", clearShort: "C", backspace: "Xóa chữ số cuối", field: "Khách đưa" } as const;
+
+/** A discount's modes, short and long. */
+export const SEGMENTS = {
+  label: "Cách nhập giảm giá",
+  two: [
+    { value: "amount", label: "Số tiền" },
+    { value: "rate", label: "%" },
+  ],
+  three: [
+    { value: "amount", label: "Theo số tiền cố định" },
+    { value: "rate", label: "Theo phần trăm hóa đơn" },
+    { value: "line", label: "Theo món" },
+  ],
 } as const;
 
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */

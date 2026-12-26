@@ -26,7 +26,9 @@ use crate::{
 /// The node routes, the draft routes and the preview over one tree, one draft store and one trail.
 fn drafts_app(trees: &FakeConfigTrees, audit: &FakeAudit) -> axum::Router {
     let admin = provisioned_admin();
-    let drafts = http::DraftNodes::new(Arc::new(InMemoryConfigDrafts::new()));
+    let store = Arc::new(InMemoryConfigDrafts::new());
+    let drafts = http::DraftNodes::new(store.clone())
+        .with_store_nodes(Arc::new(pos_cloud::countries::registry()), None);
     let recorder = Arc::new(AuditSink::new(audit.clone()));
     http::router(app_all(
         Cloud::new(FakeStore::new()),
@@ -39,6 +41,29 @@ fn drafts_app(trees: &FakeConfigTrees, audit: &FakeAudit) -> axum::Router {
     .merge(http::config_channels_router(
         trees.clone(),
         drafts.clone(),
+        admin.clone(),
+        clock(),
+        recorder.clone(),
+    ))
+    .merge(http::config_locale_router(
+        &pos_cloud::countries::registry(),
+        (trees.clone(), None),
+        drafts.clone(),
+        admin.clone(),
+        clock(),
+        recorder.clone(),
+    ))
+    .merge(http::config_store_profile_router(
+        trees.clone(),
+        drafts.clone(),
+        admin.clone(),
+        clock(),
+        recorder.clone(),
+        Arc::new(pos_cloud::countries::registry()),
+    ))
+    .merge(http::config_capabilities_router(
+        trees.clone(),
+        store,
         admin.clone(),
         clock(),
         recorder.clone(),
@@ -337,4 +362,196 @@ async fn a_draft_is_discarded_and_only_drafts_of_the_seven_nodes_exist() {
         .map(|entry| entry.action.clone())
         .collect();
     assert_eq!(actions, ["config.qr.save", "config.qr.discard"]);
+}
+
+/// The store's locale, its legal identity and its capability flags save drafts the same way, and
+/// each draft publishes through its route's own check.
+#[tokio::test]
+async fn locale_store_profile_and_capabilities_save_and_publish_drafts() {
+    let trees = FakeConfigTrees::default();
+    let audit = FakeAudit::default();
+    let router = drafts_app(&trees, &audit);
+    let cookie = admin_cookie(&router).await;
+    let saves = [
+        (
+            "/admin/config/locale",
+            "locale",
+            serde_json::json!({
+                "country_code": "VN",
+                "currency_code": "VND",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "cutoff_hour": 4,
+            }),
+        ),
+        (
+            "/admin/config/store-profile",
+            "store_profile",
+            serde_json::json!({ "legal_name": "  Demo Pizza Co.  " }),
+        ),
+        (
+            "/admin/config/capabilities",
+            "capabilities",
+            serde_json::json!({ "flags": { "tips_enabled": true } }),
+        ),
+    ];
+    for (uri, node, body) in saves {
+        let body = with(with(pair(), body), serde_json::json!({ "publish": false }));
+        let (status, draft) = send(&router, put_with_cookie(uri, &body, &cookie)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{node}: {draft}");
+        assert_eq!(draft["node"], node);
+        let (status, previewed) = send(
+            &router,
+            post_with_cookie(
+                "/admin/config/preview",
+                &with(pair(), serde_json::json!({ "node": node, "draft": true })),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{node}: {previewed}");
+        assert_eq!(previewed["unchanged"], false, "{node} is pending");
+    }
+    assert!(
+        store_layer(&trees).await.is_null(),
+        "three saves published nothing"
+    );
+
+    for node in ["locale", "store_profile", "capabilities"] {
+        let (status, published) = send(
+            &router,
+            post_with_cookie(
+                "/admin/config/drafts/publish",
+                &with(pair(), serde_json::json!({ "node": node })),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{node}: {published}");
+    }
+    let layer = store_layer(&trees).await;
+    assert_eq!(layer["locale"]["currency_code"], "VND");
+    assert_eq!(
+        layer["store_profile"]["legal_name"], "Demo Pizza Co.",
+        "published through the profile's own trim"
+    );
+    assert_eq!(layer["tips_enabled"], true);
+    let (_, listed) = send(&router, get_with_cookie(&drafts_uri(), &cookie)).await;
+    assert_eq!(listed["drafts"], serde_json::json!([]));
+    let actions: Vec<String> = audit
+        .entries
+        .lock()
+        .expect("lock")
+        .iter()
+        .map(|entry| entry.action.clone())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "config.locale.save",
+            "config.store_profile.save",
+            "config.capabilities.save",
+            "config.locale.publish",
+            "config.store_profile.publish",
+            "config.capabilities.publish",
+        ]
+    );
+}
+
+/// An archived store publishes nothing more, so archiving it deletes its drafts (ADR-0331
+/// decision 7); another store's stay.
+#[tokio::test]
+async fn archiving_a_store_deletes_its_drafts() {
+    use pos_cloud::starting_roles::RoleSeeder;
+    use pos_cloud_config::config_drafts::{ConfigDraft, ConfigDrafts};
+
+    let drafts = Arc::new(InMemoryConfigDrafts::new());
+    let registry = FakeRegistry::default();
+    let trees = FakeConfigTrees::default();
+    let admin = provisioned_admin();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        trees.clone(),
+        FakeWebhooks::default(),
+    ))
+    .merge(http::registry_router(
+        registry.clone(),
+        admin,
+        clock(),
+        Arc::new(pos_cloud::audit::NoopAuditRecorder),
+        Arc::new(RoleSeeder::new(FakePeople::default())),
+        crate::registry_apps::starting_settings_over(&registry, &trees),
+        drafts.clone(),
+    ));
+    let cookie = admin_cookie(&router).await;
+    let (tenant_status, tenant_body) = send(
+        &router,
+        post_with_cookie(
+            "/admin/tenants",
+            &serde_json::json!({ "name": "Demo" }),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(tenant_status, StatusCode::CREATED, "{tenant_body}");
+    let tenant_id = tenant_body["tenant_id"]
+        .as_str()
+        .expect("a tenant id")
+        .to_owned();
+    let mut stores = Vec::new();
+    for name in ["Bến Thành", "Thảo Điền"] {
+        let (status, store) = send(
+            &router,
+            post_with_cookie(
+                "/admin/stores",
+                &serde_json::json!({ "tenant_id": tenant_id, "name": name }),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{store}");
+        stores.push(store);
+    }
+    let tenant_ulid = pos_proto::ids::TenantId::new(tenant_id.parse().expect("a ulid"));
+    let store_ulid = |store: &serde_json::Value| {
+        pos_proto::ids::StoreId::new(
+            store["store_id"]
+                .as_str()
+                .expect("a store id")
+                .parse()
+                .expect("a ulid"),
+        )
+    };
+    let draft = ConfigDraft {
+        node: "channels".to_owned(),
+        body: serde_json::json!({ "enabled": ["SALES_CHANNEL_DINE_IN"] }),
+        node_keys: vec!["channels".to_owned()],
+        base_version_id: None,
+        saved_by: "admin".to_owned(),
+        save_time: pos_proto::time::Timestamp::from_milliseconds_since_epoch(1_800_000_000_000)
+            .expect("a time"),
+    };
+    for store in &stores {
+        drafts
+            .put(tenant_ulid, store_ulid(store), &draft)
+            .await
+            .expect("saved");
+    }
+
+    let archived = router
+        .clone()
+        .oneshot(crate::patch_with_etag(
+            &format!("/admin/stores/{}", stores[0]["store_id"].as_str().expect("id")),
+            &serde_json::json!({ "tenant_id": tenant_id, "name": "Bến Thành", "status": "archived" }),
+            &cookie,
+            stores[0]["etag"].as_str().expect("an etag"),
+        ))
+        .await
+        .expect("route archive");
+    assert_eq!(archived.status(), StatusCode::OK);
+    let left = |store| drafts.list(tenant_ulid, store_ulid(store));
+    assert!(left(&stores[0]).await.expect("listed").is_empty());
+    assert_eq!(left(&stores[1]).await.expect("listed").len(), 1);
 }

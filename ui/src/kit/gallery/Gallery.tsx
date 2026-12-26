@@ -24,13 +24,17 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Keypad as KitKeypad } from "../Keypad";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
+import { ReasonList } from "../ReasonList";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
+import { SegmentedControl } from "../SegmentedControl";
+import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
   BILL_LINES,
@@ -39,15 +43,19 @@ import {
   CHOICE_ROWS,
   CLASSES,
   DISHES,
+  KEYPAD,
   NAV_ITEMS,
   NAV_ITEMS_LONG,
   NAV_LABEL,
   NAV_SHOWN,
   PAD_LABEL,
   PIN_LABELS,
+  REASONS,
   REFUSAL,
+  SEGMENTS,
   SHEET_TEXT,
   THEMES,
+  TENDERS,
   TICKET,
   VENDOR,
 } from "./fixtures";
@@ -268,6 +276,23 @@ function Kitchen(): JSX.Element {
           </Board>
         </div>
       </Specimen>
+      {/* The pass's card, on a kitchen display. */}
+      <Specimen name="Ticket/with-act">
+        <div data-device-class="kitchen_display">
+          <Ticket
+            heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
+            foot={
+              <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
+                {TICKET.act}
+              </button>
+            }
+          >
+            <ul class="mt-1 flex w-full flex-col gap-1">
+              <For each={TICKET.dishes}>{(dish) => <li class="kds:text-kds">{dish}</li>}</For>
+            </ul>
+          </Ticket>
+        </div>
+      </Specimen>
     </>
   );
 }
@@ -337,6 +362,77 @@ function Sheets(): JSX.Element {
   );
 }
 
+/** The store's reasons, ready to commit, and held while the act cannot be sent. */
+function Reasons(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="ReasonList/ready">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} />
+      </Specimen>
+      <Specimen name="ReasonList/held">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} disabled />
+      </Specimen>
+    </>
+  );
+}
+
+/** The pay screen's presets: chosen, plain, disabled, and a key that opens a pad. */
+function Tenders(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="TenderKey/cash">
+        <div class="grid grid-cols-2 gap-2">
+          <TenderKey label={TENDERS.exact} amount={TENDERS.due} selected onClick={none} />
+          <TenderKey label={TENDERS.note} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.note} disabled onClick={none} />
+          <TenderKey label={TENDERS.other} expanded={false} onClick={none} />
+        </div>
+      </Specimen>
+      <Specimen name="TenderKey/tip">
+        <div class="grid grid-cols-4 gap-2">
+          <TenderKey label={TENDERS.none} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.tip} amount={TENDERS.tipAmount} selected onClick={none} />
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/** Two modes with the second on, and three long ones with the first on. */
+function Segments(): JSX.Element {
+  const [two, setTwo] = createSignal<string>("rate");
+  const [three, setThree] = createSignal<string>("amount");
+  return (
+    <>
+      <Specimen name="SegmentedControl/two">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.two} value={two()} onChange={setTwo} />
+      </Specimen>
+      <Specimen name="SegmentedControl/three-long">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.three} value={three()} onChange={setThree} />
+      </Specimen>
+    </>
+  );
+}
+
+/**
+ * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
+ * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
+ */
+function BoundPad(): JSX.Element {
+  const [bound, setBound] = createSignal("600000");
+  return (
+    <Specimen name="Keypad/bound">
+      <p id="kit-keypad-field-label" class="text-sm text-ink-muted">{KEYPAD.field}</p>
+      <output id="kit-keypad-field" aria-labelledby="kit-keypad-field-label" class="block rounded-token border border-focus bg-surface px-2 text-2xl font-semibold tabular-nums" data-bound="">
+        {bound()}
+      </output>
+      <KitKeypad value={bound()} onChange={setBound} words={KEYPAD} thousands target="kit-keypad-field" />
+    </Specimen>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -385,6 +481,10 @@ export function Gallery(): JSX.Element {
         <NavOn items={NAV_ITEMS_LONG} />
       </Specimen>
       <Kitchen />
+      <Reasons />
+      <Tenders />
+      <Segments />
+      <BoundPad />
     </main>
   );
 }

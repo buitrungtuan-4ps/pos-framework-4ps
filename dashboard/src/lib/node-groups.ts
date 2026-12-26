@@ -1,0 +1,84 @@
+// The Settings area's node groups (UI standard v2, step 4.3;
+// [ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)):
+// the form-driven config nodes of one store, listed beside the register's groups. Each group's
+// editor saves its node's body as the store's draft with `publish: false`, and the group shows that
+// draft, who saved it and when, whether the node was published since, and Apply and Discard.
+//
+// A draft the node was published since is *stale*: the cloud refuses to publish it unless the
+// request accepts that (decision 5). The console accepts it only after the change it would make has
+// been shown, so Apply is held until then (`applyChoice`).
+//
+// Pure apart from the labels, so the rules are tested without a cloud. Nothing here is personal
+// data except an admin's name, as the audit trail already shows it.
+
+import type { DraftNode } from "../api/config-drafts";
+import type { AdminIdentity, ConfigDraft } from "../api/schemas";
+import type { MessageKey } from "../i18n";
+
+/** One group: its id, which rides in the URL as `?node=`, and its nodes, in the order shown. */
+export type NodeGroup = { readonly id: string; readonly nodes: readonly DraftNode[] };
+
+/** The node groups, in the order the area lists them. */
+export const NODE_GROUPS: readonly NodeGroup[] = [{ id: "store", nodes: ["store_profile", "locale"] }];
+
+/** Each group's name. */
+export const GROUP_LABEL: Record<string, MessageKey> = { store: "settings.nodes.group.store" };
+
+/** Each node's name. */
+export const NODE_LABEL: Record<DraftNode, MessageKey> = {
+  store_profile: "settings.nodes.node.store_profile",
+  locale: "settings.nodes.node.locale",
+  channels: "settings.nodes.node.channels",
+  tender: "settings.nodes.node.tender",
+  qr: "settings.nodes.node.qr",
+  vendors: "settings.nodes.node.vendors",
+  capabilities: "settings.nodes.node.capabilities",
+};
+
+/** The group `id` names, or `null`. */
+export function nodeGroupOf(id: string | undefined): NodeGroup | null {
+  return NODE_GROUPS.find((group) => group.id === id) ?? null;
+}
+
+/** The store's draft of `node`, if it has one. */
+export function draftOf(drafts: readonly ConfigDraft[] | null, node: DraftNode): ConfigDraft | undefined {
+  return drafts?.find((draft) => draft.node === node);
+}
+
+/** How many of `group`'s nodes have a draft. */
+export function draftCount(group: NodeGroup, drafts: readonly ConfigDraft[] | null): number {
+  return group.nodes.filter((node) => draftOf(drafts, node) !== undefined).length;
+}
+
+/**
+ * Whether Apply may be pressed, and whether it accepts a stale draft. A draft nobody published over
+ * applies as it is; a stale one only once the change it would make has been shown, and then it says
+ * so (ADR-0331 decision 5).
+ */
+export function applyChoice(draft: ConfigDraft, reviewed: boolean): { readonly allowed: boolean; readonly acceptStale: boolean } {
+  if (!draft.stale) {
+    return { allowed: true, acceptStale: false };
+  }
+  return { allowed: reviewed, acceptStale: reviewed };
+}
+
+/** One line of what applying a draft would change: a dotted path and its new value, or `null` removed. */
+export type DiffLine = { readonly path: string; readonly value: string | null };
+
+/** A preview's merge patch as lines, leaves only, in key order. */
+export function diffLines(diff: unknown, prefix = ""): DiffLine[] {
+  if (diff === null || typeof diff !== "object" || Array.isArray(diff)) {
+    return prefix === "" ? [] : [{ path: prefix, value: diff === null ? null : JSON.stringify(diff) }];
+  }
+  const entries = Object.entries(diff as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1));
+  if (entries.length === 0 && prefix !== "") {
+    return [{ path: prefix, value: "{}" }];
+  }
+  return entries.flatMap(([key, value]) => diffLines(value, prefix === "" ? key : `${prefix}.${key}`));
+}
+
+/** Who saved a draft, by name: the admin's name, else their email, else the id the draft carries. */
+export function savedByName(adminId: string, admins: readonly AdminIdentity[] | null): string {
+  const admin = admins?.find((row) => row.id === adminId);
+  return admin?.name || admin?.email || adminId;
+}
