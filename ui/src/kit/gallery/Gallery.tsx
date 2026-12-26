@@ -23,9 +23,10 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Button } from "../Button";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { BILL_LINES, BUTTON_LABELS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -159,6 +160,36 @@ function Frames(): JSX.Element {
   );
 }
 
+/** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
+function Buttons(): JSX.Element {
+  const none = (): void => undefined;
+  // The pressed paint, held on: in use it lasts as long as the finger does.
+  const held = (row: HTMLElement) => queueMicrotask(() => row.querySelectorAll("button").forEach((button) => (button.dataset["pressed"] = "")));
+  return (
+    <>
+      <Specimen name="Button/kinds">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+          <Button kind="primary" height="money" onClick={none}>{BUTTON_LABELS.money}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/pressed">
+        <div ref={held} class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/disabled-and-busy">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" disabled onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button busy onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -197,6 +228,7 @@ export function Gallery(): JSX.Element {
       </Specimen>
       <Pads />
       <Frames />
+      <Buttons />
     </main>
   );
 }
