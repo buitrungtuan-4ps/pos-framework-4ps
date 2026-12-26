@@ -16,7 +16,10 @@ use super::{floor_error_response, floor_tenant_store};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::floorplan::TableStore;
-use crate::qr::{TableTokenSecret, mint_table_token};
+use std::sync::Arc;
+
+use crate::old_codes::OldAddresses;
+use crate::qr::{TableTokenSecret, mint_store_ref, mint_table_token};
 use crate::registry::EntityStatus;
 use axum::Json;
 
@@ -32,6 +35,8 @@ struct TableQrState<F, A, C> {
     secret: TableTokenSecret,
     /// The guest page's own origin when the deployment set one (ADR-0283 decision 1).
     guest_origin: Option<String>,
+    /// When each table's code was last opened at the old address (ADR-0332 decision 3).
+    old_addresses: Arc<OldAddresses>,
 }
 
 /// One table's printable QR: its id, the label a host reads, and the signed token the guest's QR
@@ -42,6 +47,12 @@ struct TableQrEntry {
     table_id: String,
     label: String,
     token: String,
+    /// When a guest last opened this table's code at the old address, `/qr/#t=…`, in the last 14
+    /// days, as far as this replica has seen; absent otherwise. The code is then worth printing
+    /// again (ADR-0332 decision 4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    old_address_seen_time: Option<pos_proto::Timestamp>,
 }
 
 /// The store's table QR tokens, for the console's printable sheet.
@@ -55,6 +66,9 @@ struct TableQrView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     guest_origin: Option<String>,
+    /// The store's guest address, `/qr/s/{store_ref}/`, which a code holds before `#t=<token>`; the
+    /// cloud draws the menu into the page there (ADR-0330 decision 1).
+    guest_path: String,
 }
 
 /// Builds the table-QR sub-router ([ADR-0072](../../../docs/adr/0072-floor-and-kitchen.md),
@@ -76,6 +90,31 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
+    table_qr_router_seeing(
+        floor,
+        admin,
+        clock,
+        secret,
+        guest_origin,
+        Arc::new(OldAddresses::default()),
+    )
+}
+
+/// [`table_qr_router`] reading which codes were opened at the old address from `old_addresses`, the
+/// record the guest menu read writes (ADR-0332 decision 3).
+pub fn table_qr_router_seeing<F, A, C>(
+    floor: F,
+    admin: A,
+    clock: C,
+    secret: TableTokenSecret,
+    guest_origin: Option<String>,
+    old_addresses: Arc<OldAddresses>,
+) -> Router
+where
+    F: TableStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/admin/floor/qr", get(admin_list_table_qr::<F, A, C>))
         .with_state(TableQrState {
@@ -84,6 +123,7 @@ where
             clock,
             secret,
             guest_origin,
+            old_addresses,
         })
 }
 
@@ -100,7 +140,10 @@ where
         (status = 200, body = TableQrView, description = "`store_id` and `tokens`: for each active table, `table_id`, \
                                       `label`, and `token`, the signed value its printed QR code \
                                       carries, binding the tenant, store and table and no personal \
-                                      data; and `guest_origin` when the guest page has a host of its \
+                                      data, and `old_address_seen_time` where a guest opened that \
+                                      table's code at the old address `/qr/#t=…` in the last 14 days; \
+                                      `guest_path`, the store's guest address a code holds before \
+                                      `#t=<token>`; and `guest_origin` when the guest page has a host of its \
                                       own, which the code's address uses. Served only where a \
                                       table-token secret is configured"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -141,12 +184,19 @@ where
     };
     // Minting a QR token is a read of the floor, not a write to it, so the version each row was
     // read at (ADR-0094) is dropped rather than carried into the printable sheet.
+    let now = state.clock.now();
     let tokens = tables
         .into_iter()
         .map(|table| table.record)
         .filter(|table| table.status == EntityStatus::Active)
         .map(|table| TableQrEntry {
             token: mint_table_token(&state.secret, tenant_id, store_id, table.table_id),
+            old_address_seen_time: state.old_addresses.seen(
+                tenant_id,
+                store_id,
+                table.table_id,
+                now,
+            ),
             table_id: table.table_id.to_string(),
             label: table.label,
         })
@@ -157,6 +207,10 @@ where
             store_id: store_id.to_string(),
             tokens,
             guest_origin: state.guest_origin.clone(),
+            guest_path: format!(
+                "/qr/s/{}/",
+                mint_store_ref(&state.secret, tenant_id, store_id)
+            ),
         }),
     )
         .into_response()

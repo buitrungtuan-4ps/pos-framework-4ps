@@ -6,8 +6,10 @@ import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { httpsAnswers, moveTo, storeTrustDecision } from "../lib/store-lan-tls";
 import { TrustStep } from "../components/TrustStep";
+import { Button } from "../kit/Button";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 
 // What a refused code tells the operator. The edge answers `403` for a code that is wrong, spent or
 // expired, alike on purpose (ADR-0030), and `429` after too many wrong ones. Both used to reach the
@@ -124,16 +126,11 @@ export function Pairing() {
           (`ui/scripts/step-tasks.mjs`), and giving it a step attribute would put it in a
           vocabulary it is not part of. The browser harness reaches this screen by id, the way any
           other tool would. */}
-      <button
-        id="pair-submit"
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-        disabled={code().length !== 6}
-        onClick={() => void submit()}
-      >
+      <Button id="pair-submit" kind="primary" class="mt-3 w-full" disabled={code().length !== 6} onClick={() => void submit()}>
         {t("pair.submit")}
-      </button>
+      </Button>
     </Show></Show></Show>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="pair" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame (`../package/screen-frame.tsx`): the title pinned, the steps under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="pair" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

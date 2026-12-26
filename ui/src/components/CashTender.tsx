@@ -41,11 +41,8 @@ export function CashTender(props: {
       <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
       {props.children}
       <Show when={props.typing}>
-        <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
-        <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
-          {props.typed === null ? "—" : formatAmount(money(props.currency, props.typed ?? 0))}
-        </p>
-        <Keypad value={props.typedText} onChange={props.setTypedText} data-step="tenderKeypad" />
+        <TypedTender text={props.typed === null ? "—" : formatAmount(money(props.currency, props.typed ?? 0))} />
+        <Keypad value={props.typedText} onChange={props.setTypedText} target="typed-tender" data-step="tenderKeypad" />
         <Show when={props.shortBy}>
           {(gap) => (
             <p class="mt-2 text-sm text-danger" role="status">
@@ -67,6 +64,28 @@ export function CashTender(props: {
           {t(props.busy === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
         </button>
       </div>
+    </>
+  );
+}
+
+/**
+ * The amount handed over, as typed: the field the pad types into, marked as its target
+ * (`../kit/Keypad.tsx`). The pay screen has one such field, so the pad is bound to it whenever it
+ * is open.
+ */
+function TypedTender(props: { text: string }) {
+  return (
+    <>
+      <p id="typed-tender-label" class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
+      <output
+        id="typed-tender"
+        aria-labelledby="typed-tender-label"
+        class="block rounded-token border border-focus bg-surface px-2 text-2xl font-semibold tabular-nums"
+        data-bound=""
+        data-outcome="typed-tender"
+      >
+        {props.text}
+      </output>
     </>
   );
 }
