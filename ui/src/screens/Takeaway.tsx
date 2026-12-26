@@ -34,6 +34,9 @@ import { OrderTypePicker } from "../components/OrderTypePicker";
 import { invoiceLine } from "../state/settle-act";
 import { createPrint } from "../state/print-writes";
 import { Children } from "../../../packages/package-renderer/src/render";
+import { Button } from "../kit/Button";
+import { Screen } from "../kit/Screen";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
@@ -273,7 +276,17 @@ export function Takeaway() {
     // The mark that proves this screen rendered, which is what a counter store's home must show
     // (`docs/ui-ux.md` §3). Named for the role rather than the screen: `/counter` is this list on
     // any store, and on a store with no tables it is also `/`.
-    counter_frame: (props) => <section class="mx-auto max-w-xl p-4" data-outcome="counter"><Children {...props} /></section>,
+    //
+    // A kit `Screen` whose body is one `ScrollRegion` (ADR-0321 decision 1, step 3.6). The pay acts
+    // stay in the flow rather than an `ActionBar`: the frame and the flow are two regions of the
+    // package's screen, and the bar would have to reach from one into the other.
+    counter_frame: (props) => (
+      <Screen>
+        <ScrollRegion body>
+          <section class="mx-auto max-w-xl p-4" data-outcome="counter"><Children {...props} /></section>
+        </ScrollRegion>
+      </Screen>
+    ),
     counter_flow: () => <Show
       when={chosen()}
       fallback={
@@ -281,36 +294,26 @@ export function Takeaway() {
           <PageHeader title={t("counter.title")} />
           <Show when={voidedNote()}><p class="mb-3 text-sm text-ink-muted" role="status" data-outcome="bill-voided">{t("pay.void_done_hint")}</p></Show>
           <Show when={can("sales.line.add")}>
-          <button
-            type="button"
-            class="mt-3 min-h-touch w-full rounded-token bg-primary px-4 text-primary-ink"
+          <Button
+            kind="primary"
+            class="mt-3 w-full"
             aria-expanded={walkInAsks() || listsBeyondBuiltIns() ? asking() : undefined}
             data-step="newOrder"
             onClick={() => newOrder()}
           >
             {t("counter.new_order")}
-          </button>
+          </Button>
           <Show when={listsBeyondBuiltIns() && asking()}>
             <OrderTypePicker onPick={(channel, recording) => void openWalkIn(channel, recording)} />
           </Show>
           <Show when={walkInAsks() && !listsBeyondBuiltIns() && asking()}>
             <div class="mt-2 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                class="min-h-money rounded-token border border-primary px-4 text-lg font-semibold text-ink"
-                data-step="eatIn"
-                onClick={() => void openWalkIn("SALES_CHANNEL_DINE_IN")}
-              >
+              <Button height="money" data-step="eatIn" onClick={() => void openWalkIn("SALES_CHANNEL_DINE_IN")}>
                 {t("counter.eat_in")}
-              </button>
-              <button
-                type="button"
-                class="min-h-money rounded-token border border-primary px-4 text-lg font-semibold text-ink"
-                data-step="takeAway"
-                onClick={() => void openWalkIn("SALES_CHANNEL_TAKEAWAY")}
-              >
+              </Button>
+              <Button height="money" data-step="takeAway" onClick={() => void openWalkIn("SALES_CHANNEL_TAKEAWAY")}>
                 {t("counter.take_away")}
-              </button>
+              </Button>
             </div>
           </Show>
           </Show>
@@ -372,14 +375,7 @@ export function Takeaway() {
     >
       {(order) => (
         <>
-          <button
-            type="button"
-            class="min-h-touch border-0 bg-transparent p-0 text-sm text-ink-muted hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-token"
-            aria-label={t("counter.back")}
-            onClick={() => back()}
-          >
-            {t("counter.back")}
-          </button>
+          <Button onClick={() => back()}>{t("counter.back")}</Button>
 
           <Show
             when={done()}
@@ -488,35 +484,19 @@ export function Takeaway() {
 
                 <div class="mt-4 flex flex-col gap-2">
                   <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <button
-                      type="button"
-                      class="min-h-money rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
-                      disabled={typedTenderInvalid()}
-                      data-step="payCash"
-                      onClick={() => payCash()}
-                    >
+                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} data-step="payCash" onClick={() => payCash()}>
                       {t("pay.take_cash")}
-                    </button>
+                    </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface"
-                      data-step="payCard"
-                      onClick={() => payCard()}
-                    >
+                    <Button data-step="payCard" onClick={() => payCard()}>
                       {t("pay.card")}
-                    </button>
+                    </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface"
-                      data-step="payQr"
-                      onClick={() => payQr()}
-                    >
+                    <Button data-step="payQr" onClick={() => payQr()}>
                       {t("pay.qr")}
-                    </button>
+                    </Button>
                     <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
                   </Show>
                 </div>
@@ -543,7 +523,7 @@ export function Takeaway() {
                 </Show>
                 {/* The change is what the cashier acts on next, so it is the largest figure (UX-15). */}
                 <Show when={change() > 0}>
-                  <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), change()))}</span></p>
+                  <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), change()))}</span></p>
                 </Show>
                 <Show when={settled().drawer_open === "DRAWER_UNAVAILABLE"}>
                   <p class="mt-1 text-sm text-danger" role="status" data-outcome="drawer-unavailable">
@@ -551,15 +531,14 @@ export function Takeaway() {
                   </p>
                 </Show>
                 <Show when={can("billing.receipt.reprint")}>
-                <button
-                  type="button"
-                  class="mt-3 min-h-touch w-full rounded-token border border-line text-sm"
+                <Button
+                  class="mt-3 w-full"
                   data-step="printAgain"
                   disabled={print.printing()}
                   onClick={() => void printAgain(settled().bill_id)}
                 >
                   {t(print.printing() ? "common.sending" : "pay.print_again")}
-                </button>
+                </Button>
                 </Show>
                 <Show when={copy()}>
                   {(printed) => (
@@ -584,13 +563,9 @@ export function Takeaway() {
                     </p>
                   )}
                 </Show>
-                <button
-                  type="button"
-                  class="mt-4 min-h-touch w-full rounded-token border border-line bg-surface"
-                  onClick={() => back()}
-                >
+                <Button class="mt-4 w-full" onClick={() => back()}>
                   {t("counter.next")}
-                </button>
+                </Button>
               </>
             )}
           </Show>
