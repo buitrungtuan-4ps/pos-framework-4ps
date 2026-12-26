@@ -24,9 +24,11 @@
 "dashboard/src/screens/packages/screens/ScreensPart.tsx" = { arbitrary = 2 }
 "dashboard/src/screens/settings-area/GroupList.tsx" = { arbitrary = 1 }
 "ui/src/app.css" = { size = 2 }
+"ui/src/components/CategoryTabs.tsx" = { arbitrary = 1 }
 "ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
 "ui/src/components/DenominationCounter.tsx" = { arbitrary = 3 }
 "ui/src/components/IdleLock.tsx" = { arbitrary = 1, z_index = 1 }
+"ui/src/components/ItemChooser.tsx" = { arbitrary = 1 }
 "ui/src/components/Keypad.tsx" = { arbitrary = 1 }
 "ui/src/components/KioskApp.tsx" = { arbitrary = 1 }
 "ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }
@@ -36,7 +38,7 @@
 "ui/src/screens/Claim.tsx" = { arbitrary = 1 }
 "ui/src/screens/Devices.tsx" = { arbitrary = 1 }
 "ui/src/screens/Floor.tsx" = { arbitrary = 4, z_index = 1, inline_style = 1 }
-"ui/src/screens/Order.tsx" = { arbitrary = 3, z_index = 3 }
+"ui/src/screens/Order.tsx" = { arbitrary = 1, z_index = 1 }
 "ui/src/screens/Pairing.tsx" = { arbitrary = 1 }
 "ui/src/screens/Setup.tsx" = { arbitrary = 1 }
 "ui/src/screens/SignIn.tsx" = { arbitrary = 1 }
