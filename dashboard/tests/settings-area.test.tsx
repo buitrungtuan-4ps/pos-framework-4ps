@@ -141,6 +141,7 @@ describe("the read", () => {
     listSettingValues: vi.fn(() => Promise.resolve([])),
     effectiveSettings: vi.fn(() => Promise.resolve([{ setting_key: "shift.blind_close", value: true }])),
     previewNode: vi.fn(() => Promise.resolve({ node: "settings", unchanged: false, diff: { shift: { blind_close: true } } })),
+    effectiveConfig: vi.fn(() => Promise.resolve({ shift: { blind_close: false } })),
   };
 
   it("previews the settings node at the store in context", async () => {
@@ -148,6 +149,16 @@ describe("the read", () => {
     expect(calls.previewNode).toHaveBeenCalledWith(TENANT, STORE, "settings");
     expect([...(read.pending ?? [])]).toEqual(["shift.blind_close"]);
     expect(read.gap).toBeNull();
+  });
+
+  it("reads what the store runs from its published configuration, and each change old → new", async () => {
+    const read = await readArea(calls as never, TENANT, STORE);
+    // The saved value is On; the store still runs Off until a settings publish.
+    expect(read.saved.get("shift.blind_close")?.value).toBe(true);
+    expect(read.runs.get("shift.blind_close")).toBe(false);
+    expect(read.runs.get("shift.opening_float_minor")).toBe(0);
+    const change = read.changes.get("shift.blind_close");
+    expect([change?.before, change?.after]).toEqual([false, true]);
   });
 
   it("says why the pending counts are missing: no store, or a refused preview", async () => {
@@ -165,6 +176,9 @@ const api = vi.hoisted(() => ({
   listSettingValues: vi.fn(() => Promise.resolve([])),
   effectiveSettings: vi.fn(),
   previewNode: vi.fn(),
+  effectiveConfig: vi.fn(() => Promise.resolve(null)),
+  listBrands: vi.fn(() => Promise.resolve([])),
+  listStoreGroups: vi.fn(() => Promise.resolve([])),
 }));
 vi.mock("../src/api/client", () => ({ api, ApiError: class ApiError extends Error {} }));
 
@@ -227,7 +241,7 @@ describe("the index", () => {
     await waitFor(() => expect(document.querySelector('[data-settings-detail="shift"]')).not.toBeNull());
     expect(history.get()).toContain("group=shift");
     expect(document.querySelector("[data-settings-groups]")).toBeNull();
-    expect(screen.getByText("Not applied")).toBeTruthy();
+    expect(screen.getByText("Changed, not applied")).toBeTruthy();
     expect(screen.getAllByText("Change in Shared settings")[0]?.getAttribute("href")).toBe(`/t/${TENANT}/shared-settings`);
     fireEvent.click(screen.getByText("All groups"));
     await waitFor(() => expect(document.querySelector("[data-settings-groups]")).not.toBeNull());

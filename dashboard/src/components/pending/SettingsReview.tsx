@@ -67,7 +67,7 @@ export type ReviewNames = {
 };
 
 /** Where a value is saved, in words. */
-function slotTitle(slot: SettingSlot, names: ReviewNames): string {
+export function slotTitle(slot: SettingSlot, names: ReviewNames): string {
   if (slot === null) {
     return t("pending.settings.slot.default");
   }
@@ -101,15 +101,30 @@ export function PendingSettings(props: {
     [],
     { equals: (a, b) => a.join() === b.join() },
   );
+  // The last change applied here, said once every store took it: the step gate's outcome.
+  const [applied, setApplied] = createSignal<string | null>(null);
   const names: ReviewNames = {
     store: (id) => props.storeName(id),
     brand: (id) => props.registry?.brands.find((row) => row.brand_id === id)?.name ?? id,
     group: (id) => props.registry?.groups.find((row) => row.group_id === id)?.name ?? id,
   };
+  const onApplied = (setting: string | null) => {
+    setApplied(setting);
+    props.onApplied();
+  };
   return (
-    <Show when={stores().length > 0}>
-      <SettingsReview tenant={props.tenant} stores={stores()} names={names} onApplied={() => props.onApplied()} />
-    </Show>
+    <>
+      <Show when={applied()}>
+        {(setting) => (
+          <p role="status" class="mb-3 text-sm text-ink" data-outcome="setting-applied">
+            {t("pending.settings.applied", { setting: setting() })}
+          </p>
+        )}
+      </Show>
+      <Show when={stores().length > 0}>
+        <SettingsReview tenant={props.tenant} stores={stores()} names={names} onApplied={onApplied} />
+      </Show>
+    </>
   );
 }
 
@@ -120,8 +135,8 @@ export function SettingsReview(props: {
   /** The stores whose `settings` pair is pending at the bar's scope. */
   stores: readonly string[];
   names: ReviewNames;
-  /** Called after an apply, so the bar checks again. */
-  onApplied: () => void;
+  /** Called after an apply, so the bar checks again; with the setting's name when every store took it. */
+  onApplied: (applied: string | null) => void;
   calls?: ReviewApi;
 }) {
   const calls = () => props.calls ?? api;
@@ -165,12 +180,10 @@ export function SettingsReview(props: {
       }
     }
     setBusy(false);
-    if (failed === 0) {
-      toast.ok(t("pending.settings.applied", { setting: settingLabel(row.setting) }));
-    } else {
+    if (failed > 0) {
       toast.error(t("pending.settings.notApplied", { count: failed }));
     }
-    props.onApplied();
+    props.onApplied(failed === 0 ? settingLabel(row.setting) : null);
     await load();
   };
 
@@ -190,7 +203,7 @@ export function SettingsReview(props: {
                 <ul class="flex flex-col gap-2">
                   <For each={group.rows}>
                     {(row) => (
-                      <ReviewItem row={row} carried={carriedWith(row, read())} names={props.names} busy={busy()} onApply={() => void applyOne(row)} />
+                      <ReviewItem row={row} carried={carriedWith(row, read())} names={props.names} busy={busy()} applyOneSetting={() => void applyOne(row)} />
                     )}
                   </For>
                 </ul>
@@ -203,7 +216,13 @@ export function SettingsReview(props: {
   );
 }
 
-function ReviewItem(props: { row: ReviewRow; carried: readonly ReviewRow[]; names: ReviewNames; busy: boolean; onApply: () => void }) {
+function ReviewItem(props: {
+  row: ReviewRow;
+  carried: readonly ReviewRow[];
+  names: ReviewNames;
+  busy: boolean;
+  applyOneSetting: () => void;
+}) {
   const row = () => props.row;
   return (
     <li class="flex flex-col gap-1 rounded-token border border-line p-2 text-sm" data-pending-setting={row().setting.setting_key}>
@@ -232,7 +251,7 @@ function ReviewItem(props: { row: ReviewRow; carried: readonly ReviewRow[]; name
         </span>
       </Show>
       <div>
-        <Button variant="secondary" disabled={props.busy} data-step="applyOneSetting" onClick={() => props.onApply()}>
+        <Button variant="secondary" disabled={props.busy} data-step="applyOneSetting" onClick={() => props.applyOneSetting()}>
           {t("pending.settings.applyOne")}
         </Button>
       </div>
