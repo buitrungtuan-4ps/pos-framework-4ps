@@ -27,6 +27,8 @@ const FILES = {
   "/qr/menu.js": ["menu.js", "text/javascript"],
   "/qr/cart.js": ["cart.js", "text/javascript"],
   "/qr/status.js": ["status.js", "text/javascript"],
+  // The shared integer formatter, served beside the page's own scripts as the cloud serves it.
+  "/qr/money.js": ["../packages/shared/format/money.js", "text/javascript"],
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],

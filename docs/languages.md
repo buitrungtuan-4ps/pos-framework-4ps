@@ -63,6 +63,13 @@ its language, when a key a term names (the till's `nav.menu`, «Khác») does no
 exactly, or when a Vietnamese text uses the old tone-mark style, found by pattern rather than word by
 word. A new word is a new entry there, with the catalogues changed in the same pull request.
 
+The guest page's catalogues (`guest/i18n/`) are held to the same register as the two front ends: `cargo
+xtask i18n` fails when a supported language has no guest catalogue or one ships that the register
+does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, when
+`LANGUAGES` in `guest/ui.js` is not the register's list, or when the cloud does not compile in and
+serve a supported language's catalogue (`crates/pos-cloud/src/qr_http/page.rs`). A language is
+added in the register, and the check names every place it is still missing.
+
 ## Languages a country declares
 
 Each country module names its default language (`default_language` in `countries/<cc>/src/lib.rs`):

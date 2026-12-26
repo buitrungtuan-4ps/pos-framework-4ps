@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm rules && tsc --noEmit && pnpm i18n:lint && pnpm i18n:parity && pnpm contrast && pnpm tokens && pnpm classes && pnpm steps && pnpm test && vite build && pnpm vars",
-    "typecheck": "tsc --noEmit",
+    "build": "pnpm rules && tsc --noEmit && tsc -p tsconfig.guest.json && pnpm i18n:lint && pnpm i18n:parity && pnpm contrast && pnpm tokens && pnpm classes && pnpm steps && pnpm test && vite build && pnpm vars",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.guest.json",
     "test": "vitest run",
     "rules": "node scripts/till-rules.mjs",
     "budget": "node scripts/bundle-budget.mjs",

@@ -4,7 +4,8 @@
 //
 // * `step-budget.mjs` reads it statically — the route must exist in `App.tsx`, its screen must
 //   exist, the named action must be invoked by an interactive element there, that element must carry
-//   `data-step="<action>"`, and the outcome's screen must carry `data-outcome="<mark>"`.
+//   `data-step="<action>"`, and the outcome's screen (or the part it names) must carry
+//   `data-outcome="<mark>"`.
 // * `tests/replay.spec.mjs` reads the same array and drives a browser — it clicks exactly these
 //   taps, in this order, against a real `examples/minimal-edge`, and asserts the outcome appears.
 //
@@ -23,7 +24,8 @@
 //   present, names the component file under `src/` (imported by the route's screen) that holds the
 //   element, such as `components/OptionSheet.tsx`.
 // * `outcome` — where the flow ends: a `route` and the `mark` of a `data-outcome` element that is
-//   visible there once the flow has succeeded. This is what makes an undeclared extra tap fail —
+//   visible there once the flow has succeeded. `part`, when present, names the component file that
+//   holds the mark, exactly as it does for a step. This is what makes an undeclared extra tap fail —
 //   insert a confirmation into a pay flow and the last declared tap no longer reaches `settled`.
 // * `unreplayable` — present only when the browser gate cannot run the flow against the on-fakes
 //   example, naming why. The harness asserts the set it skips is exactly this set, so coverage
@@ -66,7 +68,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "onItem" },
       { route: "/table/:id", part: "components/OptionSheet.tsx", action: "chooseModifier" },
-      { route: "/table/:id", action: "confirmItem" },
+      { route: "/table/:id", part: "components/ItemChooser.tsx", action: "confirmItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-modifiers" },
   },

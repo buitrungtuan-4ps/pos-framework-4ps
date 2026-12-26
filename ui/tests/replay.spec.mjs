@@ -2142,10 +2142,18 @@ test("a half-and-half pizza is charged at the dearer half, with cheese twice and
     const add = page.locator('[data-step="confirmItem"]');
     await expect(page.locator('[data-option-group]').first()).toContainText("charged at the dearer half");
     await expect(choice("½ Margherita")).toBeVisible();
-    await expect(add, "two halves are required").toBeDisabled();
-
+    // Add stays enabled (ADR-0321 decision 2): pressed with no half chosen, it adds nothing, moves
+    // focus to the halves and says there what they are short; one half on, the word says one more.
+    await expect(add).toBeEnabled();
+    await add.click();
+    const short = page.locator("[data-choice-gap]");
+    await expect(short).toBeFocused();
+    await expect(short).toContainText("choose 2 more to add this");
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(0);
     await choice("½ Margherita").click();
+    await expect(short.locator('[data-outcome="choice-gap"]')).toContainText("choose one more");
     await choice("½ Pepperoni").click();
+    await expect(short).toHaveCount(0);
     await choice("Extra cheese").click();
     await choice("Extra cheese").click();
     await expect(choice("Extra cheese").locator('[data-outcome="option-quantity"]')).toHaveText("×2");
@@ -2241,6 +2249,41 @@ test("the order screen and the kitchen board show a line's options nested, halve
     await expect(ticket).toContainText("Extra cheese ×2");
     await expect(ticket.locator('[data-choice-depth="2"]')).toContainText("No ice");
     await expect(ticket.locator('[data-outcome="choice-kitchen-only"]')).toHaveCount(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A combo's sheet is modal on a terminal too (ADR-0321 decision 2): Escape and a tap on the washed-out
+// screen around it both cancel, adding nothing, and Add pressed with a slot empty says which.
+test("a combo's sheet on a terminal is modal, cancels on Escape or the wash, and names an empty slot", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+
+    await page.locator("#menu-search").fill("lunch");
+    const sheet = page.locator("dialog[open]");
+    await page.locator('[data-step="onItem"]').click();
+    await expect(sheet.locator('[data-outcome="combo-sheet"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.locator('[data-step="onItem"]').click();
+    await sheet.click({ position: { x: 8, y: 8 } });
+    await expect(sheet).toHaveCount(0);
+
+    await page.locator('[data-step="onItem"]').click();
+    await page.locator('[data-step="chooseModifier"]', { hasText: "Spring rolls" }).click();
+    await page.locator('[data-step="confirmItem"]').click();
+    await expect(page.locator("[data-choice-gap]")).toContainText("Drink");
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(0);
+    await page.locator('[data-step="chooseModifier"]', { hasText: "Hot coffee" }).click();
+    await page.locator('[data-step="confirmItem"]').click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(1);
+    await expect(page.locator('[data-outcome="line-added"]')).toContainText("Lunch set");
   } finally {
     await edge.stop();
   }

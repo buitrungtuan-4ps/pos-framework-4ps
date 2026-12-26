@@ -9,6 +9,7 @@ import {
   type Choice,
   choicesSatisfied,
   countIn,
+  firstGap,
   flatModifiers,
   groupCharge,
   lessOf,
@@ -145,6 +146,18 @@ describe("the choices", () => {
   it("are not satisfied while a required group is empty", () => {
     expect(choicesSatisfied(pizza, [], menu)).toBe(false);
     expect(choicesSatisfied(pizza, preselected(pizza, menu), menu)).toBe(true);
+  });
+});
+
+describe("the first group short", () => {
+  it("is the one a press of Add points at, in the order drawn, a nested one under its option", () => {
+    expect(firstGap(pizza, [], menu)).toMatchObject({ groupId: "SIZE", parent: null, short: 1 });
+    expect(firstGap(pizza, preselected(pizza, menu), menu)).toBeUndefined();
+    const nested: Choice[] = [
+      { menuItemId: "M", groupId: "SIZE", quantity: 1, parent: null },
+      { menuItemId: "COKE", groupId: "DRINK", quantity: 1, parent: null },
+    ];
+    expect(firstGap(pizza, nested, menu)).toMatchObject({ groupId: "ICE", parent: 1, short: 1 });
   });
 });
 

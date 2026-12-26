@@ -6,7 +6,10 @@
 //!
 //! A small front end in the repository's `guest/`, compiled into the binary and served as it is: an
 //! HTML shell, its scripts (one ES module per region and the few they share, ADR-0324 decision 1),
-//! one stylesheet and its English, Vietnamese and Japanese strings. It reads the menu
+//! one stylesheet and its English, Vietnamese and Japanese strings. One script is not in `guest/`:
+//! `money.js`, the integer money formatter the till and the console share, compiled in from
+//! `packages/shared/format/` and served beside the others as it is, so the page imports it as
+//! `./money.js` with no build step (ADR-0322 decision 4, ADR-0324 decision 4). It reads the menu
 //! from `GET /v1/qr/menu` and sends through `POST /v1/qr/orders`, with the table's token from the
 //! address's fragment, which no request carries. It asks for nothing personal.
 //!
@@ -32,8 +35,8 @@ use super::cache::{entity_tag, still_fresh};
 /// The page's files, compiled in.
 const INDEX: &str = include_str!("../../../../guest/index.html");
 /// The page's scripts, each served at `/qr/<name>`: the entry, the store and what the regions
-/// share, then one module per region.
-const SCRIPTS: [(&str, &str); 7] = [
+/// share, then one module per region, then the shared money formatter.
+const SCRIPTS: [(&str, &str); 8] = [
     ("app.js", include_str!("../../../../guest/app.js")),
     ("store.js", include_str!("../../../../guest/store.js")),
     ("ui.js", include_str!("../../../../guest/ui.js")),
@@ -41,6 +44,10 @@ const SCRIPTS: [(&str, &str); 7] = [
     ("menu.js", include_str!("../../../../guest/menu.js")),
     ("cart.js", include_str!("../../../../guest/cart.js")),
     ("status.js", include_str!("../../../../guest/status.js")),
+    (
+        "money.js",
+        include_str!("../../../../packages/shared/format/money.js"),
+    ),
 ];
 const STYLE: &str = include_str!("../../../../guest/style.css");
 const STRINGS_EN: &str = include_str!("../../../../guest/i18n/en.json");
@@ -90,6 +97,10 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
             "/qr/status.js",
             get(|h: HeaderMap| async move { script(&h, 6) }),
         )
+        .route(
+            "/qr/money.js",
+            get(|h: HeaderMap| async move { script(&h, 7) }),
+        )
         .route("/qr/i18n/{file}", get(strings))
 }
 
@@ -124,11 +135,11 @@ static PAGE: [PageFile; 5] = [
 ];
 
 /// The scripts, in [`SCRIPTS`]' order.
-static SCRIPT_FILES: [PageFile; 7] = {
+static SCRIPT_FILES: [PageFile; 8] = {
     const fn js(index: usize) -> PageFile {
         PageFile::new("text/javascript; charset=utf-8", SCRIPTS[index].1)
     }
-    [js(0), js(1), js(2), js(3), js(4), js(5), js(6)]
+    [js(0), js(1), js(2), js(3), js(4), js(5), js(6), js(7)]
 };
 
 /// The script at `index` in [`SCRIPTS`].

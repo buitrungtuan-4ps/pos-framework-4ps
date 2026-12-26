@@ -10,6 +10,7 @@ import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
 import { VoidPanel } from "../components/VoidPanel";
+import { ItemChooser } from "../components/ItemChooser";
 import { MoveTablePanel } from "../components/MoveTablePanel";
 import { SeatPicker } from "../components/SeatPicker";
 import { CheckTotals } from "../components/CheckTotals";
@@ -17,7 +18,7 @@ import { OrderFeeWaive } from "../components/OrderFeeWaive";
 import { MenuToolbar } from "../components/MenuToolbar";
 import { CategoryTabs } from "../components/CategoryTabs";
 import { OptionSheet } from "../components/OptionSheet";
-import { type Choice, choicesSatisfied, type MenuView, preselected, unitPriceWith } from "../state/options";
+import { type Choice, type MenuView, preselected } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
 import { FavouritesRow } from "../components/FavouritesRow";
 import { MenuGrid, MenuLookContext } from "../components/MenuGrid";
@@ -490,9 +491,8 @@ export function Order() {
     setChosen([]);
   };
 
-  // The confirm. Disabled until every required group is satisfied — the same arithmetic the edge
-  // runs, so the refusal never reaches the screen. The edge is still the authority; this only keeps
-  // a `409` off a guest's eyeline.
+  // The confirm. The sheet calls it only once every required group is satisfied — the same
+  // arithmetic the edge runs, so the refusal never reaches the screen (`../components/ItemChooser`).
   const confirmItem = (item: MenuItemResponse) =>
     guard(async () => {
       await addWithNote(item, chosen());
@@ -864,76 +864,26 @@ export function Order() {
 
         {/*
           The choices an item needs before it can be sold (ADR-0127, `docs/ui-ux.md` §3's "required
-          modifier groups open immediately").
+          modifier groups open immediately"), as a sheet over the whole screen on every device class
+          (ADR-0321 decision 2, `../components/ItemChooser`).
 
           It opens on the item tap and not behind a button of its own, which is what keeps the
           common case at one tap: an item attaching no group never opens this at all. An item that
           does costs one tap per choice plus the confirm, and is declared as its own task rather
           than folded into "Add an item" — the reason the seat and the tipped settle are separate.
-
-          The confirm is disabled until every required group is satisfied, running the same
-          arithmetic the edge runs. The edge is still the authority; this only keeps a refusal off a
-          guest's eyeline.
         */}
         <Show when={choosing()}>
           {(item) => (
-            <>
-              {/*
-                Where the picker opens depends on where the menu is. On a phone or a tablet the menu
-                is below the bill, and the picker, drawn in the bill's column, opened off-screen: a
-                server tapped the pizza and saw nothing happen. There it is a sheet from the bottom
-                of the screen, where the thumb that tapped is, over the menu washed out behind it,
-                and a tap on the washed-out menu cancels, as Cancel does. A terminal draws the bill
-                beside the menu, so there the picker stays in the bill's column, where it always was.
-              */}
-              <div
-                class="fixed inset-0 z-20 bg-canvas/70 terminal:hidden"
-                aria-hidden="true"
-                onClick={() => closeChoosing()}
-              />
-              <div
-                class="fixed inset-x-0 bottom-0 z-30 flex max-h-[85dvh] flex-col rounded-t-token border-t border-line bg-surface shadow-overlay terminal:static terminal:z-auto terminal:mb-3 terminal:block terminal:max-h-none terminal:rounded-token terminal:border terminal:shadow-none"
-                role="dialog"
-                aria-label={t("order.choose_title", { item: item().display_name })}
-              >
-                {/* The choices scroll inside the sheet and the two buttons under them do not, so a
-                    phone on its side, a screen shorter than the choices, still shows Add. */}
-                <div class="min-h-0 overflow-y-auto p-4 pb-0 terminal:overflow-visible terminal:p-3 terminal:pb-0">
-                  <h2 class="font-semibold">
-                    {t("order.choose_title", { item: item().display_name })}
-                  </h2>
-                  <OptionSheet item={item()} choices={chosen()} onChoices={setChosen} menu={optionMenu()} />
-                  <Show when={error()}>
-                    {(message) => (
-                      <p
-                        class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
-                        role="alert"
-                      >
-                        {message()}
-                      </p>
-                    )}
-                  </Show>
-                </div>
-                <div class="p-4 pt-0 terminal:p-3 terminal:pt-0">
-                  <button
-                    type="button"
-                    class="mt-4 min-h-money w-full rounded-token bg-primary px-4 font-semibold text-primary-ink disabled:opacity-50"
-                    disabled={!choicesSatisfied(item(), chosen(), optionMenu())}
-                    data-step="confirmItem"
-                    onClick={() => void confirmItem(item())}
-                  >
-                    {t("order.choose_add_price", { price: formatAmount(unitPriceWith(item(), chosen(), optionMenu())) })}
-                  </button>
-                  <button
-                    type="button"
-                    class="mt-2 min-h-touch w-full rounded-token border border-line px-3 text-sm"
-                    onClick={() => closeChoosing()}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                </div>
-              </div>
-            </>
+            <ItemChooser
+              item={item()}
+              choices={chosen()}
+              menu={optionMenu()}
+              error={error()}
+              onConfirm={() => void confirmItem(item())}
+              onCancel={closeChoosing}
+            >
+              {(gap) => <OptionSheet item={item()} choices={chosen()} onChoices={setChosen} menu={optionMenu()} gap={gap()} />}
+            </ItemChooser>
           )}
         </Show>
 
