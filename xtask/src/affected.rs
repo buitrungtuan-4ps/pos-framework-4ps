@@ -77,7 +77,7 @@ const DOCS: [&str; 10] = [
 /// to one is a change to the crate: it sets `rust` beside its own class, and puts the crate in the
 /// affected set. A test in this module scans the crates for such reads and fails on one missing
 /// here.
-pub const READ_BY: [(&str, &str); 27] = [
+pub const READ_BY: [(&str, &str); 28] = [
     ("docs/snapshots/events.txt", "pos-proto"),
     ("docs/snapshots/actions.txt", "pos-proto"),
     ("packages/package-renderer/src/actions.ts", "pos-proto"),
@@ -113,6 +113,8 @@ pub const READ_BY: [(&str, &str); 27] = [
         "packages/shared/format/money-vectors.json",
         "pos-edge-printing",
     ),
+    // The shared money formatter, compiled into the guest page the cloud serves (ADR-0324).
+    ("packages/shared/format/money.js", "pos-cloud"),
     // The business-type templates (ADR-0200), compiled in whole; the matrix that sells them is
     // `pos-simulator`, a dependent, so a template's change runs it.
     ("business-types/", "pos-business-types"),
@@ -470,6 +472,11 @@ mod tests {
         assert_eq!(
             classes(&["deploy/edge/install-pos-edge.ps1"]),
             ["deploy", "rust"]
+        );
+        assert_eq!(
+            classes(&["packages/shared/format/money.js"]),
+            ["rust", "shared"],
+            "the guest page's formatter is pos-cloud's to compile in, and both front ends'"
         );
         assert_eq!(classes(&["docs/pos-spec.md"]), ["docs_only"]);
     }
