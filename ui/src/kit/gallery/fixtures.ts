@@ -9,6 +9,9 @@ import type { ChoiceRow } from "../../state/line-choices";
 /** A dish name, short and long. */
 export const DISHES = ["Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi", "Iced tea", "Tiramisu"] as const;
 
+/** A long table's bill: more lines than a specimen's box shows, so its region scrolls. */
+export const BILL_LINES: readonly string[] = Array.from({ length: 12 }, (_, index) => `${index + 1} × ${DISHES[index % DISHES.length] ?? ""}`);
+
 /** A refusal's sentence, as the edge would word one. */
 export const REFUSAL = "Không thể thực hiện: hóa đơn đã được thanh toán trên một quầy thu ngân khác.";
 

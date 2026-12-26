@@ -7,6 +7,8 @@ import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
 import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
+import { AppFrame } from "./kit/AppFrame";
+import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
@@ -98,8 +100,13 @@ function LeaseAhead() {
   );
 }
 
-// The shell every screen sits inside: the status bar, then the routed view. It is the Router's root
-// so navigation from the status bar works, while the live link runs above it for the app's lifetime.
+// The shell every screen sits inside: the bounded frame (`kit/AppFrame.tsx`, ADR-0321 decision 1),
+// the status bar and the banners pinned above the routed view. It is the Router's root so
+// navigation from the status bar works, while the live link runs above it for the app's lifetime.
+//
+// The routed view sits in the frame's default scrolling body, so a screen not yet drawn on the kit
+// scrolls as it always has; a screen drawn on the kit fills it with its own `Screen` and scrolls only
+// its own regions.
 //
 // The idle lock sits beside it rather than inside it. While the till is locked the screen stays
 // mounted under the lock, with what it holds, and `inert`: nothing on it can be reached by a tap or a
@@ -107,19 +114,27 @@ function LeaseAhead() {
 function Shell(props: ParentProps) {
   return (
     <>
-      <div class="flex min-h-full flex-col" inert={locked() ? true : undefined}>
-        <StatusBar />
-        <ScreenReactions />
-        <Superseded />
-        <LeaseAhead />
-        <VersionDrift />
-        <StoreDataBanner />
+      <AppFrame
+        inert={locked()}
+        status={<StatusBar />}
+        banners={
+          <>
+            <ScreenReactions />
+            <Superseded />
+            <LeaseAhead />
+            <VersionDrift />
+            <StoreDataBanner />
+          </>
+        }
+      >
         {/* `data-store` says whether the store's load has finished, for a replay to wait on before
             typing: the screen drawn before the load starts is replaced while it runs. */}
-        <main class="flex-1 overflow-y-auto" data-store={storeLoaded() ? "loaded" : "loading"}>
-          <StoreGate>{props.children}</StoreGate>
+        <main class="flex min-h-0 flex-1 flex-col" data-store={storeLoaded() ? "loaded" : "loading"}>
+          <ScrollRegion body>
+            <StoreGate>{props.children}</StoreGate>
+          </ScrollRegion>
         </main>
-      </div>
+      </AppFrame>
       <IdleLock />
     </>
   );
