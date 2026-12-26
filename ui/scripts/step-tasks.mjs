@@ -78,7 +78,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "onItem" },
       { route: "/table/:id", part: "components/OptionSheet.tsx", action: "chooseModifier" },
-      { route: "/table/:id", part: "components/ItemChooser.tsx", action: "confirmItem" },
+      { route: "/table/:id", part: "components/OptionSheet.tsx", action: "confirmItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-modifiers" },
   },
