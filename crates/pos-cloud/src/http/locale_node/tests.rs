@@ -27,6 +27,7 @@ fn request(country: &str, currency: &str) -> PublishLocaleRequest {
         cash_rounding_increment: Some(100),
         cash_denominations: vec![10_000, 20_000],
         cash_count_denominations: None,
+        publish: true,
     }
 }
 
