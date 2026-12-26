@@ -945,6 +945,33 @@ test("a store profile saved as a draft in Settings applies from its group", asyn
   await context.close();
 });
 
+// The "Sales channels and payment methods" group (step 4.3; ADR-0331): a payment method turned off
+// there is a draft the store does not run yet, and Apply makes it live. Channels links to it.
+test("payment methods saved as a draft in Settings apply from their group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="channels"] a').click();
+  await expect(page).toHaveURL(/node=channels/);
+  const editor = page.locator('[data-node-editor="channels"]');
+  const voucher = editor.getByLabel("Voucher", { exact: true });
+  await expect(voucher).toBeChecked();
+  await voucher.uncheck();
+  await editor.locator('[data-step="saveDraft-tender"]').click();
+  const draft = page.locator('[data-node-draft="tender"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  // Saved, not applied: the store still accepts vouchers, or has no list at all (everything).
+  const running = await cloud.call("GET", `/admin/config/tender?tenant_id=${tenant}&store_id=${store}`).catch(() => null);
+  expect(running === null || running.accepted.includes("PAYMENT_METHOD_VOUCHER")).toBe(true);
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/tender?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.accepted).not.toContain("PAYMENT_METHOD_VOUCHER");
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

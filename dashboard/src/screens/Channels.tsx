@@ -50,27 +50,9 @@ import {
 import { PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
-import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
+import { MovedToSettings } from "./settings-area/NodeGroup";
+import { CHANNEL_LABEL, PAYMENT_METHODS, SALES_CHANNELS, TENDER_LABEL, toggled, type KnownSalesChannel } from "../lib/channels";
 
-
-/** The payment-method wire tokens the tender editor offers, with their labels. */
-const PAYMENT_METHODS: readonly string[] = [
-  "PAYMENT_METHOD_CASH",
-  "PAYMENT_METHOD_CARD",
-  "PAYMENT_METHOD_QR",
-  "PAYMENT_METHOD_VOUCHER",
-  "PAYMENT_METHOD_GIFT_CARD",
-  "PAYMENT_METHOD_OTHER",
-];
-
-const TENDER_LABEL: Record<string, MessageKey> = {
-  PAYMENT_METHOD_CASH: "channels.tender.cash",
-  PAYMENT_METHOD_CARD: "channels.tender.card",
-  PAYMENT_METHOD_QR: "channels.tender.qr",
-  PAYMENT_METHOD_VOUCHER: "channels.tender.voucher",
-  PAYMENT_METHOD_GIFT_CARD: "channels.tender.giftCard",
-  PAYMENT_METHOD_OTHER: "channels.tender.other",
-};
 
 const AVAILABILITY_LABEL: Record<KnownVendorAvailability, MessageKey> = {
   VENDOR_AVAILABILITY_OPEN: "channels.vendor.open",
@@ -333,15 +315,8 @@ export function Channels() {
   });
 
 
-  const toggleChannel = (channel: KnownSalesChannel) =>
-    setChannels((prev) =>
-      prev.includes(channel) ? prev.filter((c) => c !== channel) : [...prev, channel],
-    );
-
-  const toggleTender = (method: string) =>
-    setTender((prev) =>
-      prev.includes(method) ? prev.filter((m) => m !== method) : [...prev, method],
-    );
+  const toggleChannel = (channel: KnownSalesChannel) => setChannels((prev) => toggled(prev, channel));
+  const toggleTender = (method: string) => setTender((prev) => toggled(prev, method));
 
   const publishChannels = async () => {
     setBusy(true);
@@ -517,6 +492,7 @@ export function Channels() {
   return (
     <div>
       <PageHeader title={t("channels.title")} description={t("channels.description")} />
+      <MovedToSettings group="channels" />
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
           {/* Two failures, two banners: the read's refusal is not the operator's to correct. */}

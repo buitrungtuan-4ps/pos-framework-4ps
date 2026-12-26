@@ -19,10 +19,16 @@ import type { MessageKey } from "../i18n";
 export type NodeGroup = { readonly id: string; readonly nodes: readonly DraftNode[] };
 
 /** The node groups, in the order the area lists them. */
-export const NODE_GROUPS: readonly NodeGroup[] = [{ id: "store", nodes: ["store_profile", "locale"] }];
+export const NODE_GROUPS: readonly NodeGroup[] = [
+  { id: "store", nodes: ["store_profile", "locale"] },
+  { id: "channels", nodes: ["channels", "tender"] },
+];
 
 /** Each group's name. */
-export const GROUP_LABEL: Record<string, MessageKey> = { store: "settings.nodes.group.store" };
+export const GROUP_LABEL: Record<string, MessageKey> = {
+  store: "settings.nodes.group.store",
+  channels: "settings.nodes.group.channels",
+};
 
 /** Each node's name. */
 export const NODE_LABEL: Record<DraftNode, MessageKey> = {
@@ -81,4 +87,10 @@ export function diffLines(diff: unknown, prefix = ""): DiffLine[] {
 export function savedByName(adminId: string, admins: readonly AdminIdentity[] | null): string {
   const admin = admins?.find((row) => row.id === adminId);
   return admin?.name || admin?.email || adminId;
+}
+
+/** The list a draft's body holds under `field`, its strings only, or `null` when it holds none. */
+export function draftList(draft: ConfigDraft | undefined, field: string): string[] | null {
+  const value = (draft?.body as Record<string, unknown> | undefined)?.[field];
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : null;
 }

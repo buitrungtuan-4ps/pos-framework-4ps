@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { AdminIdentity, ConfigDraft } from "../src/api/schemas";
-import { applyChoice, diffLines, draftCount, draftOf, nodeGroupOf, NODE_GROUPS, savedByName } from "../src/lib/node-groups";
+import { toggled } from "../src/lib/channels";
+import { applyChoice, diffLines, draftList, draftCount, draftOf, nodeGroupOf, NODE_GROUPS, savedByName } from "../src/lib/node-groups";
 
 function draft(node: string, stale = false): ConfigDraft {
   return {
@@ -56,5 +57,15 @@ describe("node groups", () => {
     expect(savedByName("a2", admins)).toBe("minh@example.test");
     expect(savedByName("a3", admins)).toBe("a3");
     expect(savedByName("a1", null)).toBe("a1");
+  });
+
+  it("read a list from a draft's body, strings only, and toggle an entry in a list", () => {
+    const held = { ...draft("channels"), body: { enabled: ["SALES_CHANNEL_DINE_IN", 7] } };
+    expect(draftList(held, "enabled")).toEqual(["SALES_CHANNEL_DINE_IN"]);
+    expect(draftList(held, "accepted")).toBeNull();
+    expect(draftList(undefined, "enabled")).toBeNull();
+    expect(toggled(["a", "b"], "a")).toEqual(["b"]);
+    expect(toggled(["a"], "b")).toEqual(["a", "b"]);
+    expect(nodeGroupOf("channels")?.nodes).toEqual(["channels", "tender"]);
   });
 });
