@@ -25,10 +25,11 @@ import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Button } from "../Button";
 import { PinField } from "../PinField";
+import { ReasonList } from "../ReasonList";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
 import { SheetPanel } from "../Sheet";
-import { BILL_LINES, BUTTON_LABELS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, PIN_LABELS, REFUSAL, SHEET_TEXT, THEMES, VENDOR } from "./fixtures";
+import { BILL_LINES, BUTTON_LABELS, REASONS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, PIN_LABELS, REFUSAL, SHEET_TEXT, THEMES, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -242,6 +243,21 @@ function PinFields(): JSX.Element {
   );
 }
 
+/** The store's reasons, ready to commit, and held while the act cannot be sent. */
+function Reasons(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="ReasonList/ready">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} />
+      </Specimen>
+      <Specimen name="ReasonList/held">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} disabled />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -283,6 +299,7 @@ export function Gallery(): JSX.Element {
       <Buttons />
       <Sheets />
       <PinFields />
+      <Reasons />
     </main>
   );
 }

@@ -33,6 +33,9 @@ export const SHEET_TEXT = {
 /** A manager's badge and PIN fields, named the long way. */
 export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
+/** A store's reasons for an act, one long enough to wrap. */
+export const REASONS = SHEET_TEXT.body.map((label, index) => ({ id: `reason-${index}`, label }));
+
 /** A line's options, two levels deep, one marked for the kitchen. */
 export const CHOICE_ROWS: readonly ChoiceRow[] = [
   { key: "a", text: "Size L", depth: 1, kitchenOnly: false },
