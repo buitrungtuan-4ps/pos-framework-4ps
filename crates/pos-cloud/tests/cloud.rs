@@ -53,6 +53,8 @@ mod catalog_taxonomy;
 mod cell_standing;
 #[path = "cloud/chain.rs"]
 mod chain;
+#[path = "cloud/config_drafts.rs"]
+mod config_drafts;
 #[path = "cloud/config_nodes.rs"]
 mod config_nodes;
 #[path = "cloud/config_poll.rs"]
@@ -4361,6 +4363,9 @@ async fn a_guest_qr_order_is_refused_until_the_store_turns_its_switch_on() {
 fn qr_switch_app(admin: FakeAdmin, trees: FakeConfigTrees) -> axum::Router {
     config_capabilities_app(admin.clone(), trees.clone()).merge(http::config_channels_router(
         trees,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -9522,6 +9527,9 @@ async fn a_range_refusal_about_two_fields_names_only_the_one_out_of_range() {
     ))
     .merge(http::config_channels_router(
         FakeConfigTrees::default(),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -9579,6 +9587,9 @@ async fn an_unknown_token_names_the_request_field_it_arrived_in() {
     ))
     .merge(http::config_channels_router(
         FakeConfigTrees::default(),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -10648,6 +10659,9 @@ fn store_group_app_with_fees(
                 registry.clone(),
             ),
             settings_compile_over(registry, config_trees, admin.clone()),
+            http::DraftNodes::new(Arc::new(
+                pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+            )),
             admin,
             clock(),
         ))
@@ -10745,6 +10759,9 @@ fn people_preview_app(
             FakeRegistry::default(),
         ),
         settings_compile_over(FakeRegistry::default(), config.clone(), admin.clone()),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin.clone(),
         clock(),
     ))
@@ -11572,6 +11589,9 @@ fn settings_app_with_packages(
         // The tender publish, whose node the tip keys share (ADR-0160).
         .merge(http::config_channels_router(
             config_trees.clone(),
+            http::DraftNodes::new(Arc::new(
+                pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+            )),
             admin.clone(),
             clock(),
             Arc::new(NoopAuditRecorder),

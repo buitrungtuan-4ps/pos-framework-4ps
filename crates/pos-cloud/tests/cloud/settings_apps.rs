@@ -97,5 +97,14 @@ where
         clock(),
         Arc::new(NoopAuditRecorder),
     );
-    http::config_preview_router(config_trees, Vec::new(), compile, admin, clock())
+    http::config_preview_router(
+        config_trees,
+        Vec::new(),
+        compile,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
+        admin,
+        clock(),
+    )
 }

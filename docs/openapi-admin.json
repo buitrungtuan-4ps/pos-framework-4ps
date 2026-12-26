@@ -8494,7 +8494,7 @@
         "summary": "A super-admin publishes a store's enabled sales channels as its `channels` node.",
         "operationId": "admin_publish_channels",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then `enabled`, the sales-channel tokens the store takes orders on (ADR-0080)",
+          "description": "`tenant_id` and `store_id`, then `enabled`, the sales-channel tokens the store takes orders on (ADR-0080), and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -8511,6 +8511,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `channels`, replacing any earlier one. Nothing is published. Audited as `config.channels.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -8567,6 +8577,308 @@
           },
           "503": {
             "description": "The configuration store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/config/drafts": {
+      "get": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`GET /admin/config/drafts` — a store's saved, unpublished node bodies.",
+        "operationId": "admin_list_config_drafts",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The store's tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The store's drafts, in node order: each node's saved body, the keys it writes, the version it was saved against, who saved it and when, and `stale` when the node was published since (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraftsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or store_id is absent or not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The configuration or draft store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      },
+      "delete": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`DELETE /admin/config/drafts` — discards one node's draft at a store.",
+        "operationId": "admin_discard_config_draft",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The store's tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "description": "The node whose draft to discard",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded, audited as `config.<node>.discard`; nothing is published"
+          },
+          "400": {
+            "description": "tenant_id or store_id is not a ULID, or node is not one a draft is kept for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The store has no draft of that node",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The draft store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/config/drafts/publish": {
+      "post": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`POST /admin/config/drafts/publish` — publishes one node's draft at a store.",
+        "operationId": "admin_publish_config_draft",
+        "requestBody": {
+          "description": "`tenant_id`, `store_id`, `node`, and optionally `accept_stale`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft, compiled and checked by the node's own publish, is the store's new version, and the draft is deleted. Audited as the node's publish, naming the version and who saved the draft when",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or store_id is not a ULID, node is not one a draft is kept for, the body no longer compiles, or a value needs a recorded confirmation first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The store has no draft of that node",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIG_DRAFT_STALE: the node was published since the draft was saved, and accept_stale was not sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Every attempt to write the store's configuration lost a race: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The store's configuration would not validate with the node",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The configuration or draft store is unreachable",
             "content": {
               "application/json": {
                 "schema": {
@@ -10162,7 +10474,7 @@
         "description": "# Why this exists when `/admin/config/campaigns/preview` already did\n\nIt did, for one node out of sixteen. Every other publish button in the console committed\nblind: the operator pressed **Publish** and found out afterwards, from the store, whether the\ndocument was what they meant (roadmap-v3 **F11**). Writing fifteen more preview routes by hand\nwould have been fifteen more chances for a preview to compile its node differently from the\npublish it previews — a dry run that lies is worse than none.\n\nSo this route compiles through [`BatchNode`], the same registry ADR-0122's batch publish fans\nout, which delegates to the very `*_nodes` function each single-store route calls. A preview\ncannot drift from its publish because it is not a second copy of it. The nodes the registry does\nnot carry have no preview here, and deliberately: `locale` and `store_profile` are per-store by\ndefinition (ADR-0122 §4), so there is no tenant-wide document to compile.\n\n# Whom the diff names\n\nA `permissions` preview carries the store's roster: each member's name, staff code and PIN\nhash. Publishing that node shows nobody any of them, and `PublishConfig` is Ops's permission\ntoo, so the diff gets a config read's treatment ([`config_redacted_for`]): never a PIN hash, and\na name or code only for a role holding [`ConsolePermission::ReadPeople`]\n([ADR-0158](../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md)). Every\nnode's preview is redacted, not only that one's: a store with layers and no published version\nhas nothing to diff against, so the diff of any node is the whole document, staff included.\n\n# Whom the diff prices\n\nA `menu` preview carries the store's price book, and a `campaigns` or `fees` one the promotions'\nand fees' amounts. `PublishConfig` is Ops's, `ReadRevenue` is not, and the config read already\nwithholds those nodes from Ops (S8) — so the diff withholds them too ([`config_redacted_for`]).\n\nIt is redacted *after* it is computed, never before. Diffing redacted documents would answer\n`unchanged: true` to a PIN reset or a rename, and an operator told that nothing would change\nwould not publish the change the till is waiting for.\n\nMints no version, saves nothing, audits nothing. `422` carries the violations a real publish\nwould refuse the candidate with, verbatim.",
         "operationId": "admin_preview_config_node",
         "requestBody": {
-          "description": "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can compile, or `settings`: the store's saved settings as a settings publish would write them on its Tenant layer, which takes no arguments), and `arguments`, that node's own publish body without the tenant and store. Nothing is written",
+          "description": "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can compile, or `settings`: the store's saved settings as a settings publish would write them on its Tenant layer, which takes no arguments), and `arguments`, that node's own publish body without the tenant and store, or `draft: true` to compile the store's saved draft of `locale`, `store_profile`, `channels`, `tender`, `qr`, `vendors` or `capabilities` instead (no draft answers `unchanged: true`, ADR-0331). Nothing is written",
           "content": {
             "application/json": {
               "schema": {
@@ -10352,7 +10664,7 @@
         "summary": "A super-admin publishes a store's QR guardrail settings as its `qr` node.",
         "operationId": "admin_publish_qr",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `business_hours`, an opening and closing hour",
+          "description": "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `business_hours`, an opening and closing hour, and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -10369,6 +10681,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `qr`, replacing any earlier one. Nothing is published. Audited as `config.qr.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -11206,7 +11528,7 @@
         "summary": "A super-admin publishes a store's accepted payment methods as its `tender` node.",
         "operationId": "admin_publish_tender",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then `accepted`, the payment-method tokens the store takes (ADR-0080)",
+          "description": "`tenant_id` and `store_id`, then `accepted`, the payment-method tokens the store takes (ADR-0080), and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -11223,6 +11545,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `tender`, replacing any earlier one. Nothing is published. Audited as `config.tender.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -11396,7 +11728,7 @@
         "summary": "A super-admin publishes a store's per-marketplace policies as its `vendors` node. Each policy's\navailability must be a recognised value; the live loop that pushes it to a marketplace is deferred.",
         "operationId": "admin_publish_vendors",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then `policies`, one per delivery marketplace: its name, whether the store takes its orders, the store's availability to it, and the preparation time it quotes while the store is busy",
+          "description": "`tenant_id` and `store_id`, then `policies`, one per delivery marketplace: its name, whether the store takes its orders, the store's availability to it, and the preparation time it quotes while the store is busy, and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -11413,6 +11745,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `vendors`, replacing any earlier one. Nothing is published. Audited as `config.vendors.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -15091,7 +15433,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data; and `guest_origin` when the guest page has a host of its own, which the code's address uses. Served only where a table-token secret is configured",
+            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data, and `old_address_seen_time` where a guest opened that table's code at the old address `/qr/#t=…` in the last 14 days; `guest_path`, the store's guest address a code holds before `#t=<token>`; and `guest_origin` when the guest page has a host of its own, which the code's address uses. Served only where a table-token secret is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -31686,6 +32028,85 @@
           }
         }
       },
+      "ConfigDraft": {
+        "type": "object",
+        "description": "One saved, unpublished node body.",
+        "required": [
+          "node",
+          "body",
+          "node_keys",
+          "base_version_id",
+          "saved_by",
+          "save_time"
+        ],
+        "properties": {
+          "base_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest version that wrote any of the node's keys when the draft was saved, or `null`\nwhen none had. A later one makes the draft stale (ADR-0331 decision 5)."
+          },
+          "body": {
+            "description": "The node route's request body without `tenant_id`, `store_id` and `publish`."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node, one of [`DRAFT_NODES`]."
+          },
+          "node_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The top-level config keys the body compiles to: the node itself, or each flag for\n`capabilities`. Staleness is read from these keys' versions."
+          },
+          "save_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was saved."
+          },
+          "saved_by": {
+            "type": "string",
+            "description": "The admin who saved it, by id."
+          }
+        }
+      },
+      "ConfigDraftView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConfigDraft"
+          },
+          {
+            "type": "object",
+            "required": [
+              "stale"
+            ],
+            "properties": {
+              "stale": {
+                "type": "boolean",
+                "description": "True when the node has been published since the draft was saved, so the draft was authored\nagainst what the store no longer runs (ADR-0331 decision 5)."
+              }
+            }
+          }
+        ],
+        "description": "One draft as the console reads it."
+      },
+      "ConfigDraftsView": {
+        "type": "object",
+        "description": "A store's drafts, each with whether it is stale.",
+        "required": [
+          "drafts"
+        ],
+        "properties": {
+          "drafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigDraftView"
+            }
+          }
+        }
+      },
       "ConfigNodeView": {
         "type": "object",
         "description": "One node of a store's published configuration, as the console lists it (finding **F6**).\n\nThe console's question has always been per node — \"is the menu this store is running the menu I\nlast edited?\" — and until now the only answer available was per tree: one version id covering\nthirteen nodes, so publishing a tax change made the menu look freshly published too. Every\nversion now records which nodes it wrote ([`PublishedVersion::nodes`]), and this is that read.",
@@ -38529,6 +38950,10 @@
           "arguments": {
             "description": "That node's own arguments: the single-store publish body minus the `(tenant, store)`.\nNodes compiled from tenant-wide authoring take none, and an object is accepted and ignored."
           },
+          "draft": {
+            "type": "boolean",
+            "description": "Compile the store's saved draft of the node instead of `arguments`, which are then ignored.\nA store with no draft of the node answers `unchanged: true` (ADR-0331 decision 4)."
+          },
           "node": {
             "type": "string",
             "description": "Which node to compile: one of the thirteen a batch publish knows, or `settings`, a store's\nresolved settings as `POST /admin/settings/publish` would write them (ADR-0323)."
@@ -38670,6 +39095,10 @@
               "type": "string"
             }
           },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
+          },
           "store_id": {
             "type": "string"
           },
@@ -38693,6 +39122,31 @@
           "tenant_id": {
             "type": "string",
             "description": "The tenant that owns the store (a 26-character ULID)."
+          }
+        }
+      },
+      "PublishDraftRequest": {
+        "type": "object",
+        "description": "A `POST /admin/config/drafts/publish` body.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "node"
+        ],
+        "properties": {
+          "accept_stale": {
+            "type": "boolean",
+            "description": "Publish a stale draft anyway, sent only after the person has seen what it changes against\nwhat the store runs now."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node whose draft to publish."
+          },
+          "store_id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         }
       },
@@ -38975,6 +39429,10 @@
             "format": "int32",
             "minimum": 0
           },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
+          },
           "rate_window_secs": {
             "type": "integer",
             "format": "int64",
@@ -39162,6 +39620,10 @@
               "type": "string"
             }
           },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
+          },
           "store_id": {
             "type": "string"
           },
@@ -39203,6 +39665,10 @@
             "items": {
               "$ref": "#/components/schemas/PublishedVendorPolicy"
             }
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
           },
           "store_id": {
             "type": "string"
@@ -42786,6 +43252,10 @@
           "label": {
             "type": "string"
           },
+          "old_address_seen_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When a guest last opened this table's code at the old address, `/qr/#t=…`, in the last 14\ndays, as far as this replica has seen; absent otherwise. The code is then worth printing\nagain (ADR-0332 decision 4)."
+          },
           "table_id": {
             "type": "string"
           },
@@ -42799,12 +43269,17 @@
         "description": "The store's table QR tokens, for the console's printable sheet.",
         "required": [
           "store_id",
-          "tokens"
+          "tokens",
+          "guest_path"
         ],
         "properties": {
           "guest_origin": {
             "type": "string",
             "description": "The guest page's own origin (`https://order.example.com`) to print each code with, when the\ndeployment serves the guest page on a host of its own (ADR-0283 decision 1); absent, the\nconsole prints its own origin."
+          },
+          "guest_path": {
+            "type": "string",
+            "description": "The store's guest address, `/qr/s/{store_ref}/`, which a code holds before `#t=<token>`; the\ncloud draws the menu into the page there (ADR-0330 decision 1)."
           },
           "store_id": {
             "type": "string"

@@ -16,23 +16,27 @@ use pos_cloud_api::response::parse_ulid_fields;
 use pos_proto::channels::PublishedVendorPolicy;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::compilers::vendor_policies_node;
 use super::{ConfigChannelsState, ConfigNodeQuery, publish_store_settings_node};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
+use crate::http::config_drafts::{held_body, publish_by_default};
 use crate::http::{Json, read_store_node_as_run};
 use pos_proto::channels::PublishedVendorPolicies;
 
 /// A `PUT /admin/config/vendors` body: the store and its per-marketplace policies.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(super) struct PublishVendorsRequest {
     tenant_id: String,
     store_id: String,
     #[serde(default)]
     policies: Vec<PublishedVendorPolicy>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 #[utoipa::path(
@@ -106,10 +110,11 @@ fn policies_of(node: &serde_json::Value) -> serde_json::Value {
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishVendorsRequest, description = "`tenant_id` and `store_id`, then `policies`, one per delivery marketplace: its name, whether the store takes its orders, the store's availability to it, and the preparation time it quotes while the store is busy",
+        content = PublishVendorsRequest, description = "`tenant_id` and `store_id`, then `policies`, one per delivery marketplace: its name, whether the store takes its orders, the store's availability to it, and the preparation time it quotes while the store is busy, and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `vendors`, replacing any earlier one. Nothing is published. Audited as `config.vendors.save` (ADR-0331)"),
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `vendors` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. The node's delivery connections (ADR-0215) are kept. Audited with the node's value"),
@@ -154,6 +159,7 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
+    let draft = held_body(&request, request.publish);
     let value = match vendor_policies_node(request.policies) {
         Ok(value) => value,
         Err(refusal) => return refusal,
@@ -166,6 +172,7 @@ where
         "vendors",
         "config.vendors.publish",
         value,
+        draft,
     )
     .await
 }

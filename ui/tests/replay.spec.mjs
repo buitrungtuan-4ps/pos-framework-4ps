@@ -7951,6 +7951,49 @@ test("a touch or a key puts the idle lock off", async ({ page }) => {
   }
 });
 
+test("the lock covers a sheet left open, takes the PIN over it, and gives the sheet back as it was", async ({
+  page,
+}) => {
+  const edge = await startEdge("idle-lock");
+  try {
+    await page.clock.install();
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await page.locator("#menu-search").fill("margherita");
+    await page.locator('[data-step="onItem"]').click();
+    const chosen = page.locator('[data-step="chooseModifier"]').first();
+    await chosen.click();
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+
+    await page.clock.fastForward(121_000);
+    const lock = page.locator('[data-outcome="locked"]');
+    await expect(lock).toBeVisible();
+    // The lock is the top modal: what is at the middle of the screen is the lock, not the sheet,
+    // and the sheet's own buttons are under it, out of reach.
+    const top = await page.evaluate(() => {
+      const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+      return hit?.closest('[data-outcome="locked"]') !== null;
+    });
+    expect(top).toBe(true);
+    const confirm = page.locator('[data-step="confirmItem"]');
+    await expect(confirm.click({ trial: true, timeout: 1_000 })).rejects.toThrow();
+    expect(await confirm.evaluate((button) => (button.focus(), document.activeElement === button))).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(lock).toBeVisible();
+
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(lock).toHaveCount(0);
+    // The sheet is still open with its choice, and finishes the sale it was for.
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+    await confirm.click();
+    await expect(page.locator('[data-outcome="line-modifiers"]').first()).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("the kitchen board and the pass never lock, however long they are left", async ({ page }) => {
   const edge = await startEdge("idle-lock");
   try {
