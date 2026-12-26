@@ -244,7 +244,7 @@ export const TASKS = [
     note: "The counter's twin of the case above, for the same reason.",
     steps: [
       { route: "/counter", action: "charge" },
-      { route: "/counter", action: "setTip" },
+      { route: "/counter", part: "components/TipKeys.tsx", action: "setTip" },
       { route: "/counter", action: "setTender" },
       { route: "/counter", action: "payCash" },
     ],
