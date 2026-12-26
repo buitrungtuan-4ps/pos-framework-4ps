@@ -24,9 +24,10 @@ import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Button } from "../Button";
+import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, BUTTON_LABELS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { BILL_LINES, BUTTON_LABELS, SHEET_TEXT, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -190,6 +191,35 @@ function Buttons(): JSX.Element {
   );
 }
 
+/**
+ * A sheet's and a dialog's panel: title, a body longer than the panel so it scrolls, footer. The
+ * modal around it is the browser's and cannot be photographed in a page; replays open it for real.
+ */
+function Sheets(): JSX.Element {
+  const none = (): void => undefined;
+  // A function, not one element: a node drawn in two specimens would be moved into the second.
+  const footer = () => (
+    <div class="grid grid-cols-2 gap-2">
+      <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+      <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+    </div>
+  );
+  return (
+    <>
+      <Specimen name="Sheet/panel">
+        <SheetPanel title={SHEET_TEXT.title} titleId="kit-sheet-title" placement="sheet" footer={footer()}>
+          <For each={SHEET_TEXT.body}>{(line) => <p class="py-1">{line}</p>}</For>
+        </SheetPanel>
+      </Specimen>
+      <Specimen name="Dialog/panel">
+        <SheetPanel title={SHEET_TEXT.approval} titleId="kit-dialog-title" placement="dialog" footer={footer()}>
+          <p class="py-1">{SHEET_TEXT.body[0]}</p>
+        </SheetPanel>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -229,6 +259,7 @@ export function Gallery(): JSX.Element {
       <Pads />
       <Frames />
       <Buttons />
+      <Sheets />
     </main>
   );
 }
