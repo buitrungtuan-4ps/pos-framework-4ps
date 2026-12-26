@@ -10,6 +10,7 @@ import type {
 } from "../api/schemas";
 import { QrCode } from "../components/QrCode";
 import { ReadFailed } from "../components/StoreData";
+import { Button } from "../kit/Button";
 import { type MessageKey, localeTag, t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { printOutcomeKey } from "../lib/print";
@@ -18,6 +19,7 @@ import { createScreenRead, onStatus } from "../state/screen-read";
 import { loadDrawers, loadShift, loadSync, state } from "../state/store";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 
 // Retiring a till (ADR-0091, production-readiness O1). `POST /api/pair/revoke` and
 // `GET /api/pair/devices` have been mounted since the durable-auth slice and nothing called either,
@@ -229,14 +231,9 @@ function ThisDevice() {
                     <Show
                       when={releasing()}
                       fallback={
-                        <button
-                          type="button"
-                          class="mt-2 min-h-touch rounded-token border border-line px-3 text-ink disabled:opacity-50"
-                          disabled={busy()}
-                          onClick={() => setReleasing(true)}
-                        >
+                        <Button class="mt-2" disabled={busy()} onClick={() => setReleasing(true)}>
                           {t("devices.till_release")}
-                        </button>
+                        </Button>
                       }
                     >
                       <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -249,13 +246,9 @@ function ThisDevice() {
                         >
                           {t("devices.till_release")}
                         </button>
-                        <button
-                          type="button"
-                          class="min-h-touch rounded-token border border-line px-3 text-ink"
-                          onClick={() => setReleasing(false)}
-                        >
+                        <Button onClick={() => setReleasing(false)}>
                           {t("common.cancel")}
-                        </button>
+                        </Button>
                       </div>
                     </Show>
                   </>
@@ -296,14 +289,9 @@ function ThisDevice() {
                             chosen() === terminal.agent_device_id && terminal.held !== "THIS_DEVICE"
                           }
                         >
-                          <button
-                            type="button"
-                            class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                            disabled={busy()}
-                            onClick={() => void bind(terminal.agent_device_id)}
-                          >
+                          <Button kind="primary" class="mt-2 w-full" disabled={busy()} onClick={() => void bind(terminal.agent_device_id)}>
                             {t("devices.till_bind", { name: terminal.name })}
-                          </button>
+                          </Button>
                         </Show>
                       </li>
                     )}
@@ -496,14 +484,9 @@ export function Devices() {
             <Show
               when={confirming() === device.device_id}
               fallback={
-                <button
-                  type="button"
-                  class="mt-2 min-h-touch rounded-token border border-line px-3 text-ink disabled:opacity-50"
-                  disabled={busy()}
-                  onClick={() => setConfirming(device.device_id)}
-                >
+                <Button class="mt-2" disabled={busy()} onClick={() => setConfirming(device.device_id)}>
                   {t("devices.retire")}
-                </button>
+                </Button>
               }
             >
               <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -518,13 +501,9 @@ export function Devices() {
                 >
                   {t("devices.retire_confirm")}
                 </button>
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line px-3 text-ink"
-                  onClick={() => setConfirming(null)}
-                >
+                <Button onClick={() => setConfirming(null)}>
                   {t("common.cancel")}
-                </button>
+                </Button>
               </div>
             </Show>
             </Show>
@@ -540,14 +519,9 @@ export function Devices() {
       <Show
         when={minted()}
         fallback={
-          <button
-            type="button"
-            class="mt-2 min-h-touch w-full rounded-token border border-line font-semibold text-ink disabled:opacity-50"
-            disabled={busy()}
-            onClick={() => void mint()}
-          >
+          <Button class="mt-2 w-full" disabled={busy()} onClick={() => void mint()}>
             {t("devices.add_button")}
-          </button>
+          </Button>
         }
       >
         {(code) => (
@@ -575,14 +549,9 @@ export function Devices() {
               {pairingUrl(code().code)}
             </p>
             <p class="mt-2 text-sm text-ink-muted">{t("devices.add_replaced")}</p>
-            <button
-              type="button"
-              class="mt-2 min-h-touch w-full rounded-token border border-line text-ink disabled:opacity-50"
-              disabled={busy()}
-              onClick={() => void mint()}
-            >
+            <Button class="mt-2 w-full" disabled={busy()} onClick={() => void mint()}>
               {t("devices.add_button")}
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -613,14 +582,9 @@ export function Devices() {
                   )}
                 </Show>
                 <Show when={manages()}>
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line px-3 text-ink disabled:opacity-50"
-                  disabled={busy()}
-                  onClick={() => void testPrint(printer.device_id)}
-                >
+                <Button disabled={busy()} onClick={() => void testPrint(printer.device_id)}>
                   {t("devices.test_print")}
-                </button>
+                </Button>
                 </Show>
               </span>
             </li>
@@ -697,5 +661,6 @@ export function Devices() {
     </Show>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="devices" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame (`../package/screen-frame.tsx`): the title pinned, the cards scrolling under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="devices" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

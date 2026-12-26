@@ -24,6 +24,7 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Keypad as KitKeypad } from "../Keypad";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
@@ -42,6 +43,7 @@ import {
   CHOICE_ROWS,
   CLASSES,
   DISHES,
+  KEYPAD,
   NAV_ITEMS,
   NAV_ITEMS_LONG,
   NAV_LABEL,
@@ -414,6 +416,23 @@ function Segments(): JSX.Element {
   );
 }
 
+/**
+ * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
+ * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
+ */
+function BoundPad(): JSX.Element {
+  const [bound, setBound] = createSignal("600000");
+  return (
+    <Specimen name="Keypad/bound">
+      <p id="kit-keypad-field-label" class="text-sm text-ink-muted">{KEYPAD.field}</p>
+      <output id="kit-keypad-field" aria-labelledby="kit-keypad-field-label" class="block rounded-token border border-focus bg-surface px-2 text-2xl font-semibold tabular-nums" data-bound="">
+        {bound()}
+      </output>
+      <KitKeypad value={bound()} onChange={setBound} words={KEYPAD} thousands target="kit-keypad-field" />
+    </Specimen>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -465,6 +484,7 @@ export function Gallery(): JSX.Element {
       <Reasons />
       <Tenders />
       <Segments />
+      <BoundPad />
     </main>
   );
 }
