@@ -28,7 +28,6 @@
 "ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
 "ui/src/components/DenominationCounter.tsx" = { arbitrary = 3 }
 "ui/src/components/IdleLock.tsx" = { arbitrary = 1, z_index = 1 }
-"ui/src/components/ItemChooser.tsx" = { arbitrary = 1 }
 "ui/src/components/Keypad.tsx" = { arbitrary = 1 }
 "ui/src/components/KioskApp.tsx" = { arbitrary = 1 }
 "ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }

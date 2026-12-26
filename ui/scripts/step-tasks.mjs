@@ -62,6 +62,16 @@ export const TASKS = [
     outcome: { route: "/table/:id", mark: "line-added" },
   },
   {
+    task: "Two of the same dish on one line",
+    budget: 2,
+    note: "The dish tapped twice (ADR-0321 decision 6): the second tap raises the first tap's unsent line to two rather than adding a second line, so the bill reads one line of two and the kitchen gets one ticket line. Two taps, from three on a phone or a tablet, where the line's own + is in the bill bar's sheet and costs a tap to open it; the dedicated replay counts both ways. Only an identical unsent line is raised: same dish, choices, price, seat and course, and no note.",
+    steps: [
+      { route: "/table/:id", action: "onItem" },
+      { route: "/table/:id", action: "onItem" },
+    ],
+    outcome: { route: "/table/:id", mark: "line-quantity" },
+  },
+  {
     task: "Add an item that needs a choice",
     budget: 3,
     note: "An item the store attaches a modifier group to: tap it, choose, confirm. Three, and the ceiling for a *common* action is two — declared at three anyway, for the reason the tipped settle is declared at four. The choices are the point: a pizza sold without its size is priced wrong, and the edge refuses it (ADR-0127 decision 5), so there is no two-tap shape of this that is also correct. What the declaration does buy is the guarantee the common case did not move: an item attaching no group never opens the picker and still sells in the one tap \"Add an item\" declares — put the picker in front of every item and that task goes red, not this one.",
