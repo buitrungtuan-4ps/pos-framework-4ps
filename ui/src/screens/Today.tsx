@@ -13,6 +13,7 @@ import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { useVoidSettledAct } from "../state/void-settled-act";
 import { ReadFailed } from "../components/StoreData";
+import { Button } from "../kit/Button";
 import { type MessageKey, t } from "../i18n";
 import { tableStateKey } from "../i18n/labels";
 import { printOutcomeKey } from "../lib/print";
@@ -30,6 +31,7 @@ import {
 import { createPrint } from "../state/print-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 
 const ORDER = [
   "TABLE_STATE_FREE",
@@ -169,15 +171,9 @@ function VoidPaidBill(props: {
     <Show
       when={open()}
       fallback={
-        <button
-          type="button"
-          class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
-          disabled={reasons().length === 0}
-          data-step="askVoidPaidBill"
-          onClick={() => askVoidPaidBill()}
-        >
+        <Button class="mt-2 w-full" disabled={reasons().length === 0} data-step="askVoidPaidBill" onClick={() => askVoidPaidBill()}>
           {t("today.void")}
-        </button>
+        </Button>
       }
     >
       <div class="mt-2 rounded-token border border-line bg-surface p-3">
@@ -218,13 +214,9 @@ function VoidPaidBill(props: {
         <Show when={voiding.refusal() !== null && voiding.refusedReason() === "E_INVOICE_ISSUED"}>
           <AskHqCorrection billId={props.bill.bill_id} reasonCodeId={tried()} approval={approval} />
         </Show>
-        <button
-          type="button"
-          class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-          onClick={() => setOpen(false)}
-        >
+        <Button class="mt-3" onClick={() => setOpen(false)}>
           {t("common.cancel")}
-        </button>
+        </Button>
       </div>
     </Show>
   );
@@ -381,15 +373,9 @@ export function Today() {
                     </p>
                   </Show>
                   <Show when={chosen() === bill.bill_id}>
-                    <button
-                      type="button"
-                      class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
-                      data-step="reprintReceipt"
-                      disabled={print.printing()}
-                      onClick={() => void reprintReceipt()}
-                    >
+                    <Button kind="primary" class="mt-2 w-full" data-step="reprintReceipt" disabled={print.printing()} onClick={() => void reprintReceipt()}>
                       {t(print.printing() ? "common.sending" : "today.reprint")}
-                    </button>
+                    </Button>
                     <Show when={copy()}>
                       {(printed) => (
                         <p
@@ -425,5 +411,6 @@ export function Today() {
     </Show>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="today" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame: the title pinned, the tiles and the bills scrolling under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="today" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

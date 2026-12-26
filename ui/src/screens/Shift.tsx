@@ -10,6 +10,10 @@ import { CountField } from "../components/CountField";
 import { AssigneeField, DrawerOwner } from "../components/DrawerOwner";
 import { Keypad } from "../components/Keypad";
 import { PageHeader } from "../components/ui";
+import { ActionBar } from "../kit/ActionBar";
+import { Button } from "../kit/Button";
+import { Screen } from "../kit/Screen";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { SafeDrop } from "../components/SafeDrop";
 import { PendingSettle } from "../components/PendingSettle";
 import { OpenTabsWarning } from "../components/OpenTabsWarning";
@@ -168,6 +172,11 @@ export function Shift() {
   };
   // A device that is no till has no drawer of its own (decision 6).
   const noTill = () => drawerPerTill() && ownTill() === undefined;
+  // The three acts that move this till's own shift on, each in the bar while its step is on screen.
+  const openShown = () =>
+    (phase() === "NONE" || phase() === "SHIFT_STATE_CLOSED") && !handingOver() && can("cash.shift.open") && !noTill();
+  const countShown = () => phase() === "SHIFT_STATE_OPEN" && card() === "count";
+  const closeShown = () => phase() === "SHIFT_STATE_COUNTED" && can("cash.shift.close");
   // Every till's drawer, for a person who may act on another till's, directly or with a manager's
   // approval (decision 3; ADR-0158 decision 6, the till hides what a person cannot do).
   const listShown = () => drawerPerTill() && can("cash.shift.manage_other_till");
@@ -526,9 +535,37 @@ export function Shift() {
 
   // The regions the default package's `shift` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
-    shift_screen: () => <>
+    // On the kit (ADR-0321 decision 1): the title pinned above, the act that moves this till's own
+    // shift on in the bar under the body, and the body scrolling between them.
+    shift_screen: () => <Screen
+    header={<div class="mx-auto max-w-md px-4 pt-4" classList={{ "tablet:max-w-5xl": listShown() }}><PageHeader title={t("shift.title")} /></div>}
+    actions={
+      <Show when={openShown() || countShown() || closeShown()}>
+        <ActionBar class="border-t border-line bg-canvas px-4 pb-4 pt-3">
+          <div class="mx-auto max-w-md" classList={{ "tablet:grid tablet:max-w-5xl tablet:grid-cols-2 tablet:gap-6": listShown() }}>
+            <Show when={openShown()}>
+              <Button kind="primary" class="w-full" disabled={floatParsed() === null || ownBusy()} data-step="openShift" onClick={() => openShift()}>
+                {t(emptyAsked() ? "shift.open_empty" : "shift.open")}
+              </Button>
+            </Show>
+            <Show when={countShown()}>
+              <Button kind="primary" class="w-full" disabled={parsed() === null || ownBusy()} data-step="countShift" onClick={() => countShift()}>
+                {t("shift.enter_count")}
+              </Button>
+            </Show>
+            <Show when={closeShown()}>
+              <Button kind="primary" class="w-full" disabled={ownBusy()} data-step="closeShift" onClick={() => closeShift()}>
+                {t("shift.close")}
+              </Button>
+            </Show>
+          </div>
+        </ActionBar>
+      </Show>
+    }
+  >
+  <ScrollRegion body>
   <section
-    class="mx-auto max-w-md p-4"
+    class="mx-auto max-w-md px-4 pb-4"
     classList={{
       "tablet:grid tablet:max-w-5xl tablet:grid-cols-2 tablet:items-start tablet:gap-6":
         listShown(),
@@ -536,7 +573,6 @@ export function Shift() {
   >
     {/* This device's own drawer, and beside it on a tablet every till's (ADR-0167). */}
     <div>
-    <PageHeader title={t("shift.title")} />
     <DayClosed />
 
     <ShiftNotices
@@ -565,14 +601,7 @@ export function Shift() {
       )}
     </Show>
 
-    <Show
-      when={
-        (phase() === "NONE" || phase() === "SHIFT_STATE_CLOSED") &&
-        !handingOver() &&
-        can("cash.shift.open") &&
-        !noTill()
-      }
-    >
+    <Show when={openShown()}>
       <CountField
         id="float"
         label={t("shift.float_label", { currency: storeCurrency() })}
@@ -588,15 +617,6 @@ export function Shift() {
           {t("shift.float_empty", { target: formatAmount(money(storeCurrency(), floatMinor())) })}
         </p>
       </Show>
-      <button
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-        disabled={floatParsed() === null || ownBusy()}
-        data-step="openShift"
-        onClick={() => openShift()}
-      >
-        {t(emptyAsked() ? "shift.open_empty" : "shift.open")}
-      </button>
     </Show>
 
     <Show when={phase() === "SHIFT_STATE_OPEN"}>
@@ -689,13 +709,9 @@ export function Shift() {
                   )}
                 </For>
               </div>
-              <button
-                type="button"
-                class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-                onClick={() => setDirection(null)}
-              >
+              <Button class="mt-3" onClick={() => setDirection(null)}>
                 {t("common.cancel")}
-              </button>
+              </Button>
             </>
           )}
         </Show>
@@ -725,7 +741,7 @@ export function Shift() {
       </div>
       </Show>
 
-      <Show when={card() === "count"}>
+      <Show when={countShown()}>
       <CountField
         id="count"
         label={t("shift.count_label", { currency: storeCurrency() })}
@@ -735,15 +751,6 @@ export function Shift() {
         onCount={setCounted}
         step="countKeypad"
       />
-      <button
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-        disabled={parsed() === null || ownBusy()}
-        data-step="countShift"
-        onClick={() => countShift()}
-      >
-        {t("shift.enter_count")}
-      </button>
       </Show>
     </Show>
 
@@ -752,17 +759,6 @@ export function Shift() {
         {t("shift.counted_hint")}
       </p>
       <OpenTabsWarning />
-      <Show when={can("cash.shift.close")}>
-      <button
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-        disabled={ownBusy()}
-        data-step="closeShift"
-        onClick={() => closeShift()}
-      >
-        {t("shift.close")}
-      </button>
-      </Show>
       <Show when={owedHere()}>
         {(owed) => (
           <div class="mt-3 rounded-token border border-line bg-surface p-3" data-outcome="variance-owed">
@@ -791,13 +787,9 @@ export function Shift() {
                 )}
               </For>
             </div>
-            <button
-              type="button"
-              class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-              onClick={() => acts.clearOwed()}
-            >
+            <Button class="mt-3" onClick={() => acts.clearOwed()}>
               {t("common.cancel")}
-            </button>
+            </Button>
           </div>
         )}
       </Show>
@@ -825,16 +817,9 @@ export function Shift() {
         when={openingDrawer()}
         fallback={
           <Show when={can("cash.drawer.open_no_sale") && !noTill()}>
-          <button
-            type="button"
-            class="min-h-touch w-full rounded-token border border-line text-sm disabled:opacity-50"
-            disabled={reasonsFor(DRAWER_OPEN).length === 0}
-            aria-describedby="why-drawer-reasons"
-            data-step="askOpenDrawer"
-            onClick={() => askOpenDrawer()}
-          >
+          <Button class="w-full" disabled={reasonsFor(DRAWER_OPEN).length === 0} aria-describedby="why-drawer-reasons" data-step="askOpenDrawer" onClick={() => askOpenDrawer()}>
             {t("shift.open_drawer")}
-          </button>
+          </Button>
           <WhyNoReason action={DRAWER_OPEN} id="why-drawer-reasons" />
           </Show>
         }
@@ -873,13 +858,9 @@ export function Shift() {
             <p class="mt-2 text-sm" role="status" data-outcome="no-sale-pending">{t("shift.opening_drawer")}</p>
           </Show>
           <RefusalPanel message={noSale.refusal()} onDismiss={noSale.dismiss} />
-          <button
-            type="button"
-            class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-            onClick={() => closeDrawerPanel()}
-          >
+          <Button class="mt-3" onClick={() => closeDrawerPanel()}>
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
       </Show>
       <Show when={drawer()}>
@@ -994,40 +975,22 @@ export function Shift() {
                 />
               </Show>
               <Show when={picking() === "closed"}>
-                <button
-                  type="button"
-                  class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                  disabled={!startReady()}
-                  data-step="startDrawers"
-                  onClick={() => void startDrawers()}
-                >
+                <Button kind="primary" class="mt-3 w-full" disabled={!startReady()} data-step="startDrawers" onClick={() => void startDrawers()}>
                   {t("shift.start_drawers", { count: pickedDrawers().length })}
-                </button>
+                </Button>
               </Show>
               <Show when={picking() === "open"}>
-                <button
-                  type="button"
-                  class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                  disabled={!listReady() || parseAmount(listAmount()) === null}
-                  data-step="countDrawer"
-                  onClick={() => countDrawer()}
-                >
+                <Button kind="primary" class="mt-3 w-full" disabled={!listReady() || parseAmount(listAmount()) === null} data-step="countDrawer" onClick={() => countDrawer()}>
                   {t("shift.enter_count")}
-                </button>
+                </Button>
               </Show>
               <Show when={picking() !== "closed" && pickedDrawers().length === 1}>
                 <ReprintSlip drawer={pickedDrawers()[0]} />
               </Show>
               <Show when={picking() === "counted"}>
-                <button
-                  type="button"
-                  class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                  disabled={!listReady()}
-                  data-step="closeDrawers"
-                  onClick={() => closeDrawers()}
-                >
+                <Button kind="primary" class="mt-3 w-full" disabled={!listReady()} data-step="closeDrawers" onClick={() => closeDrawers()}>
                   {t("shift.close_drawers", { count: pickedDrawers().length })}
-                </button>
+                </Button>
               </Show>
               <Show when={picking() === "counted" && owedDrawers().length > 0}>
                 <div class="mt-3" data-outcome="drawers-variance-owed">
@@ -1155,7 +1118,8 @@ export function Shift() {
       </div>
     </Show>
   </section>
-    </>,
+  </ScrollRegion>
+  </Screen>,
   };
   return <RegionsContext.Provider value={regions}><PackageScreen screenId="shift" host={NO_ACTS} /></RegionsContext.Provider>;
 }
