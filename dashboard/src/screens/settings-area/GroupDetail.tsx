@@ -8,25 +8,10 @@ import { For, Show } from "solid-js";
 import type { EffectiveSetting, SettingDefinition } from "../../api/schemas";
 import { StatusBadge } from "../../components/ui";
 import { t, tFromServer } from "../../i18n";
-import { formatCount } from "../../lib/format";
-import { settingLabel } from "../../lib/settings-area";
+import { settingLabel, valueText } from "../../lib/settings-area";
 import { FOCUS_RING, type GroupRow } from "./GroupList";
 
 type Value = EffectiveSetting["value"];
-
-/** A value in words: a token by its label, a switch as on or off, a number as a count. */
-export function valueText(value: Value): string {
-  if (typeof value === "boolean") {
-    return value ? t("settings.on") : t("settings.off");
-  }
-  if (typeof value === "number") {
-    return formatCount(value);
-  }
-  if (typeof value === "string") {
-    return tFromServer(`settings.value.${value}`, value);
-  }
-  return value === null ? t("settings.notSet") : t("settings.area.structured");
-}
 
 export function GroupDetail(props: {
   row: GroupRow;

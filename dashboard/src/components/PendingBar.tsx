@@ -2,7 +2,9 @@
 // changed and has not applied, for the scope chosen here (the store in context, a brand, a country
 // (ADR-0318), a group or every store), and one Áp dụng that applies it all. The pairs come from the
 // cloud's own dry run (`lib/pending.ts`); applying calls the same per-node routes each screen's own
-// button calls, in order. Each screen keeps its own Áp dụng.
+// button calls, in order. Each screen keeps its own Áp dụng. Register settings saved and not applied
+// are listed one by one, by the scope they are saved at, each with "Apply this change"
+// (`pending/SettingsReview.tsx`, ADR-0323 decisions 3–6).
 
 import { createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { useLocation } from "@solidjs/router";
@@ -31,6 +33,7 @@ import { stagedFor } from "../lib/staged";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
+import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
 
@@ -183,6 +186,7 @@ export function PendingBar() {
         }
       >
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
+        <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={() => void check()} />
         <ul class="flex flex-col gap-2" data-testid="pending-list">
           <For each={pairs()}>
             {(pair) => (

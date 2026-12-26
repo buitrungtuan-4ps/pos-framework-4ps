@@ -824,6 +824,33 @@ test("the Settings area counts a saved, unapplied setting, finds it and opens it
   await context.close();
 });
 
+// Settings saved and not applied, in «Xem & áp dụng» (ADR-0323 decisions 3–5, ADR-0326): a value
+// saved with `publish: false` is listed old → new under the scope it is saved at, and "Apply this
+// change" publishes that store's settings, after which the cloud's own preview has nothing left.
+test("a setting saved and not applied is listed in the review, and Apply this change makes it live", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  await cloud.call("PUT", "/admin/settings", {
+    tenant_id: tenant,
+    setting_key: "billing.check_before_payment",
+    scope: "SETTING_SCOPE_STORE",
+    scope_id: store,
+    value: true,
+    publish: false,
+  });
+  const { context, page } = await openConsole(browser);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}`);
+  await page.getByTestId("pending-bar").getByRole("button", { name: /Review & apply|Xem & áp dụng/ }).click();
+  const row = page.locator('[data-pending-setting="billing.check_before_payment"]');
+  await expect(row).toContainText(/Off → On|Tắt → Bật/);
+  await expect(page.locator('[data-pending-slot="SETTING_SCOPE_STORE"]')).toContainText(/Saved for store|Đã lưu cho cửa hàng/);
+  await row.getByRole("button", { name: /Apply this change|Áp dụng thay đổi này/ }).click();
+  await expect(row).toHaveCount(0);
+  const preview = await cloud.call("POST", "/admin/config/preview", { tenant_id: tenant, store_id: store, node: "settings", arguments: {} });
+  expect(preview.unchanged).toBe(true);
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not
