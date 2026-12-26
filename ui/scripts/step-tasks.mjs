@@ -172,8 +172,8 @@ export const TASKS = [
     task: "Print a guest's receipt again right after they pay",
     budget: 3,
     note: "One tap under the settled figures, which is where the cashier is when the guest asks. The same act as the Today screen's reprint, counted the same way (ADR-0164). The counter's settled screen carries the same button, and it is not declared separately because it is the same act on the other pay screen.",
-    steps: [{ route: "/table/:id/pay", action: "printAgain" }],
-    outcome: { route: "/table/:id/pay", mark: "receipt-reprinted" },
+    steps: [{ route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "printAgain" }],
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "receipt-reprinted" },
   },
   {
     task: "Mark a dish sold out from the kitchen board",
@@ -224,7 +224,7 @@ export const TASKS = [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table in cash, taking a tip",
@@ -234,9 +234,9 @@ export const TASKS = [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
       { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "setTender" },
-      { route: "/table/:id/pay", action: "payCash" },
+      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Charge a counter order in cash, taking a tip",
@@ -256,9 +256,9 @@ export const TASKS = [
     note: "One tap fewer than cash: a card takes the exact amount, so there is no note to choose.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "payCard" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payCard" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table by QR transfer",
@@ -266,9 +266,9 @@ export const TASKS = [
     note: "The card's shape: the guest scans for the exact amount, so there is no note to choose. The one tap on the pay screen is the cashier saying the transfer arrived; the till does not ask a bank, so a confirmation step would only repeat that tap.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Split a dine-in bill evenly between two guests, each paying by QR",
@@ -277,10 +277,10 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/SplitEvenly.tsx", action: "splitEvenly" },
-      { route: "/table/:id/pay", action: "payQr" },
-      { route: "/table/:id/pay", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Split one guest's items off a dine-in bill, then settle each part by QR",
@@ -291,11 +291,11 @@ export const TASKS = [
       { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitByItem" },
       { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "pickLine" },
       { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitOff" },
-      { route: "/table/:id/pay", action: "payQr" },
-      { route: "/table/:id/pay", action: "nextBill" },
-      { route: "/table/:id/pay", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "nextBill" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Split a dine-in bill by seat, then settle each seat's part by QR",
@@ -304,11 +304,11 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitBySeat" },
-      { route: "/table/:id/pay", action: "payQr" },
-      { route: "/table/:id/pay", action: "nextBill" },
-      { route: "/table/:id/pay", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
+      { route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "nextBill" },
+      { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table in cash, typing the amount handed over",
@@ -317,9 +317,9 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "typeTender" },
-      { route: "/table/:id/pay", action: "payCash" },
+      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "settled" },
+    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
     unreplayable:
       "the amount is typed on the pad between the second and third taps, and the harness types only before the first; the standalone test \"a bill larger than the largest note takes any amount handed over\" drives the whole flow, typing included",
   },
@@ -351,7 +351,7 @@ export const TASKS = [
       { route: "/table/:id/pay", action: "askVoidBill" },
       { route: "/table/:id/pay", action: "voidBillReason" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "bill-voided" },
+    outcome: { route: "/table/:id/pay", part: "components/PayVoided.tsx", mark: "bill-voided" },
     unreplayable:
       "the same missing moment as the fired-line void above — the manager's badge and PIN are typed between the second and third taps, and the harness types only before the first",
   },
@@ -364,7 +364,7 @@ export const TASKS = [
       { route: "/table/:id/pay", action: "askDiscount" },
       { route: "/table/:id/pay", action: "discountReason" },
     ],
-    outcome: { route: "/table/:id/pay", mark: "bill-discounted" },
+    outcome: { route: "/table/:id/pay", part: "components/PayAmount.tsx", mark: "bill-discounted" },
     unreplayable:
       "the same missing moment as the two voids above — the amount and the manager's badge and PIN go into fields that exist only once the panel is open, and the harness types only in a precondition, before the first tap",
   },
@@ -374,7 +374,7 @@ export const TASKS = [
     note: "Three, at §6's ceiling for a rare action: open the bill, waive the fee, cite a reason — the discount's shape (ADR-0159 decision 5). The manager's badge and PIN are **typed** where the person needs an approver, which `billing.fee.waive` asks for wherever the store does not enforce each person's own set. A fee shows **Waive** only where its rule is published waivable, so a store whose fees all stay on every bill never sees this task.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "askWaiveFee" },
+      { route: "/table/:id/pay", part: "components/PayAmount.tsx", action: "askWaiveFee" },
       { route: "/table/:id/pay", part: "components/FeeWaivePanel.tsx", action: "waiveFeeReason" },
     ],
     outcome: { route: "/table/:id/pay", mark: "fee-waived" },
