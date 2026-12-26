@@ -80,7 +80,10 @@ export async function expectDialogsInView(page) {
   const dialogs = page.locator('dialog[open], [role="dialog"][aria-modal="true"]').filter({ visible: true });
   for (const dialog of await dialogs.all()) {
     const seen = await settled(dialog, (placed) => placed.inside);
-    expect(seen.inside, `an open dialog runs off the screen: ${JSON.stringify(seen.box)} in ${JSON.stringify(seen.viewport)}`).toBe(true);
+    // The tap may still be closing a dialog listed a moment ago (the chooser's last Add does). Gone,
+    // it is no longer open and cannot run off the screen; still shown and never measured, it fails.
+    if (seen === undefined && !(await dialog.isVisible())) continue;
+    expect(seen?.inside, `an open dialog runs off the screen: ${JSON.stringify(seen?.box)} in ${JSON.stringify(seen?.viewport)}`).toBe(true);
   }
 }
 
