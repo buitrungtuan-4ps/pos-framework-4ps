@@ -57,6 +57,13 @@ decision 5 · Relates to [ADR-0170](0170-repository-layout-code-naming-and-size-
    (`dashboard/scripts/bundle-budget.mjs`), lowered or held, raised only under its own rule; the tap
    perf gate at 2× and the full till replay (ADR-0209 decision 6); and `docs/ui-ux.md`,
    `docs/repository-map.md` and the renderer's README.
+6. **`action_button` keeps two behaviours it has today.** An unknown `variant` from a package still
+   draws as `secondary`: `base.tsx` maps it before passing `kind`, whose type stays the kit's three.
+   And a long label **wraps, never truncates**: `Button` gains an optional `wrap` prop (off by
+   default, so the till's own buttons keep one line and their height), which `base.tsx` sets. The
+   button grows from its minimum height and no word is cut: a package's words come from any country
+   in any language, and a cut label can hide what an act does. The code pull request tests it with
+   the longest label of any language in the catalogues, at the narrowest device class.
 
 ## Consequences accepted
 
@@ -65,4 +72,6 @@ decision 5 · Relates to [ADR-0170](0170-repository-layout-code-naming-and-size-
 - A package screen's action buttons take the kit `Button`'s look and press on the till and in the
   console's preview: padding goes from `px-4` to `px-3`, a secondary button's label is no longer
   bold (`font-semibold` stays on primary and danger), and the press is painted from `data-pressed`.
+- Wrapping costs one class and no measurable bytes, but a package screen's row of buttons may differ
+  in height by language; truncation would keep the row even and lose the words.
 - ADR-0209's import and copy lists grow by one directory; its other decisions stand.
