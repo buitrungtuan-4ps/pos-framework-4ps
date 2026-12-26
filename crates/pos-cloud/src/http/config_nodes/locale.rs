@@ -17,12 +17,15 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::{CountryCode, NumberFormat};
 use pos_proto::money::CurrencyCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::http::config_drafts::{
+    DraftNodes, held_body, publish_by_default, save_node_draft, with_version,
+};
 use crate::http::config_store_error_response;
 use crate::http::{Json, PublishedConfig, locale_node, publish_config_nodes};
 use crate::settings_republish::SettingsRepublish;
@@ -36,6 +39,8 @@ use crate::settings_republish::SettingsRepublish;
 struct ConfigLocaleState<Cfg, A, C> {
     config_trees: Cfg,
     republish: Option<Arc<dyn SettingsRepublish>>,
+    /// Where a `PUT` that sends `publish: false` saves its body (ADR-0331).
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -113,7 +118,7 @@ pub(in crate::http) fn packed_facts(registry: &CountryRegistry) -> PackedFacts {
 /// A super-admin sets a store's locale settings: the `(tenant, store)` and the currency, IANA
 /// timezone, and business-date cutoff hour. These drive money display and business-date derivation on
 /// the edge (ADR-0014); until M4 they were hardcoded to VND/UTC/04:00 in the edge bootstrap.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(in crate::http) struct PublishLocaleRequest {
     pub(in crate::http) tenant_id: String,
     pub(in crate::http) store_id: String,
@@ -168,6 +173,9 @@ pub(in crate::http) struct PublishLocaleRequest {
     /// counter, and the till keeps its single amount field.
     #[serde(default)]
     pub(in crate::http) cash_count_denominations: Option<Vec<i64>>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    pub(in crate::http) publish: bool,
 }
 
 /// Builds the locale-publish sub-router ([ADR-0074](../../../docs/adr/0074-localization-and-tax.md), M4).
@@ -180,6 +188,7 @@ pub(in crate::http) struct PublishLocaleRequest {
 pub fn config_locale_router<Cfg, A, C>(
     registry: &CountryRegistry,
     (config_trees, republish): (Cfg, Option<Arc<dyn SettingsRepublish>>),
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -197,6 +206,7 @@ where
         .with_state(ConfigLocaleState {
             config_trees,
             republish,
+            drafts,
             admin,
             clock,
             audit,
@@ -314,10 +324,12 @@ pub(in crate::http) fn checked_locale_node(
                        `cash_denominations` and `cash_count_denominations` (absent takes the \
                        country pack's counting list, empty means no counter), in the currency's \
                        minor units (ADR-0074, ADR-0104, ADR-0105, ADR-0114, ADR-0186). The node \
-                       is rebuilt whole",
+                       is rebuilt whole. Optionally `publish` (default true; false saves a draft, \
+                       ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `locale`, replacing any earlier one. Nothing is published. Audited as `config.locale.save` (ADR-0331)"),
         (status = 200, body = PublishedConfig, description = "Published as the store's `locale` node on its \
                                       Store layer. The body carries `config_version_id`, which the \
                                       store pulls on its next sync. Audited"),
@@ -370,16 +382,28 @@ where
         Ok(node) => node,
         Err(refusal) => return refusal,
     };
+    if let Some(body) = held_body(&request, request.publish) {
+        return save_node_draft(
+            (
+                &state.config_trees,
+                &state.clock,
+                state.drafts.store(),
+                &state.audit,
+            ),
+            &context,
+            (tenant_id, store_id),
+            "locale",
+            body,
+            vec![("locale".to_owned(), locale_value)],
+        )
+        .await;
+    }
 
     // The country the store runs before this publish, so a move can be told apart (ADR-0318).
     let before = match state.config_trees.load(tenant_id, store_id).await {
         Ok(tree) => tree.and_then(|tree| tree.record.published_country()),
         Err(error) => return config_store_error_response(&error),
     };
-    let moved = CountryCode::parse(&request.country_code)
-        .ok()
-        .filter(|after| before != Some(*after));
-
     // Set the `locale` key on the store's Store layer (index 2) and re-publish it, preserving the
     // other Store-level keys.
     let nodes = vec![("locale".to_owned(), locale_value.clone())];
@@ -397,13 +421,13 @@ where
         Ok(id) => id,
         Err(refusal) => return refusal,
     };
-    if let (Some(country), Some(republish)) = (moved, &state.republish) {
-        // The locale is published either way; a store this misses is carried by its next settings
-        // publish, so a failure is logged rather than answered.
-        if republish.republish(tenant_id, store_id).await.is_err() {
-            tracing::warn!(%store_id, %country, "a store moved country and its settings could not be republished");
-        }
-    }
+    republish_if_moved(
+        state.republish.as_ref(),
+        (tenant_id, store_id),
+        before,
+        CountryCode::parse(&request.country_code).ok(),
+    )
+    .await;
     {
         audit_action(
             &state.audit,
@@ -414,7 +438,7 @@ where
             "store",
             &store_id.to_string(),
             None,
-            Some(locale_value),
+            Some(with_version(locale_value, &id.to_string())),
         )
         .await;
         (
@@ -424,5 +448,22 @@ where
             }),
         )
             .into_response()
+    }
+}
+
+/// Republishes a store's settings when a publish moved it from the country it ran `before` to
+/// `after` (ADR-0318 decision 4). The locale is published either way; a store this misses is
+/// carried by its next settings publish, so a failure is logged rather than answered.
+pub(in crate::http) async fn republish_if_moved(
+    republish: Option<&Arc<dyn SettingsRepublish>>,
+    (tenant_id, store_id): (TenantId, StoreId),
+    before: Option<CountryCode>,
+    after: Option<CountryCode>,
+) {
+    let moved = after.filter(|after| before != Some(*after));
+    if let (Some(country), Some(republish)) = (moved, republish)
+        && republish.republish(tenant_id, store_id).await.is_err()
+    {
+        tracing::warn!(%store_id, %country, "a store moved country and its settings could not be republished");
     }
 }

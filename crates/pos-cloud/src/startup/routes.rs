@@ -90,6 +90,15 @@ pub(crate) fn api_routes(app: App, deps: &RouteDeps<'_>) -> Router {
 
 /// What a store reaches beside its own sync: the chain the console reads, reconciliation, and OTA
 /// reports.
+/// A store's saved, unpublished node bodies and their compiles (ADR-0331), one handle per router
+/// over the same table.
+fn draft_nodes(store: &PostgresStore, audit: &Arc<dyn AuditRecorder>) -> http::DraftNodes {
+    http::DraftNodes::new(Arc::new(store.config_drafts())).with_store_nodes(
+        Arc::new(countries::registry()),
+        super::packages::locale_stores(store, audit).1,
+    )
+}
+
 fn store_sync_routes(deps: &RouteDeps<'_>) -> Router {
     let RouteDeps {
         store,
@@ -254,6 +263,8 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             Arc::new(RoleSeeder::new(store.people())),
             // A store created here starts with the new-store values (ADR-0266 decision 1).
             super::packages::starting_settings(store, audit),
+            // An archived store's config drafts are deleted with it (ADR-0331 decision 7).
+            Arc::new(store.config_drafts()),
         ))
 }
 
@@ -363,7 +374,7 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             ),
             // The `settings` node, compiled by the settings publish's own code (ADR-0323).
             super::packages::settings_compile(store, audit),
-            http::DraftNodes::new(Arc::new(store.config_drafts())),
+            draft_nodes(store, audit),
             store.admin(),
             SystemClock,
         ))
@@ -557,6 +568,7 @@ fn settings_routes(deps: &RouteDeps<'_>) -> Router {
         // through the config tree, which runs the §10 inter-flag rules.
         .merge(http::config_capabilities_router(
             store.config_trees(),
+            Arc::new(store.config_drafts()),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
@@ -831,6 +843,7 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
             // The country packs, for the currency exponent the node carries (ADR-0134).
             &countries::registry(),
             super::packages::locale_stores(store, audit),
+            draft_nodes(store, audit),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
@@ -840,6 +853,7 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
         // *shape* is checked against the country module, which is why the registry is passed in.
         .merge(http::config_store_profile_router(
             store.config_trees(),
+            draft_nodes(store, audit),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
@@ -850,7 +864,7 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
         // applies each as a policy gate. Publish behind console.config.publish, audited.
         .merge(http::config_channels_router(
             store.config_trees(),
-            http::DraftNodes::new(Arc::new(store.config_drafts())),
+            draft_nodes(store, audit),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
@@ -859,7 +873,7 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
         // through the node's own compile.
         .merge(http::config_drafts_router(
             store.config_trees(),
-            http::DraftNodes::new(Arc::new(store.config_drafts())),
+            draft_nodes(store, audit),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
