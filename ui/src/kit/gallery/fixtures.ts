@@ -30,6 +30,8 @@ export const SHEET_TEXT = {
   approval: "Quản lý duyệt",
   body: ["Khách đổi ý", "Món ra sai", "Nhà bếp làm hỏng món, phải làm lại từ đầu", "Hết nguyên liệu"],
 } as const;
+/** A manager's badge and PIN fields, named the long way. */
+export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
 /** A line's options, two levels deep, one marked for the kitchen. */
 export const CHOICE_ROWS: readonly ChoiceRow[] = [

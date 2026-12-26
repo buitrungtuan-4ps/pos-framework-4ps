@@ -24,10 +24,11 @@ import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Button } from "../Button";
-import { SheetPanel } from "../Sheet";
+import { PinField } from "../PinField";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, BUTTON_LABELS, SHEET_TEXT, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { SheetPanel } from "../Sheet";
+import { BILL_LINES, BUTTON_LABELS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, PIN_LABELS, REFUSAL, SHEET_TEXT, THEMES, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -220,6 +221,27 @@ function Sheets(): JSX.Element {
   );
 }
 
+/** A manager's badge and PIN: empty, the badge bound to the pad, and both typed with the PIN bound. */
+function PinFields(): JSX.Element {
+  const [code, setCode] = createSignal("A01");
+  const [pin, setPin] = createSignal("0512");
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="PinField/empty">
+        <PinField id="kit-pin-empty-code" kind="code" label={PIN_LABELS.code} value="" onInput={none} />
+        <PinField id="kit-pin-empty-pin" class="mt-2" kind="pin" label={PIN_LABELS.pin} value="" onInput={none} />
+      </Specimen>
+      <Specimen name="PinField/code-bound">
+        <PinField id="kit-pin-code" kind="code" label={PIN_LABELS.code} value={code()} onInput={setCode} bound />
+      </Specimen>
+      <Specimen name="PinField/pin-bound">
+        <PinField id="kit-pin-pin" kind="pin" label={PIN_LABELS.pin} value={pin()} onInput={setPin} bound />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -260,6 +282,7 @@ export function Gallery(): JSX.Element {
       <Frames />
       <Buttons />
       <Sheets />
+      <PinFields />
     </main>
   );
 }
