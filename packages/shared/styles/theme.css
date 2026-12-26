@@ -40,13 +40,15 @@
 }
 
 @theme {
-  /* Type scale: 12 / 14 / 16 / 20 / 28 / 40. Money gets the two largest so it reads across a counter. */
-  --text-xs: 0.75rem; /* 12 */
-  --text-sm: 0.875rem; /* 14 */
-  --text-base: 1rem; /* 16 */
-  --text-lg: 1.25rem; /* 20 */
-  --text-xl: 1.75rem; /* 28 */
-  --text-2xl: 2.5rem; /* 40 */
+  /* Type scale: 12 / 14 / 16 / 20 / 28 / 40. Money gets the two largest so it reads across a counter.
+     Each is multiplied by the device's `--text-scale` (`scale.css`), which is 1 unless the till's
+     device menu chose a larger step, so the type grows and the spacing and targets do not. */
+  --text-xs: calc(0.75rem * var(--text-scale)); /* 12 */
+  --text-sm: calc(0.875rem * var(--text-scale)); /* 14 */
+  --text-base: calc(1rem * var(--text-scale)); /* 16 */
+  --text-lg: calc(1.25rem * var(--text-scale)); /* 20 */
+  --text-xl: calc(1.75rem * var(--text-scale)); /* 28 */
+  --text-2xl: calc(2.5rem * var(--text-scale)); /* 40 */
 
   /* One radius, one border. */
   --radius-token: 0.5rem; /* 8px */
