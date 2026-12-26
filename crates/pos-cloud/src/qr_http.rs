@@ -52,7 +52,9 @@ use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
 use crate::guest_progress::{MemoryProgress, ProgressStore};
 use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
-use crate::qr::{QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_table_token};
+use crate::qr::{
+    QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_store_ref, verify_table_token,
+};
 use crate::sold_out::{MemorySoldOut, SoldOutStore};
 use limit::{Budget, ProcessLimits, TableBudget, TableLimiter};
 
@@ -61,6 +63,7 @@ pub mod limit;
 mod menu;
 mod page;
 pub mod status;
+mod store_page;
 
 pub use cache::DEFAULT_MENU_CACHE_ENTRIES;
 
@@ -164,6 +167,8 @@ struct QrState<X, T, C> {
     services: GuestServices,
     /// Built menus, bounded by [`GuestServices::menu_cache_entries`] (ADR-0316 decision 3).
     menu_cache: Arc<cache::MenuCache>,
+    /// Drawn menu documents, bounded as the menus are (ADR-0330 decision 5).
+    page_cache: Arc<cache::MenuCache<cache::PageKey>>,
     /// The order status streams this replica holds (ADR-0317 decision 5).
     stream_slots: Arc<status::StreamSlots>,
 }
@@ -211,6 +216,7 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             clock: self.clock.clone(),
             services: self.services.clone(),
             menu_cache: self.menu_cache.clone(),
+            page_cache: self.page_cache.clone(),
             stream_slots: self.stream_slots.clone(),
         }
     }
@@ -229,6 +235,21 @@ impl<X, T, C: ClockSource> QrState<X, T, C> {
             }
             _ => current,
         }
+    }
+
+    /// Verifies a store address's reference as [`Self::verify`] verifies a token: the current
+    /// secret, then the previous one while its overlap runs (ADR-0330 decision 1).
+    fn verify_store(&self, store_ref: &str) -> Option<(TenantId, StoreId)> {
+        let current = verify_store_ref(&self.secret, store_ref);
+        match (&current, &self.previous) {
+            (Err(_), Some(previous))
+                if self.clock.now().as_milliseconds_since_epoch() < previous.until_time =>
+            {
+                verify_store_ref(&previous.secret, store_ref).or(current)
+            }
+            _ => current,
+        }
+        .ok()
     }
 }
 
@@ -320,6 +341,10 @@ where
             "/v1/qr/order_status/stream",
             get(status::stream_order_status::<X, T, C>),
         )
+        .route(
+            "/qr/s/{store_ref}/",
+            get(store_page::read_store_page::<X, T, C>),
+        )
         .merge(page::routes())
         .with_state(QrState {
             secret,
@@ -328,6 +353,7 @@ where
             config_trees,
             clock,
             menu_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
+            page_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
             stream_slots: Arc::new(status::StreamSlots::new(services.status_streams_max)),
             services,
         })

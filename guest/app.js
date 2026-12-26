@@ -18,7 +18,7 @@ let reading = false;
 
 async function loadStrings(language) {
   try {
-    const response = await fetch(`i18n/${language}.json`);
+    const response = await fetch(`/qr/i18n/${language}.json`);
     if (response.ok) set({ strings: await response.json(), uiLanguage: language });
   } catch {
     // The strings already loaded stay.
