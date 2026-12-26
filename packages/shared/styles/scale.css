@@ -28,10 +28,12 @@
   --size-page: 80rem; /* the console's page, 1280px */
   --size-guest-column: 40rem; /* the guest page's one column */
 
-  /* The kitchen's density set (the Density row of `docs/ui-ux.md` §2): what the
-     kitchen board and the pass draw at, on whatever panel shows them, because they are read from two
-     metres. A ticket is the control, the whole card one tap, so the set has no control height.
-     `theme.css` turns these into `text-kds` and `gap-kds`. */
+  /* The kitchen's density set (the Density row of `docs/ui-ux.md` §2): what the kitchen board and
+     the pass draw at on a device published as a kitchen display, read from two metres. The device
+     class decides density (ADR-0321 decision 4), so a screen applies the set through the `kds:`
+     variant and another class opening `/kds` keeps its own. A ticket is the control, the whole card
+     one tap, so the set has no control height. `theme.css` turns these into `text-kds` and
+     `gap-kds`. */
   --kds-type: 1.75rem; /* 28: a dish on a ticket */
   --kds-gap: 1rem; /* 16: between tickets */
 

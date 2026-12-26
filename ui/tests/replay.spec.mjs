@@ -5551,6 +5551,40 @@ test("a counter order on the kitchen board and the pass is called by the guest's
   }
 });
 
+// The kitchen's density set follows the device class (ADR-0321 decision 4): a device published as a
+// kitchen display draws the board at it, tickets 16px apart, and a tablet that opens the same board
+// keeps its own spacing, 12px. The class is the one `GET /api/session` names, so the kitchen display
+// is that answer with `device_class` set; the tablet names none and is read from its width.
+test("the kitchen's density set is drawn on a kitchen display and not on a tablet", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "tablet");
+    const board = page.locator("[data-board]");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "12px");
+
+    await page.route("**/api/session", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, device_class: "DEVICE_CLASS_KITCHEN_DISPLAY" } });
+    });
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "kitchen_display");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "16px");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A counter order is paid before it is cooked, so by the time the kitchen has it the order has left
 // the open list, and the board called it "…AQ08" while the counter said "No. 8" (ux-store #10). The
 // board finds its number on today's settled bills. Here the open list is answered empty and the
