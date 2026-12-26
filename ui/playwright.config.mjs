@@ -14,7 +14,9 @@ export default defineConfig({
   testDir: "./tests",
   // The screen walk is a record, not a gate, and it costs minutes (`pnpm screens`, which uses
   // `playwright.screens.config.mjs`). A pull request should not pay for it here.
-  testIgnore: ["**/screens.spec.mjs"],
+  // The gallery's photographs (`pnpm kit`, `playwright.kit.config.mjs`) need no edge and compare
+  // only on a pinned image; they are not a replay either.
+  testIgnore: ["**/screens.spec.mjs", "**/kit.spec.mjs"],
   // `fullyParallel` is what lets `--shard=k/3` split this one spec file by test rather than by file,
   // so CI can run the flows in three jobs (ADR-0171). It does not overlap them: `workers: 1` keeps
   // one test at a time within a run, each against its own edge.
