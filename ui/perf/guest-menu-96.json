@@ -1,0 +1,2429 @@
+{
+  "language": "en",
+  "languages": [
+    "en",
+    "vi",
+    "ja"
+  ],
+  "refresh_secs": 10,
+  "limits": {
+    "max_lines": 30,
+    "max_line_quantity": 20
+  },
+  "number_format": {
+    "decimal_separator": ",",
+    "group_separator": ".",
+    "digits_per_group": 3,
+    "currency_symbol": "₫",
+    "symbol_position": "SYMBOL_POSITION_AFTER"
+  },
+  "currency_exponent": 0,
+  "categories": [
+    {
+      "display_category_id": "01J0000000000000000000K001",
+      "name": "Demo category 1"
+    },
+    {
+      "display_category_id": "01J0000000000000000000K002",
+      "name": "Demo category 2"
+    },
+    {
+      "display_category_id": "01J0000000000000000000K003",
+      "name": "Demo category 3"
+    },
+    {
+      "display_category_id": "01J0000000000000000000K004",
+      "name": "Demo category 4"
+    },
+    {
+      "display_category_id": "01J0000000000000000000K005",
+      "name": "Demo category 5"
+    },
+    {
+      "display_category_id": "01J0000000000000000000K006",
+      "name": "Demo category 6"
+    }
+  ],
+  "items": [
+    {
+      "menu_item_id": "01J0000000000000000000D001",
+      "name": "Demo dish 01",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 50000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D002",
+      "name": "Demo dish 02",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 55000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D003",
+      "name": "Demo dish 03",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 60000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D004",
+      "name": "Demo dish 04",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 65000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D005",
+      "name": "Demo dish 05",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 70000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D006",
+      "name": "Demo dish 06",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 75000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D007",
+      "name": "Demo dish 07",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 80000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D008",
+      "name": "Demo dish 08",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 85000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D009",
+      "name": "Demo dish 09",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 90000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D010",
+      "name": "Demo dish 10",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 95000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D011",
+      "name": "Demo dish 11",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 100000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D012",
+      "name": "Demo dish 12",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 105000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D013",
+      "name": "Demo dish 13",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 110000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D014",
+      "name": "Demo dish 14",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 115000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D015",
+      "name": "Demo dish 15",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 120000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D016",
+      "name": "Demo dish 16",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 125000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K001",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D017",
+      "name": "Demo dish 17",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 130000
+      },
+      "available": false,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D018",
+      "name": "Demo dish 18",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 135000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D019",
+      "name": "Demo dish 19",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 140000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D020",
+      "name": "Demo dish 20",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 145000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D021",
+      "name": "Demo dish 21",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 150000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D022",
+      "name": "Demo dish 22",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 155000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D023",
+      "name": "Demo dish 23",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 160000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D024",
+      "name": "Demo dish 24",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 165000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D025",
+      "name": "Demo dish 25",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 170000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D026",
+      "name": "Demo dish 26",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 175000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D027",
+      "name": "Demo dish 27",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 180000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D028",
+      "name": "Demo dish 28",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 185000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D029",
+      "name": "Demo dish 29",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 190000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D030",
+      "name": "Demo dish 30",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 45000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D031",
+      "name": "Demo dish 31",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 50000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D032",
+      "name": "Demo dish 32",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 55000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K002",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D033",
+      "name": "Demo dish 33",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 60000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D034",
+      "name": "Demo dish 34",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 65000
+      },
+      "available": false,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D035",
+      "name": "Demo dish 35",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 70000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D036",
+      "name": "Demo dish 36",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 75000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D037",
+      "name": "Demo dish 37",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 80000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D038",
+      "name": "Demo dish 38",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 85000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D039",
+      "name": "Demo dish 39",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 90000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D040",
+      "name": "Demo dish 40",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 95000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D041",
+      "name": "Demo dish 41",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 100000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D042",
+      "name": "Demo dish 42",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 105000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D043",
+      "name": "Demo dish 43",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 110000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D044",
+      "name": "Demo dish 44",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 115000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D045",
+      "name": "Demo dish 45",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 120000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D046",
+      "name": "Demo dish 46",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 125000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D047",
+      "name": "Demo dish 47",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 130000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D048",
+      "name": "Demo dish 48",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 135000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K003",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D049",
+      "name": "Demo dish 49",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 140000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D050",
+      "name": "Demo dish 50",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 145000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D051",
+      "name": "Demo dish 51",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 150000
+      },
+      "available": false,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D052",
+      "name": "Demo dish 52",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 155000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D053",
+      "name": "Demo dish 53",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 160000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D054",
+      "name": "Demo dish 54",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 165000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D055",
+      "name": "Demo dish 55",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 170000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D056",
+      "name": "Demo dish 56",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 175000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D057",
+      "name": "Demo dish 57",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 180000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D058",
+      "name": "Demo dish 58",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 185000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D059",
+      "name": "Demo dish 59",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 190000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D060",
+      "name": "Demo dish 60",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 45000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D061",
+      "name": "Demo dish 61",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 50000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D062",
+      "name": "Demo dish 62",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 55000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D063",
+      "name": "Demo dish 63",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 60000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D064",
+      "name": "Demo dish 64",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 65000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K004",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D065",
+      "name": "Demo dish 65",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 70000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D066",
+      "name": "Demo dish 66",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 75000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D067",
+      "name": "Demo dish 67",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 80000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D068",
+      "name": "Demo dish 68",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 85000
+      },
+      "available": false,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D069",
+      "name": "Demo dish 69",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 90000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D070",
+      "name": "Demo dish 70",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 95000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D071",
+      "name": "Demo dish 71",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 100000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D072",
+      "name": "Demo dish 72",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 105000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D073",
+      "name": "Demo dish 73",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 110000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D074",
+      "name": "Demo dish 74",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 115000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D075",
+      "name": "Demo dish 75",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 120000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D076",
+      "name": "Demo dish 76",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 125000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D077",
+      "name": "Demo dish 77",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 130000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D078",
+      "name": "Demo dish 78",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 135000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D079",
+      "name": "Demo dish 79",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 140000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D080",
+      "name": "Demo dish 80",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 145000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K005",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D081",
+      "name": "Demo dish 81",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 150000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D082",
+      "name": "Demo dish 82",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 155000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D083",
+      "name": "Demo dish 83",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 160000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D084",
+      "name": "Demo dish 84",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 165000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D085",
+      "name": "Demo dish 85",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 170000
+      },
+      "available": false,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D086",
+      "name": "Demo dish 86",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 175000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D087",
+      "name": "Demo dish 87",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 180000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D088",
+      "name": "Demo dish 88",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 185000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D089",
+      "name": "Demo dish 89",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 190000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D090",
+      "name": "Demo dish 90",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 45000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D091",
+      "name": "Demo dish 91",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 50000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D092",
+      "name": "Demo dish 92",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 55000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D093",
+      "name": "Demo dish 93",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 60000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D094",
+      "name": "Demo dish 94",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 65000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D095",
+      "name": "Demo dish 95",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 70000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000D096",
+      "name": "Demo dish 96",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 75000
+      },
+      "available": true,
+      "standalone": true,
+      "combo": false,
+      "display_category_id": "01J0000000000000000000K006",
+      "modifier_group_ids": [
+        "01J0000000000000000000G001"
+      ],
+      "modifier_rules": [
+        {
+          "modifier_group_id": "01J0000000000000000000G001",
+          "min_select": 0,
+          "max_select": 3,
+          "pricing_mode": "GROUP_PRICING_MODE_SUM",
+          "options": [
+            {
+              "menu_item_id": "01J0000000000000000000C001",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 10000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C002",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 20000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            },
+            {
+              "menu_item_id": "01J0000000000000000000C003",
+              "price": {
+                "currency_code": "VND",
+                "amount_minor": 30000
+              },
+              "preselected": false,
+              "max_quantity": 1,
+              "available": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menu_item_id": "01J0000000000000000000C001",
+      "name": "Demo topping 1",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 10000
+      },
+      "available": true,
+      "standalone": false,
+      "combo": false,
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000C002",
+      "name": "Demo topping 2",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 20000
+      },
+      "available": true,
+      "standalone": false,
+      "combo": false,
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    },
+    {
+      "menu_item_id": "01J0000000000000000000C003",
+      "name": "Demo topping 3",
+      "unit_price": {
+        "currency_code": "VND",
+        "amount_minor": 30000
+      },
+      "available": true,
+      "standalone": false,
+      "combo": false,
+      "modifier_group_ids": [],
+      "modifier_rules": []
+    }
+  ],
+  "modifier_groups": [
+    {
+      "modifier_group_id": "01J0000000000000000000G001",
+      "name": "Demo toppings",
+      "min_select": 0,
+      "max_select": 3,
+      "member_menu_item_ids": [
+        "01J0000000000000000000C001",
+        "01J0000000000000000000C002",
+        "01J0000000000000000000C003"
+      ]
+    }
+  ]
+}
