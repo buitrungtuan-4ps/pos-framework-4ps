@@ -2,12 +2,14 @@ import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import tailwindcss from "@tailwindcss/vite";
 
+import { filledCatalogues } from "./scripts/filled-catalogues.mjs";
+
 // Builds the back-office dashboard into `dist/`, which `pos_cloud` embeds with rust-embed
 // (ADR-0060). A relative base keeps the embedded assets resolvable behind whatever hostname the
 // cell is reached on. The dev server proxies the admin/API surface to a locally running pos_cloud
 // so `pnpm dev` is a live dashboard against a real cloud (default bind 0.0.0.0:8080).
 export default defineConfig({
-  plugins: [solid(), tailwindcss()],
+  plugins: [solid(), tailwindcss(), filledCatalogues()],
   base: "/",
   // `packages/package-renderer` sits outside this root and imports `solid-js`: resolve it from
   // here, so the renderer and this front end share one Solid (ADR-0209).

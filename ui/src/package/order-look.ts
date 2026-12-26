@@ -29,7 +29,13 @@ export function billPlacement(node: ScreenNode, deviceClass: string): BillPlacem
   return deviceClass === TABLET ? "bar" : "side";
 }
 
-const BILL_WIDTHS: Readonly<Record<string, string>> = { narrow: "20rem", medium: "24rem", wide: "28rem" };
+// The three widths are the layout size tokens in `packages/shared/styles/scale.css` (20/24/28rem),
+// named rather than restated, so the column is drawn from the one place that holds them.
+const BILL_WIDTHS: Readonly<Record<string, string>> = {
+  narrow: "var(--size-bill-narrow)",
+  medium: "var(--size-bill-medium)",
+  wide: "var(--size-bill-wide)",
+};
 
 /**
  * The bill column's width beside the menu, as a CSS length, or `undefined` for the column the till
