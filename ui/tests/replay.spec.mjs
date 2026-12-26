@@ -5642,8 +5642,9 @@ test("a counter order on the kitchen board and the pass is called by the guest's
 
 // The kitchen's density set follows the device class (ADR-0321 decision 4): a device published as a
 // kitchen display draws the board at it, tickets 16px apart, and a tablet that opens the same board
-// keeps its own spacing, 12px. The class is the one `GET /api/session` names, so the kitchen display
-// is that answer with `device_class` set; the tablet names none and is read from its width.
+// keeps its own spacing, 12px; on the pass a dish is 28px on the kitchen display and 16px on the
+// tablet. The class is the one `GET /api/session` names, so the kitchen display is that answer with
+// `device_class` set; the tablet names none and is read from its width.
 test("the kitchen's density set is drawn on a kitchen display and not on a tablet", async ({ page }) => {
   const edge = await startEdge();
   try {
@@ -5659,6 +5660,9 @@ test("the kitchen's density set is drawn on a kitchen display and not on a table
     const board = page.locator("[data-board]");
     await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
     await expect(board).toHaveCSS("row-gap", "12px");
+    await navigateTo(page, "/expo");
+    const dish = page.locator('[data-board] li > span').first();
+    await expect(dish).toHaveCSS("font-size", "16px");
 
     await page.route("**/api/session", async (route) => {
       const response = await fetchWhole(route);
@@ -5667,6 +5671,9 @@ test("the kitchen's density set is drawn on a kitchen display and not on a table
     });
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-device-class", "kitchen_display");
+    await expect(dish).toHaveCSS("font-size", "28px");
+    await expect(board).toHaveCSS("row-gap", "16px");
+    await navigateTo(page, "/kds");
     await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
     await expect(board).toHaveCSS("row-gap", "16px");
   } finally {
