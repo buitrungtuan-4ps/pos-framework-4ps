@@ -3590,6 +3590,38 @@ for (const device of [
   });
 }
 
+// A tap on the discount mode already chosen keeps what was typed; switching to the other mode
+// clears it, since an amount is not a percentage (`EntryChoice` in `DiscountPanel.tsx`).
+test("the discount's chosen mode keeps the typed value, and the other mode clears it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="askDiscount"]').click();
+    const panel = page.locator('[data-outcome="discount-panel"]');
+    const byAmount = panel.getByRole("radio", { name: "Amount", exact: true });
+    const byRate = panel.getByRole("radio", { name: "Percentage", exact: true });
+    const pad = panel.locator('[data-step="discountKeypad"]');
+    const field = page.locator("#discount-amount");
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+
+    await pad.getByRole("button", { name: "5", exact: true }).click();
+    await expect(field).toHaveValue("5");
+    await byAmount.click();
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("5");
+
+    await byRate.click();
+    await expect(byRate).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //
 // `docs/ui-ux.md` §1 principle 9 asks a tablet for "large item grid, bill slides up; usable
