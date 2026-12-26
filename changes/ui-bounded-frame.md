@@ -7,3 +7,7 @@ kind: changed
   and a banner saying the till is offline or superseded are on screen however far down a list
   has been scrolled. The order screen is drawn on the new frame; every other screen scrolls as it
   did.
+  On a frame shorter than 30rem (a phone on its side) the page still scrolls, the status bar with
+  it, because the status bar, the closed bill bar and a row of the menu do not fit between them.
+  The gallery (`/__kit`) gains a specimen for each of the kit's four frame parts, `AppFrame`,
+  `Screen`, `ScrollRegion` and `ActionBar`, with their committed baselines (ADR-0329).
