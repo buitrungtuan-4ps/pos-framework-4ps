@@ -76,7 +76,7 @@ export function ItemChooser(props: {
         }
       }}
     >
-      <div class="flex max-h-[85dvh] flex-col rounded-t-token border-t border-line bg-surface shadow-overlay">
+      <div class="flex max-h-(--size-sheet-max-block) flex-col rounded-t-token border-t border-line bg-surface shadow-overlay">
         {/* The choices scroll inside the sheet and the two buttons under them do not, so a screen
             shorter than the choices, a phone on its side, still shows Add. */}
         <div class="min-h-0 overflow-y-auto p-4 pb-0">
