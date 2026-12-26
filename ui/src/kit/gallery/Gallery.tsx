@@ -266,6 +266,12 @@ function Kitchen(): JSX.Element {
             <KitchenTicket />
             <KitchenTicket late />
           </Board>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
 /** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
 function Buttons(): JSX.Element {
   const none = (): void => undefined;
