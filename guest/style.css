@@ -68,13 +68,13 @@ button[aria-pressed="true"] { background: var(--primary); color: var(--primary-i
 .line.gone > span:first-child { color: var(--danger); }
 .status { font-weight: 600; }
 /* Step 5.3: the search and chips stay on top; the lines are a sheet inside the bar. */
-.find { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 0.5rem 0; }
+.find { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 0.5rem 0; }
 .find input { font: inherit; width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.5rem;
   border: 1px solid var(--line); background: transparent; color: inherit; }
 .find nav { display: flex; gap: 0.5rem; overflow-x: auto; margin-top: 0.5rem; }
 .find nav button { flex: none; }
 h2[id] { scroll-margin-top: 7.5rem; }
-.bar dialog { position: static; width: 100%; max-width: 40rem; max-height: 60vh; overflow: auto; margin: 0 auto 0.5rem;
+.bar dialog { position: static; width: 100%; max-width: var(--size-guest-column); max-height: 60vh; overflow: auto; margin: 0 auto 0.5rem;
   padding: 0; border: 0; border-bottom: 1px solid var(--line); background: inherit; color: inherit; }
 .added { animation: added 0.8s; }
-@keyframes added { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } }
+@keyframes added { from { background: var(--selected); } }
