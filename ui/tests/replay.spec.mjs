@@ -4761,7 +4761,7 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
   }
 });
 
-/** Opens the device menu (language and theme) under the status bar, if it is not open already. */
+/** Opens the device menu (language, theme and text size) under the status bar, if it is not open already. */
 async function openDeviceMenu(page) {
   if (!(await page.locator("#device-menu").isVisible())) {
     await page.locator('[data-outcome="device-menu-button"]').click();
@@ -4804,6 +4804,40 @@ for (const device of [
     }
   });
 }
+
+// The text size is the device's (step 3.9): the device menu steps it standard, large, largest and
+// back; the type grows with it and the page still does not scroll sideways; and it is still chosen
+// after a reload, before anyone signs in again, because it is this screen's and not the person's.
+test("the device menu sets this device's text size, and a reload keeps it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    const html = page.locator("html");
+    const bodySize = () => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    const standard = await bodySize();
+
+    await openDeviceMenu(page);
+    const menu = page.locator("#device-menu");
+    await menu.getByRole("button", { name: "Large text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "large");
+    await menu.getByRole("button", { name: "Largest text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    expect(await bodySize()).toBeCloseTo(standard * 1.3, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await page.reload();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    await openDeviceMenu(page);
+    await menu.getByRole("button", { name: "Standard text" }).click();
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    expect(await bodySize()).toBeCloseTo(standard, 1);
+  } finally {
+    await edge.stop();
+  }
+});
 
 // Before anyone signs in, the status bar offers no destinations and no sign-out.
 //
@@ -5588,6 +5622,40 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The kitchen's density set follows the device class (ADR-0321 decision 4): a device published as a
+// kitchen display draws the board at it, tickets 16px apart, and a tablet that opens the same board
+// keeps its own spacing, 12px. The class is the one `GET /api/session` names, so the kitchen display
+// is that answer with `device_class` set; the tablet names none and is read from its width.
+test("the kitchen's density set is drawn on a kitchen display and not on a tablet", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "tablet");
+    const board = page.locator("[data-board]");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "12px");
+
+    await page.route("**/api/session", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, device_class: "DEVICE_CLASS_KITCHEN_DISPLAY" } });
+    });
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "kitchen_display");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "16px");
   } finally {
     await edge.stop();
   }

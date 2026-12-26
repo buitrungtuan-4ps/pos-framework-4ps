@@ -29,6 +29,8 @@ import { VendorBadge } from "../components/VendorBadge";
 import { Children } from "../../../packages/package-renderer/src/render";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { Board } from "../kit/Board";
+import { Ticket } from "../kit/Ticket";
 
 // The kitchen display: fired lines gathered into tickets — one per order, station and course, the
 // unit a cook makes together — large, on a dark panel, oldest first. Bumping a ticket records the
@@ -143,6 +145,66 @@ function BumpNotAllowed(props: { tickets: number }) {
         {t("kds.bump_not_allowed")}
       </p>
     </Show>
+  );
+}
+
+// A ticket's dishes, each with what was chosen and the guest's note under it, read from the store
+// by line so a change redraws the dish it touches.
+function TicketDishes(props: { lineIds: string[] }) {
+  return (
+    <ul class="flex w-full flex-col gap-1">
+      <For each={props.lineIds}>
+        {(lineId) => {
+          const line = () => state.lines[lineId];
+          const modifiers = () => {
+            const held = line();
+            return held === undefined ? [] : lineChoiceRows(held);
+          };
+          const lost = () => {
+            const held = line();
+            return held !== undefined && noteLost(held);
+          };
+          return (
+            <li>
+              <span class="text-xl font-semibold kds:text-kds">
+                <Show when={(line()?.quantityMilli ?? 1000) !== 1000}>
+                  <span class="tabular-nums">
+                    {formatQuantity(line()?.quantityMilli ?? 1000)}
+                    {"× "}
+                  </span>
+                </Show>
+                {line()?.name ?? ""}
+              </span>
+              {/* What was chosen, under the dish (ADR-0127). A board showing only
+                  "Margherita" could not tell a 25cm from a 30cm, and the cook is the
+                  person the choice was recorded for. Indented and one size down, so
+                  a cook scanning the board still reads *what* before *how* — the
+                  same order the printed ticket uses. */}
+              <Show when={modifiers().length > 0}>
+                <TicketChoices rows={modifiers()} />
+              </Show>
+              {/* The guest's note, last and the loudest thing under the dish, because
+                  it is the part of a ticket most often about somebody's health
+                  (ADR-0157). One the edge lost to a restart says so in the danger
+                  colour and in words: a cook who reads nothing makes the dish as the
+                  menu describes it. */}
+              <Show when={line()?.note}>
+                {(text) => (
+                  <p class="text-base font-semibold" data-outcome="ticket-note">
+                    ! {text()}
+                  </p>
+                )}
+              </Show>
+              <Show when={lost()}>
+                <p class="text-base font-semibold text-danger" data-outcome="ticket-note-lost">
+                  {t("kds.note_lost")}
+                </p>
+              </Show>
+            </li>
+          );
+        }}
+      </For>
+    </ul>
   );
 }
 
@@ -429,7 +491,7 @@ export function Kds() {
     </Show>,
     kds_tickets: () => <>
     <BumpNotAllowed tickets={shownKeys().length} />
-    <div class="grid grid-cols-1 gap-3 tablet:grid-cols-2 terminal:grid-cols-4">
+    <Board columns={4}>
       <For
         each={shownKeys()}
         fallback={
@@ -451,18 +513,15 @@ export function Kds() {
           return (
             <Show when={ticket()}>
               {(current) => (
-                <button
-                  type="button"
-                  class="flex min-h-money flex-col items-start gap-1 rounded-token border bg-surface-raised p-4 text-left"
-                  classList={{ "border-line": !late(), "border-danger": late() }}
+                <Ticket
+                  late={late()}
                   // The ticket stays on the board for a person who may not bump it, and answers
                   // no tap (ADR-0158).
                   disabled={!can("sales.ticket.bump")}
                   data-step="onBump"
                   data-outcome={late() ? "ticket-late" : "ticket-waiting"}
                   onClick={() => onBump(current())}
-                >
-                  <span class="flex w-full items-baseline justify-between gap-3">
+                  heading={
                     <span class="text-sm text-ink-muted">
                       <TicketHeading ticket={current()} />
                       <Show when={station() === "" && stationName(current().stationId) !== ""}>
@@ -470,12 +529,14 @@ export function Kds() {
                         {stationName(current().stationId)}
                       </Show>
                     </span>
-                    {/* How long the kitchen has had it — the one question a board exists to
-                        answer, and the reason a cook can pick the oldest of eight tickets without
-                        reading every one. Always the number, never colour alone: a red card says
-                        "late" only to somebody who knows the convention and can see red, while
-                        "11:48" says it to everybody. The colour is the glance; the number is the
-                        fact. Counted from the ticket's oldest line. */}
+                  }
+                  // How long the kitchen has had it — the one question a board exists to answer,
+                  // and the reason a cook can pick the oldest of eight tickets without reading
+                  // every one. Always the number, never colour alone: a red card says "late" only
+                  // to somebody who knows the convention and can see red, while "11:48" says it to
+                  // everybody. The colour is the glance; the number is the fact. Counted from the
+                  // ticket's oldest line.
+                  age={
                     <Show when={waited() !== null}>
                       <span
                         class="text-lg font-semibold tabular-nums"
@@ -485,70 +546,21 @@ export function Kds() {
                         {formatWaited(waited() ?? 0)}
                       </span>
                     </Show>
-                  </span>
-                  <ul class="flex w-full flex-col gap-1">
-                    <For each={current().lineIds}>
-                      {(lineId) => {
-                        const line = () => state.lines[lineId];
-                        const modifiers = () => {
-                          const held = line();
-                          return held === undefined ? [] : lineChoiceRows(held);
-                        };
-                        const lost = () => {
-                          const held = line();
-                          return held !== undefined && noteLost(held);
-                        };
-                        return (
-                          <li>
-                            <span class="text-xl font-semibold">
-                              <Show when={(line()?.quantityMilli ?? 1000) !== 1000}>
-                                <span class="tabular-nums">
-                                  {formatQuantity(line()?.quantityMilli ?? 1000)}
-                                  {"× "}
-                                </span>
-                              </Show>
-                              {line()?.name ?? ""}
-                            </span>
-                            {/* What was chosen, under the dish (ADR-0127). A board showing only
-                                "Margherita" could not tell a 25cm from a 30cm, and the cook is the
-                                person the choice was recorded for. Indented and one size down, so
-                                a cook scanning the board still reads *what* before *how* — the
-                                same order the printed ticket uses. */}
-                            <Show when={modifiers().length > 0}>
-                              <TicketChoices rows={modifiers()} />
-                            </Show>
-                            {/* The guest's note, last and the loudest thing under the dish, because
-                                it is the part of a ticket most often about somebody's health
-                                (ADR-0157). One the edge lost to a restart says so in the danger
-                                colour and in words: a cook who reads nothing makes the dish as the
-                                menu describes it. */}
-                            <Show when={line()?.note}>
-                              {(text) => (
-                                <p class="text-base font-semibold" data-outcome="ticket-note">
-                                  ! {text()}
-                                </p>
-                              )}
-                            </Show>
-                            <Show when={lost()}>
-                              <p class="text-base font-semibold text-danger" data-outcome="ticket-note-lost">
-                                {t("kds.note_lost")}
-                              </p>
-                            </Show>
-                          </li>
-                        );
-                      }}
-                    </For>
-                  </ul>
-                  <Show when={can("sales.ticket.bump")}>
-                    <span class="mt-1 text-sm text-ink-muted">{t("kds.bump")}</span>
-                  </Show>
-                </button>
+                  }
+                  foot={
+                    <Show when={can("sales.ticket.bump")}>
+                      <span class="mt-1 text-sm text-ink-muted">{t("kds.bump")}</span>
+                    </Show>
+                  }
+                >
+                  <TicketDishes lineIds={current().lineIds} />
+                </Ticket>
               )}
             </Show>
           );
         }}
       </For>
-    </div>
+    </Board>
     <Show when={shownLineCount() > 0}>
       <p class="mt-4 text-sm text-ink-muted">{t("kds.count", { count: shownLineCount() })}</p>
     </Show>
