@@ -1,0 +1,82 @@
+// The QR ordering limits editor (step 4.3; ADR-0331 decision 8) is seeded from two reads that land
+// when they land: the store's drafts and what the store runs. It used to re-seed on every read, so
+// a read landing after someone had typed put the old limit back, and Save draft sent the old one
+// (#1936's replay run saved `per_table_limit: 10` after `7` was typed). Pinned here:
+//
+//   * the form opens on what the store runs, read for the store in context;
+//   * it is read-only until that read has landed, so nobody types over values about to be replaced;
+//   * once someone has typed, a later read does not overwrite it, and Save draft sends what is shown.
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ConfigDraft } from "../src/api/schemas";
+import { QrEditor } from "../src/screens/settings-area/QrEditor";
+import { selectStore, selectTenant } from "../src/state/session";
+
+const TENANT = "01M22190WCY5PS7KCA7ET7H679";
+const STORE = "01STOREAAAAAAAAAAAAAAAAAAA";
+
+const readQrGuardrails = vi.fn();
+const saveNodeDraft = vi.fn();
+
+vi.mock("../src/api/client", () => ({
+  api: { readQrGuardrails: (...args: unknown[]) => readQrGuardrails(...args) },
+  ApiError: class ApiError extends Error {},
+}));
+vi.mock("../src/api/config-drafts", () => ({
+  saveNodeDraft: (...args: unknown[]) => saveNodeDraft(...args),
+}));
+
+/** What the store runs: none of it the defaults. */
+const RUNS = { staff_confirmation_required: false, per_table_limit: 12, rate_window_secs: 120 };
+
+function limit(): HTMLInputElement {
+  return screen.getByLabelText(/^Open orders per table/) as HTMLInputElement;
+}
+
+function draft(body: object): ConfigDraft {
+  return { node: "qr", body } as unknown as ConfigDraft;
+}
+
+describe("the QR limits editor", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    saveNodeDraft.mockResolvedValue({});
+    selectTenant(TENANT, "Demo Pizza Vietnam");
+    selectStore(STORE, "Ginza");
+  });
+  afterEach(cleanup);
+
+  it("opens on what the store runs, and is read-only until it is known", async () => {
+    let land: (value: unknown) => void = () => undefined;
+    readQrGuardrails.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    render(() => <QrEditor drafts={[]} onSaved={() => undefined} />);
+    expect(readQrGuardrails).toHaveBeenCalledWith(TENANT, STORE);
+    expect(limit().disabled).toBe(true);
+    land(RUNS);
+    await waitFor(() => expect(limit().disabled).toBe(false));
+    expect(limit().value).toBe("12");
+  });
+
+  it("keeps what was typed when a read lands after it, and saves that", async () => {
+    readQrGuardrails.mockResolvedValue(RUNS);
+    const [drafts, setDrafts] = createSignal<readonly ConfigDraft[]>([]);
+    const onSaved = vi.fn();
+    render(() => <QrEditor drafts={drafts()} onSaved={onSaved} />);
+    await waitFor(() => expect(limit().value).toBe("12"));
+    fireEvent.input(limit(), { target: { value: "7" } });
+    // The area's drafts land late, holding another limit.
+    setDrafts([draft({ ...RUNS, per_table_limit: 10 })]);
+    expect(limit().value).toBe("7");
+    fireEvent.click(screen.getByRole("button", { name: /Save draft/ }));
+    await waitFor(() => expect(saveNodeDraft).toHaveBeenCalledTimes(1));
+    expect(saveNodeDraft.mock.calls[0]?.[3]).toMatchObject({ per_table_limit: 7, rate_window_secs: 120 });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    // Saved: the drafts re-read seeds the form with what was saved.
+    setDrafts([draft({ ...RUNS, per_table_limit: 7 })]);
+    expect(limit().value).toBe("7");
+  });
+});
