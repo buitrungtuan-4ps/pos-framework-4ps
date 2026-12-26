@@ -51,6 +51,8 @@ export type Release = Schemas["ReleaseView"];
 export type ReleasePair = Schemas["ReleasePairView"];
 export type ReleaseReport = Schemas["ReleaseReport"];
 export type NodePreview = Schemas["NodePreview"];
+/** A store's saved, unpublished node body, and whether the node was published since (ADR-0331). */
+export type ConfigDraft = Schemas["ConfigDraftView"];
 export type Country = Schemas["CountryView"];
 export type Quantity = Schemas["Quantity"];
 export type Ingredient = Schemas["Versioned_PublishedIngredient"];
