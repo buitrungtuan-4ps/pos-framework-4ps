@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onMount } from "solid-js";
+import { Show, createMemo, createSignal, onMount } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 
 import { ApiError, api } from "../api/client";
@@ -6,23 +6,26 @@ import { createApprover } from "../components/ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "../components/DiscountPanel";
 import { VOID_BILL, VoidBillPanel, useVoidBill } from "../components/VoidBillPanel";
 import { BillEnded } from "../components/BillEnded";
-import { CardParked, useCardTerminal } from "../components/CardTerminal";
+import { useCardTerminal } from "../components/CardTerminal";
 import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
-import { invoiceLine, receiptLine } from "../state/settle-act";
 import { usePayActs } from "../state/pay-acts";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
-import { CheckRow } from "../components/ui";
-import { Keypad } from "../components/Keypad";
 import { BuyerFields } from "../components/BuyerFields";
+import { CashKeys } from "../components/CashKeys";
 import { FeeWaivePanel } from "../components/FeeWaivePanel";
 import { SplitByItem, SplitPicker } from "../components/SplitByItem";
 import { SplitEvenly } from "../components/SplitEvenly";
 import { TipKeys } from "../components/TipKeys";
+import { PayAmount } from "../components/PayAmount";
+import { CashTender } from "../components/CashTender";
+import { OtherTenders } from "../components/OtherTenders";
+import { PaySettled } from "../components/PaySettled";
+import { PayVoided } from "../components/PayVoided";
 import type {
   BillResponse,
   BuyerRequest,
@@ -68,8 +71,6 @@ import { createPrint } from "../state/print-writes";
 import {
   WAIVE_FEE,
   givenBackLine,
-  receiptPrintKey,
-  reduced,
   seatPartition,
   shareOf,
   spendableTipKeys,
@@ -396,6 +397,17 @@ export function Pay() {
     });
   };
 
+  // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
+  // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
+  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. The
+  // key is drawn only while the amount owed is the sale alone; with a tip added the first key reads
+  // the amount and chooses it like a note, as it did before.
+  const payExact = (amount: number) => {
+    setTyping(false);
+    setTender(amount);
+    payCash();
+  };
+
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
   const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
     onCaptured: (answer) => (answer.settled ? setDone(answer.settled) : void showBill(answer.bill_id)),
@@ -616,25 +628,6 @@ export function Pay() {
     }
   };
 
-  // What the screen becomes once the bill is voided: no money was taken, and the order is still
-  // sitting on the table to be charged again. The way back is the order, not the floor — a voided
-  // bill usually means the cashier is about to open the right one.
-  const voidedPanel = () => (
-    <div class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="bill-voided">
-      <p class="text-lg font-semibold">{t("pay.void_done")}</p>
-      <p class="mt-1 text-sm text-ink-muted" data-outcome={givenBack() === null ? undefined : "void-gave-back"}>
-        {givenBack() ?? t("pay.void_done_hint")}
-      </p>
-      <button
-        type="button"
-        class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
-        onClick={() => navigate(`/table/${params.id}`)}
-      >
-        {t("common.back_order")}
-      </button>
-    </div>
-  );
-
   // The regions the default package's `pay` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
     pay_back: () => <a
@@ -646,67 +639,8 @@ export function Pay() {
     pay_flow: () => <Show
       when={done()}
       fallback={
-        <Show when={!voided() && ended() === null && acts.pending() === null} fallback={voided() ? voidedPanel() : acts.pending() !== null ? <PendingSettle phase={acts.pending()?.phase ?? "sending"} act={acts.pending()?.act} amount={formatAmount(money(currency(), total()))} onLeave={() => navigate("/")} /> : <BillEnded how={ended() ?? "settled"} tableId={params.id} />}>
-          <p class="mt-4 text-sm text-ink-muted">{t("pay.amount_due")}</p>
-          <Show when={check()} fallback={<p class="h-8 w-40 animate-pulse rounded-token bg-surface-raised" role="status" aria-label={t("pay.amount_loading")} data-outcome="amount-loading" />}>
-            {(totals) => (
-              <>
-                {/* A reduced bill says so and by how much. A total that simply came out smaller
-                    than the food on the table is the kind of figure a guest queries and nobody
-                    at the till can explain. Shown only when there is one, because a row of
-                    zeroes on every bill is noise the eye learns to skip. */}
-                {/* And once it is reduced, the bill's own arithmetic around it: the lines before tax,
-                    what came off, each fee, and the tax the edge worked out again on what is left —
-                    so the figures add up to the total rather than leaving a gap nobody can explain
-                    (UX-11). The tax line is the edge's `tax_total`, never the till's. */}
-                <Show when={reduced(totals())}>
-                  <CheckRow label={t("order.subtotal")} amount={formatAmount(totals().subtotal)} outcome="bill-subtotal" />
-                </Show>
-                <Show when={totals().discount_total.amount_minor > 0}>
-                  <div data-outcome="bill-discounted"><CheckRow label={t("pay.discount_applied")} amount={formatAmount(totals().discount_total)} minus /></div>
-                </Show>
-                <Show when={totals().comp_total.amount_minor > 0}>
-                  <CheckRow label={t("pay.comp_applied")} amount={formatAmount(totals().comp_total)} minus />
-                </Show>
-                {/* Each fee the bill carries, under its own name (ADR-0159). The figure below
-                    already includes them: the till shows the edge's arithmetic, never its own.
-                    A fee its rule lets staff waive carries **Waive** (decision 5). */}
-                <For
-                  each={(totals().fee_lines ?? []).filter(
-                    (fee) => fee.amount.amount_minor !== 0,
-                  )}
-                >
-                  {(fee) => (
-                    <p
-                      class="flex items-center justify-between gap-2 text-sm text-ink-muted"
-                      data-outcome="bill-fee"
-                    >
-                      <span>{fee.display_name}</span>
-                      <span class="flex items-center gap-2">
-                        <span class="tabular-nums">{formatAmount(fee.amount)}</span>
-                        <Show when={canWaive(fee) && waiving() === null}>
-                          <button
-                            type="button"
-                            class="min-h-touch rounded-token border border-line px-3 text-sm"
-                            data-step="askWaiveFee"
-                            onClick={() => askWaiveFee(fee)}
-                          >
-                            {t("pay.waive_fee")}
-                          </button>
-                        </Show>
-                      </span>
-                    </p>
-                  )}
-                </For>
-                <Show when={reduced(totals())}>
-                  <CheckRow label={t("order.tax")} amount={formatAmount(totals().tax_total)} outcome="bill-tax" />
-                </Show>
-                <p class="text-2xl font-semibold tabular-nums">
-                  {formatAmount(totals().total_due)}
-                </p>
-              </>
-            )}
-          </Show>
+        <Show when={!voided() && ended() === null && acts.pending() === null} fallback={voided() ? <PayVoided givenBack={givenBack()} tableId={params.id} /> : acts.pending() !== null ? <PendingSettle phase={acts.pending()?.phase ?? "sending"} act={acts.pending()?.act} amount={formatAmount(money(currency(), total()))} onLeave={() => navigate("/")} /> : <BillEnded how={ended() ?? "settled"} tableId={params.id} />}>
+          <PayAmount check={check()} canWaive={canWaive} waiving={waiving() !== null} askWaiveFee={askWaiveFee} />
           {/* Waiving a fee (ADR-0159 decision 5), its own panel. */}
           <FeeWaivePanel
             fee={waiving()}
@@ -795,62 +729,35 @@ export function Pay() {
           <Show when={can("billing.payment.take")}>
           <DrawerOwner own approver />
           <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-          <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
-          <fieldset class="grid min-w-0 grid-cols-2 gap-2" disabled={check() === null} data-outcome="quick-cash">
-            <For each={quickCash()}>
-              {(amount) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50"
-                  classList={{ "border-accent": !typing() && tender() === amount }}
-                  data-step="setTender"
-                  onClick={() => {
-                    setTyping(false);
-                    setTender(amount);
-                  }}
-                >
-                  {amount === due() ? t("pay.exact") : formatAmount(money(currency(), amount))}
-                </button>
-              )}
-            </For>
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-              classList={{ "border-accent": typing() }}
-              aria-expanded={typing()}
-              data-step="typeTender"
-              onClick={() => typeTender()}
-            >
-              {t("pay.other_amount")}
-            </button>
-          </fieldset>
-          <Show when={typing()}>
-            <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
-            <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
-              {typedTender() === null ? "—" : formatAmount(money(currency(), typedTender() ?? 0))}
-            </p>
-            <Keypad value={typedText()} onChange={setTypedText} data-step="tenderKeypad" />
-            <Show when={shortBy()}>
-              {(gap) => (
-                <p class="mt-2 text-sm text-danger" role="status">
-                  {t("pay.short_by", { amount: formatAmount(money(currency(), gap())) })}
-                </p>
-              )}
-            </Show>
-          </Show>
-          <p class="mt-2 text-sm text-ink-muted">{t("pay.change")}: <span class="tabular-nums">{formatAmount(money(currency(), change()))}</span></p>
-          {/* The cash confirm is anchored to the bottom of the screen: with fees, a typed tender or a
-              split open above it, it stays one tap away rather than below the fold. Sticky (`app.css`), a
-              direct child of the flow, so it keeps its place in the flow and the reading order. */}
-          <div class="sticky bottom-0 mt-4 bg-canvas py-2" data-anchor="bottom">
-            <button
-              type="button" data-step="payCash" onClick={() => payCash()}
-              class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
-              disabled={check() === null || typedTenderInvalid() || paying.busy() !== null}
-            >
-              {t(paying.busy() === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
-            </button>
-          </div>
+          <CashTender
+            currency={currency()}
+            typing={typing()}
+            typedText={typedText()}
+            typed={typedTender()}
+            shortBy={shortBy()}
+            change={change()}
+            waiting={check() === null}
+            invalid={typedTenderInvalid()}
+            busy={paying.busy()}
+            setTypedText={setTypedText}
+            payCash={payCash}
+          >
+            <CashKeys
+              amounts={quickCash()}
+              due={due()}
+              currency={currency()}
+              tender={tender()}
+              typing={typing()}
+              waiting={check() === null}
+              busy={paying.busy() !== null}
+              setTender={(amount) => {
+                setTyping(false);
+                setTender(amount);
+              }}
+              payExact={payExact}
+              typeTender={typeTender}
+            />
+          </CashTender>
           </Show>
           </Show>
 
@@ -891,35 +798,7 @@ export function Pay() {
             setEmail={setBuyerEmail}
           />
 
-          <div class="mt-4 flex flex-col gap-2">
-            {/* Through the card terminal where the edge has one, by hand where it has none (ADR-0230). */}
-            <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-              <CardParked card={card} />
-              <Show when={card.parked() === null}>
-              <button
-                type="button"
-                class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-                disabled={check() === null || paying.busy() !== null || card.busy()}
-                data-step="payCard"
-                onClick={() => payCard()}
-              >
-                {t(paying.busy() === "PAYMENT_METHOD_CARD" || card.busy() ? "pay.paying" : "pay.card")}
-              </button>
-              </Show>
-            </Show>
-            <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-              <button
-                type="button"
-                class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-                disabled={check() === null || paying.busy() !== null}
-                data-step="payQr"
-                onClick={() => payQr()}
-              >
-                {t(paying.busy() === "PAYMENT_METHOD_QR" ? "pay.paying" : "pay.qr")}
-              </button>
-              <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
-            </Show>
-          </div>
+          <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
           </Show>
 
           {/* Giving a whole line away (ADR-0219), its own panel. */}
@@ -976,95 +855,17 @@ export function Pay() {
       {(bill) => (
         // The settled block: what a pay flow has to reach, and what an undeclared extra tap would
         // stop it reaching (ADR-0109).
-        <div class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="settled">
-          <p class="text-lg font-semibold text-ok">{t("pay.settled")}</p>
-          <p class="mt-2 tabular-nums">
-            {receiptLine(bill())}
-          </p>
-          <Show when={invoiceLine(bill())}>
-            {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
-          </Show>
-          {/* The change is what the cashier acts on next, so it is the largest figure here (UX-15). */}
-          <Show when={givenChange() > 0}>
-            <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), givenChange()))}</span></p>
-          </Show>
-          <Show when={bill().print_receipt}>
-            <p
-              class="mt-1 text-sm"
-              classList={{
-                "text-ink-muted":
-                  bill().receipt_print === undefined || bill().receipt_print === "PRINTED",
-                "text-danger":
-                  bill().receipt_print !== undefined && bill().receipt_print !== "PRINTED",
-              }}
-            >
-              {t(receiptPrintKey(bill().receipt_print))}
-            </p>
-          </Show>
-          {/*
-            A drawer that should have sprung and did not (ADR-0165). A store with no drawer marked
-            says nothing here: `NO_DRAWER` is its ordinary state, not news for the cashier.
-          */}
-          <Show when={bill().drawer_open === "DRAWER_UNAVAILABLE"}>
-            <p class="mt-1 text-sm text-danger" role="status" data-outcome="drawer-unavailable">
-              {t("pay.drawer_unavailable")}
-            </p>
-          </Show>
-          <Show when={can("billing.receipt.reprint")}>
-          <button
-            type="button"
-            class="mt-3 min-h-touch w-full rounded-token border border-line text-sm"
-            data-step="printAgain"
-            disabled={print.printing()}
-            onClick={() => void printAgain(bill().bill_id)}
-          >
-            {t(print.printing() ? "common.sending" : "pay.print_again")}
-          </button>
-          </Show>
-          <Show when={copy()}>
-            {(printed) => (
-              <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="receipt-reprinted">
-                {t(printOutcomeKey(printed().receipt_print, "pay.copy_printed"), {
-                  number: printed().copy_number,
-                })}
-              </p>
-            )}
-          </Show>
-          <Show when={error()}>
-            {(message) => (
-              <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
-          {/*
-            A split table's next guest (ADR-0128). The table waits for the last part, so the pay
-            screen offers it straight away rather than sending the cashier back through the order.
-          */}
-          <Show when={openBillFor(params.id)}>
-            {(next) => (
-              <button
-                type="button"
-                class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
-                data-step="nextBill"
-                onClick={() => nextBill(next())}
-              >
-                {t("pay.next_bill", { count: openBillsFor(params.id).length })}
-              </button>
-            )}
-          </Show>
-          <button
-            type="button"
-            class="mt-4 min-h-touch w-full rounded-token font-semibold"
-            classList={{
-              "bg-primary text-primary-ink": openBillFor(params.id) === undefined,
-              "border border-line": openBillFor(params.id) !== undefined,
-            }}
-            onClick={() => navigate("/")}
-          >
-            {t("pay.back_floor")}
-          </button>
-        </div>
+        <PaySettled
+          bill={bill()}
+          change={givenChange()}
+          currency={currency()}
+          tableId={params.id}
+          printing={print.printing()}
+          copy={copy()}
+          error={error()}
+          printAgain={printAgain}
+          nextBill={nextBill}
+        />
       )}
     </Show>,
   };
