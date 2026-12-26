@@ -14,7 +14,6 @@ import { tableStateKey } from "../i18n/labels";
 import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
 import { VoidPanel } from "../components/VoidPanel";
-import { ItemChooser } from "../components/ItemChooser";
 import { MoveTablePanel } from "../components/MoveTablePanel";
 import { SeatPicker } from "../components/SeatPicker";
 import { CheckTotals } from "../components/CheckTotals";
@@ -498,7 +497,7 @@ export function Order() {
   };
 
   // The confirm. The sheet calls it only once every required group is satisfied — the same
-  // arithmetic the edge runs, so the refusal never reaches the screen (`../components/ItemChooser`).
+  // arithmetic the edge runs, so the refusal never reaches the screen (`../components/OptionSheet`).
   const confirmItem = (item: MenuItemResponse) =>
     guard(async () => {
       await addWithNote(item, chosen());
@@ -873,7 +872,7 @@ export function Order() {
         {/*
           The choices an item needs before it can be sold (ADR-0127, `docs/ui-ux.md` §3's "required
           modifier groups open immediately"), as a sheet over the whole screen on every device class
-          (ADR-0321 decision 2, `../components/ItemChooser`).
+          (ADR-0321 decision 2, `../components/OptionSheet`).
 
           It opens on the item tap and not behind a button of its own, which is what keeps the
           common case at one tap: an item attaching no group never opens this at all. An item that
@@ -882,16 +881,15 @@ export function Order() {
         */}
         <Show when={choosing()}>
           {(item) => (
-            <ItemChooser
+            <OptionSheet
               item={item()}
               choices={chosen()}
+              onChoices={setChosen}
               menu={optionMenu()}
               error={error()}
               onConfirm={() => void confirmItem(item())}
               onCancel={closeChoosing}
-            >
-              {(gap) => <OptionSheet item={item()} choices={chosen()} onChoices={setChosen} menu={optionMenu()} gap={gap()} />}
-            </ItemChooser>
+            />
           )}
         </Show>
 
