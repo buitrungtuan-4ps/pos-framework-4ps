@@ -12,8 +12,12 @@
 // narrow screen or a coarse pointer the list is the page, and a group opens as a page of its own with
 // a way back.
 //
-// Read-only: each setting links to where it is changed today. Saving as authored, with "changed,
-// not applied" on each row, is the next step (4.2).
+// For an owner or an admin, who see the pending-changes bar, a setting of one field is edited in
+// place and saved as authored with `publish: false`, at the place the bar's "Áp dụng cho" names
+// (ADR-0323 decisions 1 and 5; step 4.2). While the area is open the bar offers only the levels its
+// settings take. A row the store in context has not received says "changed, not applied", old →
+// new, and offers a revert (`lib/settings-edit.ts`); «Xem & áp dụng» makes it live. A list or a
+// template, and every setting for any other role, links to Shared settings, where it is changed.
 //
 // Nothing here is personal data: setting keys, labels, values and counts.
 
@@ -21,10 +25,11 @@ import { useSearchParams } from "@solidjs/router";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { EffectiveSetting, SettingDefinition } from "../api/schemas";
+import type { EffectiveSetting, SettingDefinition, WrittenSetting } from "../api/schemas";
 import { Banner, PageHeader, Skeleton, TextField } from "../components/ui";
 import { EmptyState } from "../components/kit";
 import { t } from "../i18n";
+import { mayApplyScope } from "../lib/apply-scope";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import {
@@ -36,8 +41,10 @@ import {
   nonDefaultWritten,
   pendingFromDiff,
 } from "../lib/settings-area";
+import { fieldOf, pendingSettingsAt, type PendingSetting } from "../lib/pending-settings";
 import { screenHref } from "../state/screens";
 import { storeId, tenantId } from "../state/session";
+import { createAreaEdit } from "./settings-area/edit";
 import { GroupDetail } from "./settings-area/GroupDetail";
 import { GroupList, type GroupRow } from "./settings-area/GroupList";
 
@@ -50,35 +57,56 @@ export type AreaRead = {
   readonly nonDefault: ReadonlySet<string>;
   readonly pending: ReadonlySet<string> | null;
   readonly gap: PendingGap;
-  /** What the store in context runs, by key; empty with no store. */
+  /** What the store in context runs, from its published configuration, by key; empty with none. */
   readonly runs: ReadonlyMap<string, EffectiveSetting["value"]>;
+  /** What the store in context resolves to from the saved values, and where from, by key. */
+  readonly saved: ReadonlyMap<string, EffectiveSetting>;
+  /** Each setting a settings publish at the store would change, old → new, by key. */
+  readonly changes: ReadonlyMap<string, PendingSetting>;
+  /** Every value written at every scope. */
+  readonly written: readonly WrittenSetting[];
 };
 
 /** The calls the index makes, handed in so the read is tested without a cloud. */
-export type AreaApi = Pick<typeof api, "settingsCatalogue" | "listSettingValues" | "effectiveSettings" | "previewNode">;
+export type AreaApi = Pick<
+  typeof api,
+  "settingsCatalogue" | "listSettingValues" | "effectiveSettings" | "previewNode" | "effectiveConfig"
+>;
 
 /**
- * Reads the register and, for one store, what it runs and what a settings publish there would
- * change; with no store, the values written at every scope. A refused preview (a role without
- * console.config.publish) costs the pending counts only.
+ * Reads the register, the values written at every scope and, for one store, what it runs (its
+ * published configuration), what it resolves to from the saved values, and what a settings publish
+ * there would change. A refused preview (a role without console.config.publish) costs what is
+ * pending only; a store never published runs nothing yet.
  */
 export async function readArea(calls: AreaApi, tenant: string, store: string): Promise<AreaRead> {
-  const catalogue = await calls.settingsCatalogue();
+  const [catalogue, written] = await Promise.all([calls.settingsCatalogue(), calls.listSettingValues(tenant)]);
   if (!store) {
-    const written = await calls.listSettingValues(tenant);
-    return { catalogue, nonDefault: nonDefaultWritten(catalogue, written), pending: null, gap: "store", runs: new Map() };
+    const nonDefault = nonDefaultWritten(catalogue, written);
+    return { catalogue, nonDefault, pending: null, gap: "store", runs: new Map(), saved: new Map(), changes: new Map(), written };
   }
-  const [effective, preview] = await Promise.all([
+  const [effective, preview, published] = await Promise.all([
     calls.effectiveSettings(tenant, store),
     calls.previewNode(tenant, store, "settings").catch(() => null),
+    calls.effectiveConfig(tenant, store).catch(() => null),
   ]);
+  const diff = preview === null || preview.unchanged ? null : preview.diff;
+  const changes = pendingSettingsAt(catalogue, store, diff, published, effective);
   return {
     catalogue,
     nonDefault: nonDefaultAtStore(catalogue, effective),
-    pending: preview === null ? null : pendingFromDiff(catalogue, preview.unchanged ? null : preview.diff),
+    pending: preview === null ? null : pendingFromDiff(catalogue, diff),
     gap: preview === null ? "unread" : null,
-    runs: new Map(effective.map((row) => [row.setting_key, row.value])),
+    runs: published === null ? new Map() : new Map(catalogue.map((row) => [row.setting_key, runningValue(published, row)])),
+    saved: new Map(effective.map((row) => [row.setting_key, row])),
+    changes: new Map(changes.map((row) => [row.setting.setting_key, row])),
+    written,
   };
+}
+
+/** What a store's published configuration holds for `setting`, or its default. */
+function runningValue(published: unknown, setting: SettingDefinition): EffectiveSetting["value"] {
+  return (fieldOf(published, setting) ?? setting.default ?? null) as EffectiveSetting["value"];
 }
 
 /** A wide screen with a fine pointer: the list beside the detail. Wide where nothing can be asked. */
@@ -110,6 +138,7 @@ export function SettingsArea() {
 function AreaBody() {
   const [params, setParams] = useSearchParams<{ group?: string; q?: string }>();
   const area = createAdminResource((tenant, store) => readArea(api, tenant, store), { scope: "tenant" });
+  const edit = createAreaEdit(() => area.value()?.catalogue ?? [], () => area.refetch());
   const wide = createListDetail();
   const query = () => params.q ?? "";
 
@@ -176,9 +205,9 @@ function AreaBody() {
                 {(row) => (
                   <GroupDetail
                     row={row()}
-                    runs={read().runs}
-                    nonDefault={read().nonDefault}
-                    pending={read().pending}
+                    read={read()}
+                    edit={mayApplyScope() ? edit : null}
+                    names={edit.names}
                     backHref={wide() ? undefined : hrefOf()}
                     editHref={screenHref("settings", tenantId(), storeId())}
                   />
