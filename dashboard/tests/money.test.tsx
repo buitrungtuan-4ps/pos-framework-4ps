@@ -19,6 +19,7 @@ import { MoneyField } from "../src/components/ui";
 import { setLocale } from "../src/i18n";
 import { formatMinor, formatMoney, parseMoney } from "../src/lib/format";
 import { exponentFor, formatAmount, parseAmount, rememberCurrencies } from "../src/state/money";
+import vectorFile from "../../packages/shared/format/money-vectors.json";
 
 const COUNTRIES = [
   { code: "VN", currency_code: "VND", currency_exponent: 0 },
@@ -70,6 +71,44 @@ describe("formatMoney", () => {
     expect(formatMinor(1_234_567, 2)).toBe("12,345.67");
     setLocale("vi");
     expect(formatMinor(1_234_567, 2)).toBe("12.345,67");
+  });
+});
+
+describe("the shared money formatter (ADR-0322)", () => {
+  interface Vector {
+    name: string;
+    amount_minor: number;
+    exponent: number;
+    format: { decimal_separator: string; group_separator: string; digits_per_group: number };
+    expected_number: string;
+  }
+  const vectors = (vectorFile as { vectors: Vector[] }).vectors;
+
+  it("draws every shared vector written in an English reader's marks to that digit", () => {
+    const english = vectors.filter(
+      (vector) =>
+        vector.format.decimal_separator === "." &&
+        vector.format.group_separator === "," &&
+        vector.format.digits_per_group === 3,
+    );
+    expect(english.length).toBeGreaterThan(0);
+    for (const vector of english) {
+      expect(formatMinor(vector.amount_minor, vector.exponent), vector.name).toBe(vector.expected_number);
+    }
+  });
+
+  it("draws every shared vector written in a Vietnamese reader's marks to that digit", () => {
+    setLocale("vi");
+    const vietnamese = vectors.filter(
+      (vector) =>
+        vector.format.decimal_separator === "," &&
+        vector.format.group_separator === "." &&
+        vector.format.digits_per_group === 3,
+    );
+    expect(vietnamese.length).toBeGreaterThan(0);
+    for (const vector of vietnamese) {
+      expect(formatMinor(vector.amount_minor, vector.exponent), vector.name).toBe(vector.expected_number);
+    }
   });
 });
 

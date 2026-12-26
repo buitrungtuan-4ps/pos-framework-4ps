@@ -1,6 +1,8 @@
 // Money is integer minor units the whole way (ADR-0028): đồng for VND, never a float. The wire shape
-// mirrors `pos_proto::Money`. Formatting splits into major/minor with integer ops only, so no
-// rounding error can slip in on the way to the screen.
+// mirrors `pos_proto::Money`. Drawing it is the shared formatter's job (ADR-0322), which reads the
+// figure off the integer's digits, so no rounding error can slip in on the way to the screen.
+
+import type { NumberFormat } from "../../../packages/shared/format/money.js";
 
 export interface Money {
   currency_code: string;
@@ -92,30 +94,20 @@ export function quantity(whole: number): Quantity {
   return { milli: whole * 1000 };
 }
 
-// How a country writes a number: the mark between the integer and the fraction, the mark between
-// groups of digits, and how many digits go in a group. The wire shape mirrors
-// `pos_proto::locale::NumberFormat`.
-export interface NumberFormat {
-  decimal_separator: string;
-  group_separator: string;
-  digits_per_group: number;
-}
-
-// How this store writes money: how many decimals its currency has (ADR-0134) and what marks its
-// country groups and points a figure with (ADR-0136).
+// How a store writes money: its marks, its currency's decimals (ADR-0134) and, where its country pack
+// names one, the symbol and where it goes (ADR-0136, ADR-0322). The types and the formatter are the
+// one copy in `packages/shared/format/money.js`, which the console and the guest page draw with
+// too, so a figure reads the same on all three and on the receipt (its vectors hold all four to it).
 //
-// One value rather than two arguments, mirroring `MoneyStyle` in `crates/pos-edge/src/printing.rs`
-// so the screen and the paper are legibly the same decision. It also stops a caller pairing one
-// store's exponent with another store's marks.
-export interface MoneyStyle {
-  exponent: number;
-  format: NumberFormat;
-}
+// `MoneyStyle` is one value rather than two arguments, mirroring `MoneyStyle` in
+// `crates/pos-edge-printing`, so no caller can pair one store's exponent with another store's marks.
+export type { MoneyStyle, NumberFormat } from "../../../packages/shared/format/money.js";
 
 // The marks this app uses until a store's own have synced — the common `1,234.50`, and deliberately
 // not Vietnam's, for the reason `FALLBACK_EXPONENT` is a table of named currencies rather than a
 // guess: the till boots before it knows what country it is in, and the widespread convention is the
-// one least likely to be wrong on a screen nobody has configured yet.
+// one least likely to be wrong on a screen nobody has configured yet. It names no symbol, so money
+// reads with the ISO code before it (`VND 49,000`), the never-blank fallback of ADR-0322 decision 3.
 //
 // `pos-proto`'s own `NumberFormat::default` is the same triple, and its test says so by name.
 export const FALLBACK_NUMBER_FORMAT: NumberFormat = {
@@ -124,57 +116,15 @@ export const FALLBACK_NUMBER_FORMAT: NumberFormat = {
   digits_per_group: 3,
 };
 
-// `1234567` as `1,234,567`, or as `1.234.567` where that is how the country writes it.
+// A display string for an amount, read off the integer's digits with no division and no float:
+// `49.000₫` where the store publishes Vietnam's marks and symbol, `JPY 1,000` where its pack names
+// no symbol. The symbol comes only from the published format, never from the currency code — the
+// `if (VND)` branch this file carried is gone (ADR-0322 decision 2).
 //
-// Written out rather than left to `toLocaleString`, which groups by the *reader's* locale and can
-// only be told a language — not a group size. It is the twin of `group_digits` in
-// `crates/pos-edge/src/printing.rs`, down to the zero guard: a group of no digits would loop
-// forever, and the edge refuses to apply a published format carrying one, but the guard is written
-// rather than assumed.
-//
-// India writes `12,34,567` — three digits then pairs — which a single group size cannot express, so
-// an Indian till reads `1,234,567` (ADR-0105 records the gap; ADR-0136 leaves it open).
-export function groupDigits(value: number, format: NumberFormat): string {
-  const digits = Math.trunc(Math.abs(value)).toString();
-  const size = Math.max(1, Math.trunc(format.digits_per_group));
-  let grouped = "";
-  for (let index = 0; index < digits.length; index += 1) {
-    if (index > 0 && (digits.length - index) % size === 0) {
-      grouped += format.group_separator;
-    }
-    grouped += digits[index];
-  }
-  return grouped;
-}
-
-// A display string for an amount. `₫` for VND (the symbol most staff read fastest); the ISO code
-// otherwise until the locale pack supplies a symbol.
-//
-// `money` is supplied rather than looked up, so this stays a pure function of its arguments and the
-// store stays the one place a published value lives — the shape every other locale fact in this app
-// has. Callers in screens use `formatAmount` from the store, which binds it; nobody has to remember
-// to pass the right style, and nobody *can* pass none.
-//
-// The marks used to be `en-US`'s, for every store in every country, while the store's own were
-// published and read by nothing. A Vietnamese cashier now reads `1.234.567₫` — the spelling on the
-// receipt in their hand (ADR-0136).
-export function formatMoney(m: Money, money: MoneyStyle): string {
-  const digits = money.exponent;
-  const negative = m.amount_minor < 0;
-  const abs = Math.abs(m.amount_minor);
-  const scale = 10 ** digits;
-  const major = Math.trunc(abs / scale);
-  const minor = abs % scale;
-  const grouped = groupDigits(major, money.format);
-  const point = money.format.decimal_separator;
-  const body =
-    digits > 0 ? `${grouped}${point}${minor.toString().padStart(digits, "0")}` : grouped;
-  const sign = negative ? "-" : "";
-  if (m.currency_code === "VND") {
-    return `${sign}${body}₫`;
-  }
-  return `${sign}${m.currency_code} ${body}`;
-}
+// The style is supplied rather than looked up, so this stays a pure function of its arguments and
+// the store stays the one place a published value lives. Screens use `formatAmount` from the store,
+// which binds it; nobody has to remember to pass the right style, and nobody *can* pass none.
+export { formatMoney } from "../../../packages/shared/format/money.js";
 
 // How many, for a ticket row. Thousandths on the wire so a half or a weighed item can be expressed
 // (`pos_proto::Quantity`), and integer ops only on the way out, for the reason money uses them: a

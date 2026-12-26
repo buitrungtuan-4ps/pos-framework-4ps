@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
+import { expectDialogsInView, expectReachable, expectResultInView } from "./visibility.mjs";
+
 const GUEST = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "guest");
 const ORIGIN = "https://guest.test";
 const TOKEN = "01J00000000000000000000T01.01J00000000000000000000S01.01J00000000000000000000B01.abcdef";
@@ -49,6 +51,8 @@ const vnd = (amount_minor) => ({ currency_code: "VND", amount_minor });
 const VN_FORMAT = { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" };
 const LIMITS = { max_lines: 30, max_line_quantity: 20 };
 const option = (menu_item_id, amount, extra = {}) => ({ menu_item_id, price: vnd(amount), preselected: false, max_quantity: 1, ...extra });
+// The order's lines are a sheet the bar's count opens (step 5.3).
+const openOrder = (page) => page.locator(".bar .count").click();
 
 function menu(language) {
   const vi = language === "vi";
@@ -129,6 +133,7 @@ test.describe("guest page", () => {
     await pizza.getByRole("button", { name: "Add" }).click();
     await page.getByLabel(/Extra cheese/).check();
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
     await expect(page.getByText("1 × Demo Pizza A + Extra cheese")).toBeVisible();
     await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
     await expect(page.getByText("2 × Demo Pizza A + Extra cheese")).toBeVisible();
@@ -198,6 +203,7 @@ test.describe("guest page", () => {
     await expect(page.getByRole("button", { name: "Send order" })).toBeInViewport();
     await expect(page.getByText("The restaurant is closed right now.")).toHaveCount(0);
     // The order stays, so the guest can change it.
+    await openOrder(page);
     await expect(page.getByText("1 × Demo Pizza A")).toBeVisible();
   });
 
@@ -217,6 +223,7 @@ test.describe("guest page", () => {
     await expect(page.getByRole("button", { name: "Your order (0)" })).toBeVisible();
     await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
     await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
     await expect(page.getByRole("button", { name: "Your order (2)" })).toBeVisible();
     await page.getByRole("button", { name: "Send order" }).click();
@@ -268,6 +275,7 @@ test.describe("guest page", () => {
     const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
     await expect(pizza.getByRole("button", { name: "Add" })).toBeDisabled({ timeout: 5_000 });
     await expect(pizza).toContainText("Sold out");
+    await openOrder(page);
     await expect(page.getByText("1 × Demo Pizza A — Sold out")).toBeVisible();
     await expect(page.getByText("Something in your order has just sold out.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Send order" })).toBeDisabled();
@@ -377,6 +385,7 @@ test.describe("guest page", () => {
     await expect(page.locator(".item", { hasText: "Demo Pizza A" })).toContainText("USD 1,234.56");
     await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
     await page.getByRole("button", { name: "One more Demo Pizza A" }).click();
     await expect(page.getByText("2 × Demo Pizza A")).toBeVisible();
     await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeDisabled();
@@ -402,6 +411,66 @@ test.describe("guest page", () => {
     // The same menu read again changes nothing on screen: the marked row is the one first drawn.
     await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(2);
     await expect(page.locator('.item[data-kept="yes"]')).toHaveCount(1);
+  });
+
+  test("dishes sit under sticky category chips, a search finds one, and the order opens as a sheet from the bar", async ({ page }) => {
+    // Step 5.3 under the visibility invariant (DS-22): each tapped control is fully on screen before
+    // the tap, its result is in view after, and the open sheet is wholly on screen.
+    const PIZZAS = "01J00000000000000000000CA1";
+    const DRINKS = "01J00000000000000000000CA2";
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      const filler = Array.from({ length: 30 }, (_, at) => ({ ...answer.items[2], menu_item_id: `01J0000000000000000000F${String(at).padStart(3, "0")}`, name: `Demo Dish ${at}`, available: true }));
+      const drink = (item) => ({ ...item, display_category_id: DRINKS });
+      answer.items = [{ ...answer.items[0], display_category_id: PIZZAS }, answer.items[1], ...filler.map(drink), drink({ ...answer.items[2], available: true })];
+      answer.categories = [
+        { display_category_id: PIZZAS, name: "Demo Pizzas" },
+        { display_category_id: DRINKS, name: "Demo Drinks" },
+        { display_category_id: "01J00000000000000000000CA3", name: "Demo Empty" },
+      ];
+      return answer;
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const chips = page.locator(".find nav button");
+    await expect(chips).toHaveText(["Demo Pizzas", "Demo Drinks"]);
+
+    // A chip brings its category's heading into view, and the chips stay on screen above it.
+    await expectReachable(chips.nth(1), "the Drinks chip");
+    await chips.nth(1).click();
+    await expectResultInView(page, ["#c-" + DRINKS], "after the Drinks chip", "first");
+    await expectReachable(chips.nth(1), "the Drinks chip, after the scroll");
+
+    // A search hides the rows that do not match, and says when none does.
+    await page.getByRole("searchbox", { name: "Search the menu" }).fill("tea");
+    await expect(page.locator(".item").filter({ visible: true })).toHaveText([/Demo Tea B/]);
+    await expect(page.getByRole("heading", { name: "Demo Drinks" })).toBeHidden();
+    await page.getByRole("searchbox", { name: "Search the menu" }).fill("no such dish");
+    await expect(page.getByText("No dish matches.")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search the menu" }).fill("");
+
+    // Adding a dish: the row lights up and keeps its count, the bar's polite count moves.
+    const tea = page.locator(".item", { hasText: "Demo Tea B" });
+    await tea.scrollIntoViewIfNeeded();
+    const add = tea.getByRole("button", { name: "Add" });
+    await expectReachable(add, "Add on a dish");
+    await add.click();
+    await expect(tea).toHaveClass(/added/);
+    await expectResultInView(page, ['.item:has-text("Demo Tea B")'], "after Add");
+    const count = page.locator(".bar .count");
+    await expect(count).toHaveText("Your order (1)");
+    await expect(count).toHaveAttribute("aria-live", "polite");
+    await expect(count).toHaveClass(/added/);
+
+    // The order opens as a sheet above the bar; Send and the total stay in reach under it.
+    await expectReachable(count, "the order count");
+    await count.click();
+    await expect(count).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText("1 × Demo Tea B")).toBeVisible();
+    await expectDialogsInView(page);
+    await expectReachable(page.getByRole("button", { name: "Send order" }), "Send, with the sheet open");
+    await page.locator("#sheet").getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("#sheet")).toBeHidden();
+    await expect(count).toHaveAttribute("aria-expanded", "false");
   });
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
