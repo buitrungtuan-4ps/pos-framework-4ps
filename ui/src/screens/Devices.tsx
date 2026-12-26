@@ -238,14 +238,9 @@ function ThisDevice() {
                     >
                       <div class="mt-2 flex flex-wrap items-center gap-2">
                         <span class="text-sm text-ink">{till().confirm}</span>
-                        <button
-                          type="button"
-                          class="min-h-touch rounded-token bg-danger px-3 font-semibold text-danger-ink disabled:opacity-50"
-                          disabled={busy()}
-                          onClick={() => void release(till().agentDeviceId)}
-                        >
+                        <Button kind="danger" disabled={busy()} onClick={() => void release(till().agentDeviceId)}>
                           {t("devices.till_release")}
-                        </button>
+                        </Button>
                         <Button onClick={() => setReleasing(false)}>
                           {t("common.cancel")}
                         </Button>
@@ -493,14 +488,9 @@ export function Devices() {
                 <span class="text-sm text-ink">
                   {device.this_device ? t("devices.confirm_self") : t("devices.confirm")}
                 </span>
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token bg-danger px-3 font-semibold text-danger-ink disabled:opacity-50"
-                  disabled={busy()}
-                  onClick={() => void retire(device.device_id)}
-                >
+                <Button kind="danger" disabled={busy()} onClick={() => void retire(device.device_id)}>
                   {t("devices.retire_confirm")}
-                </button>
+                </Button>
                 <Button onClick={() => setConfirming(null)}>
                   {t("common.cancel")}
                 </Button>
@@ -649,14 +639,9 @@ export function Devices() {
         value={confirmAll()}
         onInput={(event) => setConfirmAll(event.currentTarget.value)}
       />
-      <button
-        type="button"
-        class="mt-2 min-h-touch w-full rounded-token bg-danger font-semibold text-danger-ink disabled:opacity-50"
-        disabled={busy() || confirmAll().trim().toUpperCase() !== CONFIRM_ALL}
-        onClick={() => void retire(null)}
-      >
+      <Button kind="danger" class="mt-2 w-full" disabled={busy() || confirmAll().trim().toUpperCase() !== CONFIRM_ALL} onClick={() => void retire(null)}>
         {t("devices.all_confirm")}
-      </button>
+      </Button>
     </div>
     </Show>
     </>,
