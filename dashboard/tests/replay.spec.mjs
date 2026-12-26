@@ -845,7 +845,7 @@ test("the Settings area counts a saved, unapplied setting, finds it and opens it
     await expect(page.locator("[data-settings-group]")).toHaveCount(1);
     await shift.click();
     const detail = page.locator('[data-settings-detail="shift"]');
-    await expect(detail.locator('[data-setting="shift.blind_close"]')).toContainText(/Not applied|Chưa áp dụng/);
+    await expect(detail.locator('[data-setting="shift.blind_close"]')).toContainText(/not applied|chưa áp dụng/i);
     // Wide: the list stays beside the group; narrow: the group is the page, with a way back.
     await expect(page.locator("[data-settings-groups]")).toHaveCount(wide ? 1 : 0);
     if (!wide) {
@@ -853,6 +853,64 @@ test("the Settings area counts a saved, unapplied setting, finds it and opens it
       await expect(page.locator("[data-settings-groups]")).toBeVisible();
     }
   }
+  await context.close();
+});
+
+// Settings saved and not applied, in «Xem & áp dụng» (ADR-0323 decisions 3–5, ADR-0326): a value
+// saved with `publish: false` is listed old → new under the scope it is saved at, and "Apply this
+// change" publishes that store's settings, after which the cloud's own preview has nothing left.
+test("a setting saved and not applied is listed in the review, and Apply this change makes it live", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  await cloud.call("PUT", "/admin/settings", {
+    tenant_id: tenant,
+    setting_key: "billing.check_before_payment",
+    scope: "SETTING_SCOPE_STORE",
+    scope_id: store,
+    value: true,
+    publish: false,
+  });
+  const { context, page } = await openConsole(browser);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}`);
+  await page.getByTestId("pending-bar").getByRole("button", { name: /Review & apply|Xem & áp dụng/ }).click();
+  const row = page.locator('[data-pending-setting="billing.check_before_payment"]');
+  await expect(row).toContainText(/Off → On|Tắt → Bật/);
+  await expect(page.locator('[data-pending-slot="SETTING_SCOPE_STORE"]')).toContainText(/Saved for store|Đã lưu cho cửa hàng/);
+  await row.getByRole("button", { name: /Apply this change|Áp dụng thay đổi này/ }).click();
+  await expect(row).toHaveCount(0);
+  const preview = await cloud.call("POST", "/admin/config/preview", { tenant_id: tenant, store_id: store, node: "settings", arguments: {} });
+  expect(preview.unchanged).toBe(true);
+  await context.close();
+});
+
+// Editing in the Settings area (step 4.2; ADR-0323 decisions 1 and 5): a value typed and saved is
+// "changed, not applied", old → new; revert puts the store back to what it runs; saved again, it is
+// applied from the review, and the row then says what the store runs, with nothing left pending.
+test("a setting edited in the Settings area is pending, reverts, and applies from the review", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&group=shift`);
+  const row = page.locator('[data-setting="shift.variance_reason_minor"]');
+  const change = row.locator("[data-setting-change]");
+  const edit = async (value) => {
+    await row.locator('input[data-step="setSettingValue"]').fill(value);
+    await row.locator('[data-step="saveSetting"]').click();
+    await expect(change).toContainText(/Changed, not applied|Đã lưu, chưa áp dụng/);
+  };
+  await edit("250000");
+  await change.locator("[data-revert]").click();
+  await expect(change).toHaveCount(0);
+  const effective = await cloud.call("GET", `/admin/settings/effective?tenant_id=${tenant}&store_id=${store}`);
+  expect(effective.settings.find((entry) => entry.setting_key === "shift.variance_reason_minor").value).not.toBe(250000);
+  await edit("300000");
+  await page.getByTestId("pending-bar").locator('[data-step="openReview"]').click();
+  await page.locator('[data-pending-setting="shift.variance_reason_minor"] [data-step="applyOneSetting"]').click();
+  await expect(page.locator('[data-outcome="setting-applied"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(change).toHaveCount(0);
+  await expect(row).toContainText(/300[.,\s\u00a0\u202f]?000/);
   await context.close();
 });
 

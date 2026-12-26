@@ -63,6 +63,13 @@ its language, when a key a term names (the till's `nav.menu`, «Khác») does no
 exactly, or when a Vietnamese text uses the old tone-mark style, found by pattern rather than word by
 word. A new word is a new entry there, with the catalogues changed in the same pull request.
 
+The guest page's catalogues (`guest/i18n/`) are held to the same register as the two front ends: `cargo
+xtask i18n` fails when a supported language has no guest catalogue or one ships that the register
+does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, when
+`LANGUAGES` in `guest/ui.js` is not the register's list, or when the cloud does not compile in and
+serve a supported language's catalogue (`crates/pos-cloud/src/qr_http/page.rs`). A language is
+added in the register, and the check names every place it is still missing.
+
 ## Languages a country declares
 
 Each country module names its default language (`default_language` in `countries/<cc>/src/lib.rs`):
@@ -91,19 +98,23 @@ list names its items the same way. A receipt follows its own language rule (`pri
 ## When a message is missing
 
 - **A key a catalogue lacks** falls back to the English message for that key, never to a blank or the
-  raw key (`messageIn` in each front end's `src/i18n/index.ts`; `dashboard/tests/i18n-fallback.test.ts`).
+  raw key. The till does it at run time (`messageIn` in `ui/src/i18n/index.ts`); the console does it
+  when it is built, writing English into each language's catalogue for every key it lacks
+  (`dashboard/scripts/filled-catalogues.mjs`; `dashboard/tests/i18n-fallback.test.ts`).
   A supported catalogue lacks none, which `cargo xtask i18n` and each build's `i18n:parity` hold.
 - **A language the front end has no catalogue for**, such as a store whose display language is `ko`,
   leaves the device in the language it already shows: English, unless its operator chose
   another (`adoptStoreLanguage` in `ui/src/i18n/index.ts`).
 - **A key the server names at run time** that this front end does not ship yet (`tFromServer`) shows
   its fallback, usually the key or token itself.
-- **A catalogue the console has not fetched yet.** The console ships only `en` in its entry chunk;
-  `vi` and `ja` are chunks of their own, fetched once when first wanted (`loadCatalogue` in
-  `dashboard/src/i18n/index.ts`). The remembered language's catalogue is fetched before the first
+- **A catalogue the console has not fetched yet.** The console's entry chunk carries no catalogue:
+  each language, `en` included, is a filled chunk of its own (`virtual:catalogue/<code>`), fetched
+  once when first wanted (`loadCatalogue` in `dashboard/src/i18n/index.ts`), so a Vietnamese manager
+  downloads Vietnamese only, and the entry is 74.5 kB gzip (74,521 bytes, measured 2026-12-25). The remembered language's catalogue is fetched before the first
   render, and a switch to one not yet held keeps the current language on screen until it arrives,
-  so neither flashes English; a fetch that fails shows the `en` floor
-  (`dashboard/tests/i18n-lazy.test.ts`). The till holds all three, because it must switch language
+  so neither flashes English; a fetch that fails falls to the `en` catalogue, and with that
+  unreachable too, to the one already on screen (`dashboard/tests/i18n-lazy.test.ts`). English
+  alone is fetched where HQ's wording corrections are checked against it (`state/wording.ts`). The till holds all three, because it must switch language
   with the edge out of reach.
 
 ## Right to left, and what a language needs before it ships
@@ -126,8 +137,14 @@ language; its decision 1 is superseded by ADR-0273:
   carries: digits stay Latin, and the currency's symbol and its position come from the pack's
   published `number_format` (ADR-0322): `49.000₫` for the VN pack. A pack that names no symbol, JP
   today, is written with its ISO code before the amount, `JPY 1,000`, and no minor unit for the yen
-  (ADR-0134). A front end never infers a symbol from a currency code. The console formats with the language's tag; the till writes a time with
+  (ADR-0134). A front end never infers a symbol from a currency code. The till draws every amount
+  with the one shared integer formatter, `packages/shared/format/money.js`, through `formatAmount`
+  and the store's published `number_format`; until a store's format has synced, or where an older
+  cloud or edge sends no symbol, a đồng amount reads `VND 49,000`, never `49,000₫`. The console formats with the language's tag; the till writes a time with
   `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
+- **The console's money** is drawn by the same integer formatter, `packages/shared/format/money.js`,
+  given the reader's marks rather than a store's (ADR-0136 amendment 1, ADR-0322 decision 4), with
+  the currency's code after the figure: `150,000 VND` to an `en` reader, `150.000 VND` to a `vi` one.
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
   order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
   delivery, X/Z, product mix), which hold most of the physical classes left.

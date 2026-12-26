@@ -25,7 +25,8 @@
 // Pure apart from the labels, so the grouping and the counts are tested without a cloud.
 
 import type { EffectiveSetting, SettingDefinition, WrittenSetting } from "../api/schemas";
-import { tFromServer } from "../i18n";
+import { t, tFromServer } from "../i18n";
+import { formatCount } from "./format";
 
 /** One group: its prefix and its settings, in register order. */
 export type SettingGroup = { readonly prefix: string; readonly settings: readonly SettingDefinition[] };
@@ -167,4 +168,18 @@ export function matchingSettings(
     const text = `${foldText(`${key} ${key.replace(/[._]/gu, " ")} ${label(setting)}`)} ${groupText}`;
     return words.every((word) => text.includes(word));
   });
+}
+
+/** A value in words: a token by its label, a switch as on or off, a number as a count. */
+export function valueText(value: EffectiveSetting["value"]): string {
+  if (typeof value === "boolean") {
+    return value ? t("settings.on") : t("settings.off");
+  }
+  if (typeof value === "number") {
+    return formatCount(value);
+  }
+  if (typeof value === "string") {
+    return tFromServer(`settings.value.${value}`, value);
+  }
+  return value === null ? t("settings.notSet") : t("settings.area.structured");
 }
