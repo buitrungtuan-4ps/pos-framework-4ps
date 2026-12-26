@@ -1,13 +1,15 @@
 // The pay screen's cash keys (`../screens/Pay.tsx`): **Exact**, a key for the smallest pile of each
 // published note that covers what is owed, and **Other amount**. Exact takes the cash in its one tap
 // (ADR-0321 decision 8); a note key chooses the tender and **Take cash**, which stays on the screen,
-// takes it. Every key waits for the edge's figure, and Exact also for any act already out.
+// takes it. Every key waits for the edge's figure, and Exact also for any act already out. Each is the
+// kit's `TenderKey`: Exact carries the amount it takes as its second line.
 
 import { For, Show } from "solid-js";
 
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import { formatAmount } from "../state/store";
+import { TenderKey } from "../kit/TenderKey";
 
 export function CashKeys(props: {
   /** What is owed, then the note piles that cover it, in minor units. */
@@ -27,8 +29,7 @@ export function CashKeys(props: {
   readonly payExact: (amount: number) => void;
   readonly typeTender: () => void;
 }) {
-  const key = "min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50";
-  const chosen = (amount: number) => ({ "border-accent": !props.typing && props.tender === amount });
+  const chosen = (amount: number) => !props.typing && props.tender === amount;
   return (
     <fieldset class="grid min-w-0 grid-cols-2 gap-2" disabled={props.waiting} data-outcome="quick-cash">
       <For each={props.amounts}>
@@ -36,27 +37,21 @@ export function CashKeys(props: {
           <Show
             when={amount === props.due}
             fallback={
-              <button type="button" class={key} classList={chosen(amount)} data-step="setTender" onClick={() => props.setTender(amount)}>
-                {formatAmount(money(props.currency, amount))}
-              </button>
+              <TenderKey label={formatAmount(money(props.currency, amount))} selected={chosen(amount)} data-step="setTender" onClick={() => props.setTender(amount)} />
             }
           >
-            <button type="button" class={key} classList={chosen(amount)} data-step="payExact" disabled={props.busy} onClick={() => props.payExact(amount)}>
-              {t("pay.exact")}
-            </button>
+            <TenderKey
+              label={t("pay.exact")}
+              amount={formatAmount(money(props.currency, amount))}
+              selected={chosen(amount)}
+              disabled={props.busy}
+              data-step="payExact"
+              onClick={() => props.payExact(amount)}
+            />
           </Show>
         )}
       </For>
-      <button
-        type="button"
-        class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-        classList={{ "border-accent": props.typing }}
-        aria-expanded={props.typing}
-        data-step="typeTender"
-        onClick={() => props.typeTender()}
-      >
-        {t("pay.other_amount")}
-      </button>
+      <TenderKey label={t("pay.other_amount")} selected={props.typing} expanded={props.typing} data-step="typeTender" onClick={() => props.typeTender()} />
     </fieldset>
   );
 }

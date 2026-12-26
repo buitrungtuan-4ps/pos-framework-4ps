@@ -32,6 +32,8 @@ import { ReasonList } from "../ReasonList";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
+import { SegmentedControl } from "../SegmentedControl";
+import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
   BILL_LINES,
@@ -48,8 +50,10 @@ import {
   PIN_LABELS,
   REASONS,
   REFUSAL,
+  SEGMENTS,
   SHEET_TEXT,
   THEMES,
+  TENDERS,
   TICKET,
   VENDOR,
 } from "./fixtures";
@@ -270,11 +274,28 @@ function Kitchen(): JSX.Element {
           </Board>
         </div>
       </Specimen>
+      {/* The pass's card, on a kitchen display. */}
+      <Specimen name="Ticket/with-act">
+        <div data-device-class="kitchen_display">
+          <Ticket
+            heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
+            foot={
+              <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
+                {TICKET.act}
+              </button>
+            }
+          >
+            <ul class="mt-1 flex w-full flex-col gap-1">
+              <For each={TICKET.dishes}>{(dish) => <li class="kds:text-kds">{dish}</li>}</For>
+            </ul>
+          </Ticket>
+        </div>
+      </Specimen>
     </>
   );
 }
 
-/** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
+/** The three kinds and two heights, and the states a press, a disabled act and an act out paint. */
 function Buttons(): JSX.Element {
   const none = (): void => undefined;
   // The pressed paint, held on: in use it lasts as long as the finger does.
@@ -286,6 +307,12 @@ function Buttons(): JSX.Element {
           <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
           <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
           <Button kind="primary" height="money" onClick={none}>{BUTTON_LABELS.money}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/danger">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="danger" onClick={none}>{BUTTON_LABELS.danger}</Button>
+          <Button kind="danger" disabled onClick={none}>{BUTTON_LABELS.danger}</Button>
         </div>
       </Specimen>
       <Specimen name="Button/pressed">
@@ -348,6 +375,45 @@ function Reasons(): JSX.Element {
   );
 }
 
+/** The pay screen's presets: chosen, plain, disabled, and a key that opens a pad. */
+function Tenders(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="TenderKey/cash">
+        <div class="grid grid-cols-2 gap-2">
+          <TenderKey label={TENDERS.exact} amount={TENDERS.due} selected onClick={none} />
+          <TenderKey label={TENDERS.note} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.note} disabled onClick={none} />
+          <TenderKey label={TENDERS.other} expanded={false} onClick={none} />
+        </div>
+      </Specimen>
+      <Specimen name="TenderKey/tip">
+        <div class="grid grid-cols-4 gap-2">
+          <TenderKey label={TENDERS.none} selected={false} onClick={none} />
+          <TenderKey label={TENDERS.tip} amount={TENDERS.tipAmount} selected onClick={none} />
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/** Two modes with the second on, and three long ones with the first on. */
+function Segments(): JSX.Element {
+  const [two, setTwo] = createSignal<string>("rate");
+  const [three, setThree] = createSignal<string>("amount");
+  return (
+    <>
+      <Specimen name="SegmentedControl/two">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.two} value={two()} onChange={setTwo} />
+      </Specimen>
+      <Specimen name="SegmentedControl/three-long">
+        <SegmentedControl label={SEGMENTS.label} segments={SEGMENTS.three} value={three()} onChange={setThree} />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -397,6 +463,8 @@ export function Gallery(): JSX.Element {
       </Specimen>
       <Kitchen />
       <Reasons />
+      <Tenders />
+      <Segments />
     </main>
   );
 }

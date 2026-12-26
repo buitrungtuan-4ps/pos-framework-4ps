@@ -23,7 +23,7 @@ export const VENDOR = "Example Delivery";
 export const PAD_LABEL = "Mã nhân viên";
 
 /** Button labels: an act, a way out, and a money act in its long Vietnamese form. */
-export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫" } as const;
+export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫", danger: "Ngừng dùng thiết bị này" } as const;
 
 /** A sheet's title and body, and a dialog's title, the Vietnamese long. */
 export const SHEET_TEXT = {
@@ -58,6 +58,24 @@ export const TICKET = {
   lateAge: "12:48",
   dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
   foot: "Chạm để hoàn tất",
+  act: "Mang ra hết",
+} as const;
+
+/** Cash presets as the pay screen words them, amounts already formatted. */
+export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
+
+/** A discount's modes, short and long. */
+export const SEGMENTS = {
+  label: "Cách nhập giảm giá",
+  two: [
+    { value: "amount", label: "Số tiền" },
+    { value: "rate", label: "%" },
+  ],
+  three: [
+    { value: "amount", label: "Theo số tiền cố định" },
+    { value: "rate", label: "Theo phần trăm hóa đơn" },
+    { value: "line", label: "Theo món" },
+  ],
 } as const;
 
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */
