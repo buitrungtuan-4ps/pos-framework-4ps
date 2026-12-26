@@ -17,6 +17,7 @@ import { storeId, tenantId } from "../../state/session";
 import { StoreSettings } from "../StoreSettings";
 import { ChannelsTenderEditor } from "./ChannelsTenderEditor";
 import { DraftReview } from "./DraftReview";
+import { QrEditor } from "./QrEditor";
 import { FOCUS_RING, GROUP_LINK } from "./GroupList";
 
 /** The node groups as links, each saying how many of its nodes hold a draft. */
@@ -57,6 +58,8 @@ function editorOf(group: NodeGroup, drafts: readonly ConfigDraft[], onSaved: () 
   switch (group.id) {
     case "channels":
       return <ChannelsTenderEditor drafts={drafts} onSaved={onSaved} />;
+    case "qr":
+      return <QrEditor drafts={drafts} onSaved={onSaved} />;
     default:
       return <StoreSettings draft={{ drafts, onSaved }} />;
   }

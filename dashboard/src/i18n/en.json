@@ -4337,5 +4337,6 @@
   "settings.nodes.openInSettings": "Open in Settings",
   "settings.nodes.saved": "Draft saved for {store}. Apply it when you are ready.",
   "settings.nodes.saveDraft": "Save draft",
-  "settings.nodes.group.channels": "Sales channels and payment methods"
+  "settings.nodes.group.channels": "Sales channels and payment methods",
+  "settings.nodes.group.qr": "QR ordering limits"
 }

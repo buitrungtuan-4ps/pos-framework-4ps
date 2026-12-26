@@ -4337,5 +4337,6 @@
   "settings.nodes.openInSettings": "Mở trong Cài đặt",
   "settings.nodes.saved": "Đã lưu bản nháp cho {store}. Áp dụng khi bạn sẵn sàng.",
   "settings.nodes.saveDraft": "Lưu bản nháp",
-  "settings.nodes.group.channels": "Kênh bán và phương thức thanh toán"
+  "settings.nodes.group.channels": "Kênh bán và phương thức thanh toán",
+  "settings.nodes.group.qr": "Giới hạn gọi món QR"
 }
