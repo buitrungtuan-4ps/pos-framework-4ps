@@ -112,6 +112,13 @@ export const NAV_LABEL = "Màn hình";
 /** The screen the nav's specimens are drawn on. */
 export const NAV_SHOWN = "/shift";
 
+/** Menu tiles: a price, a repeat-tapped dish with its badge, a long name, a dish run out of. */
+export const MENU_TILES = [
+  { label: DISHES[0], detail: "185.000" },
+  { label: DISHES[2], detail: "45.000", badge: "×2" },
+  { label: DISHES[1], detail: "320.000", badge: "×12" },
+  { label: DISHES[3], detail: "Hết món", struck: true },
+] as const;
 /** Amounts and the store styles they are drawn in: Vietnam's marks and symbol, a symbol before a fraction, and no symbol published. */
 export const AMOUNTS = {
   vn: { exponent: 0, format: { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" } },
