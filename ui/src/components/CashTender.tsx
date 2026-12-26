@@ -1,6 +1,6 @@
 // The pay screen's cash tender (`../screens/Pay.tsx`): the cash keys the screen passes in
-// (`./CashKeys`), "Other amount"'s pad, the change, and **Take cash**. Every figure is worked out by
-// the screen; this draws them.
+// (`./CashKeys`), "Other amount"'s pad and the change; and **Take cash**, which the screen puts in
+// its `ActionBar`. Every figure is worked out by the screen; this draws them.
 //
 // Every key waits for the edge's figure, and so does the confirm, whose "Exact" is nothing until the
 // figure lands. Before it lands the amount owed reads as nothing, and a tap then would ask the edge
@@ -27,14 +27,7 @@ export function CashTender(props: {
   readonly shortBy: number | null;
   /** The change to hand back, in minor units. */
   readonly change: number;
-  /** No figure from the edge yet. */
-  readonly waiting: boolean;
-  /** A typed tender the edge would refuse. */
-  readonly invalid: boolean;
-  /** The tender of the payment act that is out, or null. */
-  readonly busy: string | null;
   readonly setTypedText: (next: string) => void;
-  readonly payCash: () => void;
 }) {
   return (
     <>
@@ -52,18 +45,6 @@ export function CashTender(props: {
         </Show>
       </Show>
       <p class="mt-2 text-sm text-ink-muted">{t("pay.change")}: <span class="tabular-nums">{formatAmount(money(props.currency, props.change))}</span></p>
-      {/* The cash confirm is anchored to the bottom of the screen: with fees, a typed tender or a
-          split open above it, it stays one tap away rather than below the fold. Sticky (`app.css`), a
-          direct child of the flow, so it keeps its place in the flow and the reading order. */}
-      <div class="sticky bottom-0 mt-4 bg-canvas py-2" data-anchor="bottom">
-        <button
-          type="button" data-step="payCash" onClick={() => props.payCash()}
-          class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
-          disabled={props.waiting || props.invalid || props.busy !== null}
-        >
-          {t(props.busy === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
-        </button>
-      </div>
     </>
   );
 }
@@ -87,5 +68,30 @@ function TypedTender(props: { text: string }) {
         {props.text}
       </output>
     </>
+  );
+}
+
+/**
+ * **Take cash**, the cash tender's confirm. The screen puts it in its `ActionBar` (`../kit/ActionBar`),
+ * a sibling after the body, so with fees, a typed tender or a split open above it, it stays one tap
+ * away at the foot of the screen rather than below the fold.
+ */
+export function TakeCash(props: {
+  /** No figure from the edge yet. */
+  readonly waiting: boolean;
+  /** A typed tender the edge would refuse. */
+  readonly invalid: boolean;
+  /** The tender of the payment act that is out, or null. */
+  readonly busy: string | null;
+  readonly payCash: () => void;
+}) {
+  return (
+    <button
+      type="button" data-step="payCash" onClick={() => props.payCash()}
+      class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink disabled:opacity-50"
+      disabled={props.waiting || props.invalid || props.busy !== null}
+    >
+      {t(props.busy === "PAYMENT_METHOD_CASH" ? "pay.paying" : "pay.take_cash")}
+    </button>
   );
 }

@@ -28,6 +28,7 @@ import { PinField } from "../PinField";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
 import { SegmentedControl } from "../SegmentedControl";
+import { SplitPane } from "../SplitPane";
 import { TenderKey } from "../TenderKey";
 import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, KEYPAD, PAD_LABEL, PIN_LABELS, REFUSAL, SEGMENTS, TENDERS, THEMES, VENDOR } from "./fixtures";
 
@@ -240,6 +241,35 @@ function BoundPad(): JSX.Element {
   );
 }
 
+/**
+ * The pay screen's two panes over its action bar: side by side on a terminal; below it one column,
+ * the blocks in the order they are numbered, so the end pane's first block reads second.
+ */
+function Panes(): JSX.Element {
+  const block = "rounded-token border border-line bg-surface-raised px-3 py-2";
+  return (
+    <Specimen name="SplitPane/pay">
+      <SplitPane
+        start={
+          <>
+            <p class={`order-1 ${block} text-2xl font-semibold tabular-nums`}>{TENDERS.due}</p>
+            <p class={`order-3 mt-2 ${block}`}>{DISHES[1]}</p>
+          </>
+        }
+        end={
+          <>
+            <p class={`order-2 mt-2 terminal:mt-0 ${block}`}>{TENDERS.exact}</p>
+            <p class={`order-4 mt-2 ${block}`}>{TENDERS.other}</p>
+          </>
+        }
+      />
+      <ActionBar class="mt-2 bg-canvas py-2">
+        <button type="button" class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink">{DISHES[2]}</button>
+      </ActionBar>
+    </Specimen>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -282,6 +312,7 @@ export function Gallery(): JSX.Element {
       <Segments />
       <Frames />
       <BoundPad />
+      <Panes />
     </main>
   );
 }
