@@ -7,6 +7,7 @@ import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
 import { clockTime } from "../lib/clock-time";
 import { errorMessage } from "../lib/errors";
+import { Button } from "../kit/Button";
 import { formatAmount, reasonsFor, walkInAsks } from "../state/store";
 import { createScreenRead } from "../state/screen-read";
 import { closeEmptyTab, labelTab, openTab, tabLabelsEnabled } from "../state/tabs";
@@ -59,20 +60,18 @@ function TabCard(props: {
       </button>
       <div class="mt-2 flex gap-2">
         <Show when={tabLabelsEnabled()}>
-          <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm" onClick={() => props.onLabel()}>
-            {t("tabs.label")}
-          </button>
+          <Button onClick={() => props.onLabel()}>{t("tabs.label")}</Button>
         </Show>
         <Show when={empty(props.tab)}>
-          <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm" data-outcome="tab-close" onClick={() => props.onAskClose()}>
+          <Button data-outcome="tab-close" onClick={() => props.onAskClose()}>
             {t("tabs.close")}
-          </button>
+          </Button>
         </Show>
       </div>
       <Show when={props.labelling}>
         <form class="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); props.onSaveLabel(); }}>
           <input class="min-h-touch flex-1 rounded-token border border-line px-3" maxLength={32} value={props.draft} aria-label={t("tabs.label")} onInput={(event) => props.setDraft(event.currentTarget.value)} />
-          <button type="submit" class="min-h-touch rounded-token bg-primary px-3 text-primary-ink">{t("tabs.label_save")}</button>
+          <Button kind="primary" onClick={() => props.onSaveLabel()}>{t("tabs.label_save")}</Button>
         </form>
       </Show>
       <Show when={props.closing}>
@@ -80,14 +79,12 @@ function TabCard(props: {
           <p class="font-semibold">{t("tabs.close_reason")}</p>
           <For each={reasonsFor(CLOSE_ORDER)}>
             {(reason) => (
-              <button type="button" class="min-h-touch rounded-token border border-line px-3 text-left" onClick={() => props.onClose(reason.reason_code_id)}>
+              <Button class="justify-start" onClick={() => props.onClose(reason.reason_code_id)}>
                 {reason.display_name}
-              </button>
+              </Button>
             )}
           </For>
-          <button type="button" class="min-h-touch rounded-token border border-line text-sm text-ink-muted" onClick={() => props.onCancelClose()}>
-            {t("common.cancel")}
-          </button>
+          <Button onClick={() => props.onCancelClose()}>{t("common.cancel")}</Button>
         </div>
       </Show>
     </li>
@@ -142,18 +139,18 @@ export function Tabs() {
     tabs_list: () => <>
       <div class="flex items-center justify-between gap-3">
         <p class="text-ink-muted">{t(tabLabelsEnabled() ? "tabs.subtitle_labels" : "tabs.subtitle")}</p>
-        <button type="button" class="min-h-touch rounded-token bg-primary px-4 font-semibold text-primary-ink" data-outcome="tab-open" aria-expanded={walkInAsks() ? asking() : undefined} onClick={open}>
+        <Button kind="primary" data-outcome="tab-open" aria-expanded={walkInAsks() ? asking() : undefined} onClick={open}>
           {t("tabs.open")}
-        </button>
+        </Button>
       </div>
       <Show when={walkInAsks() && asking()}>
         <div class="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" class="min-h-money rounded-token border border-primary px-4 text-lg font-semibold text-ink" data-step="tabEatIn" onClick={() => openOn("SALES_CHANNEL_DINE_IN")}>
+          <Button height="money" data-step="tabEatIn" onClick={() => openOn("SALES_CHANNEL_DINE_IN")}>
             {t("counter.eat_in")}
-          </button>
-          <button type="button" class="min-h-money rounded-token border border-primary px-4 text-lg font-semibold text-ink" data-step="tabTakeAway" onClick={() => openOn("SALES_CHANNEL_TAKEAWAY")}>
+          </Button>
+          <Button height="money" data-step="tabTakeAway" onClick={() => openOn("SALES_CHANNEL_TAKEAWAY")}>
             {t("counter.take_away")}
-          </button>
+          </Button>
         </div>
       </Show>
       <Show when={error()}>

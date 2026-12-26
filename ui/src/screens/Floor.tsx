@@ -23,6 +23,8 @@ import { guestStep } from "../state/flows";
 import { Takeaway } from "./Takeaway";
 import { GUEST_COUNTS } from "../components/GuestCountPrompt";
 import { errorMessage } from "../lib/errors";
+import { Button } from "../kit/Button";
+import { Sheet } from "../kit/Sheet";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 const DOT: Record<string, string> = {
@@ -118,6 +120,10 @@ function createGuestAsk(navigate: (to: string) => void) {
 // `../state/flows.ts`): one tap on the count seats the table with it and opens the order, as the
 // tap on the table did before. An optional step offers Skip, which seats it with the count unknown;
 // a required one does not, and the edge refuses a first line on a table seated without one.
+//
+// It is the kit's `Sheet` (step 3.6): a native modal at the thumb on a phone and a tablet, at the end
+// side on a terminal, so it needs no z-index of its own. Escape and a tap on the scrim cancel it, as
+// Cancel does, and the table stays free.
 function GuestPad(props: {
   asking: AskingGuests;
   seatWithGuests: (count: number) => void;
@@ -125,46 +131,36 @@ function GuestPad(props: {
   cancel: () => void;
 }): JSX.Element {
   return (
-    <div
-      class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas p-4 shadow-overlay"
-      role="dialog"
-      aria-label={t("floor.guests_title", { label: props.asking.label })}
+    <Sheet
+      title={t("floor.guests_title", { label: props.asking.label })}
+      onCancel={() => props.cancel()}
       data-outcome="guest-pad"
+      footer={
+        <div class="flex gap-2">
+          <Show when={!props.asking.required}>
+            <Button class="flex-1" data-step="skipGuests" onClick={() => props.skipGuests()}>
+              {t("floor.guests_skip")}
+            </Button>
+          </Show>
+          <Button class="flex-1" onClick={() => props.cancel()}>
+            {t("common.cancel")}
+          </Button>
+        </div>
+      }
     >
-      <p class="mb-3 text-lg font-semibold">{t("floor.guests_title", { label: props.asking.label })}</p>
       <Show when={props.asking.required}>
         <p class="mb-3 text-sm text-ink-muted">{t("floor.guests_required")}</p>
       </Show>
       <div class="grid grid-cols-4 gap-2 tablet:grid-cols-6">
         <For each={GUEST_COUNTS}>
           {(count) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface text-xl font-semibold tabular-nums"
-              data-step="seatWithGuests"
-              onClick={() => props.seatWithGuests(count)}
-            >
-              {count}
-            </button>
+            <Button data-step="seatWithGuests" onClick={() => props.seatWithGuests(count)}>
+              <span class="text-xl font-semibold tabular-nums">{count}</span>
+            </Button>
           )}
         </For>
       </div>
-      <div class="mt-3 flex gap-2">
-        <Show when={!props.asking.required}>
-          <button
-            type="button"
-            class="min-h-touch flex-1 rounded-token border border-line px-3"
-            data-step="skipGuests"
-            onClick={() => props.skipGuests()}
-          >
-            {t("floor.guests_skip")}
-          </button>
-        </Show>
-        <button type="button" class="min-h-touch flex-1 rounded-token border border-line px-3" onClick={() => props.cancel()}>
-          {t("common.cancel")}
-        </button>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -178,13 +174,9 @@ function SeatRefused() {
           <Show when={refusal().lines.length > 0}>
             <p class="mt-1 text-sm">{t("floor.seat_refused_lines", { lines: refusal().lines.join(", ") })}</p>
           </Show>
-          <button
-            type="button"
-            class="mt-2 min-h-touch rounded-token border border-line px-3 text-sm"
-            onClick={() => setSeatRefusal(null)}
-          >
+          <Button class="mt-2" onClick={() => setSeatRefusal(null)}>
             {t("floor.seat_refused_dismiss")}
-          </button>
+          </Button>
         </div>
       )}
     </Show>
