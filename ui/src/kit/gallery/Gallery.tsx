@@ -24,12 +24,14 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
+import { Ticket } from "../Ticket";
 import {
   BILL_LINES,
   BUTTON_LABELS,
@@ -46,6 +48,7 @@ import {
   REFUSAL,
   SHEET_TEXT,
   THEMES,
+  TICKET,
   VENDOR,
 } from "./fixtures";
 
@@ -209,6 +212,66 @@ function Frames(): JSX.Element {
   );
 }
 
+/** A kitchen ticket in one state, its dishes at the kitchen's type. */
+function KitchenTicket(props: { late?: boolean; disabled?: boolean }): JSX.Element {
+  return (
+    <Ticket
+      late={props.late}
+      disabled={props.disabled}
+      onClick={() => undefined}
+      heading={<span class="text-sm text-ink-muted">{TICKET.heading}</span>}
+      age={
+        <span
+          class="text-lg font-semibold tabular-nums"
+          classList={{ "text-ink-muted": props.late !== true, "text-danger": props.late === true }}
+        >
+          {props.late === true ? TICKET.lateAge : TICKET.age}
+        </span>
+      }
+      foot={props.disabled === true ? undefined : <span class="mt-1 text-sm text-ink-muted">{TICKET.foot}</span>}
+    >
+      <ul class="flex w-full flex-col gap-1">
+        <For each={TICKET.dishes}>{(dish) => <li class="text-xl font-semibold kds:text-kds">{dish}</li>}</For>
+      </ul>
+    </Ticket>
+  );
+}
+
+function Kitchen(): JSX.Element {
+  return (
+    <>
+      <Specimen name="Ticket/waiting">
+        <KitchenTicket />
+      </Specimen>
+      <Specimen name="Ticket/late">
+        <KitchenTicket late />
+      </Specimen>
+      <Specimen name="Ticket/disabled">
+        <KitchenTicket disabled />
+      </Specimen>
+      <Specimen name="Board/four-columns">
+        <Board columns={4}>
+          <KitchenTicket />
+          <KitchenTicket late />
+          <KitchenTicket />
+          <KitchenTicket />
+          <KitchenTicket />
+        </Board>
+      </Specimen>
+      {/* The kitchen's density set, as a device published as a kitchen display draws it: the
+          `kds:` variant reads the class from any ancestor, so this box stands in for the root. */}
+      <Specimen name="Board/kitchen-display">
+        <div data-device-class="kitchen_display">
+          <Board columns={4}>
+            <KitchenTicket />
+            <KitchenTicket late />
+          </Board>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
 /** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
 function Buttons(): JSX.Element {
   const none = (): void => undefined;
@@ -315,6 +378,7 @@ export function Gallery(): JSX.Element {
       <Specimen name="Nav/long-vi">
         <NavOn items={NAV_ITEMS_LONG} />
       </Specimen>
+      <Kitchen />
     </main>
   );
 }

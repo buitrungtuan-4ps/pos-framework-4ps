@@ -12,7 +12,7 @@
     "max-lines-per-function": 312
   },
   "src/screens/Kds.tsx": {
-    "max-lines-per-function": 358
+    "max-lines-per-function": 312
   },
   "src/screens/Order.tsx": {
     "max-lines-per-function": 744

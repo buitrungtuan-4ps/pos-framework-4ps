@@ -50,6 +50,13 @@
   --text-xl: calc(1.75rem * var(--text-scale)); /* 28 */
   --text-2xl: calc(2.5rem * var(--text-scale)); /* 40 */
 
+  /* The kitchen's density set, from `scale.css`: a dish on a ticket, 28px semibold at a line height
+     that keeps stacked Vietnamese marks clear, and the gap between tickets. */
+  --text-kds: var(--kds-type);
+  --text-kds--line-height: 1.4;
+  --text-kds--font-weight: 600;
+  --spacing-kds: var(--kds-gap);
+
   /* One radius, one border. */
   --radius-token: 0.5rem; /* 8px */
 
