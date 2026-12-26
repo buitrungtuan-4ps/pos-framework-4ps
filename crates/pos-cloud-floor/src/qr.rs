@@ -138,6 +138,69 @@ pub fn verify_table_token(
     })
 }
 
+/// The label the store-address key is derived under, so a store reference and a table token are
+/// never signed with the same key
+/// ([ADR-0330](../../../docs/adr/0330-the-guest-menu-is-drawn-by-the-cloud-at-a-store-address-that-carries-no-table-token.md)
+/// decision 1).
+const STORE_REF_LABEL: &[u8] = b"pos-guest-store-path-v1";
+
+/// How many bytes of the MAC a store reference carries: 16, written as 32 hex digits.
+const STORE_REF_TAG_BYTES: usize = 16;
+
+/// Mints the store reference a guest address carries in its path, `{tenant}.{store}.{hex_tag}`
+/// (ADR-0330 decision 1).
+///
+/// The tag is the first 16 bytes of `HMAC-SHA256(k, "{tenant}.{store}")`, where `k` is
+/// `HMAC-SHA256(secret, "pos-guest-store-path-v1")`. It lets the holder read this store's public
+/// menu and nothing else: it names no table, and a table token cannot be made from it.
+#[must_use]
+pub fn mint_store_ref(secret: &TableTokenSecret, tenant_id: TenantId, store_id: StoreId) -> String {
+    let message = format!("{}.{}", tenant_id.as_ulid(), store_id.as_ulid());
+    let key = mac(secret, STORE_REF_LABEL);
+    let tag = mac_with(&key, message.as_bytes());
+    format!(
+        "{message}.{}",
+        to_hex(tag.get(..STORE_REF_TAG_BYTES).unwrap_or_default())
+    )
+}
+
+/// Verifies a store reference, returning the tenant and store it names.
+///
+/// The comparison is constant-time, as a table token's is.
+///
+/// # Errors
+///
+/// [`QrTokenError::Malformed`] if it is not three dot-separated parts of the right shape, and
+/// [`QrTokenError::BadSignature`] if the tag does not match.
+pub fn verify_store_ref(
+    secret: &TableTokenSecret,
+    store_ref: &str,
+) -> Result<(TenantId, StoreId), QrTokenError> {
+    let mut parts = store_ref.split('.');
+    let (Some(tenant), Some(store), Some(tag_hex), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(QrTokenError::Malformed);
+    };
+    let parse = |text: &str| {
+        text.parse::<Ulid>()
+            .map_err(|_ignored| QrTokenError::Malformed)
+    };
+    let tenant_id = TenantId::new(parse(tenant)?);
+    let store_id = StoreId::new(parse(store)?);
+    let expected = from_hex(tag_hex)
+        .filter(|tag| tag.len() == STORE_REF_TAG_BYTES)
+        .ok_or(QrTokenError::Malformed)?;
+    let key = mac(secret, STORE_REF_LABEL);
+    let mut hasher =
+        HmacSha256::new_from_slice(&key).map_err(|_ignored| QrTokenError::BadSignature)?;
+    hasher.update(format!("{}.{}", tenant_id.as_ulid(), store_id.as_ulid()).as_bytes());
+    hasher
+        .verify_truncated_left(&expected)
+        .map_err(|_ignored| QrTokenError::BadSignature)?;
+    Ok((tenant_id, store_id))
+}
+
 /// The signed message: the three ids joined, in canonical ULID form.
 fn message(tenant_id: TenantId, store_id: StoreId, table_id: TableId) -> String {
     format!(
@@ -249,7 +312,12 @@ fn from_hex(hex: &str) -> Option<Vec<u8>> {
 /// HMAC-SHA256 over `message`. HMAC accepts a key of any length, so `new_from_slice` cannot fail
 /// here; the impossible error path yields an empty tag a verifier rejects rather than a panic.
 fn mac(secret: &TableTokenSecret, message: &[u8]) -> Vec<u8> {
-    match HmacSha256::new_from_slice(secret.as_bytes()) {
+    mac_with(secret.as_bytes(), message)
+}
+
+/// `HMAC-SHA256(key, message)`, or empty for a key HMAC refuses (none: any length is accepted).
+fn mac_with(key: &[u8], message: &[u8]) -> Vec<u8> {
+    match HmacSha256::new_from_slice(key) {
         Ok(mut hasher) => {
             hasher.update(message);
             hasher.finalize().into_bytes().to_vec()
@@ -261,8 +329,8 @@ fn mac(secret: &TableTokenSecret, message: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        QrDecision, QrFacts, QrRejection, QrTokenError, TableTokenSecret, evaluate,
-        mint_table_token, verify_table_token,
+        QrDecision, QrFacts, QrRejection, QrTokenError, TableTokenSecret, evaluate, mint_store_ref,
+        mint_table_token, verify_store_ref, verify_table_token,
     };
     use pos_proto::ids::{StoreId, TableId, TenantId};
     use pos_proto::ulid::Ulid;
@@ -275,6 +343,49 @@ mod tests {
     }
     fn table() -> TableId {
         TableId::new(Ulid::from_u128(0x7AB1E))
+    }
+
+    /// ADR-0330 decision 1: a store reference names its tenant and store, verifies only under
+    /// its own secret, and is neither a table token nor accepted as one.
+    #[test]
+    fn a_store_reference_verifies_and_is_not_a_table_token() {
+        let secret = TableTokenSecret::new("fake-secret");
+        let store_ref = mint_store_ref(&secret, tenant(), store());
+        assert_eq!(store_ref.split('.').count(), 3);
+        assert_eq!(store_ref.rsplit('.').next().map(str::len), Some(32));
+        assert_eq!(
+            verify_store_ref(&secret, &store_ref),
+            Ok((tenant(), store()))
+        );
+        assert_eq!(
+            verify_store_ref(&TableTokenSecret::new("other"), &store_ref),
+            Err(QrTokenError::BadSignature)
+        );
+        let other_store = mint_store_ref(&secret, tenant(), StoreId::new(Ulid::from_u128(9)));
+        let (head, _) = store_ref.rsplit_once('.').expect("three parts");
+        let (_, tag) = other_store.rsplit_once('.').expect("three parts");
+        assert_eq!(
+            verify_store_ref(&secret, &format!("{head}.{tag}")),
+            Err(QrTokenError::BadSignature)
+        );
+        let token = mint_table_token(&secret, tenant(), store(), table());
+        assert_eq!(
+            verify_store_ref(&secret, &token),
+            Err(QrTokenError::Malformed)
+        );
+        assert!(verify_table_token(&secret, &store_ref).is_err());
+        for bad in [
+            "",
+            "a.b.c",
+            &format!("{head}.abcd"),
+            &format!("{store_ref}.x"),
+        ] {
+            assert_eq!(
+                verify_store_ref(&secret, bad),
+                Err(QrTokenError::Malformed),
+                "{bad}"
+            );
+        }
     }
 
     fn facts() -> QrFacts {
