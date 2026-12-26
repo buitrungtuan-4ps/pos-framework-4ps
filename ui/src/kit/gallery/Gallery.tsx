@@ -23,9 +23,11 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Board } from "../Board";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { Ticket } from "../Ticket";
+import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, TICKET, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -159,6 +161,56 @@ function Frames(): JSX.Element {
   );
 }
 
+/** A kitchen ticket in one state, its dishes at the kitchen's type. */
+function KitchenTicket(props: { late?: boolean; disabled?: boolean }): JSX.Element {
+  return (
+    <Ticket
+      late={props.late}
+      disabled={props.disabled}
+      onClick={() => undefined}
+      heading={<span class="text-sm text-ink-muted">{TICKET.heading}</span>}
+      age={
+        <span
+          class="text-lg font-semibold tabular-nums"
+          classList={{ "text-ink-muted": props.late !== true, "text-danger": props.late === true }}
+        >
+          {props.late === true ? TICKET.lateAge : TICKET.age}
+        </span>
+      }
+      foot={props.disabled === true ? undefined : <span class="mt-1 text-sm text-ink-muted">{TICKET.foot}</span>}
+    >
+      <ul class="flex w-full flex-col gap-1">
+        <For each={TICKET.dishes}>{(dish) => <li class="text-kds">{dish}</li>}</For>
+      </ul>
+    </Ticket>
+  );
+}
+
+function Kitchen(): JSX.Element {
+  return (
+    <>
+      <Specimen name="Ticket/waiting">
+        <KitchenTicket />
+      </Specimen>
+      <Specimen name="Ticket/late">
+        <KitchenTicket late />
+      </Specimen>
+      <Specimen name="Ticket/disabled">
+        <KitchenTicket disabled />
+      </Specimen>
+      <Specimen name="Board/four-columns">
+        <Board columns={4}>
+          <KitchenTicket />
+          <KitchenTicket late />
+          <KitchenTicket />
+          <KitchenTicket />
+          <KitchenTicket />
+        </Board>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -197,6 +249,7 @@ export function Gallery(): JSX.Element {
       </Specimen>
       <Pads />
       <Frames />
+      <Kitchen />
     </main>
   );
 }

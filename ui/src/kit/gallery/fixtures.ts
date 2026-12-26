@@ -34,6 +34,15 @@ export const CHECK_ROWS = [
   { label: "Giảm giá thành viên", amount: "24.500", minus: true },
 ] as const;
 
+/** A kitchen ticket: whose food, how long it has waited (on time and late), and its dishes. */
+export const TICKET = {
+  heading: "Bàn 12 · Bếp nướng",
+  age: "4:05",
+  lateAge: "12:48",
+  dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
+  foot: "Chạm để hoàn tất",
+} as const;
+
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */
 export const CLASSES = ["phone", "tablet", "terminal"] as const;
 
