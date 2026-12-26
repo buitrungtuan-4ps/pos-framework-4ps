@@ -3559,17 +3559,17 @@ for (const device of [
       await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#discount-amount")).toBeInViewport({ ratio: 1 });
 
-      const byAmount = panel.getByRole("button", { name: "Amount", exact: true });
-      const byRate = panel.getByRole("button", { name: "Percentage", exact: true });
+      const byAmount = panel.getByRole("radio", { name: "Amount", exact: true });
+      const byRate = panel.getByRole("radio", { name: "Percentage", exact: true });
       const pad = panel.locator('[data-step="discountKeypad"]');
-      await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+      await expect(byAmount).toHaveAttribute("aria-checked", "true");
       await expect(byAmount.locator("svg")).toHaveCount(1);
       await expect(byRate.locator("svg")).toHaveCount(0);
       await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(1);
       await expect(panel.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
 
       await byRate.click();
-      await expect(byRate).toHaveAttribute("aria-pressed", "true");
+      await expect(byRate).toHaveAttribute("aria-checked", "true");
       await expect(byRate.locator("svg")).toHaveCount(1);
       await expect(byAmount.locator("svg")).toHaveCount(0);
       await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(0);
@@ -3589,6 +3589,38 @@ for (const device of [
     }
   });
 }
+
+// A tap on the discount mode already chosen keeps what was typed; switching to the other mode
+// clears it, since an amount is not a percentage (`EntryChoice` in `DiscountPanel.tsx`).
+test("the discount's chosen mode keeps the typed value, and the other mode clears it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="askDiscount"]').click();
+    const panel = page.locator('[data-outcome="discount-panel"]');
+    const byAmount = panel.getByRole("radio", { name: "Amount", exact: true });
+    const byRate = panel.getByRole("radio", { name: "Percentage", exact: true });
+    const pad = panel.locator('[data-step="discountKeypad"]');
+    const field = page.locator("#discount-amount");
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+
+    await pad.getByRole("button", { name: "5", exact: true }).click();
+    await expect(field).toHaveValue("5");
+    await byAmount.click();
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("5");
+
+    await byRate.click();
+    await expect(byRate).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("");
+  } finally {
+    await edge.stop();
+  }
+});
 
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //
@@ -10049,7 +10081,7 @@ test("a percentage the edge refuses past the ceiling offers what is left, and se
     });
     await page.locator('[data-step="askDiscount"]').click();
     const panel = page.locator('[data-outcome="discount-panel"]');
-    await panel.getByRole("button", { name: "Percentage", exact: true }).click();
+    await panel.getByRole("radio", { name: "Percentage", exact: true }).click();
     await page.locator("#discount-amount").fill("30");
     const offer = page.locator('[data-outcome="discount-headroom"]');
     await expect(offer).toHaveCount(0);
