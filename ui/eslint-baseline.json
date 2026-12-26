@@ -24,9 +24,6 @@
     "max-lines": 1009,
     "max-lines-per-function": 932
   },
-  "src/screens/SignIn.tsx": {
-    "max-lines-per-function": 117
-  },
   "src/screens/Takeaway.tsx": {
     "max-lines-per-function": 447
   },
