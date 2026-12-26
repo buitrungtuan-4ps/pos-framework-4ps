@@ -7,8 +7,9 @@
  * theme variables in `theme.css`. What is here is not a utility of its own; a class reaches it as
  * `z-(--z-bar)` or `max-h-(--size-sheet-max-block)`.
  *
- * Every value is what the interface draws today, and nothing uses these yet: screens move onto them
- * in a later step, one at a time, so each move is a change a reviewer can see.
+ * Every value is what the interface draws today. Code moves onto them where the value it wrote is the
+ * token's value exactly, one area at a time, so each move is a change a reviewer can see; a value no
+ * token equals stays in `tools/token-lint-baseline.toml` until its screen is redrawn.
  */
 
 :root {
