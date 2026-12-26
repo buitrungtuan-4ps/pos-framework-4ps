@@ -67,3 +67,20 @@ export function repeatOf(lines: readonly OrderLine[], wanted: Wanted): OrderLine
       samePrice(line, wanted.unitPrice),
   );
 }
+
+/**
+ * The unsent units on a bill, by dish: what each menu tile's count badge says (`../kit/MenuTile`).
+ * A line still on its way counts, so the badge answers the tap that added it; a weighed line counts
+ * as one, being one dish whatever it weighs. A sent line is the kitchen's and is not counted.
+ */
+export function unsentUnits(lines: readonly OrderLine[]): ReadonlyMap<string, number> {
+  const units = new Map<string, number>();
+  for (const line of lines) {
+    const dish = line.menuItemId;
+    if (line.state === "ORDER_LINE_STATE_ADDED" && dish !== undefined) {
+      const whole = line.quantityMilli % 1000 === 0 ? line.quantityMilli / 1000 : 1;
+      units.set(dish, (units.get(dish) ?? 0) + whole);
+    }
+  }
+  return units;
+}

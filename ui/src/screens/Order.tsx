@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { createChangedLine } from "../lib/changed-line";
 import { ActionBar } from "../kit/ActionBar";
 import { Money } from "../kit/Money";
+import { MenuTile } from "../kit/MenuTile";
 import { Stepper } from "../kit/Stepper";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
@@ -57,6 +58,7 @@ import {
   type TableCard,
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
+import { unsentUnits } from "../state/repeat-tap";
 import { writesPending } from "../state/edge-write";
 import { fireOrder, removeLine, voidComponent, voidLine } from "../state/order-writes";
 import { LineChoices } from "../components/ComboDishes";
@@ -533,36 +535,37 @@ export function Order() {
 
   // A step of the package's flow the first line waits on and the till sees undone (`../state/flows.ts`).
   const flowWait = () => (walkIn() ? null : lineWaits(params.id, linesForTable(key()).length));
+  // The unsent units of each dish on this bill, which its tile's badge says (ADR-0321 decision 6):
+  // one pass over the lines per change, not one per tile.
+  const unsent = createMemo(() => unsentUnits(linesForTable(key())));
+  const badgeOf = (item: MenuItemResponse) => {
+    const count = unsent().get(item.menu_item_id);
+    return count === undefined ? undefined : t("order.tile_unsent", { count });
+  };
   const saleButton = (item: MenuItemResponse, caption: string) => (
-    <button
-      type="button"
-      class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line bg-surface px-3 py-2 text-left disabled:opacity-50"
+    <MenuTile
+      label={caption}
+      detail={itemState(item)}
+      badge={badgeOf(item)}
+      struck={item.sold_out === true}
       disabled={!item.available || billed() || !can("sales.line.add") || flowWait() !== null}
       data-step="onItem"
       onClick={() => onItem(item)}
-    >
-      <span classList={{ "line-through": item.sold_out === true }}>{caption}</span>
-      {itemState(item)}
-    </button>
+    />
   );
 
   const markButton = (item: MenuItemResponse, caption: string) => (
-    <button
-      type="button"
-      class="flex min-h-touch items-center justify-between gap-2 rounded-token border bg-surface px-3 py-2 text-left disabled:opacity-50"
-      classList={{
-        "border-line": item.sold_out !== true,
-        "border-2 border-danger": item.sold_out === true,
-      }}
+    <MenuTile
+      label={caption}
+      detail={itemState(item)}
+      badge={badgeOf(item)}
+      struck={item.sold_out === true}
+      pressed={item.sold_out === true}
       // An item the console withdrew, or cannot price, is not the till's to bring back.
       disabled={!item.available && item.sold_out !== true}
-      aria-pressed={item.sold_out === true}
       data-step="toggleSoldOut"
       onClick={() => void toggleSoldOut(item)}
-    >
-      <span classList={{ "line-through": item.sold_out === true }}>{caption}</span>
-      {itemState(item)}
-    </button>
+    />
   );
 
   // Which of the two an item draws. A `<Show>` rather than a ternary: the buttons are drawn inside
