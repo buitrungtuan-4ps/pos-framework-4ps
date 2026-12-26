@@ -109,7 +109,7 @@ export function Pairing() {
         inputmode="numeric"
         maxLength={6}
         autocomplete="one-time-code"
-        class="mt-3 w-full rounded-token border border-line bg-surface p-3 text-center text-xl tracking-[0.4em] tabular-nums"
+        class="mt-3 w-full rounded-token border border-line bg-surface p-3 text-center text-xl tracking-code tabular-nums"
         value={code()}
         onInput={(event) => setCode(event.currentTarget.value.replace(/\D/g, ""))}
       />
