@@ -41,6 +41,12 @@ export function tapActions(path, text) {
     return { actions: new Set(), marked: new Set(), outcomes: new Set(), parseError: broken };
   }
   const handlers = new Set(["onClick", "onSubmit", "onChange"]);
+  // A kit component with two taps on one tag (`Stepper`'s `−` and `+`) names each tap's handler and
+  // its mark as a pair, and each pair is held to the same rule as `data-step` and its handler.
+  const paired = new Map([
+    ["onDecrease", "decreaseStep"],
+    ["onIncrease", "increaseStep"],
+  ]);
   const actions = new Set();
   const marked = new Set();
   const outcomes = new Set();
@@ -74,6 +80,8 @@ export function tapActions(path, text) {
   const visitElement = (attributes) => {
     const called = new Set();
     const steps = [];
+    const pairCalls = new Map();
+    const pairSteps = new Map();
     for (const attribute of attributes.properties) {
       if (!ts.isJsxAttribute(attribute) || attribute.initializer === undefined) {
         continue;
@@ -84,6 +92,14 @@ export function tapActions(path, text) {
       }
       if (name === "data-step" && ts.isStringLiteral(attribute.initializer)) {
         steps.push(attribute.initializer.text);
+      }
+      if (paired.has(name)) {
+        const into = new Set();
+        collectCalls(attribute.initializer, into);
+        pairCalls.set(paired.get(name), into);
+      }
+      if ([...paired.values()].includes(name) && ts.isStringLiteral(attribute.initializer)) {
+        pairSteps.set(name, attribute.initializer.text);
       }
       if (name === "segments") {
         collectSegmentSteps(attribute.initializer, steps);
@@ -104,6 +120,15 @@ export function tapActions(path, text) {
     for (const step of steps) {
       if (called.has(step)) {
         marked.add(step);
+      }
+    }
+    for (const [stepName, into] of pairCalls) {
+      for (const action of into) {
+        actions.add(action);
+      }
+      const pairStep = pairSteps.get(stepName);
+      if (pairStep !== undefined && into.has(pairStep)) {
+        marked.add(pairStep);
       }
     }
   };

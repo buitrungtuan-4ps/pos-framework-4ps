@@ -134,3 +134,6 @@ export const AMOUNTS = {
     { style: "bare", amount: { currency_code: "JPY", amount_minor: 1_000 } },
   ],
 } as const;
+
+/** A stepper's count and its keys' names, the long way. */
+export const STEPPER = { one: "1", many: "12", fewer: "Bớt một Pizza phô mai burrata cà chua bi", remove: "Bỏ Pizza phô mai burrata cà chua bi", more: "Thêm một Pizza phô mai burrata cà chua bi" } as const;

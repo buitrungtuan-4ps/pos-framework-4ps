@@ -27,6 +27,7 @@ import { AppFrame } from "../AppFrame";
 import { Keypad as KitKeypad } from "../Keypad";
 import { MenuTile } from "../MenuTile";
 import { Money } from "../Money";
+import { Stepper } from "../Stepper";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
@@ -61,6 +62,7 @@ import {
   REGION_TEXT,
   SEGMENTS,
   SHEET_TEXT,
+  STEPPER,
   THEMES,
   TENDERS,
   TICKET,
@@ -569,6 +571,12 @@ export function Gallery(): JSX.Element {
             </p>
           )}
         </For>
+      </Specimen>
+      <Specimen name="Stepper/one-and-many">
+        <p class="flex flex-wrap gap-4">
+          <Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+          <Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+        </p>
       </Specimen>
     </main>
   );

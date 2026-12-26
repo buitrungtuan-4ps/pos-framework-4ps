@@ -7,6 +7,7 @@ import { createChangedLine } from "../lib/changed-line";
 import { ActionBar } from "../kit/ActionBar";
 import { Money } from "../kit/Money";
 import { MenuTile } from "../kit/MenuTile";
+import { Stepper } from "../kit/Stepper";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
@@ -794,32 +795,16 @@ export function Order() {
                     so an unsent line needs no Remove of its own: it was never sent, so that is an
                     edit with no reason (ADR-0263). */}
                 <Show when={stepped(line)}>
-                  <span class="inline-flex items-center gap-1">
-                    <Show
-                      when={line.quantityMilli > 1000}
-                      fallback={
-                        <button type="button" class="min-h-touch w-11 rounded-token border border-line text-lg text-ink" aria-label={t("order.remove_item", { item: line.name })} data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>
-                          {"−"}
-                        </button>
-                      }
-                    >
-                      <button type="button" class="min-h-touch w-11 rounded-token border border-line text-lg text-ink" aria-label={t("order.fewer", { item: line.name })} onClick={() => void guard(() => setQuantity(line.orderLineId, line.quantityMilli - 1000))}>
-                        {"−"}
-                      </button>
-                    </Show>
-                    <span class="w-8 text-center tabular-nums" data-outcome="line-quantity">
-                      {formatQuantity(line.quantityMilli)}
-                    </span>
-                    <button
-                      type="button"
-                      class="min-h-touch w-11 rounded-token border border-line text-lg text-ink"
-                      aria-label={t("order.more", { item: line.name })}
-                      data-step="setQuantity"
-                      onClick={() => void guard(() => setQuantity(line.orderLineId, line.quantityMilli + 1000))}
-                    >
-                      {"+"}
-                    </button>
-                  </span>
+                  <Stepper
+                    value={formatQuantity(line.quantityMilli)}
+                    decreaseLabel={t(line.quantityMilli > 1000 ? "order.fewer" : "order.remove_item", { item: line.name })}
+                    increaseLabel={t("order.more", { item: line.name })}
+                    decreaseStep={line.quantityMilli > 1000 ? undefined : "removeLine"}
+                    increaseStep="setQuantity"
+                    data-outcome="line-quantity"
+                    onDecrease={() => void guard(() => (line.quantityMilli > 1000 ? setQuantity(line.orderLineId, line.quantityMilli - 1000) : removeLine(line.orderLineId)))}
+                    onIncrease={() => void guard(() => setQuantity(line.orderLineId, line.quantityMilli + 1000))}
+                  />
                 </Show>
                 {/* The void control (ADR-0115), on a line the kitchen has: a reason and, being fired, a
                     manager. Disabled while the store's reason list has not loaded, since an empty
