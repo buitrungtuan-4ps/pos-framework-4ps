@@ -19,6 +19,7 @@ import { DrawerOwner } from "../components/DrawerOwner";
 import { CheckRow } from "../components/ui";
 import { Keypad } from "../components/Keypad";
 import { BuyerFields } from "../components/BuyerFields";
+import { CashKeys } from "../components/CashKeys";
 import { FeeWaivePanel } from "../components/FeeWaivePanel";
 import { SplitByItem, SplitPicker } from "../components/SplitByItem";
 import { SplitEvenly } from "../components/SplitEvenly";
@@ -394,6 +395,17 @@ export function Pay() {
       applied_to_bill: money(currency(), due()),
       tip: money(currency(), tip()),
     });
+  };
+
+  // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
+  // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
+  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. The
+  // key is drawn only while the amount owed is the sale alone; with a tip added the first key reads
+  // the amount and chooses it like a note, as it did before.
+  const payExact = (amount: number) => {
+    setTyping(false);
+    setTender(amount);
+    payCash();
   };
 
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
@@ -796,34 +808,21 @@ export function Pay() {
           <DrawerOwner own approver />
           <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
           <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
-          <fieldset class="grid min-w-0 grid-cols-2 gap-2" disabled={check() === null} data-outcome="quick-cash">
-            <For each={quickCash()}>
-              {(amount) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50"
-                  classList={{ "border-accent": !typing() && tender() === amount }}
-                  data-step="setTender"
-                  onClick={() => {
-                    setTyping(false);
-                    setTender(amount);
-                  }}
-                >
-                  {amount === due() ? t("pay.exact") : formatAmount(money(currency(), amount))}
-                </button>
-              )}
-            </For>
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-              classList={{ "border-accent": typing() }}
-              aria-expanded={typing()}
-              data-step="typeTender"
-              onClick={() => typeTender()}
-            >
-              {t("pay.other_amount")}
-            </button>
-          </fieldset>
+          <CashKeys
+            amounts={quickCash()}
+            due={due()}
+            currency={currency()}
+            tender={tender()}
+            typing={typing()}
+            waiting={check() === null}
+            busy={paying.busy() !== null}
+            setTender={(amount) => {
+              setTyping(false);
+              setTender(amount);
+            }}
+            payExact={payExact}
+            typeTender={typeTender}
+          />
           <Show when={typing()}>
             <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
             <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
