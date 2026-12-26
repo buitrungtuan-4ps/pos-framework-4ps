@@ -274,11 +274,28 @@ function Kitchen(): JSX.Element {
           </Board>
         </div>
       </Specimen>
+      {/* The pass's card, on a kitchen display. */}
+      <Specimen name="Ticket/with-act">
+        <div data-device-class="kitchen_display">
+          <Ticket
+            heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
+            foot={
+              <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
+                {TICKET.act}
+              </button>
+            }
+          >
+            <ul class="mt-1 flex w-full flex-col gap-1">
+              <For each={TICKET.dishes}>{(dish) => <li class="kds:text-kds">{dish}</li>}</For>
+            </ul>
+          </Ticket>
+        </div>
+      </Specimen>
     </>
   );
 }
 
-/** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
+/** The three kinds and two heights, and the states a press, a disabled act and an act out paint. */
 function Buttons(): JSX.Element {
   const none = (): void => undefined;
   // The pressed paint, held on: in use it lasts as long as the finger does.
@@ -290,6 +307,12 @@ function Buttons(): JSX.Element {
           <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
           <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
           <Button kind="primary" height="money" onClick={none}>{BUTTON_LABELS.money}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/danger">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="danger" onClick={none}>{BUTTON_LABELS.danger}</Button>
+          <Button kind="danger" disabled onClick={none}>{BUTTON_LABELS.danger}</Button>
         </div>
       </Specimen>
       <Specimen name="Button/pressed">

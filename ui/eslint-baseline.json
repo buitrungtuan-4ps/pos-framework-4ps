@@ -23,9 +23,6 @@
   "src/screens/Shift.tsx": {
     "max-lines-per-function": 889
   },
-  "src/screens/SignIn.tsx": {
-    "max-lines-per-function": 117
-  },
   "src/screens/Takeaway.tsx": {
     "max-lines-per-function": 447
   },
