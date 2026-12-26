@@ -25,7 +25,6 @@
 "ui/src/app.css" = { size = 2 }
 "ui/src/components/CategoryTabs.tsx" = { arbitrary = 1 }
 "ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
-"ui/src/components/Keypad.tsx" = { arbitrary = 1 }
 "ui/src/components/KioskApp.tsx" = { arbitrary = 1 }
 "ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }
 "ui/src/lib/device-class.ts" = { size = 2 }

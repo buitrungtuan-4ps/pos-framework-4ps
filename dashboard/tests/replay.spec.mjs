@@ -915,6 +915,36 @@ test("a setting edited in the Settings area is pending, reverts, and applies fro
   await context.close();
 });
 
+// A node group in the Settings area (step 4.3; ADR-0331): the store profile edited there is saved
+// as the store's draft, said with who saved it, and nothing reaches the store until Apply. The old
+// Store settings screen links to the group. Its name is fake and unique to this replay.
+test("a store profile saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/store-settings?store=${store}`);
+  await page.locator('[data-moved-to-settings="store"] a').click();
+  await expect(page).toHaveURL(/node=store/);
+  const detail = page.locator('[data-node-detail="store"]');
+  await detail.getByLabel(/^(Registered name|Tên đăng ký)/).fill("Replay Pizza Co. (fake)");
+  await detail.getByRole("button", { name: /^(Save draft|Lưu bản nháp)$/ }).nth(1).click();
+  const draft = page.locator('[data-node-draft="store_profile"]');
+  await expect(draft.locator("[data-draft-saved]")).toContainText(/not applied|chưa áp dụng/);
+  await expect(page.locator('[data-node-group="store"]')).toContainText(/1 draft|1 bản nháp/);
+  const before = await cloud.call("GET", `/admin/stores/${store}/config?tenant_id=${tenant}`).catch(() => null);
+  expect(before?.store_profile?.legal_name).not.toBe("Replay Pizza Co. (fake)");
+  await draft.locator('[data-step="reviewDraft"]').click();
+  await expect(draft.locator("[data-draft-diff]")).toContainText("Replay Pizza Co. (fake)");
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const after = await cloud.call("GET", `/admin/stores/${store}/config?tenant_id=${tenant}`);
+  expect(after.store_profile.legal_name).toBe("Replay Pizza Co. (fake)");
+  const left = await cloud.call("GET", `/admin/config/drafts?tenant_id=${tenant}&store_id=${store}`);
+  expect(left.drafts).toEqual([]);
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not
