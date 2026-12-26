@@ -10,14 +10,17 @@
 // at the three taps §6 allows a rare action (pay, void, reason) rather than spending one on a request
 // that could only come back `403`.
 
-import { For, Show, createSignal, type Accessor } from "solid-js";
+import { Show, createSignal, type Accessor } from "solid-js";
 
 import { t } from "../i18n";
-import { reveal } from "../lib/reveal";
+import { Button } from "../kit/Button";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
+import { Sheet } from "../kit/Sheet";
 import { asksApprover } from "../state/permissions";
 import type { ApproverRequest } from "../api/schemas";
 import { reasonsFor } from "../state/store";
 import { ApproverFields, type Approver } from "./ApproverFields";
+import { RefusalPanel } from "./RefusalPanel";
 
 // The action voiding a whole bill cites (ADR-0115). A separate action from voiding a line, so a
 // store can hold reasons for one and not the other — and the picker offers only the entries that
@@ -65,20 +68,48 @@ export function useVoidBill(options: {
 }
 
 /**
- * The open void panel: the manager's fields where asked, the store's reasons, and Cancel. A reason
- * calls `onSubmit` with its id; `data-step` marks the reason buttons for the step gate.
+ * The open void, as a sheet over the pay screen (`../kit/Sheet.tsx`, migration step 3.3): the
+ * manager's fields where asked, above the store's reasons in the pinned footer, and Cancel. A reason
+ * calls `onSubmit` with its id, so the void stays at three taps; `data-step` marks the reasons for
+ * the step gate. Escape and a tap on the scrim cancel, as Cancel does.
  */
 export function VoidBillPanel(props: {
   state: ReturnType<typeof useVoidBill>;
   approver: Approver;
   onSubmit: (reasonCodeId: string) => void;
+  /**
+   * The void's refusal, from the screen's money act: said at the reasons, inside the sheet, since
+   * nothing under a modal sheet can be read or dismissed (DS-23).
+   */
+  refusal: string | null;
+  onDismiss: () => void;
   "data-step"?: string;
 }) {
   return (
-    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3">
-      <h2 class="font-semibold">{t("pay.void_title")}</h2>
+    <Sheet
+      title={t("pay.void_title")}
+      onCancel={() => props.state.closeVoid()}
+      data-outcome="void-bill-sheet"
+      footer={
+        <>
+          <p class="text-sm text-ink-muted">{t("pay.void_reason")}</p>
+          <ReasonList
+            class="mt-2"
+            label={t("pay.void_reason")}
+            reasons={reasonChoices(reasonsFor(VOID_BILL))}
+            disabled={!props.state.ready()}
+            data-step={props["data-step"]}
+            onChange={(reason) => props.onSubmit(reason)}
+          />
+          <RefusalPanel message={props.refusal} onDismiss={props.onDismiss} />
+          <Button class="mt-3 w-full" onClick={() => props.state.closeVoid()}>
+            {t("common.cancel")}
+          </Button>
+        </>
+      }
+    >
       <Show when={props.state.asks()}>
-        <p class="mt-1 text-sm text-ink-muted">{t("pay.void_manager")}</p>
+        <p class="text-sm text-ink-muted">{t("pay.void_manager")}</p>
         <ApproverFields
           id="void-bill-approver"
           code={props.approver.code()}
@@ -89,29 +120,6 @@ export function VoidBillPanel(props: {
           pinLabel={t("pay.approver_pin")}
         />
       </Show>
-      <p class="mt-3 text-sm text-ink-muted">{t("pay.void_reason")}</p>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <For each={reasonsFor(VOID_BILL)}>
-          {(reason) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-              disabled={!props.state.ready()}
-              data-step={props["data-step"]}
-              onClick={() => props.onSubmit(reason.reason_code_id)}
-            >
-              {reason.display_name}
-            </button>
-          )}
-        </For>
-      </div>
-      <button
-        type="button"
-        class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-        onClick={() => props.state.closeVoid()}
-      >
-        {t("common.cancel")}
-      </button>
-    </div>
+    </Sheet>
   );
 }
