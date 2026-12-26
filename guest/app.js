@@ -144,7 +144,7 @@ async function start() {
     await words;
     return set({ phase: { key: "guest.no_table", error: true } });
   }
-  const read = await load(shell("menu").dataset.menuLanguage || tag);
+  const read = await load(shell("menu")?.dataset.menuLanguage || tag);
   await words;
   if (!read) return;
   restore();
