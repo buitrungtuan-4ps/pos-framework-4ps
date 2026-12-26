@@ -25,6 +25,7 @@ import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Keypad as KitKeypad } from "../Keypad";
+import { MenuTile } from "../MenuTile";
 import { ListRow } from "../ListRow";
 import { Money } from "../Money";
 import { Stepper } from "../Stepper";
@@ -48,6 +49,7 @@ import {
   CLASSES,
   DISHES,
   KEYPAD,
+  MENU_TILES,
   NAV_ITEMS,
   NAV_ITEMS_LONG,
   NAV_LABEL,
@@ -421,6 +423,28 @@ function Segments(): JSX.Element {
   );
 }
 
+/** The menu's tiles in the grid the screen draws them in, selling and then marking dishes out. */
+function Tiles(): JSX.Element {
+  return (
+    <>
+      <Specimen name="MenuTile/selling">
+        <MenuGrid>
+          <For each={MENU_TILES}>
+            {(tile) => <MenuTile label={tile.label} detail={tile.detail} badge={"badge" in tile ? tile.badge : undefined} struck={"struck" in tile} onClick={() => undefined} />}
+          </For>
+        </MenuGrid>
+      </Specimen>
+      <Specimen name="MenuTile/marking">
+        <MenuGrid>
+          <For each={MENU_TILES}>
+            {(tile) => <MenuTile label={tile.label} detail={tile.detail} struck={"struck" in tile} pressed={"struck" in tile} onClick={() => undefined} />}
+          </For>
+        </MenuGrid>
+      </Specimen>
+    </>
+  );
+}
+
 /**
  * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
  * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
@@ -490,6 +514,7 @@ export function Gallery(): JSX.Element {
       <Tenders />
       <Segments />
       <BoundPad />
+      <Tiles />
       <Specimen name="Money/styles">
         <For each={AMOUNTS.rows}>
           {(row) => (
