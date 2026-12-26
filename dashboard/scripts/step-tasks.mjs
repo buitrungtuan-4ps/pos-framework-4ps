@@ -217,6 +217,19 @@ export const TASKS = [
     outcome: { file: "screens/catalog/Modifiers.tsx", mark: "option-group-saved" },
   },
   {
+    task: "Change one setting in the Settings area and make it live",
+    budget: 5,
+    note: "ADR-0323: a setting is saved as authored and made live from «Xem & áp dụng». Five: open the Settings area (the first group is open beside the list on a wide screen), type the value, Lưu, which saves without publishing, open the review from the bar, and Áp dụng thay đổi này on that one row. A setting in another group costs one more click to open it. **This is one more than before.** Before step 4.2 the same change was four: the Settings area, Đổi ở Cài đặt chung, the value, and Save and publish, which publishes on save. ADR-0323 decision 5 says this count may not rise when the per-setting publish buttons go, so they stay on Shared settings (decision 8 keeps that screen unchanged anyway) and the extra click is the review's, the step that shows old → new and who saved it before anything goes live.",
+    steps: [
+      { nav: "settingsArea" },
+      { file: "screens/settings-area/SettingEditor.tsx", action: "setSettingValue" },
+      { file: "screens/settings-area/SettingEditor.tsx", action: "saveSetting" },
+      { file: "components/PendingBar.tsx", action: "openReview" },
+      { file: "components/pending/SettingsReview.tsx", action: "applyOneSetting" },
+    ],
+    outcome: { file: "components/pending/SettingsReview.tsx", mark: "setting-applied" },
+  },
+  {
     task: "Make a channel's prices follow dine-in plus an amount",
     budget: 6,
     note: "ADR-0292: a channel is one rule rather than a price typed per item. Six: reach the Channel prices tab (two), add a rule (the first free channel, following dine-in, is chosen for you), choose the adjustment, type it, save. The preview of every item's price on the channel is on the way, not an extra tap. Saving does not publish, which the saved line says.",
