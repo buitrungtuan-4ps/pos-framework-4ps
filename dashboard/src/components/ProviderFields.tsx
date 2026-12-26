@@ -17,10 +17,9 @@
 
 import { For, Match, Show, Switch } from "solid-js";
 
-import type { SettingValue } from "../api/types";
 import { t, tFromServer } from "../i18n";
 import { CheckboxField, NumberField, SelectField, TextArea, TextField } from "./ui";
-import type { ProviderField } from "../api/schemas";
+import type { ProviderField, SettingValue } from "../api/schemas";
 
 /** The longest text setting drawn as one line; a longer one is a multi-line box. */
 export const ONE_LINE_MAX = 256;

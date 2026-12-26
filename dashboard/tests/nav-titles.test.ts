@@ -41,6 +41,7 @@ const TITLE: Record<ScreenId, string> = {
   packages: "packages.title",
   packageDesigner: "nav.packageDesigner",
   settings: "settings.title",
+  settingsArea: "settings.area.title",
   settingsHistory: "settingsHistory.title",
   storeSettings: "storeSettings.title",
   einvoices: "einvoices.title",

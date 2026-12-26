@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm rules && tsc --noEmit && pnpm i18n:lint && pnpm i18n:parity && pnpm contrast && pnpm tokens && pnpm classes && pnpm steps && pnpm test && vite build",
+    "build": "pnpm rules && tsc --noEmit && pnpm i18n:lint && pnpm i18n:parity && pnpm contrast && pnpm tokens && pnpm classes && pnpm steps && pnpm test && vite build && pnpm vars",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "rules": "node scripts/till-rules.mjs",
+    "budget": "node scripts/bundle-budget.mjs",
     "gen:api": "node ../packages/shared/scripts/gen-api.mjs ../docs/openapi-edge.json src/api/generated/edge.d.ts",
     "lint": "eslint . && node ../packages/shared/scripts/eslint-baseline.mjs --check",
     "i18n:lint": "node ../packages/shared/scripts/i18n-lint.mjs",
@@ -22,7 +23,8 @@
     "screens": "playwright test --config playwright.screens.config.mjs",
     "perf": "playwright test --config playwright.perf.config.mjs",
     "load:p17": "node perf/load-p17.mjs",
-    "classes": "node scripts/device-classes.mjs"
+    "classes": "node scripts/device-classes.mjs",
+    "vars": "node scripts/css-vars.mjs"
   },
   "dependencies": {
     "@solidjs/router": "^1.0.0",

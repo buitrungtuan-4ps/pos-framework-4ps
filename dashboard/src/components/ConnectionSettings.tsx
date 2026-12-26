@@ -6,8 +6,7 @@
 
 import { Show, type Setter } from "solid-js";
 
-import type { SettingValue } from "../api/types";
-import type { Provider } from "../api/schemas";
+import type { Provider, SettingValue } from "../api/schemas";
 import { t } from "../i18n";
 import { ProviderFields } from "./ProviderFields";
 

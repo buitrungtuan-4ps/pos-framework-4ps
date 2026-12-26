@@ -10,6 +10,7 @@
   "guest.decrease": "Bớt một {name}",
   "guest.error": "Đã có lỗi. Vui lòng gọi nhân viên.",
   "guest.estimated_total": "Tổng tạm tính",
+  "guest.in_order": "Đã chọn {count}",
   "guest.increase": "Thêm một {name}",
   "guest.invalid": "Có món trong đơn không nhận được. Vui lòng kiểm tra rồi thử lại.",
   "guest.loading": "Đang tải thực đơn…",
