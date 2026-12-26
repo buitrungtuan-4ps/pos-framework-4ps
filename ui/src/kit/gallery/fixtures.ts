@@ -58,6 +58,7 @@ export const TICKET = {
   lateAge: "12:48",
   dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
   foot: "Chạm để hoàn tất",
+  act: "Mang ra hết",
 } as const;
 
 /** Cash presets as the pay screen words them, amounts already formatted. */
