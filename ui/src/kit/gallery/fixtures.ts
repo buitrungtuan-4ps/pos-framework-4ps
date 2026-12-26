@@ -111,3 +111,16 @@ export const NAV_LABEL = "Màn hình";
 
 /** The screen the nav's specimens are drawn on. */
 export const NAV_SHOWN = "/shift";
+
+/** Amounts and the store styles they are drawn in: Vietnam's marks and symbol, a symbol before a fraction, and no symbol published. */
+export const AMOUNTS = {
+  vn: { exponent: 0, format: { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" } },
+  us: { exponent: 2, format: { decimal_separator: ".", group_separator: ",", digits_per_group: 3, currency_symbol: "$", symbol_position: "SYMBOL_POSITION_BEFORE" } },
+  bare: { exponent: 0, format: { decimal_separator: ".", group_separator: ",", digits_per_group: 3 } },
+  rows: [
+    { style: "vn", amount: { currency_code: "VND", amount_minor: 1_250_000 } },
+    { style: "vn", amount: { currency_code: "VND", amount_minor: -49_000 } },
+    { style: "us", amount: { currency_code: "USD", amount_minor: 123_456 } },
+    { style: "bare", amount: { currency_code: "JPY", amount_minor: 1_000 } },
+  ],
+} as const;

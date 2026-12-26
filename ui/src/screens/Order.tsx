@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { t } from "../i18n";
 import { createChangedLine } from "../lib/changed-line";
 import { ActionBar } from "../kit/ActionBar";
+import { Money } from "../kit/Money";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
@@ -51,6 +52,7 @@ import {
   walkInOrderChannel,
   type OrderLine,
   formatAmount,
+  moneyStyle,
   type TableCard,
 } from "../state/store";
 import { addItem, moveTable, setQuantity } from "../state/optimistic";
@@ -519,8 +521,8 @@ export function Order() {
     <Show
       when={item.sold_out === true}
       fallback={
-        <span class="tabular-nums text-ink-muted">
-          {item.available ? formatAmount(item.unit_price) : <UnavailableWords item={item} />}
+        <span class="text-ink-muted">
+          {item.available ? <Money amount={item.unit_price} moneyStyle={moneyStyle()} /> : <UnavailableWords item={item} />}
         </span>
       }
     >
@@ -764,8 +766,8 @@ export function Order() {
                       </span>
                     </Show>
                     {/* No figure until the edge's own: a line sending shows that it is (ADR-0173). */}
-                    <span class="tabular-nums" classList={{ "text-ink-muted": voided(line) || line.pending }} data-outcome={line.pending ? "line-sending" : undefined}>
-                      {line.pending ? t("order.sending") : formatAmount(line.lineTotal)}
+                    <span classList={{ "text-ink-muted": voided(line) || line.pending }} data-outcome={line.pending ? "line-sending" : undefined}>
+                      {line.pending ? t("order.sending") : <Money amount={line.lineTotal} moneyStyle={moneyStyle()} />}
                     </span>
                     {/* Marked, because "still waiting" is a state a gate has to see: the row's own
                         `line-added` marks every line whatever its state. The Send button acts on
