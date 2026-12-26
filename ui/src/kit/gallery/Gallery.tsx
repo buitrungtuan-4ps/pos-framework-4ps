@@ -32,6 +32,7 @@ import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { ReasonList } from "../ReasonList";
+import { Region } from "../Region";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
@@ -57,6 +58,7 @@ import {
   PIN_LABELS,
   REASONS,
   REFUSAL,
+  REGION_TEXT,
   SEGMENTS,
   SHEET_TEXT,
   THEMES,
@@ -443,6 +445,20 @@ function Tiles(): JSX.Element {
   );
 }
 
+/** A region that throws while it draws, in its error state. */
+function FailedRegion(): JSX.Element {
+  const fails = (): JSX.Element => {
+    throw new Error("a specimen region that always fails");
+  };
+  return (
+    <Specimen name="Region/error">
+      <Region name="specimen" message={REGION_TEXT.message} retry={REGION_TEXT.retry}>
+        {fails()}
+      </Region>
+    </Specimen>
+  );
+}
+
 /**
  * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
  * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
@@ -543,6 +559,7 @@ export function Gallery(): JSX.Element {
       <BoundPad />
       <Tiles />
       <Panes />
+      <FailedRegion />
       <Specimen name="Money/styles">
         <For each={AMOUNTS.rows}>
           {(row) => (

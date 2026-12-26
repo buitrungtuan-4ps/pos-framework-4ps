@@ -119,6 +119,9 @@ export const MENU_TILES = [
   { label: DISHES[1], detail: "320.000", badge: "×12" },
   { label: DISHES[3], detail: "Hết món", struck: true },
 ] as const;
+
+/** A region's error state: what it says, and its button, the Vietnamese long. */
+export const REGION_TEXT = { message: "Không hiển thị được phần này của màn hình.", retry: "Thử lại" } as const;
 /** Amounts and the store styles they are drawn in: Vietnam's marks and symbol, a symbol before a fraction, and no symbol published. */
 export const AMOUNTS = {
   vn: { exponent: 0, format: { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" } },
