@@ -46,7 +46,7 @@ function toneClass(tone: Tone): string {
 /** The fixed stack of live toasts; rendered once, at the shell root. */
 export function ToastHost() {
   return (
-    <div class="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4">
+    <div class="pointer-events-none fixed inset-x-0 bottom-0 z-(--z-toast) flex flex-col items-center gap-2 p-4">
       <For each={live()}>
         {(note) => (
           <div

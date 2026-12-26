@@ -1,0 +1,296 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+//! A store's saved, unpublished node bodies
+//! ([ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
+//!
+//! One draft per `(tenant, store, node)`, for the seven form-driven nodes in [`DRAFT_NODES`]. A
+//! draft holds the node route's request body without the tenant and store, the newest version that
+//! wrote the node when it was saved, and who saved it when. Saving again replaces it. Nothing here
+//! publishes: a draft becomes a config version only through the node's own publish.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use store_postgres::PostgresConfigDrafts;
+
+/// The nodes a draft may be saved for: the Store-layer nodes a console form writes whole
+/// (ADR-0331 context). Any other node is refused before it reaches the store.
+pub const DRAFT_NODES: [&str; 7] = [
+    "locale",
+    "store_profile",
+    "channels",
+    "tender",
+    "qr",
+    "vendors",
+    "capabilities",
+];
+
+/// Whether `node` is one a draft may be saved for.
+#[must_use]
+pub fn is_draft_node(node: &str) -> bool {
+    DRAFT_NODES.contains(&node)
+}
+
+/// One saved, unpublished node body.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ConfigDraft {
+    /// The node, one of [`DRAFT_NODES`].
+    pub node: String,
+    /// The node route's request body without `tenant_id`, `store_id` and `publish`.
+    pub body: serde_json::Value,
+    /// The top-level config keys the body compiles to: the node itself, or each flag for
+    /// `capabilities`. Staleness is read from these keys' versions.
+    pub node_keys: Vec<String>,
+    /// The newest version that wrote any of the node's keys when the draft was saved, or `null`
+    /// when none had. A later one makes the draft stale (ADR-0331 decision 5).
+    #[schema(value_type = Option<String>)]
+    pub base_version_id: Option<ConfigVersionId>,
+    /// The admin who saved it, by id.
+    pub saved_by: String,
+    /// When it was saved.
+    #[schema(value_type = String, format = DateTime)]
+    pub save_time: Timestamp,
+}
+
+/// A failure of the draft store itself: the database is unreachable, a row could not be decoded,
+/// or the in-memory store is full.
+#[derive(Debug, thiserror::Error)]
+#[error("the config draft store failed: {0}")]
+pub struct ConfigDraftsError(String);
+
+impl ConfigDraftsError {
+    /// Wraps a message, for the server's log.
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+/// What every [`ConfigDrafts`] method returns.
+pub type DraftsFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, ConfigDraftsError>> + Send + 'a>>;
+
+/// Persists and reads a store's drafts, behind an object-safe seam the node routes share.
+///
+/// Every method is tenant-scoped; the PostgreSQL table is RLS-isolated by tenant like every other
+/// config table.
+pub trait ConfigDrafts: Send + Sync {
+    /// A store's drafts, in node order.
+    fn list(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, Vec<ConfigDraft>>;
+
+    /// Saves a draft, replacing the one for the same node at the same store.
+    fn put<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, ()>;
+
+    /// Removes one node's draft, and says whether there was one. Removing one that is not there is
+    /// not an error.
+    fn delete<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        node: &'a str,
+    ) -> DraftsFuture<'a, bool>;
+
+    /// Removes every draft of a store, as its archive does (ADR-0331 decision 7), and says how many
+    /// there were.
+    fn delete_store(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, u64>;
+}
+
+/// The newest of the versions that last wrote one of `keys`, from a store's per-node versions
+/// (`ConfigTreeStore::node_versions`), or `None` when none of them was ever written. A draft saved
+/// at one answer is stale when the answer moves (ADR-0331 decision 5).
+#[must_use]
+pub fn newest_version_of(
+    node_versions: Option<&BTreeMap<String, ConfigVersionId>>,
+    keys: &[String],
+) -> Option<ConfigVersionId> {
+    let versions = node_versions?;
+    keys.iter()
+        .filter_map(|key| versions.get(key).copied())
+        .max()
+}
+
+/// The most drafts the in-memory store holds across every tenant.
+pub const IN_MEMORY_DRAFTS: usize = 10_000;
+
+/// The in-memory rows, keyed by tenant, store and node.
+type DraftRows = BTreeMap<(TenantId, StoreId, String), ConfigDraft>;
+
+/// The drafts in memory, for tests and for code that runs without a database. Holds at most
+/// [`IN_MEMORY_DRAFTS`] rows.
+#[derive(Clone, Debug, Default)]
+pub struct InMemoryConfigDrafts {
+    rows: Arc<Mutex<DraftRows>>,
+}
+
+impl InMemoryConfigDrafts {
+    /// An empty store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn rows(&self) -> std::sync::MutexGuard<'_, DraftRows> {
+        self.rows.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl ConfigDrafts for InMemoryConfigDrafts {
+    fn list(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, Vec<ConfigDraft>> {
+        let found = self
+            .rows()
+            .iter()
+            .filter(|((t, s, _), _)| *t == tenant && *s == store)
+            .map(|(_, draft)| draft.clone())
+            .collect();
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn put<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, ()> {
+        let outcome = {
+            let mut rows = self.rows();
+            let key = (tenant, store, draft.node.clone());
+            if rows.len() >= IN_MEMORY_DRAFTS && !rows.contains_key(&key) {
+                Err(ConfigDraftsError::new(format!(
+                    "the in-memory draft store holds at most {IN_MEMORY_DRAFTS} drafts"
+                )))
+            } else {
+                rows.insert(key, draft.clone());
+                Ok(())
+            }
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        node: &'a str,
+    ) -> DraftsFuture<'a, bool> {
+        let removed = self
+            .rows()
+            .remove(&(tenant, store, node.to_owned()))
+            .is_some();
+        Box::pin(async move { Ok(removed) })
+    }
+
+    fn delete_store(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, u64> {
+        let removed = {
+            let mut rows = self.rows();
+            let before = rows.len();
+            rows.retain(|(t, s, _), _| !(*t == tenant && *s == store));
+            before - rows.len()
+        };
+        Box::pin(async move { Ok(u64::try_from(removed).unwrap_or(u64::MAX)) })
+    }
+}
+
+/// A database failure as the draft store's error.
+fn store_error(error: &pos_ports::PortError) -> ConfigDraftsError {
+    ConfigDraftsError::new(error.to_string())
+}
+
+impl ConfigDrafts for PostgresConfigDrafts {
+    fn list(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, Vec<ConfigDraft>> {
+        Box::pin(async move {
+            let docs = self
+                .fetch(&tenant.to_string(), &store.to_string())
+                .await
+                .map_err(|error| store_error(&error))?;
+            docs.iter()
+                .map(|doc| {
+                    serde_json::from_str(doc).map_err(|error| {
+                        ConfigDraftsError::new(format!(
+                            "a stored draft could not be decoded: {error}"
+                        ))
+                    })
+                })
+                .collect()
+        })
+    }
+
+    fn put<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, ()> {
+        Box::pin(async move {
+            let json = serde_json::to_string(draft).map_err(|error| {
+                ConfigDraftsError::new(format!("could not serialize a draft: {error}"))
+            })?;
+            self.upsert(&tenant.to_string(), &store.to_string(), &draft.node, &json)
+                .await
+                .map_err(|error| store_error(&error))
+        })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        node: &'a str,
+    ) -> DraftsFuture<'a, bool> {
+        Box::pin(async move {
+            PostgresConfigDrafts::delete(self, &tenant.to_string(), &store.to_string(), node)
+                .await
+                .map_err(|error| store_error(&error))
+        })
+    }
+
+    fn delete_store(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, u64> {
+        Box::pin(async move {
+            PostgresConfigDrafts::delete_store(self, &tenant.to_string(), &store.to_string())
+                .await
+                .map_err(|error| store_error(&error))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pos_proto::ulid::Ulid;
+
+    fn version(n: u128) -> ConfigVersionId {
+        ConfigVersionId::new(Ulid::from_u128(n))
+    }
+
+    #[test]
+    fn the_base_is_the_newest_version_of_the_draft_keys_only() {
+        let versions: BTreeMap<String, ConfigVersionId> = [
+            ("tips_enabled".to_owned(), version(3)),
+            ("tabs_enabled".to_owned(), version(5)),
+            ("menu".to_owned(), version(9)),
+        ]
+        .into_iter()
+        .collect();
+        let keys = ["tips_enabled".to_owned(), "tabs_enabled".to_owned()];
+        assert_eq!(newest_version_of(Some(&versions), &keys), Some(version(5)));
+        assert_eq!(newest_version_of(Some(&versions), &["qr".to_owned()]), None);
+        assert_eq!(newest_version_of(None, &keys), None);
+    }
+
+    #[test]
+    fn only_the_seven_form_driven_nodes_take_a_draft() {
+        assert!(is_draft_node("store_profile"));
+        assert!(!is_draft_node("menu"));
+        assert!(!is_draft_node("settings"));
+    }
+}
