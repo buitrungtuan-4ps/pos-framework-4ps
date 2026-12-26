@@ -1,11 +1,12 @@
-// The pay screen's cash tender (`../screens/Pay.tsx`): the quick-cash keys, "Other amount" and its
-// pad, the change, and **Take cash**. Every figure is worked out by the screen; this draws them.
+// The pay screen's cash tender (`../screens/Pay.tsx`): the cash keys the screen passes in
+// (`./CashKeys`), "Other amount"'s pad, the change, and **Take cash**. Every figure is worked out by
+// the screen; this draws them.
 //
 // Every key waits for the edge's figure, and so does the confirm, whose "Exact" is nothing until the
 // figure lands. Before it lands the amount owed reads as nothing, and a tap then would ask the edge
 // to settle for nothing — which it refuses, with the guest's money already on the counter.
 
-import { For, Show } from "solid-js";
+import { Show, type JSX } from "solid-js";
 
 import { t } from "../i18n";
 import { money } from "../lib/money";
@@ -13,13 +14,9 @@ import { formatAmount } from "../state/store";
 import { Keypad } from "./Keypad";
 
 export function CashTender(props: {
-  /** What is owed, then the note piles that cover it, in minor units. */
-  readonly amounts: readonly number[];
-  /** The sale alone; the key for exactly this reads Exact. */
-  readonly due: number;
+  /** The cash keys (`./CashKeys`), drawn under the heading. */
+  readonly children: JSX.Element;
   readonly currency: string;
-  /** The key chosen, or null. */
-  readonly tender: number | null;
   /** Whether Other amount's pad is open. */
   readonly typing: boolean;
   /** What is typed on the pad, as typed. */
@@ -36,39 +33,13 @@ export function CashTender(props: {
   readonly invalid: boolean;
   /** The tender of the payment act that is out, or null. */
   readonly busy: string | null;
-  readonly setTender: (amount: number) => void;
-  readonly typeTender: () => void;
   readonly setTypedText: (next: string) => void;
   readonly payCash: () => void;
 }) {
   return (
     <>
       <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
-      <fieldset class="grid min-w-0 grid-cols-2 gap-2" disabled={props.waiting} data-outcome="quick-cash">
-        <For each={props.amounts}>
-          {(amount) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50"
-              classList={{ "border-accent": !props.typing && props.tender === amount }}
-              data-step="setTender"
-              onClick={() => props.setTender(amount)}
-            >
-              {amount === props.due ? t("pay.exact") : formatAmount(money(props.currency, amount))}
-            </button>
-          )}
-        </For>
-        <button
-          type="button"
-          class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-          classList={{ "border-accent": props.typing }}
-          aria-expanded={props.typing}
-          data-step="typeTender"
-          onClick={() => props.typeTender()}
-        >
-          {t("pay.other_amount")}
-        </button>
-      </fieldset>
+      {props.children}
       <Show when={props.typing}>
         <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
         <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">

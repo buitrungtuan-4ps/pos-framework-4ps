@@ -218,12 +218,11 @@ export const TASKS = [
   },
   {
     task: "Settle a dine-in table in cash",
-    budget: 3,
-    note: "Pay from the order screen, choose the note tendered, take the cash. Three taps, at the ceiling for a money path — this is the flow to defend hardest.",
+    budget: 2,
+    note: "Pay from the order screen, then **Exact**, which takes the cash in that one tap (ADR-0321 decision 8). Two taps, from three: the budget is lowered with the change so the gate holds the gain, and this is the flow to defend hardest. A guest who hands over a note is the note key then Take cash, still three — the money-path ceiling (ADR-0321 decision 9).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "setTender" },
-      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
+      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
     ],
     outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },
@@ -234,7 +233,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
-      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "setTender" },
+      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "setTender" },
       { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
     ],
     outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
@@ -317,7 +316,7 @@ export const TASKS = [
     note: "For the pile no quick key names. \"Other amount\" takes the place of choosing a note, so the flow costs what the cash settle costs; the figure is typed on the pad, and typing is not a tap.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "typeTender" },
+      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "typeTender" },
       { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
     ],
     outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },

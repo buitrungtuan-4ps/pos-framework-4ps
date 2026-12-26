@@ -16,6 +16,7 @@ import { usePayActs } from "../state/pay-acts";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
 import { BuyerFields } from "../components/BuyerFields";
+import { CashKeys } from "../components/CashKeys";
 import { FeeWaivePanel } from "../components/FeeWaivePanel";
 import { SplitByItem, SplitPicker } from "../components/SplitByItem";
 import { SplitEvenly } from "../components/SplitEvenly";
@@ -396,6 +397,17 @@ export function Pay() {
     });
   };
 
+  // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
+  // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
+  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. The
+  // key is drawn only while the amount owed is the sale alone; with a tip added the first key reads
+  // the amount and chooses it like a note, as it did before.
+  const payExact = (amount: number) => {
+    setTyping(false);
+    setTender(amount);
+    payCash();
+  };
+
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
   const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
     onCaptured: (answer) => (answer.settled ? setDone(answer.settled) : void showBill(answer.bill_id)),
@@ -718,10 +730,7 @@ export function Pay() {
           <DrawerOwner own approver />
           <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
           <CashTender
-            amounts={quickCash()}
-            due={due()}
             currency={currency()}
-            tender={tender()}
             typing={typing()}
             typedText={typedText()}
             typed={typedTender()}
@@ -730,14 +739,25 @@ export function Pay() {
             waiting={check() === null}
             invalid={typedTenderInvalid()}
             busy={paying.busy()}
-            setTender={(amount) => {
-              setTyping(false);
-              setTender(amount);
-            }}
-            typeTender={typeTender}
             setTypedText={setTypedText}
             payCash={payCash}
-          />
+          >
+            <CashKeys
+              amounts={quickCash()}
+              due={due()}
+              currency={currency()}
+              tender={tender()}
+              typing={typing()}
+              waiting={check() === null}
+              busy={paying.busy() !== null}
+              setTender={(amount) => {
+                setTyping(false);
+                setTender(amount);
+              }}
+              payExact={payExact}
+              typeTender={typeTender}
+            />
+          </CashTender>
           </Show>
           </Show>
 
