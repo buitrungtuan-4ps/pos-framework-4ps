@@ -76,7 +76,7 @@ export function PayAmount(props: {
             <Show when={reduced(totals())}>
               <CheckRow label={t("order.tax")} amount={formatAmount(totals().tax_total)} outcome="bill-tax" />
             </Show>
-            <p class="text-2xl font-semibold tabular-nums">
+            <p class="text-2xl font-semibold tabular-nums" data-outcome="amount-due">
               {formatAmount(totals().total_due)}
             </p>
           </>

@@ -37,6 +37,14 @@ export function PinField(props: {
   /** The on-screen pad types into this field. */
   bound?: boolean;
   onFocus?: () => void;
+  /**
+   * What the browser may fill in: `off` unless given. Sign-in names its badge and PIN
+   * (`username`, `current-password`); a manager's approval never does, so the browser does not
+   * offer the manager's saved PIN to the cashier at the till.
+   */
+  autocomplete?: "off" | "username" | "current-password";
+  /** The input, for a caller that hands the caret back to it (sign-in, after a refusal). */
+  ref?: (input: HTMLInputElement) => void;
   /** Placement only (ADR-0320 decision 5). */
   class?: string;
   "data-step"?: string;
@@ -48,10 +56,11 @@ export function PinField(props: {
         {props.label}
       </label>
       <input
+        ref={(input) => props.ref?.(input)}
         id={props.id}
         type={props.kind === "pin" ? "password" : "text"}
         inputmode={props.kind === "pin" ? "numeric" : undefined}
-        autocomplete="off"
+        autocomplete={props.autocomplete ?? "off"}
         spellcheck={false}
         class={`mt-1 min-h-touch w-full rounded-token border bg-surface px-2 ${border()}`}
         value={props.value}

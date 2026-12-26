@@ -3,6 +3,8 @@ import { render } from "solid-js/web";
 import { App } from "./App";
 import "./app.css";
 import { followFrameBlock } from "./lib/frame-block";
+// Writes the device's chosen text size onto the root when it loads, before the first render.
+import "./lib/text-scale";
 
 const root = document.getElementById("root");
 if (root === null) {
