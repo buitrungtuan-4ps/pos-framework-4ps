@@ -28,11 +28,13 @@ const DIST = join(UI, "dist");
 
 /**
  * The till's entry, gzipped. 202,828 bytes on 2026-12-25 (one chunk with all three catalogues, and
- * the CSS); the ceiling is that plus 4%. A day of ordinary feature work added 2 kB, which a tighter
- * margin would have refused; a new dependency, an eagerly imported screen or a fourth catalogue
- * (19 kB for `ja` alone) does not fit in it.
+ * the CSS), held to that plus 4% (210,941) by step 1.7. Raised once to 212 × 1024 by ADR-0333 for the
+ * kit's adoption in phases 2 and 3: 210,297 bytes on 2026-12-26, plus about 5.2 kB of kit components
+ * still to land on eagerly loaded screens, plus room for that estimate's error. The room is held
+ * until phase 3 ends; then this falls to the entry measured plus 2,048 and only falls again. A new
+ * dependency, an eagerly imported screen or a fourth catalogue (19 kB for `ja` alone) does not fit.
  */
-const TILL_ENTRY_GZIP_MAX = 210_941;
+const TILL_ENTRY_GZIP_MAX = 217_088;
 
 const gzipped = (path) => gzipSync(readFileSync(path), { level: 9 }).length;
 

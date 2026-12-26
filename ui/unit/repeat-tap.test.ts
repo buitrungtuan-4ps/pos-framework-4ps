@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MenuItemResponse } from "../src/api/schemas";
 import type { Choice } from "../src/state/options";
-import { repeatOf, type Wanted } from "../src/state/repeat-tap";
+import { repeatOf, unsentUnits, type Wanted } from "../src/state/repeat-tap";
 import type { OrderLine } from "../src/state/store";
 
 const vnd = (amount_minor: number) => ({ currency_code: "VND", amount_minor });
@@ -75,5 +75,23 @@ describe("a repeat tap", () => {
   it("never merges a weighed or an open-price dish", () => {
     expect(repeatOf([line()], wanted({ item: { ...pizza, sold_by_weight: true } }))).toBeUndefined();
     expect(repeatOf([line()], wanted({ item: { ...pizza, open_price: {} } as MenuItemResponse }))).toBeUndefined();
+  });
+});
+
+describe("unsentUnits", () => {
+  it("counts each dish's unsent units, a line on its way included", () => {
+    const units = unsentUnits([
+      line({ quantityMilli: 2000 }),
+      line({ orderLineId: "pending:1", pending: true }),
+      line({ orderLineId: "L2", menuItemId: "TEA", quantityMilli: 1000 }),
+    ]);
+    expect(units.get("PIZZA")).toBe(3);
+    expect(units.get("TEA")).toBe(1);
+  });
+
+  it("leaves out a sent line, and counts a weighed line as one dish", () => {
+    const units = unsentUnits([line({ state: "ORDER_LINE_STATE_FIRED", quantityMilli: 4000 }), line({ menuItemId: "CHEESE", quantityMilli: 350 })]);
+    expect(units.has("PIZZA")).toBe(false);
+    expect(units.get("CHEESE")).toBe(1);
   });
 });
