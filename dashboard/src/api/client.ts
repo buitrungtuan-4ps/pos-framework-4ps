@@ -4,30 +4,15 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { ConfigLevel, ItemListFilter } from "./queries";
+import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
+import type { ItemListFilter, PageRequest, TrailOrder } from "./queries";
 import type {
-  ConnectionInput,
   AdminRole,
-  AdminStatus,
-  AssignmentTarget,
-  AuditFilter,
   ETag,
   Json,
   OtaPlacement,
   OtaRollout,
-  ReasonCode,
-  ReasonCodeInput,
-  ReasonCodePublishResult,
-  EffectiveFees,
-  FeeRule,
-  FeeRuleFields,
-  FeeScope,
-  PreviewFeeRule,
-  SampleLineInput,
   SettingScope,
-  TrailOrder,
-  Page,
-  PageRequest,
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
@@ -143,6 +128,18 @@ import type {
   SupplierInput,
   UploadedMedia,
   Voucher,
+  AdminStatus,
+  Page,
+  EffectiveFees,
+  FeeRule,
+  FeeRuleFields, FeeWritten,
+  FeeScope,
+  PreviewFeeRule,
+  SampleLineInput,
+  ConnectionInput,
+  ReasonCode,
+  ReasonCodeInput,
+  ReasonCodePublishResult,
 } from "./schemas";
 
 /** One field-level reason from an AIP-193 error body: the offending field, and a stable reason for it. */
@@ -1875,7 +1872,7 @@ export const api = {
     ),
   // A new fee: the cloud mints its id and answers it with the publish report.
   createFee: (tenantId: string, scope: FeeScope, scopeId: string, rule: FeeRuleFields) =>
-    requestJson<FeePublishReport>("POST", "/admin/fees", {
+    requestJson<FeeWritten>("POST", "/admin/fees", {
       tenant_id: tenantId,
       scope,
       scope_id: scopeId,
@@ -1884,7 +1881,7 @@ export const api = {
   // A fee at one scope: where it is written, it replaces the rule; at a narrower scope, it
   // overrides the broader one for the stores that scope reaches.
   putFee: (tenantId: string, scope: FeeScope, scopeId: string, rule: FeeRuleFields) =>
-    requestJson<FeePublishReport>("PUT", "/admin/fees", {
+    requestJson<FeeWritten>("PUT", "/admin/fees", {
       tenant_id: tenantId,
       scope,
       scope_id: scopeId,

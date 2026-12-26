@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-// The order region (ADR-0324 decision 1): the guest's lines, and the bar pinned to the bottom that
-// says what a send came to right above Send, counts the dishes and estimates the total.
+// The order region (ADR-0324 decision 1): the bar pinned to the bottom, built once and updated in
+// place, says what a send came to right above Send, counts the dishes and estimates the total. Its
+// count, a polite live region, opens the lines as a sheet inside the bar (step 5.3).
 
 import { follow } from "./status.js";
 import { get, set, watch } from "./store.js";
-import { SEND_REFUSALS, el, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
+import { SEND_REFUSALS, el, flash, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
 
 // A changed order: what the last send came to no longer applies.
 const change = (cart) => set({ cart, notice: null });
@@ -39,45 +40,50 @@ function lineRow(line, index) {
   return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
 }
 
-function bar() {
-  const cart = get("cart");
-  const notice = get("notice");
-  const sending = get("sending");
-  const blocked = cart.some((line) => !lineAvailable(line));
-  const count = cart.reduce((sum, line) => sum + line.quantity, 0);
-  const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
-  const currency = get("menu").items[0]?.unit_price.currency_code;
-  const send = el("button", { class: "primary", focusKey: "send", text: sending ? t("guest.sending") : t("guest.send"), onClick: submit });
-  send.disabled = sending || cart.length === 0 || blocked;
-  const toCart = el("button", { class: "count", focusKey: "count", "aria-live": "polite", text: t("guest.cart_count", { count }),
-    onClick: () => document.getElementById("cart")?.scrollIntoView({ block: "start" }) });
-  const said = notice ? el("p", { class: "error", role: "alert", text: t(notice.key, notice.values) })
-    : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null;
-  return el("div", { class: "bar" }, [
-    said ? el("div", { class: "notice" }, [said]) : null,
-    el("div", {}, [
-      toCart,
-      el("span", { class: "total", text: currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: total })}` : "" }),
-      send,
-    ]),
-  ]);
-}
-
 // `refresh` reads the menu again, after a refused send.
 let refresh = async () => {};
 
 export function mountCart(region, reread) {
   refresh = reread;
+  // Not modal: Send and the total stay in reach while it is open.
+  const sheet = el("dialog", { id: "sheet", "aria-labelledby": "cart" });
+  const count = el("button", { class: "count", "aria-live": "polite", "aria-controls": "sheet", "aria-expanded": "false",
+    onClick: () => open(!sheet.open) });
+  const open = (shown) => {
+    if (shown) sheet.show();
+    else sheet.close();
+    count.setAttribute("aria-expanded", String(shown));
+  };
+  const total = el("span", { class: "total" });
+  const send = el("button", { class: "primary", onClick: submit });
+  const notice = el("div", { class: "notice" });
+  paint(region, [el("div", { class: "bar" }, [sheet, notice, el("div", {}, [count, total, send])])]);
+  let counted = 0;
   watch(["cart", "menu", "strings", "notice", "sending", "view"], () => {
     region.hidden = !get("menu") || get("view") === "sent";
-    if (region.hidden) return;
+    if (region.hidden) return open(false);
     const cart = get("cart");
-    paint(region, [
+    const said = get("notice");
+    const blocked = cart.some((line) => !lineAvailable(line));
+    const n = cart.reduce((sum, line) => sum + line.quantity, 0);
+    const currency = get("menu").items[0]?.unit_price.currency_code;
+    const sum = cart.reduce((all, line) => all + lineTotal(line), 0);
+    count.textContent = t("guest.cart_count", { count: n });
+    if (n > counted) flash(count);
+    counted = n;
+    total.textContent = currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: sum })}` : "";
+    send.textContent = get("sending") ? t("guest.sending") : t("guest.send");
+    send.disabled = get("sending") || cart.length === 0 || blocked;
+    paint(notice, [
+      said ? el("p", { class: "error", role: "alert", text: t(said.key, said.values) })
+        : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
+    ]);
+    paint(sheet, [
       el("h2", { id: "cart", text: t("guest.cart") }),
       ...(cart.length ? cart.map(lineRow) : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
       cart.length >= limit("max_lines") ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
       el("p", { class: "muted", text: `${t("guest.total_note")} ${t("guest.pay_at_counter")}` }),
-      bar(),
+      el("button", { focusKey: "close", text: t("guest.close"), onClick: () => open(false) }),
     ]);
   });
 }

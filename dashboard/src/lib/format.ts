@@ -4,6 +4,7 @@
 // reaches the network or holds state: the exponent a money figure needs arrives as an argument, and
 // `state/money.ts` is the one place that binds it to a currency.
 
+import { formatNumber, type NumberFormat } from "../../../packages/shared/format/money.js";
 import { locale } from "../i18n";
 import type { Money } from "../api/schemas";
 
@@ -118,9 +119,10 @@ export function formatRelativeAge(seconds: number): string {
  * writes `1,234.5`, Vietnamese writes `1.234,5`. A parser that assumed the English pair would read a
  * Vietnamese operator's `1.234` as one and a bit.
  *
- * This is the reader's locale, not the store's published `number_format`, which nothing reads yet —
- * ADR-0135 leaves typography to its own record. What matters here is only that the two directions
- * agree: whatever `formatMinor` draws, `parseMoney` reads back.
+ * This is the reader's locale, not the store's published `number_format`: a tenant's menu and a
+ * report across stores belong to no one country, so the console draws with the reader's marks
+ * (ADR-0136 amendment 1). What matters here is also that the two directions agree: whatever
+ * `formatMinor` draws, `parseMoney` reads back.
  */
 function separators(): { group: string; decimal: string } {
   const parts = new Intl.NumberFormat(locale()).formatToParts(1234.5);
@@ -131,28 +133,31 @@ function separators(): { group: string; decimal: string } {
 }
 
 /**
+ * The reader's marks as a number format the shared money formatter takes: groups of three, which is
+ * how every language this console ships groups (ADR-0322 decision 4: where the console draws with
+ * the reader's marks, it passes them to the same formatter). It names no symbol: the console writes
+ * the currency's code beside the figure itself.
+ */
+function readerFormat(): NumberFormat {
+  const { group, decimal } = separators();
+  return { decimal_separator: decimal, group_separator: group, digits_per_group: 3 };
+}
+
+/**
  * An integer amount in a currency's smallest unit, read as money, with no currency code attached
  * (e.g. `150,000`, `1,049.00`). `exponent` is how many decimal places that currency has.
  *
  * Bare of the code because a form field shows the code as its own adornment and must not repeat it
  * inside the input; `formatMoney` is the one that appends it.
  *
- * Integer arithmetic on the way out, as everywhere money is handled: the fraction is a remainder,
- * never a float. Padded to the currency's width, so `1,049.5` — which is not a price anyone wrote —
- * cannot appear where `1,049.50` is meant.
+ * Drawn by the one formatter the till and the guest page use, `packages/shared/format/money.js`
+ * ([ADR-0322](../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)),
+ * with the reader's marks: the figure is read off the integer's digits, never divided, and padded to
+ * the currency's width, so `1,049.5` — which is not a price anyone wrote — cannot appear where
+ * `1,049.50` is meant.
  */
 export function formatMinor(amountMinor: number, exponent: number): string {
-  const negative = amountMinor < 0;
-  const absolute = Math.abs(amountMinor);
-  const scale = 10 ** exponent;
-  const major = Math.trunc(absolute / scale);
-  const minor = absolute % scale;
-  const grouped = new Intl.NumberFormat(locale()).format(major);
-  const sign = negative ? "-" : "";
-  if (exponent === 0) {
-    return `${sign}${grouped}`;
-  }
-  return `${sign}${grouped}${separators().decimal}${String(minor).padStart(exponent, "0")}`;
+  return formatNumber(amountMinor, exponent, readerFormat());
 }
 
 /**

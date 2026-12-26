@@ -19,6 +19,9 @@ export interface TokenSets {
 /** Every stylesheet under `packages/shared/styles/`, in name order, as one text. */
 export function readStyles(): string;
 
+/** `guest/style.css`, which declares the shared tokens the guest page uses (step 5.2). */
+export function readGuestStyle(): string;
+
 /** What the given stylesheet text declares. */
 export function tokenSets(css: string): TokenSets;
 

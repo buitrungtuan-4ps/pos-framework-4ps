@@ -20,6 +20,10 @@ previews them with the same code, so the preview is the till's drawing and not a
 - **It imports `solid-js` and nothing else** (and `packages/shared`, if it ever needs it). It has no
   `node_modules`: each front end resolves `solid-js` from its own root (`resolve.dedupe` in its Vite
   and Vitest configs, a `paths` entry in its `tsconfig.json`), so there is one Solid in each build.
+  `cargo xtask solid-parity` (in `just preflight` and CI's `rules` job) fails unless `ui/` and
+  `dashboard/`, and any `packages/*` lockfile, resolve exactly one and the same `solid-js`, so the
+  renderer the console previews with is the one the till draws with, and the move to Solid 2 lands
+  in both at once (ADR-0320 decision 5).
 - **No words, no data, no edge.** A front end hands its words in (`Words`), the host screen its
   subject and its acts (`ScreenHost`), and the regions their contents.
 - **No copies.** `cargo xtask mirrored-files` fails if a file here goes missing, or a copy appears
