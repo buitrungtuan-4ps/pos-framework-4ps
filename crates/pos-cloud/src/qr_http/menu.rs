@@ -31,7 +31,7 @@ use pos_core::business_date::{StoreTimeZone, schedule_time};
 use pos_core::menu::sold_at;
 use pos_ports::order_in::OrderIn;
 use pos_proto::determinism::ClockSource;
-use pos_proto::ids::{MenuItemId, ModifierGroupId};
+use pos_proto::ids::{DisplayCategoryId, MenuItemId, ModifierGroupId};
 use pos_proto::menu::{GroupPricingMode, ItemKind, MenuEntry, MenuModifierGroup};
 use pos_proto::qr::{PublishedQr, SoldOutDisplay};
 use pos_proto::text::DisplayName;
@@ -43,6 +43,10 @@ use super::{
     MAX_GUEST_LINE_QUANTITY, MAX_GUEST_LINES, QrState, admit_read, table_token, varies_on_token,
 };
 use crate::config_tree::ConfigTreeStore;
+
+mod categories;
+
+use categories::{GuestCategory, categories_of};
 
 /// The longest language tag a guest may ask for: BCP 47's own ceiling for a well-formed tag.
 const MAX_LANGUAGE_LEN: usize = 35;
@@ -68,6 +72,10 @@ pub(crate) struct GuestMenu {
     languages: Vec<String>,
     /// The items, in the menu's order.
     items: Vec<GuestItem>,
+    /// The QR channel's top-level display categories, in display order, each holding at least one
+    /// dish the guest can order on its own; empty where the store lays out none
+    /// (ADR-0328 decision 1).
+    categories: Vec<GuestCategory>,
     /// The modifier groups any item asks about.
     modifier_groups: Vec<GuestModifierGroup>,
     /// How often the page re-reads the menu, in seconds: the store's `qr.menu_refresh_secs`. `0`
@@ -113,6 +121,10 @@ struct GuestItem {
     /// Whether it is a combo, whose groups are its slots (ADR-0291 decision 6).
     combo: bool,
     modifier_group_ids: Vec<ModifierGroupId>,
+    /// The first of [`GuestMenu`]'s categories that lays the item out; absent where none does, or
+    /// where the item is not ordered on its own (ADR-0328 decision 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_category_id: Option<DisplayCategoryId>,
     /// Each group this item asks about, in [`modifier_group_ids`](Self::modifier_group_ids)'s order,
     /// with the counts and option prices as they stand on this item.
     modifier_rules: Vec<GuestModifierRule>,
@@ -253,31 +265,43 @@ pub(crate) fn guest_menu(
         sold_out,
         hide: qr.sold_out_display() == SoldOutDisplay::Hide,
     };
+    // An item sold by weight or at a price the cashier types is never offered to a guest, as
+    // the kiosk offers neither: nobody at the table weighs it or prices it, and the store would
+    // refuse the order (ADR-0223, ADR-0222). Found in the phase-10 demo.
+    let mut items: Vec<GuestItem> = localized
+        .items()
+        .iter()
+        .filter(|entry| !entry.codes.sold_by_weight() && entry.codes.open_price.is_none())
+        .map(|entry| GuestItem {
+            menu_item_id: entry.menu_item_id,
+            name: entry.display_name.clone(),
+            unit_price: entry.unit_price,
+            available: entry.available
+                && !sold_out.contains(&entry.menu_item_id)
+                && local_now.is_none_or(|at| sold_at(entry, at)),
+            standalone: entry.standalone,
+            combo: entry.kind.known() == ItemKind::Combo,
+            modifier_group_ids: entry.modifier_group_ids.clone(),
+            display_category_id: None,
+            modifier_rules: rules_on(&localized, entry, &shown),
+        })
+        // `SOLD_OUT_DISPLAY_HIDE` leaves a dish the store cannot sell now off the menu.
+        .filter(|item| item.available || !shown.hide)
+        .collect();
+    let standalone: BTreeSet<MenuItemId> = items
+        .iter()
+        .filter(|item| item.standalone)
+        .map(|item| item.menu_item_id)
+        .collect();
+    let (categories, placed) = categories_of(effective, &standalone);
+    for item in &mut items {
+        item.display_category_id = placed.get(&item.menu_item_id).copied();
+    }
     GuestMenu {
         language,
         languages,
-        // An item sold by weight or at a price the cashier types is never offered to a guest, as
-        // the kiosk offers neither: nobody at the table weighs it or prices it, and the store would
-        // refuse the order (ADR-0223, ADR-0222). Found in the phase-10 demo.
-        items: localized
-            .items()
-            .iter()
-            .filter(|entry| !entry.codes.sold_by_weight() && entry.codes.open_price.is_none())
-            .map(|entry| GuestItem {
-                menu_item_id: entry.menu_item_id,
-                name: entry.display_name.clone(),
-                unit_price: entry.unit_price,
-                available: entry.available
-                    && !sold_out.contains(&entry.menu_item_id)
-                    && local_now.is_none_or(|at| sold_at(entry, at)),
-                standalone: entry.standalone,
-                combo: entry.kind.known() == ItemKind::Combo,
-                modifier_group_ids: entry.modifier_group_ids.clone(),
-                modifier_rules: rules_on(&localized, entry, &shown),
-            })
-            // `SOLD_OUT_DISPLAY_HIDE` leaves a dish the store cannot sell now off the menu.
-            .filter(|item| item.available || !shown.hide)
-            .collect(),
+        items,
+        categories,
         modifier_groups: localized
             .modifier_groups()
             .iter()
@@ -481,6 +505,39 @@ mod tests {
         let item = menu["items"][0].as_object().expect("an item");
         assert!(!item.contains_key("tax_class_id"));
         assert!(!item.contains_key("codes"));
+    }
+
+    /// ADR-0328: the answer names the QR plan's categories in order and each dish's first one; an
+    /// item that is not laid out, or is only an option, carries no category.
+    #[test]
+    fn the_answer_names_each_dishs_category_and_the_categories_in_order() {
+        let mut effective = document();
+        let menu =
+            serde_json::to_value(guest_menu(&effective, None, noon(), &none())).expect("encode");
+        assert_eq!(menu["categories"], json!([]), "no layout, no chips");
+        assert!(menu["items"][0].get("display_category_id").is_none());
+
+        effective["layout"] = json!({ "channels": [{
+            "sales_channel": "SALES_CHANNEL_QR",
+            "plan": { "categories": [{
+                "display_category_id": "01HZ000000000000000000CA01",
+                "name": "Fake pizza",
+                "buttons": [
+                    { "menu_item_id": "01HZ0000000000000000000001", "label": "Margherita" }
+                ]
+            }] }
+        }] });
+        let menu = serde_json::to_value(guest_menu(&effective, Some("ja"), noon(), &none()))
+            .expect("encode");
+        assert_eq!(
+            menu["categories"],
+            json!([{ "display_category_id": "01HZ000000000000000000CA01", "name": "Fake pizza" }])
+        );
+        assert_eq!(
+            menu["items"][0]["display_category_id"],
+            "01HZ000000000000000000CA01"
+        );
+        assert!(menu["items"][1].get("display_category_id").is_none());
     }
 
     #[test]

@@ -83,6 +83,71 @@ async fn a_guest_reads_the_qr_menu_with_a_signed_table_token() {
     assert!(body["items"][0].get("tax_class_id").is_none(), "{body}");
 }
 
+/// ADR-0328: the answer carries the QR plan's display categories from the published `layout`
+/// node, and each dish's category, beside every field it carried before.
+#[tokio::test]
+async fn a_guest_reads_the_menus_categories_from_the_published_layout() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let mut document = store_document(10, None);
+    document["layout"] = serde_json::json!({ "channels": [{
+        "sales_channel": "SALES_CHANNEL_QR",
+        "plan": { "categories": [
+            { "display_category_id": "01HZ000000000000000000CA01", "name": "Fake pizza",
+              "buttons": [{ "menu_item_id": "01HZ0000000000000000000001", "label": "Margherita" }] },
+            { "display_category_id": "01HZ000000000000000000CA02", "name": "Fake empty",
+              "buttons": [] }
+        ] }
+    }] });
+    let trees = FakeConfigTrees::default();
+    seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
+    let response = qr_router(secret, FakeIntake::new(), trees, clock())
+        .oneshot(get(&menu_uri(&token, "vi"), None))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    assert_eq!(
+        body["categories"],
+        serde_json::json!([{ "display_category_id": "01HZ000000000000000000CA01", "name": "Fake pizza" }]),
+        "{body}"
+    );
+    assert_eq!(
+        body["items"][0]["display_category_id"],
+        "01HZ000000000000000000CA01"
+    );
+    // Additive: what the answer carried before is still there.
+    for field in [
+        "language",
+        "languages",
+        "items",
+        "modifier_groups",
+        "refresh_secs",
+        "limits",
+    ] {
+        assert!(body.get(field).is_some(), "{field}: {body}");
+    }
+    assert_eq!(body["items"][0]["name"], "Bánh Margherita", "{body}");
+}
+
+/// A store that publishes no layout answers an empty list and no item category, so the page shows
+/// one list.
+#[tokio::test]
+async fn a_store_with_no_layout_answers_no_categories() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let response = qr_router(secret, FakeIntake::new(), store_trees(10), clock())
+        .oneshot(get(&menu_uri(&token, "en"), None))
+        .await
+        .expect("route the menu read");
+    let body = json_body(response).await;
+    assert_eq!(body["categories"], serde_json::json!([]), "{body}");
+    assert!(
+        body["items"][0].get("display_category_id").is_none(),
+        "{body}"
+    );
+}
+
 #[tokio::test]
 async fn a_forged_token_or_a_store_without_qr_ordering_reads_nothing() {
     let secret = TableTokenSecret::new("qr-endpoint-secret");

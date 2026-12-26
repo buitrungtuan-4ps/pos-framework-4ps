@@ -63,6 +63,13 @@ its language, when a key a term names (the till's `nav.menu`, «Khác») does no
 exactly, or when a Vietnamese text uses the old tone-mark style, found by pattern rather than word by
 word. A new word is a new entry there, with the catalogues changed in the same pull request.
 
+The guest page's catalogues (`guest/i18n/`) are held to the same register as the two front ends: `cargo
+xtask i18n` fails when a supported language has no guest catalogue or one ships that the register
+does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, when
+`LANGUAGES` in `guest/ui.js` is not the register's list, or when the cloud does not compile in and
+serve a supported language's catalogue (`crates/pos-cloud/src/qr_http/page.rs`). A language is
+added in the register, and the check names every place it is still missing.
+
 ## Languages a country declares
 
 Each country module names its default language (`default_language` in `countries/<cc>/src/lib.rs`):
@@ -130,8 +137,14 @@ language; its decision 1 is superseded by ADR-0273:
   carries: digits stay Latin, and the currency's symbol and its position come from the pack's
   published `number_format` (ADR-0322): `49.000₫` for the VN pack. A pack that names no symbol, JP
   today, is written with its ISO code before the amount, `JPY 1,000`, and no minor unit for the yen
-  (ADR-0134). A front end never infers a symbol from a currency code. The console formats with the language's tag; the till writes a time with
+  (ADR-0134). A front end never infers a symbol from a currency code. The till draws every amount
+  with the one shared integer formatter, `packages/shared/format/money.js`, through `formatAmount`
+  and the store's published `number_format`; until a store's format has synced, or where an older
+  cloud or edge sends no symbol, a đồng amount reads `VND 49,000`, never `49,000₫`. The console formats with the language's tag; the till writes a time with
   `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
+- **The console's money** is drawn by the same integer formatter, `packages/shared/format/money.js`,
+  given the reader's marks rather than a store's (ADR-0136 amendment 1, ADR-0322 decision 4), with
+  the currency's code after the figure: `150,000 VND` to an `en` reader, `150.000 VND` to a `vi` one.
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
   order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
   delivery, X/Z, product mix), which hold most of the physical classes left.

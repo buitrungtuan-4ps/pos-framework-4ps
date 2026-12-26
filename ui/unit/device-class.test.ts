@@ -1,8 +1,9 @@
-// The till draws for the device class the store publishes for it (ADR-0201 decision 3): the class
-// `GET /api/session` names, where its till names one, and the screen's breakpoints otherwise. A
-// package screen's variant follows it.
+// The till draws for the device class the store publishes for it (ADR-0201 decision 3, ADR-0321
+// decision 4): the class `GET /api/session` names, where its till names one, else the class this
+// device was last published, else the screen's breakpoints. A package screen's variant follows it,
+// and so does the root's `data-device-class`, which the `tablet:`/`terminal:` variants read.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 
 import { deviceClass, publishDeviceClass } from "../src/lib/device-class";
@@ -14,6 +15,8 @@ const SESSION = { signed_in: false, lease_standing: "active", sign_in_ready: tru
 
 afterEach(() => {
     publishDeviceClass(undefined);
+    vi.unstubAllGlobals();
+    vi.resetModules();
     applyScreens({ running: null });
     document.body.innerHTML = "";
 });
@@ -42,5 +45,37 @@ describe("the device class", () => {
         publishDeviceClass("DEVICE_CLASS_PHONE");
         expect(target.firstElementChild?.tagName).toBe("DIV");
         dispose();
+    });
+
+    it("is the root attribute, and the published class wins over a width that disagrees", () => {
+        // jsdom has no `matchMedia`: the screen reads as a terminal.
+        expect(document.documentElement.dataset["deviceClass"]).toBe("terminal");
+        publishDeviceClass("DEVICE_CLASS_PHONE");
+        expect(deviceClass()).toBe("DEVICE_CLASS_PHONE");
+        expect(document.documentElement.dataset["deviceClass"]).toBe("phone");
+        publishDeviceClass("DEVICE_CLASS_KITCHEN_DISPLAY");
+        expect(document.documentElement.dataset["deviceClass"]).toBe("kitchen_display");
+        // A class from a newer release chooses no variant here: the root takes the screen's.
+        publishDeviceClass("DEVICE_CLASS_WRISTWATCH");
+        expect(document.documentElement.dataset["deviceClass"]).toBe("terminal");
+        publishDeviceClass(undefined);
+        expect(document.documentElement.dataset["deviceClass"]).toBe("terminal");
+    });
+
+    it("is remembered across a reload until a session read answers, and read from the screen after one that names none", async () => {
+        // A phone-wide screen, on a device the store publishes as a terminal.
+        vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined }));
+        publishDeviceClass("DEVICE_CLASS_TERMINAL");
+        expect(localStorage.getItem("pos.device_class")).toBe("DEVICE_CLASS_TERMINAL");
+
+        vi.resetModules();
+        const reloaded = await import("../src/lib/device-class");
+        expect(reloaded.deviceClass()).toBe("DEVICE_CLASS_TERMINAL");
+        expect(document.documentElement.dataset["deviceClass"]).toBe("terminal");
+
+        reloaded.publishDeviceClass(undefined);
+        expect(reloaded.deviceClass()).toBe("DEVICE_CLASS_PHONE");
+        expect(document.documentElement.dataset["deviceClass"]).toBe("phone");
+        expect(localStorage.getItem("pos.device_class")).toBeNull();
     });
 });

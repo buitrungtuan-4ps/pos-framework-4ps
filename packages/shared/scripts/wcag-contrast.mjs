@@ -168,6 +168,8 @@ const PAIRS = [
   // row's label — and it is the pair most easily got wrong, since a tint pale enough to sit under a
   // whole row is also pale enough to lose its foreground.
   ["selected-ink", "selected", "text"],
+  // The guest page's chosen option: its row tinted `selected`, its label in the page's own ink.
+  ["ink", "selected", "text"],
   ["primary", "surface", "text"],
   ["accent", "surface", "text"],
   ["accent", "canvas", "text"],

@@ -3,10 +3,11 @@
 
 // The menu region (ADR-0324 decision 1): the list is rebuilt only when the menu answer changed, never
 // on a `304` or under an open choice; an order change updates each dish's count and Add in place.
+// Step 5.3: dishes sit under the menu's categories (ADR-0328), with sticky chips and a search.
 
 import { add } from "./cart.js";
 import { get, watch } from "./store.js";
-import { el, itemById, limit, paint, price, rulesOf, t } from "./ui.js";
+import { el, flash, itemById, limit, paint, price, rulesOf, t } from "./ui.js";
 
 // The dishes ordered on their own: not a combo-only dish nor a modifier, unless also sold alone (ADR-0291).
 function orderable(menu) {
@@ -72,9 +73,32 @@ function choices(region, item, row, done) {
   row.after(panel);
 }
 
+// Each category holding a dish, with its dishes; then the dishes under none.
+function grouped(menu) {
+  const dishes = orderable(menu);
+  const groups = (menu.categories || []).map((category) => [category, dishes.filter((item) => item.display_category_id === category.display_category_id)]);
+  const shown = groups.filter(([, items]) => items.length);
+  const placed = new Set(shown.map(([category]) => category.display_category_id));
+  return [...shown, [null, dishes.filter((item) => !placed.has(item.display_category_id))]];
+}
+
 export function mountMenu(region) {
   let rows = new Map();
   let dirty = false;
+  let query = "";
+  let none = null;
+
+  // Rows whose name lacks the query are hidden; while searching, the list drops its headings.
+  const search = () => {
+    const words = query.trim().toLocaleLowerCase();
+    let any = false;
+    for (const { item, row } of rows.values()) {
+      row.hidden = !item.name.toLocaleLowerCase().includes(words);
+      any ||= !row.hidden;
+    }
+    for (const heading of region.querySelectorAll("h2")) heading.hidden = words !== "";
+    if (none) none.hidden = any;
+  };
   const stale = () => el("p", { class: "muted stale", role: "status", text: t("guest.menu_stale") });
   let notice = null;
 
@@ -82,8 +106,11 @@ export function mountMenu(region) {
   const counts = () => {
     const cart = get("cart");
     const full = cart.length >= limit("max_lines");
-    for (const [id, { item, button, count }] of rows) {
+    for (const [id, entry] of rows) {
+      const { item, button, count, row } = entry;
       const n = cart.filter((line) => line.menu_item_id === id).reduce((sum, line) => sum + line.quantity, 0);
+      if (n > entry.n) flash(row);
+      entry.n = n;
       count.textContent = n > 0 ? t("guest.in_order", { count: n }) : "";
       button.disabled = !item.available || full;
     }
@@ -109,7 +136,7 @@ export function mountMenu(region) {
       const said = el("p", { class: phase.error ? "error" : "muted", role: phase.error ? "alert" : "status", text: t(phase.key) });
       return paint(region, get("uiReady") ? [said] : []);
     }
-    const list = orderable(menu).map((item) => {
+    const rowOf = (item) => {
       const count = el("span", { class: "muted" });
       const row = el("div", { class: "item", "aria-disabled": String(!item.available) }, [
         el("span", { text: item.name }),
@@ -119,10 +146,30 @@ export function mountMenu(region) {
       const button = el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}`,
         onClick: () => choices(region, item, row, () => dirty && build()) });
       row.appendChild(button);
-      rows.set(item.menu_item_id, { item, button, count });
+      rows.set(item.menu_item_id, { item, button, count, row, n: Infinity });
       return row;
+    };
+    const groups = grouped(menu);
+    const list = groups.flatMap(([category, items]) => [
+      category ? el("h2", { id: `c-${category.display_category_id}`, text: category.name }) : null,
+      ...items.map(rowOf),
+    ]);
+    const field = el("input", { type: "search", focusKey: "search", "aria-label": t("guest.search"), placeholder: t("guest.search") });
+    field.value = query;
+    field.addEventListener("input", () => {
+      query = field.value;
+      search();
     });
-    paint(region, [el("h1", { text: t("guest.menu") }), ...(list.length ? list : [el("p", { class: "muted", text: t("guest.menu_empty") })])]);
+    const chips = groups.flatMap(([category]) => category
+      ? [el("button", { text: category.name, onClick: () => document.getElementById(`c-${category.display_category_id}`)?.scrollIntoView() })]
+      : []);
+    none = el("p", { class: "muted", role: "status", text: t("guest.no_match") });
+    paint(region, [
+      el("h1", { text: t("guest.menu") }),
+      rows.size ? el("div", { class: "find" }, [field, chips.length ? el("nav", { "aria-label": t("guest.menu") }, chips) : null]) : null,
+      ...(rows.size ? [...list, none] : [el("p", { class: "muted", text: t("guest.menu_empty") })]),
+    ]);
+    search();
     notice = null;
     staleness();
     counts();
