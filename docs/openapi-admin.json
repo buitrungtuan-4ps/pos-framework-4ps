@@ -15463,7 +15463,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data; and `guest_origin` when the guest page has a host of its own, which the code's address uses. Served only where a table-token secret is configured",
+            "description": "`store_id` and `tokens`: for each active table, `table_id`, `label`, and `token`, the signed value its printed QR code carries, binding the tenant, store and table and no personal data, and `old_address_seen_time` where a guest opened that table's code at the old address `/qr/#t=…` in the last 14 days; `guest_path`, the store's guest address a code holds before `#t=<token>`; and `guest_origin` when the guest page has a host of its own, which the code's address uses. Served only where a table-token secret is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -43294,6 +43294,10 @@
           "label": {
             "type": "string"
           },
+          "old_address_seen_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When a guest last opened this table's code at the old address, `/qr/#t=…`, in the last 14\ndays, as far as this replica has seen; absent otherwise. The code is then worth printing\nagain (ADR-0332 decision 4)."
+          },
           "table_id": {
             "type": "string"
           },
@@ -43307,12 +43311,17 @@
         "description": "The store's table QR tokens, for the console's printable sheet.",
         "required": [
           "store_id",
-          "tokens"
+          "tokens",
+          "guest_path"
         ],
         "properties": {
           "guest_origin": {
             "type": "string",
             "description": "The guest page's own origin (`https://order.example.com`) to print each code with, when the\ndeployment serves the guest page on a host of its own (ADR-0283 decision 1); absent, the\nconsole prints its own origin."
+          },
+          "guest_path": {
+            "type": "string",
+            "description": "The store's guest address, `/qr/s/{store_ref}/`, which a code holds before `#t=<token>`; the\ncloud draws the menu into the page there (ADR-0330 decision 1)."
           },
           "store_id": {
             "type": "string"
