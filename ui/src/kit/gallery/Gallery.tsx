@@ -24,6 +24,7 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { BillBar } from "../BillBar";
 import { Keypad as KitKeypad } from "../Keypad";
 import { ListRow } from "../ListRow";
 import { Money } from "../Money";
@@ -43,6 +44,7 @@ import { Ticket } from "../Ticket";
 import {
   AMOUNTS,
   BILL_LINES,
+  BILL_SUMMARY,
   BUTTON_LABELS,
   CHECK_ROWS,
   CHOICE_ROWS,
@@ -490,6 +492,23 @@ function BillParts(): JSX.Element {
             <span>{DISHES[1]}</span>
           </ListRow>
         </ul>
+      </Specimen>
+      <Specimen name="BillBar/closed">
+        <div data-bill="bar" class="relative h-64 border border-line">
+          <BillBar summary={BILL_SUMMARY} open={false} onOpenChange={() => undefined}>
+            <Acts />
+          </BillBar>
+        </div>
+      </Specimen>
+      <Specimen name="BillBar/open">
+        <div data-bill="bar" class="relative h-64 border border-line">
+          <BillBar summary={BILL_SUMMARY} open onOpenChange={() => undefined}>
+            <ScrollRegion>
+              <Lines />
+            </ScrollRegion>
+            <Acts />
+          </BillBar>
+        </div>
       </Specimen>
     </>
   );

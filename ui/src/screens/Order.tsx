@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { t } from "../i18n";
 import { createChangedLine } from "../lib/changed-line";
 import { ActionBar } from "../kit/ActionBar";
+import { BillBar } from "../kit/BillBar";
 import { Money } from "../kit/Money";
 import { ListRow } from "../kit/ListRow";
 import { Stepper } from "../kit/Stepper";
@@ -671,24 +672,14 @@ export function Order() {
     // of the screen, the kit `Screen` it sits in (fixed to the page on a frame too short to bound):
     // closed, it shows the bar saying what is on it, the seat row, and the two buttons
     // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
-    // the menu, with the bar at its top to close it and the two buttons as its footer. `bill-bar:` is
-    // the bar's variant (`app.css`).
-    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
-        <button
-          type="button"
-          class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
-          aria-expanded={billOpen()}
-          data-outcome="bill-bar"
-          onClick={() => setBillOpen((open) => !open)}
-        >
-          {/* One string, the total inside it: the bar is on the page on every device, hidden
-              off a tablet, and a figure of its own would be a second copy of the bill's total. */}
-          <span class="text-lg font-semibold tabular-nums">
-            {t("order.bill_summary", { count: billCount(), total: billTotal() })}
-          </span>
-          <span aria-hidden="true">{billOpen() ? "▾" : "▴"}</span>
-        </button>
-
+    // the menu, with the bar at its top to close it and the two buttons as its footer
+    // (`../kit/BillBar`).
+    order_bill: () => <BillBar
+        summary={t("order.bill_summary", { count: billCount(), total: billTotal() })}
+        open={billOpen()}
+        onOpenChange={setBillOpen}
+        data-outcome="bill-bar"
+      >
         {/* Everything between the bar and the two buttons scrolls, and the buttons stay under it:
             beside the menu on a terminal (`bill-side:`, `app.css`), and in the open bill's sheet on
             a phone or a tablet, whose footer they are however long the bill (step 0.5). The line a
@@ -978,7 +969,7 @@ export function Order() {
             </Show>
           </Show>
         </ActionBar>
-      </div>,
+      </BillBar>,
     // On a tablet the menu is the screen, with room at its foot for the closed panel.
     menu_toolbar: () => <MenuToolbar marking={marking()} billed={billed()} startMarking={startMarking} stopMarking={() => setMarking(false)} />,
     menu_fields: () => <><OpenPricePrompt />

@@ -27,10 +27,10 @@
 "ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
 "ui/src/components/KioskApp.tsx" = { arbitrary = 1 }
 "ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }
+"ui/src/kit/BillBar.tsx" = { arbitrary = 1 }
 "ui/src/lib/device-class.ts" = { size = 2 }
 "ui/src/package/order-regions.tsx" = { arbitrary = 3, inline_style = 1 }
 "ui/src/screens/Claim.tsx" = { arbitrary = 1 }
 "ui/src/screens/Devices.tsx" = { arbitrary = 1 }
 "ui/src/screens/Floor.tsx" = { arbitrary = 4, inline_style = 1 }
-"ui/src/screens/Order.tsx" = { arbitrary = 1, z_index = 1 }
 "ui/src/screens/Setup.tsx" = { arbitrary = 1 }

@@ -130,3 +130,6 @@ export const STEPPER = { one: "1", many: "12", fewer: "Bớt một Pizza phô ma
 
 /** A row menu's name and its acts, the long way. */
 export const ROW_MENU = { label: "Tùy chọn cho Pizza phô mai burrata cà chua bi", acts: ["Đổi giá", "Hủy món đã gửi bếp"] } as const;
+
+/** The bill bar's summary, its total inside the one string as the order screen words it. */
+export const BILL_SUMMARY = "12 món · 2.940.000₫";
