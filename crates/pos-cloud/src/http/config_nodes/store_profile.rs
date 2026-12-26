@@ -17,12 +17,15 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::store_profile::StoreProfile;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::http::config_drafts::{
+    DraftNodes, held_body, publish_by_default, save_node_draft, with_version,
+};
 use crate::http::{Json, PublishedConfig, publish_config_nodes};
 
 // --- Store profile publish (`/admin/config/store-profile`, ADR-0106) ----------------------------
@@ -33,8 +36,8 @@ use crate::http::{Json, PublishedConfig, publish_config_nodes};
 /// country, so the framework imposes no shape on it; the one field with a checkable shape is the tax
 /// registration number, and the check is the **country module's**
 /// ([ADR-0106](../../../docs/adr/0106-the-store-is-a-legal-person.md)).
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
-struct PublishStoreProfileRequest {
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
+pub(in crate::http) struct PublishStoreProfileRequest {
     tenant_id: String,
     store_id: String,
     /// The registered name — what the law wants on the paper.
@@ -57,12 +60,17 @@ struct PublishStoreProfileRequest {
     /// publishes a profile, with the number stored unchecked rather than the publish refused.
     #[serde(default)]
     country_code: Option<String>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 /// The collaborators the store-profile publish needs.
 #[derive(Clone)]
 struct ConfigStoreProfileState<Cfg, A, C> {
     config_trees: Cfg,
+    /// Where a `PUT` that sends `publish: false` saves its body (ADR-0331).
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -77,6 +85,7 @@ struct ConfigStoreProfileState<Cfg, A, C> {
 /// auditor accepts.
 pub fn config_store_profile_router<Cfg, A, C>(
     config_trees: Cfg,
+    drafts: DraftNodes,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -94,6 +103,7 @@ where
         )
         .with_state(ConfigStoreProfileState {
             config_trees,
+            drafts,
             admin,
             clock,
             audit,
@@ -128,10 +138,12 @@ fn trimmed_lines(lines: &[String]) -> Vec<String> {
         content = PublishStoreProfileRequest, description = "`tenant_id` and `store_id`, then who the store legally is (ADR-0106): `legal_name`, and optionally `trading_name`, \
                        `address_lines`, `tax_registration_number` and its `tax_registration_label`, \
                        `contact_lines`, `footer_lines`, and `country_code`, whose country module, \
-                       where this cloud carries it, checks the registration number's shape",
+                       where this cloud carries it, checks the registration number's shape, and optionally `publish` (default \
+                       true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `store_profile`, replacing any earlier one. Nothing is published. Audited as `config.store_profile.save` (ADR-0331)"),
         (status = 200, body = PublishedConfig, description = "Published as the store's `store_profile` node on its \
                                       Store layer. The body carries `config_version_id`, which the \
                                       store pulls on its next sync. Audited"),
@@ -181,6 +193,25 @@ where
         Ok(profile) => profile,
         Err(refusal) => return refusal,
     };
+    if let Some(body) = held_body(&request, request.publish) {
+        let Ok(value) = serde_json::to_value(&profile) else {
+            return service_unavailable("config-tree");
+        };
+        return save_node_draft(
+            (
+                &state.config_trees,
+                &state.clock,
+                state.drafts.store(),
+                &state.audit,
+            ),
+            &context,
+            (tenant_id, store_id),
+            "store_profile",
+            body,
+            vec![("store_profile".to_owned(), value)],
+        )
+        .await;
+    }
     let id = match write_store_profile(&state, tenant_id, store_id, &profile).await {
         Ok(id) => id,
         Err(refusal) => return refusal,
@@ -196,7 +227,9 @@ where
         None,
         // The registered identity is the store's own business data, not a person's, so the trail
         // records what was published — which is the point of an audit trail on a legal document.
-        serde_json::to_value(&profile).ok(),
+        serde_json::to_value(&profile)
+            .ok()
+            .map(|after| with_version(after, &id.to_string())),
     )
     .await;
     (
@@ -214,7 +247,7 @@ where
     clippy::result_large_err,
     reason = "the Err is an axum Response by design — it is the 400 the caller returns"
 )]
-fn checked_profile(
+pub(in crate::http) fn checked_profile(
     countries: &CountryRegistry,
     request: &PublishStoreProfileRequest,
 ) -> Result<StoreProfile, Response> {

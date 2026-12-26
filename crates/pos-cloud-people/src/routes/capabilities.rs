@@ -16,12 +16,13 @@ use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use pos_cloud_config::config_drafts::{ConfigDrafts, save_node_draft};
 use pos_cloud_config::publish::publish_config_nodes;
 use pos_cloud_config::route::PublishedConfig;
 
@@ -206,6 +207,8 @@ where
 #[derive(Clone)]
 struct ConfigCapabilitiesState<Cfg, A, C> {
     config_trees: Cfg,
+    /// Where a `PUT` that sends `publish: false` saves its body (ADR-0331).
+    drafts: Arc<dyn ConfigDrafts>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -213,12 +216,20 @@ struct ConfigCapabilitiesState<Cfg, A, C> {
 
 /// A super-admin sets a store's capability flags from the form editor: the (tenant, store) and the flag
 /// values to write. Only the flags named are changed; the rest of the store's config is untouched.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 struct PublishCapabilitiesRequest {
     tenant_id: String,
     store_id: String,
     /// The capability flag values to set, keyed by each capability's config key (`tables_enabled`, …).
     flags: std::collections::BTreeMap<String, bool>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
+}
+
+/// A capability `PUT` publishes unless it sends `publish: false`.
+const fn publish_by_default() -> bool {
+    true
 }
 
 /// Builds the capability-publish sub-router ([ADR-0071](../../../docs/adr/0071-config-without-json.md)).
@@ -230,6 +241,7 @@ struct PublishCapabilitiesRequest {
 /// state.
 pub fn config_capabilities_router<Cfg, A, C>(
     config_trees: Cfg,
+    drafts: Arc<dyn ConfigDrafts>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -246,6 +258,7 @@ where
         )
         .with_state(ConfigCapabilitiesState {
             config_trees,
+            drafts,
             admin,
             clock,
             audit,
@@ -295,10 +308,11 @@ pub fn capability_flag_nodes(
     security(("session_cookie" = [])),
     request_body(
         content = PublishCapabilitiesRequest, description = "`tenant_id` and `store_id`, then `flags`, each capability key from `GET /admin/capabilities` with its value. Only the flags \
-                       named are changed",
+                       named are changed, and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `capabilities`, replacing any earlier one. Nothing is published. Audited as `config.capabilities.save` (ADR-0331)"),
         (status = 200, body = PublishedConfig, description = "Published as the store's `capabilities` node on its \
                                       Store layer. The body carries `config_version_id`, which the \
                                       store pulls on its next sync. Audited"),
@@ -352,6 +366,22 @@ where
         Ok(nodes) => nodes,
         Err(refusal) => return refusal,
     };
+    if !request.publish {
+        return save_node_draft(
+            (
+                &state.config_trees,
+                &state.clock,
+                state.drafts.as_ref(),
+                &state.audit,
+            ),
+            &context,
+            (tenant_id, store_id),
+            "capabilities",
+            serde_json::json!({ "flags": request.flags }),
+            nodes,
+        )
+        .await;
+    }
 
     let id = match publish_config_nodes(
         &state.config_trees,
@@ -376,7 +406,12 @@ where
             "store",
             &store_id.to_string(),
             None,
-            serde_json::to_value(&request.flags).ok(),
+            serde_json::to_value(&request.flags).ok().map(|mut after| {
+                if let Some(fields) = after.as_object_mut() {
+                    fields.insert("config_version_id".to_owned(), id.to_string().into());
+                }
+                after
+            }),
         )
         .await;
         (

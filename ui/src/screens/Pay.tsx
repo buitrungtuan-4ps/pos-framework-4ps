@@ -723,7 +723,7 @@ export function Pay() {
           </Show>
           <PrintedCheck printed={check()?.check_printed} class="mt-1" />
           <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
-          <RefusalPanel message={acts.refusal()} onDismiss={acts.dismiss} />
+          <RefusalPanel message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
           </Show>
@@ -817,7 +817,7 @@ export function Pay() {
               </Show>
             }
           >
-            <VoidBillPanel state={voiding} approver={approver} data-step="voidBillReason" onSubmit={(id) => voiding.voidBillReason(id)} />
+            <VoidBillPanel state={voiding} approver={approver} refusal={acts.refusal()} onDismiss={acts.dismiss} data-step="voidBillReason" onSubmit={(id) => voiding.voidBillReason(id)} />
           </Show>
           </div></>} end={<Show when={can("billing.payment.take")}>
           <div class="order-2">

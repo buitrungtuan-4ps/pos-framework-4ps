@@ -3493,6 +3493,48 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
   }
 });
 
+// A fired line's void is a sheet over the order screen (migration step 3.3): modal, so the bill under
+// it takes no tap; the manager's code and PIN above the store's reasons, which wait for both; and a
+// reason sends it, so the void is still the two taps the step gate declares (askVoid, voidReason).
+// Escape closes it, as Cancel and a tap on the scrim do.
+test("a fired line is voided from a sheet: the manager above the reasons, and a reason sends it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+
+    const sheet = page.locator('[data-outcome="void-sheet"]');
+    await page.locator('[data-step="askVoid"]').first().click();
+    await expect(sheet).toBeVisible();
+    expect(await sheet.evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.locator('[data-step="askVoid"]').first().click();
+    const reasons = sheet.locator('[data-step="voidReason"]');
+    await expect(reasons.first()).toBeDisabled();
+    // The bill under the sheet is inert while it is open.
+    await expect(page.locator('[data-step="askVoid"]').first().click({ trial: true, timeout: 1_000 })).rejects.toThrow();
+    await page.locator("#void-line-approver-code").fill(edge.staffCode);
+    await page.locator("#void-line-approver-pin").fill(edge.staffPin);
+    await expect(reasons.first()).toBeEnabled();
+    // A refusal is said in the sheet, at the reasons, and the sheet stays open to try again.
+    await refusePost(page, "**/api/lines/*/void", "VOID_REASON_NOT_VALID");
+    await reasons.first().click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await page.unroute("**/api/lines/*/void");
+    await reasons.first().click();
+    await expect(page.locator('[data-outcome="line-voided"]')).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The discount panel on every device class (step 0.7 of the UI plan). It opens with its heading on
 // screen, as the phone's did (ADR-0304 decision 3) and the terminal's and tablet's did not; the
 // entry mode chosen is filled and checked, not a border a shade different; a percentage is typed on
@@ -4735,7 +4777,7 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
   }
 });
 
-/** Opens the device menu (language and theme) under the status bar, if it is not open already. */
+/** Opens the device menu (language, theme and text size) under the status bar, if it is not open already. */
 async function openDeviceMenu(page) {
   if (!(await page.locator("#device-menu").isVisible())) {
     await page.locator('[data-outcome="device-menu-button"]').click();
@@ -4778,6 +4820,40 @@ for (const device of [
     }
   });
 }
+
+// The text size is the device's (step 3.9): the device menu steps it standard, large, largest and
+// back; the type grows with it and the page still does not scroll sideways; and it is still chosen
+// after a reload, before anyone signs in again, because it is this screen's and not the person's.
+test("the device menu sets this device's text size, and a reload keeps it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    const html = page.locator("html");
+    const bodySize = () => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    const standard = await bodySize();
+
+    await openDeviceMenu(page);
+    const menu = page.locator("#device-menu");
+    await menu.getByRole("button", { name: "Large text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "large");
+    await menu.getByRole("button", { name: "Largest text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    expect(await bodySize()).toBeCloseTo(standard * 1.3, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await page.reload();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    await openDeviceMenu(page);
+    await menu.getByRole("button", { name: "Standard text" }).click();
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    expect(await bodySize()).toBeCloseTo(standard, 1);
+  } finally {
+    await edge.stop();
+  }
+});
 
 // Before anyone signs in, the status bar offers no destinations and no sign-out.
 //
@@ -5562,6 +5638,47 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The kitchen's density set follows the device class (ADR-0321 decision 4): a device published as a
+// kitchen display draws the board at it, tickets 16px apart, and a tablet that opens the same board
+// keeps its own spacing, 12px; on the pass a dish is 28px on the kitchen display and 16px on the
+// tablet. The class is the one `GET /api/session` names, so the kitchen display is that answer with
+// `device_class` set; the tablet names none and is read from its width.
+test("the kitchen's density set is drawn on a kitchen display and not on a tablet", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await startWalkIn(page);
+    await addItem(page);
+    await sendOrder(page);
+
+    await navigateTo(page, "/kds");
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "tablet");
+    const board = page.locator("[data-board]");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "12px");
+    await navigateTo(page, "/expo");
+    const dish = page.locator('[data-board] li > span').first();
+    await expect(dish).toHaveCSS("font-size", "16px");
+
+    await page.route("**/api/session", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, device_class: "DEVICE_CLASS_KITCHEN_DISPLAY" } });
+    });
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-device-class", "kitchen_display");
+    await expect(dish).toHaveCSS("font-size", "28px");
+    await expect(board).toHaveCSS("row-gap", "16px");
+    await navigateTo(page, "/kds");
+    await expect(page.locator('[data-step="onBump"]').first()).toBeVisible();
+    await expect(board).toHaveCSS("row-gap", "16px");
   } finally {
     await edge.stop();
   }
@@ -6734,6 +6851,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await page.locator('[data-step="askVoidBill"]').click();
     await expect(page.locator("#void-bill-approver-code")).toBeVisible();
     await expect(page.locator('[data-step="voidBillReason"]').first()).toBeDisabled();
+    // The void is a modal sheet: closed before the status bar's link can be followed.
+    await page.locator('[data-outcome="void-bill-sheet"]').getByRole("button", { name: "Cancel" }).click();
 
     // Directly: the drawer opens with nobody's PIN, and the shift itself is not theirs to open.
     await navigateTo(page, "/shift");
@@ -7928,6 +8047,49 @@ test("a touch or a key puts the idle lock off", async ({ page }) => {
     await expect(page.locator('[data-outcome="locked"]')).toHaveCount(0);
     await page.clock.fastForward(21_000);
     await expect(page.locator('[data-outcome="locked"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("the lock covers a sheet left open, takes the PIN over it, and gives the sheet back as it was", async ({
+  page,
+}) => {
+  const edge = await startEdge("idle-lock");
+  try {
+    await page.clock.install();
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await page.locator("#menu-search").fill("margherita");
+    await page.locator('[data-step="onItem"]').click();
+    const chosen = page.locator('[data-step="chooseModifier"]').first();
+    await chosen.click();
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+
+    await page.clock.fastForward(121_000);
+    const lock = page.locator('[data-outcome="locked"]');
+    await expect(lock).toBeVisible();
+    // The lock is the top modal: what is at the middle of the screen is the lock, not the sheet,
+    // and the sheet's own buttons are under it, out of reach.
+    const top = await page.evaluate(() => {
+      const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+      return hit?.closest('[data-outcome="locked"]') !== null;
+    });
+    expect(top).toBe(true);
+    const confirm = page.locator('[data-step="confirmItem"]');
+    await expect(confirm.click({ trial: true, timeout: 1_000 })).rejects.toThrow();
+    expect(await confirm.evaluate((button) => (button.focus(), document.activeElement === button))).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(lock).toBeVisible();
+
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(lock).toHaveCount(0);
+    // The sheet is still open with its choice, and finishes the sale it was for.
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+    await confirm.click();
+    await expect(page.locator('[data-outcome="line-modifiers"]').first()).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -9565,6 +9727,8 @@ test("a refused void keeps the panel and its refusal must be dismissed", async (
     await openVoidPanel(page, edge);
     await page.locator('[data-step="voidBillReason"]').first().click();
     await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    // Said in the void's sheet, at its reasons, not under it where a modal leaves it unreadable.
+    await expect(page.locator('[data-outcome="void-bill-sheet"] [data-outcome="money-refused"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-voided"]')).toHaveCount(0);
     await expect(page.locator("#void-bill-approver-code")).toHaveValue(edge.staffCode);
     await page.locator('[data-step="dismissRefusal"]').click();

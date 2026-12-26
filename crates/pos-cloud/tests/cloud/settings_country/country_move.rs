@@ -81,6 +81,9 @@ fn app(config_trees: &FakeConfigTrees) -> axum::Router {
         .merge(http::config_locale_router(
             &pos_cloud::countries::registry(),
             (config_trees.clone(), Some(republish)),
+            http::DraftNodes::new(Arc::new(
+                pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+            )),
             admin,
             clock(),
             Arc::new(NoopAuditRecorder),

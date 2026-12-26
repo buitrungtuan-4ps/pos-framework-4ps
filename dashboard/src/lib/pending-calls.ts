@@ -8,6 +8,11 @@
 // another store staged (`lib/staged.ts`) are written first, while one differs from what the store
 // runs: each such write publishes the store, carrying its saved values the same way.
 //
+// A node a store can keep a saved draft of in the cloud (ADR-0331) is previewed and applied from that
+// draft while memory holds no body for it: `draft: true` on the preview, `POST
+// /admin/config/drafts/publish` to apply. A draft the node was published since is refused, and the
+// refusal is the bar's to show; the Settings area is where a stale draft is reviewed.
+//
 // Every other apply is the call the node's own screen makes, with the same body.
 
 import { ApiError } from "../api/client";
@@ -24,6 +29,8 @@ export type StagedSetting = { readonly setting_key: string; readonly value: Json
 /** The calls the bar makes, handed in so the rules are tested without a cloud. */
 export type PendingApi = {
   previewNode: (tenant: string, store: string, node: string, args?: unknown) => Promise<{ unchanged: boolean; diff: unknown }>;
+  previewDraft: (tenant: string, store: string, node: string) => Promise<{ unchanged: boolean; diff: unknown }>;
+  publishConfigDraft: (tenant: string, store: string, node: string) => Promise<unknown>;
   configNodes: (tenant: string, store: string) => Promise<{ nodes: readonly { node: string; menu_id?: string }[] }>;
   effectiveSettings: (tenant: string, store: string) => Promise<EffectiveSetting[]>;
   publishLocale: (tenant: string, store: string, body: never) => Promise<unknown>;
@@ -44,6 +51,9 @@ export type PendingApi = {
 
 /** The nodes only memory holds a body for: nothing is pending while nothing holds one. */
 const HELD: readonly PendingNode[] = ["locale", "store_profile", "capabilities", "channels", "tender", "settings"];
+
+/** The held nodes the cloud can also keep a saved draft of (ADR-0331). */
+const DRAFTED: readonly PendingNode[] = ["locale", "store_profile", "capabilities", "channels", "tender"];
 
 /** What a form or a copy holds for `node` at `store`, if anything. */
 export function heldArgs(node: PendingNode, store: string): unknown {
@@ -102,7 +112,10 @@ export async function previewPair(
   }
   if (HELD.includes(node)) {
     const args = heldArgs(node, store);
-    return args === undefined ? NOTHING : api.previewNode(tenant, store, node, args);
+    if (args !== undefined) {
+      return api.previewNode(tenant, store, node, args);
+    }
+    return DRAFTED.includes(node) ? api.previewDraft(tenant, store, node) : NOTHING;
   }
   return api.previewNode(tenant, store, node);
 }
@@ -110,6 +123,10 @@ export async function previewPair(
 /** Applies `node` at `store` through the call its own screen makes. */
 export async function publishPair(api: PendingApi, tenant: string, node: PendingNode, store: string): Promise<void> {
   const body = heldArgs(node, store) as never;
+  if (body === undefined && DRAFTED.includes(node)) {
+    await api.publishConfigDraft(tenant, store, node);
+    return;
+  }
   const calls: Record<PendingNode, () => Promise<unknown>> = {
     locale: () => api.publishLocale(tenant, store, body),
     store_profile: () => api.publishStoreProfile(tenant, store, body),

@@ -1,15 +1,18 @@
 // Giving a whole line away on the bill on screen (ADR-0219 decision 1): one tap opens the bill's
 // lines, a second picks the one given away, and a reason the store publishes for a comp sends it,
-// with a manager's badge and PIN above the reasons where the person may not comp alone. The amount
-// is the edge's, the line's whole total, and the screen takes the bill as the edge answers with it.
-// Offered while nothing has been paid towards the bill, as the discount is, and only where the store
+// with a manager's badge and PIN above the reasons where the person may not comp alone. The open
+// panel is a sheet over the pay screen (`../kit/Sheet.tsx`, migration step 3.3), its reasons in the
+// pinned footer; the taps are the same three. The amount is the edge's, the line's whole total,
+// and the screen takes the bill as the edge answers with it. Offered while nothing has been paid towards the bill, as the discount is, and only where the store
 // publishes a reason to cite.
 
 import { For, Show, createSignal } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
-import { reveal } from "../lib/reveal";
+import { Button } from "../kit/Button";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
+import { Sheet } from "../kit/Sheet";
 import { useCompAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
 import { formatAmount, reasonsFor, state } from "../state/store";
@@ -90,8 +93,28 @@ export function CompPanel(props: {
           </button>
         }
       >
-        <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3" data-outcome="comp-panel">
-          <h2 class="font-semibold">{t("pay.comp_title")}</h2>
+        <Sheet
+          title={t("pay.comp_title")}
+          onCancel={close}
+          data-outcome="comp-panel"
+          footer={
+            <>
+              <p class="text-sm text-ink-muted">{t("pay.comp_reason")}</p>
+              <ReasonList
+                class="mt-2"
+                label={t("pay.comp_reason")}
+                reasons={reasonChoices(reasonsFor(COMP))}
+                disabled={picked() === null || (asks() && !approver.typed()) || act.phase() !== "idle"}
+                data-step="compReason"
+                onChange={(reason) => send(reason)}
+              />
+              <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
+              <Button class="mt-3 w-full" onClick={close}>
+                {t("common.cancel")}
+              </Button>
+            </>
+          }
+        >
           <LinePicker lineIds={lines()} picked={picked()} onPick={setPicked} />
           <Show when={asks()}>
             <ApproverFields
@@ -104,27 +127,7 @@ export function CompPanel(props: {
               pinLabel={t("pay.approver_pin")}
             />
           </Show>
-          <p class="mt-3 text-sm text-ink-muted">{t("pay.comp_reason")}</p>
-          <div class="mt-2 grid grid-cols-2 gap-2">
-            <For each={reasonsFor(COMP)}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-                  disabled={picked() === null || (asks() && !approver.typed()) || act.phase() !== "idle"}
-                  data-step="compReason"
-                  onClick={() => send(reason.reason_code_id)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
-          <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
-          <button type="button" class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm" onClick={close}>
-            {t("common.cancel")}
-          </button>
-        </div>
+        </Sheet>
       </Show>
       <Show when={comped()}>
         {(name) => (

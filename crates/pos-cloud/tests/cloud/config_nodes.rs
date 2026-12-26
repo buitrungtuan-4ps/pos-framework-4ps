@@ -95,6 +95,9 @@ fn locale_publish_app(admin: FakeAdmin, config_trees: FakeConfigTrees) -> axum::
     http::router(app).merge(http::config_locale_router(
         &pos_cloud::countries::registry(),
         (config_trees, None),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -121,6 +124,9 @@ fn store_profile_app_with(
     );
     http::router(app).merge(http::config_store_profile_router(
         config_trees,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         audit,
@@ -698,10 +704,12 @@ async fn a_store_profile_is_trimmed_written_answered_and_recorded_as_published()
     assert_eq!(entry.entity_type, "store");
     assert_eq!(entry.entity_id, store_id().as_ulid().to_string());
     assert_eq!(entry.tenant_id, Some(tenant()));
+    let mut recorded = profile.clone();
+    recorded["config_version_id"] = serde_json::Value::String(version.clone());
     assert_eq!(
         entry.after.as_ref(),
-        Some(&profile),
-        "the trail records what was published"
+        Some(&recorded),
+        "the trail records what was published, and the version it made"
     );
 }
 
