@@ -4,7 +4,8 @@
 //
 // * `step-budget.mjs` reads it statically — the route must exist in `App.tsx`, its screen must
 //   exist, the named action must be invoked by an interactive element there, that element must carry
-//   `data-step="<action>"`, and the outcome's screen must carry `data-outcome="<mark>"`.
+//   `data-step="<action>"`, and the outcome's screen (or the part it names) must carry
+//   `data-outcome="<mark>"`.
 // * `tests/replay.spec.mjs` reads the same array and drives a browser — it clicks exactly these
 //   taps, in this order, against a real `examples/minimal-edge`, and asserts the outcome appears.
 //
@@ -23,7 +24,8 @@
 //   present, names the component file under `src/` (imported by the route's screen) that holds the
 //   element, such as `components/OptionSheet.tsx`.
 // * `outcome` — where the flow ends: a `route` and the `mark` of a `data-outcome` element that is
-//   visible there once the flow has succeeded. This is what makes an undeclared extra tap fail —
+//   visible there once the flow has succeeded. `part`, when present, names the component file that
+//   holds the mark, exactly as it does for a step. This is what makes an undeclared extra tap fail —
 //   insert a confirmation into a pay flow and the last declared tap no longer reaches `settled`.
 // * `unreplayable` — present only when the browser gate cannot run the flow against the on-fakes
 //   example, naming why. The harness asserts the set it skips is exactly this set, so coverage
@@ -76,7 +78,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "onItem" },
       { route: "/table/:id", part: "components/OptionSheet.tsx", action: "chooseModifier" },
-      { route: "/table/:id", action: "confirmItem" },
+      { route: "/table/:id", part: "components/ItemChooser.tsx", action: "confirmItem" },
     ],
     outcome: { route: "/table/:id", mark: "line-modifiers" },
   },
@@ -231,7 +233,7 @@ export const TASKS = [
     note: "Four, and §6's ceiling for a rare action is three — declared anyway because the alternative is the blind spot this script warns about. The tip is *optional*: the flow above is what a settle costs, and this is what it costs when a guest leaves something. Shortening it would mean choosing the note for the cashier, which is the one thing on this screen nobody should guess.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "setTip" },
+      { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
       { route: "/table/:id/pay", action: "setTender" },
       { route: "/table/:id/pay", action: "payCash" },
     ],
@@ -275,7 +277,7 @@ export const TASKS = [
     note: "Four for two guests, and the count is the point: one tap to say how many, then one per guest. Each guest's tender is their own choice, so no shape of this is shorter than the guests plus the choice of how many. The guest counts are a row on the pay screen rather than behind a button, which keeps the split at one tap before the guests' own; the last guest's tender settles the bill, so there is no closing tap either.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitEvenly" },
+      { route: "/table/:id/pay", part: "components/SplitEvenly.tsx", action: "splitEvenly" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "payQr" },
     ],
@@ -287,9 +289,9 @@ export const TASKS = [
     note: "Seven, and every one is the guests' or the split's own. Splitting takes three: open the list, pick what this guest is paying for, split it off. That is the rare-action ceiling, and picking is one tap per line the guest takes, so a guest with one dish is the shortest shape there is. Each guest then pays with their own tender, and the next bill is one tap from the receipt that closed the last, not a trip back through the order. The list sits behind a button rather than on every bill, because on a phone it would push the tenders below the fold for every settle that never splits. Splitting evenly is four for two guests because an even share needs no picking; a partition of lines cannot be shorter than naming the lines (ADR-0128).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitByItem" },
-      { route: "/table/:id/pay", action: "pickLine" },
-      { route: "/table/:id/pay", action: "splitOff" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitByItem" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "pickLine" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitOff" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "nextBill" },
       { route: "/table/:id/pay", action: "payQr" },
@@ -302,7 +304,7 @@ export const TASKS = [
     note: "Five for two seats, and the split itself is one of them. Which seat each dish was for is already written on the line, so splitting by seat is a single tap with nothing to pick. The rest is the guests: one tender each, and one tap from the receipt that closed a seat's bill to the next. It is split by item with the picking already done, which is why it is two taps shorter.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
-      { route: "/table/:id/pay", action: "splitBySeat" },
+      { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitBySeat" },
       { route: "/table/:id/pay", action: "payQr" },
       { route: "/table/:id/pay", action: "nextBill" },
       { route: "/table/:id/pay", action: "payQr" },
@@ -374,7 +376,7 @@ export const TASKS = [
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", action: "askWaiveFee" },
-      { route: "/table/:id/pay", action: "waiveFeeReason" },
+      { route: "/table/:id/pay", part: "components/FeeWaivePanel.tsx", action: "waiveFeeReason" },
     ],
     outcome: { route: "/table/:id/pay", mark: "fee-waived" },
     unreplayable:

@@ -211,7 +211,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
                     tabindex={theme() === choice ? 0 : -1}
                     onClick={() => setTheme(choice)}
                     onKeyDown={(event) => onThemeKeyDown(event, choice)}
-                    class={`min-h-touch flex-1 rounded-token border px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    class={`min-h-touch flex-1 rounded-token border px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
                       theme() === choice
                         ? "border-accent bg-surface-raised font-semibold text-ink"
                         : "border-line text-ink-muted hover:text-ink"

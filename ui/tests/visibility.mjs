@@ -20,8 +20,10 @@ const SETTLE_MS = 2_000;
 function placement(locator) {
   return locator.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    const width = document.documentElement.clientWidth;
-    const height = document.documentElement.clientHeight;
+    // The visual viewport where it is shorter: a soft keyboard that covers the page shrinks only it.
+    const visual = window.visualViewport;
+    const width = Math.min(document.documentElement.clientWidth, visual?.width ?? Infinity);
+    const height = Math.min(document.documentElement.clientHeight, visual?.height ?? Infinity);
     const centre = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return {
       box: { top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right) },

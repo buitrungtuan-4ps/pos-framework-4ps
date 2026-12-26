@@ -1,6 +1,6 @@
 // The WCAG-AA contrast gate for the design tokens (P6 exit criterion, docs/wcag-contrast-audit.md).
 //
-// Parses `packages/shared/styles/tokens.css`, which both front ends import, for the oklch colour tokens in all three palettes — light
+// Parses `packages/shared/styles/palette.css`, which both front ends import through `tokens.css`, for the oklch colour tokens in all three palettes — light
 // (`:root`), system-dark (the `prefers-color-scheme` block) and explicit-dark
 // (`:root[data-theme="dark"]`) — converts each to sRGB (the standard Oklab matrix), and
 // computes the WCAG 2.1 contrast ratio for every meaningful foreground/background pair. Text pairs
@@ -19,14 +19,14 @@
 // not the other would have shipped an unaudited palette with no failure anywhere.
 //
 // So: every block is audited, and before that the three are checked against each other. The names
-// must match in all three — `tokens.css` states that invariant in prose ("Every colour token is
+// must match in all three — `palette.css` states that invariant in prose ("Every colour token is
 // defined here so none has its only value in a media query") and nothing enforced it — and the two
 // dark blocks must agree on values, which is what makes duplicating them safe.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const TOKENS = fileURLToPath(new URL("../styles/tokens.css", import.meta.url));
+const TOKENS = fileURLToPath(new URL("../styles/palette.css", import.meta.url));
 
 // --- oklch → sRGB → WCAG relative luminance → contrast ratio -------------------------------------
 
@@ -62,13 +62,13 @@ function ratio(fg, bg) {
   return Math.max(a, b) / Math.min(a, b);
 }
 
-// --- parse the token palettes out of tokens.css --------------------------------------------------
+// --- parse the token palettes out of palette.css --------------------------------------------------
 
 // Returns the `{ ... }` body of the first rule whose selector matches `selector` exactly.
 function ruleBody(css, selector) {
   const start = css.indexOf(selector);
   if (start < 0) {
-    throw new Error(`tokens.css has no \`${selector}\` rule`);
+    throw new Error(`palette.css has no \`${selector}\` rule`);
   }
   const open = css.indexOf("{", start);
   const close = css.indexOf("}", open);
@@ -168,11 +168,19 @@ const PAIRS = [
   // row's label — and it is the pair most easily got wrong, since a tint pale enough to sit under a
   // whole row is also pale enough to lose its foreground.
   ["selected-ink", "selected", "text"],
+  // The guest page's chosen option: its row tinted `selected`, its label in the page's own ink.
+  ["ink", "selected", "text"],
   ["primary", "surface", "text"],
   ["accent", "surface", "text"],
   ["accent", "canvas", "text"],
   ["danger", "surface", "text"],
   ["ok", "surface", "text"],
+  // A warning or a notice: its ink on its own tint (the message box), and on the plain surface (a
+  // line of text that carries the state without a box). Gated as text because each is a sentence.
+  ["warning-ink", "warning", "text"],
+  ["warning-ink", "surface", "text"],
+  ["info-ink", "info", "text"],
+  ["info-ink", "surface", "text"],
   // The focus ring against every ground it is drawn over. The ring sits 2px outside the control
   // (`outline-offset`), so what touches it is the page or card behind, or a selected row's tint —
   // never the control's own fill.
@@ -210,7 +218,7 @@ for (const [theme, tokens] of Object.entries(themes)) {
   console.log(`\n${theme}`);
   for (const [fg, bg, kind] of PAIRS) {
     if (tokens[fg] === undefined || tokens[bg] === undefined) {
-      throw new Error(`${theme}: token \`${fg}\` or \`${bg}\` missing from tokens.css`);
+      throw new Error(`${theme}: token \`${fg}\` or \`${bg}\` missing from palette.css`);
     }
     const r = ratio(oklchToSrgb(...tokens[fg]), oklchToSrgb(...tokens[bg]));
     const need = MINIMUM[kind];
@@ -223,7 +231,7 @@ for (const [theme, tokens] of Object.entries(themes)) {
     console.log(`  ${flag}  ${fg} on ${bg}: ${r.toFixed(2)}:1${gated ? ` (need ${need})` : ""}`);
   }
   if (tokens.focus === undefined || tokens.danger === undefined) {
-    throw new Error(`${theme}: token \`focus\` or \`danger\` missing from tokens.css`);
+    throw new Error(`${theme}: token \`focus\` or \`danger\` missing from palette.css`);
   }
   const apart = hueDistance(tokens.focus[2], tokens.danger[2]);
   const hueOk = apart >= FOCUS_HUE_DISTANCE;

@@ -21,6 +21,14 @@ const POLICY =
 const FILES = {
   "/qr/": ["index.html", "text/html"],
   "/qr/app.js": ["app.js", "text/javascript"],
+  "/qr/store.js": ["store.js", "text/javascript"],
+  "/qr/ui.js": ["ui.js", "text/javascript"],
+  "/qr/lang.js": ["lang.js", "text/javascript"],
+  "/qr/menu.js": ["menu.js", "text/javascript"],
+  "/qr/cart.js": ["cart.js", "text/javascript"],
+  "/qr/status.js": ["status.js", "text/javascript"],
+  // The shared integer formatter, served beside the page's own scripts as the cloud serves it.
+  "/qr/money.js": ["../packages/shared/format/money.js", "text/javascript"],
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],
@@ -269,6 +277,34 @@ test.describe("guest page", () => {
     await expect(page.getByText("Nothing in your order yet.")).toBeVisible();
   });
 
+  test("failed re-reads back off, say the menu may be stale after three, and a shown page reads at once", async ({ page }) => {
+    // ADR-0324 decision 6: refresh_secs × 2ⁿ with jitter, a stale notice after three failures in a
+    // row, sending still possible, and a re-read as soon as the page is shown again.
+    let failing = false;
+    const failed = [];
+    await serve(page, [], (language) => ({ ...menu(language), refresh_secs: 1 }));
+    await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => {
+      if (!failing) return route.fallback();
+      failed.push(Date.now());
+      return route.fulfill({ status: 503, json: { error: { code: 503, status: "UNAVAILABLE" } } });
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    failing = true;
+    const notice = page.getByText("The menu may be out of date.");
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    expect(failed.length).toBe(3);
+    // 1 s, then about 2 s, then about 4 s: each wait is longer than the one before.
+    expect(failed[2] - failed[1]).toBeGreaterThan(failed[1] - failed[0]);
+    expect(failed[1] - failed[0]).toBeGreaterThan(1_500);
+    await expect(page.getByRole("button", { name: "Send order" })).toBeEnabled();
+    // Shown again: one read now, not after the backoff's 8 s, and the notice goes with its success.
+    failing = false;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(notice).toHaveCount(0, { timeout: 2_000 });
+  });
+
   test("after sending, a guest follows the order to the kitchen, by stream and then by reads", async ({ page }) => {
     // ADR-0317: the stream answers first; when it closes the page reads the status instead.
     const orders = [];
@@ -345,6 +381,27 @@ test.describe("guest page", () => {
     await expect(page.getByText("2 × Demo Pizza A")).toBeVisible();
     await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeDisabled();
     await expect(page.getByText("Estimated total: USD 2,469.12")).toBeVisible();
+  });
+
+  test("adding a dish updates that dish's count in place, and an unchanged re-read repaints nothing", async ({ page }) => {
+    // ADR-0324 decision 1: independent regions with keyed updates, not a rebuilt document.
+    let reads = 0;
+    await serve(page, [], (language) => {
+      reads += 1;
+      return { ...menu(language), refresh_secs: 1 };
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
+    await pizza.evaluate((row) => {
+      row.dataset.kept = "yes";
+    });
+    await pizza.getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await expect(page.locator('.item[data-kept="yes"]')).toContainText("1 in your order");
+    await expect(page.getByRole("button", { name: "Your order (1)" })).toBeVisible();
+    // The same menu read again changes nothing on screen: the marked row is the one first drawn.
+    await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(2);
+    await expect(page.locator('.item[data-kept="yes"]')).toHaveCount(1);
   });
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {

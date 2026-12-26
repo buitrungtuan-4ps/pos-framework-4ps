@@ -17,10 +17,17 @@
 //! - a text uses a retired product name or a brand ([`super::i18n_names`], ADR-0274);
 //! - a text breaks the terms register, `packages/shared/i18n/terms.json`: a word the owner chose
 //!   against, a named key that does not read the chosen word, or the old Vietnamese tone-mark style
-//!   ([`super::i18n_terms`]). This one also holds the guest page's catalogues (`guest/i18n/`);
+//!   ([`super::i18n_terms`]);
 //! - in the console, a supported catalogue lacks a setting's words: the title and help of every key
 //!   in `docs/snapshots/settings.txt`, the label of every token value, and the notice of every value
 //!   that needs a confirmation (backlog D8). The Settings screen otherwise shows the raw key.
+//!
+//! The guest page's catalogues (`guest/i18n/`) are held to the same rules but the console's settings
+//! words: one per supported language and no other, every key `en.json` has and no other, no retired
+//! name, the terms register. Its list of languages, `LANGUAGES` in `guest/ui.js`, must be the
+//! register, and the cloud must compile in and serve a catalogue for each
+//! (`crates/pos-cloud/src/qr_http/page.rs`), so a language is added in the register and caught
+//! everywhere it is missing (UI standard proposal v2, step 5.2).
 //!
 //! A language a country module declares as its default (`default_language` in `countries/*`) that
 //! the register does not list is reported, not failed: *declared by a country, not yet
@@ -41,14 +48,20 @@ pub const REGISTER: &str = "packages/shared/i18n/languages.json";
 /// The front ends, each with a catalogue directory.
 const FRONT_ENDS: [&str; 2] = ["ui", "dashboard"];
 
-/// The guest page's catalogues, which the terms register also holds.
+/// The guest page: its name for the terms register, its catalogues, the module that lists its
+/// languages, and the cloud file that serves its catalogues.
 const GUEST: (&str, &str) = ("guest", "guest/i18n");
+const GUEST_INDEX: &str = "guest/ui.js";
+const GUEST_SERVED: &str = "crates/pos-cloud/src/qr_http/page.rs";
 
 /// The settings register snapshot, which names every setting the console labels.
 const SETTINGS: &str = "docs/snapshots/settings.txt";
 
 /// A catalogue: its keys.
 type Catalogue = BTreeSet<String>;
+
+/// A catalogue's keys and texts.
+type Texts = Vec<(String, String)>;
 
 /// The languages the register supports.
 ///
@@ -96,6 +109,12 @@ pub fn locales(index: &str) -> Option<Vec<String>> {
 #[must_use]
 pub fn drafted_in_index(index: &str) -> Option<Vec<String>> {
     list_after(index, "export const AI_DRAFTED")
+}
+
+/// The languages in `LANGUAGES` in the guest page's `ui.js`, in order.
+#[must_use]
+pub fn guest_languages(module: &str) -> Option<Vec<String>> {
+    list_after(module, "export const LANGUAGES")
 }
 
 /// The quoted items of the array literal assigned after `marker`.
@@ -173,7 +192,7 @@ fn catalogue(path: &Path) -> Result<Catalogue, Error> {
 }
 
 /// A catalogue's keys and texts.
-fn texts(path: &Path) -> Result<Vec<(String, String)>, Error> {
+fn texts(path: &Path) -> Result<Texts, Error> {
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     Ok(json
         .as_object()
@@ -193,13 +212,39 @@ pub fn front_end_findings(
     settings: Option<&Catalogue>,
 ) -> Vec<Finding> {
     let directory = format!("{front_end}/src/i18n");
+    let index = format!("{directory}/index.ts");
+    let declared = (declared, index.as_str(), "LOCALES");
+    catalogue_findings(&directory, shipped, declared, supported, settings)
+}
+
+/// The findings for the guest page's catalogues, given its declared `LANGUAGES` and the register.
+#[must_use]
+pub fn guest_findings(
+    shipped: &[(String, Catalogue)],
+    declared: Option<&[String]>,
+    supported: &[String],
+) -> Vec<Finding> {
+    let declared = (declared, GUEST_INDEX, "LANGUAGES");
+    catalogue_findings(GUEST.1, shipped, declared, supported, None)
+}
+
+/// A catalogue directory's findings; `declared` is the list a module declares, the module, and the
+/// list's name.
+fn catalogue_findings(
+    directory: &str,
+    shipped: &[(String, Catalogue)],
+    declared: (Option<&[String]>, &str, &str),
+    supported: &[String],
+    settings: Option<&Catalogue>,
+) -> Vec<Finding> {
+    let (declared, index, list) = declared;
     let mut findings = Vec::new();
     let names: BTreeSet<&str> = shipped.iter().map(|(name, _)| name.as_str()).collect();
     for language in supported {
         if !names.contains(language.as_str()) {
             findings.push(
                 Finding::new(
-                    &directory,
+                    directory,
                     RULE,
                     format!("has no catalogue for `{language}`, which the register supports"),
                 )
@@ -220,11 +265,13 @@ pub fn front_end_findings(
     if declared != Some(supported) {
         findings.push(
             Finding::new(
-                format!("{directory}/index.ts"),
+                index,
                 RULE,
-                format!("`LOCALES` is {declared:?}, but the register supports {supported:?}"),
+                format!("`{list}` is {declared:?}, but the register supports {supported:?}"),
             )
-            .with_hint("make `LOCALES` list the register's languages, in its order"),
+            .with_hint(format!(
+                "make `{list}` list the register's languages, in its order"
+            )),
         );
     }
     let empty = Catalogue::new();
@@ -271,6 +318,67 @@ pub fn front_end_findings(
         }
     }
     findings
+}
+
+/// Every catalogue under `guest/i18n/`: its language, and its keys and texts.
+fn guest_catalogues(root: &Path) -> Result<Vec<(String, Texts)>, Error> {
+    let mut shipped = Vec::new();
+    for entry in std::fs::read_dir(root.join(GUEST.1))? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
+            let name = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            shipped.push((name, texts(&path)?));
+        }
+    }
+    shipped.sort();
+    Ok(shipped)
+}
+
+/// The guest page's findings: its catalogues against the register, its `LANGUAGES`, the names and
+/// terms in each, and a catalogue the cloud does not serve.
+fn guest(
+    root: &Path,
+    terms: &super::i18n_terms::Register,
+    supported: &[String],
+) -> Result<Vec<Finding>, Error> {
+    let mut findings = Vec::new();
+    let mut keys = Vec::new();
+    for (language, entries) in guest_catalogues(root)? {
+        let file = format!("{}/{language}.json", GUEST.1);
+        findings.extend(super::i18n_names::findings(&file, &language, &entries));
+        findings.extend(super::i18n_terms::findings(
+            terms, GUEST.0, &file, &language, &entries,
+        ));
+        keys.push((language, entries.into_iter().map(|(key, _)| key).collect()));
+    }
+    let declared = guest_languages(&std::fs::read_to_string(root.join(GUEST_INDEX))?);
+    findings.extend(guest_findings(&keys, declared.as_deref(), supported));
+    let served = std::fs::read_to_string(root.join(GUEST_SERVED))?;
+    findings.extend(unserved(&served, supported));
+    Ok(findings)
+}
+
+/// A supported language whose guest catalogue the cloud does not compile in.
+#[must_use]
+pub fn unserved(served: &str, supported: &[String]) -> Vec<Finding> {
+    supported
+        .iter()
+        .filter(|language| !served.contains(&format!("guest/i18n/{language}.json")))
+        .map(|language| {
+            Finding::new(
+                GUEST_SERVED,
+                RULE,
+                format!("does not serve guest/i18n/{language}.json, which the register supports"),
+            )
+            .with_hint("compile it in beside the other catalogues and route it under /qr/i18n/")
+        })
+        .collect()
 }
 
 /// Up to five keys, for a finding.
@@ -353,13 +461,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
             words,
         ));
     }
-    for language in &supported {
-        let file = format!("{}/{language}.json", GUEST.1);
-        let entries = texts(&root.join(&file))?;
-        findings.extend(super::i18n_terms::findings(
-            &terms, GUEST.0, &file, language, &entries,
-        ));
-    }
+    findings.extend(guest(&root, &terms, &supported)?);
     let mut countries = Vec::new();
     for entry in std::fs::read_dir(root.join("countries"))? {
         let path = entry?.path();
@@ -385,7 +487,10 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Catalogue, country_languages, front_end_findings, locales, settings_keys};
+    use super::{
+        Catalogue, country_languages, front_end_findings, guest_findings, guest_languages, locales,
+        settings_keys, unserved,
+    };
 
     fn keys(list: &[&str]) -> Catalogue {
         list.iter().map(|key| (*key).to_owned()).collect()
@@ -515,5 +620,47 @@ mod tests {
                 .iter()
                 .any(|message| message.contains("has 1 key(s) en.json does not: c"))
         );
+    }
+
+    #[test]
+    fn the_guest_page_is_held_to_the_register() {
+        let supported = languages(&["en", "vi", "ja"]);
+        let module = "export const LANGUAGES = [\"en\", \"vi\", \"ja\"];\n";
+        assert_eq!(guest_languages(module), Some(supported.clone()));
+        let shipped = vec![
+            ("en".to_owned(), keys(&["guest.a", "guest.b"])),
+            ("ja".to_owned(), keys(&["guest.a", "guest.b"])),
+            ("vi".to_owned(), keys(&["guest.a", "guest.b"])),
+        ];
+        let findings = guest_findings(&shipped, Some(&supported), &supported);
+        assert!(findings.is_empty(), "{findings:?}");
+        let served = "guest/i18n/en.json guest/i18n/vi.json guest/i18n/ja.json";
+        assert!(unserved(served, &supported).is_empty());
+
+        let declared = languages(&["en", "vi"]);
+        let partial = vec![
+            ("en".to_owned(), keys(&["guest.a", "guest.b"])),
+            ("vi".to_owned(), keys(&["guest.a"])),
+        ];
+        let mut messages: Vec<String> = guest_findings(&partial, Some(&declared), &supported)
+            .into_iter()
+            .map(|finding| format!("{} {}", finding.file, finding.message))
+            .collect();
+        messages.extend(
+            unserved("guest/i18n/en.json guest/i18n/vi.json", &supported)
+                .into_iter()
+                .map(|finding| finding.message),
+        );
+        for expected in [
+            "guest/i18n has no catalogue for `ja`",
+            "guest/i18n/vi.json lacks 1 key(s) en.json has: guest.b",
+            "guest/ui.js `LANGUAGES` is",
+            "does not serve guest/i18n/ja.json",
+        ] {
+            assert!(
+                messages.iter().any(|message| message.contains(expected)),
+                "missing {expected:?} in {messages:?}"
+            );
+        }
     }
 }

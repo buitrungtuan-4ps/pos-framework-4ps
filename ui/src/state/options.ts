@@ -208,21 +208,43 @@ export function depthOf(choices: readonly Choice[], index: number): number {
   return depth;
 }
 
+/** A group not yet satisfied: which, under which chosen option (`null`: the item), and by how much. */
+export interface Gap {
+  readonly groupId: string;
+  readonly parent: number | null;
+  readonly name: string;
+  /** How many more it needs; 0 for a group holding more than it allows. */
+  readonly short: number;
+}
+
+/**
+ * The first group, in the order the sheet draws them (each group, then what its chosen options ask
+ * under it), that is not satisfied; `undefined` when every one is.
+ */
+export function firstGap(item: MenuItemResponse, choices: readonly Choice[], menu: MenuView): Gap | undefined {
+  const find = (under: MenuItemResponse, parent: number | null): Gap | undefined => {
+    for (const asked of askedGroups(under, menu)) {
+      const groupId = asked.group.modifier_group_id;
+      const count = countIn(choices, parent, groupId);
+      if (count < asked.min || count > asked.max) {
+        return { groupId, parent, name: asked.group.display_name, short: Math.max(asked.min - count, 0) };
+      }
+      for (const [at, choice] of choices.entries()) {
+        const child = choice.parent === parent && choice.groupId === groupId ? menu.items.get(choice.menuItemId) : undefined;
+        const gap = child === undefined || depthOf(choices, at) >= MAX_OPTION_DEPTH ? undefined : find(child, at);
+        if (gap !== undefined) {
+          return gap;
+        }
+      }
+    }
+    return undefined;
+  };
+  return find(item, null);
+}
+
 /** Whether every group is satisfied, on the item and under every chosen option that asks its own. */
 export function choicesSatisfied(item: MenuItemResponse, choices: readonly Choice[], menu: MenuView): boolean {
-  const check = (under: MenuItemResponse, parent: number | null): boolean =>
-    askedGroups(under, menu).every((asked) => {
-      const count = countIn(choices, parent, asked.group.modifier_group_id);
-      return count >= asked.min && count <= asked.max;
-    }) &&
-    choices.every((choice, at) => {
-      if (choice.parent !== parent) {
-        return true;
-      }
-      const child = menu.items.get(choice.menuItemId);
-      return child === undefined || depthOf(choices, at) >= MAX_OPTION_DEPTH || check(child, at);
-    });
-  return check(item, null);
+  return firstGap(item, choices, menu) === undefined;
 }
 
 /** What the options under `parent` add, by each group's pricing mode, in minor units. */

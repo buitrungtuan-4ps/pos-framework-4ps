@@ -13,7 +13,7 @@ default: preflight
 # The gate. Ordered so the cheapest failure surfaces first: a contributor with a
 # naming mistake should not wait for a full clippy pass to hear about it.
 # ---------------------------------------------------------------------------
-preflight: fmt-check conflict-markers lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes permissions-declared codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files api-types hand-types repo-map i18n clippy clippy-backbone test deny
+preflight: fmt-check conflict-markers lint-config deps-rule vendor-neutral-core print-agent-deps tls-modes permissions-declared codeowners actions-pinned changelog-check links guides-check crates gen-docs-check code-size mirrored-files solid-parity api-types hand-types token-lint repo-map i18n clippy clippy-backbone test deny
     @echo "preflight ok — ready for a pull request"
 
 fmt:
@@ -193,6 +193,10 @@ code-size base="origin/main":
 mirrored-files:
     cargo run -q -p xtask -- mirrored-files
 
+# The till, the console and the code they share in packages/ resolve one solid-js (ADR-0320).
+solid-parity:
+    cargo run -q -p xtask -- solid-parity
+
 # Each front end's generated API types came from the OpenAPI document as committed (ADR-0177): after a
 # document changes, `pnpm gen:api` in ui/ and dashboard/ regenerates them. No Node is needed here.
 api-types:
@@ -202,6 +206,11 @@ api-types:
 # the number only falls (ADR-0177).
 hand-types:
     cargo run -q -p xtask -- hand-types
+
+# The till and the console name tokens rather than write values: arbitrary values, numeric z-*, colour
+# and size literals and inline styles per file only fall from tools/token-lint-baseline.toml (ADR-0320).
+token-lint:
+    cargo run -q -p xtask -- token-lint
 
 # Every path the repository map names in backticks exists, so it cannot point at a file that moved.
 repo-map:
