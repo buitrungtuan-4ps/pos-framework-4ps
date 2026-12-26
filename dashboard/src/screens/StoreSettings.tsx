@@ -11,6 +11,12 @@
 // **Fill every field from this country** fills all of them in from the compiled country pack — the affordance the
 // whole country-pack idea exists for. Each stays editable afterwards, because a store in an airport
 // may round differently from the country it is in.
+//
+// The same form is the Settings area's "Store profile and language" group (step 4.3, ADR-0331
+// decision 8), given `draft`: there it opens on the store's saved drafts where it has them, and its
+// buttons save the locale and the profile as drafts with `publish: false` instead of publishing, for
+// the group's Apply to make live. The retention card stays here. Opened as this screen, it says where
+// the group is.
 
 import { type Accessor, createEffect, createMemo, createSignal, Show } from "solid-js";
 
@@ -38,6 +44,9 @@ import { FormSection, PublishBar, type PublishState, StickyActions } from "../co
 import { describePublish } from "../lib/publish-copy";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
+import { saveNodeDraft } from "../api/config-drafts";
+import type { ConfigDraft } from "../api/schemas";
+import { MovedToSettings } from "./settings-area/NodeGroup";
 import { countryHint } from "../lib/cell-country";
 import { useCountryPack } from "../lib/country-pack";
 import { useCountryFromLink } from "../lib/country-from-link";
@@ -191,7 +200,96 @@ function profileArgs(f: {
   };
 }
 
-export function StoreSettings() {
+/** The Settings area's way in: the store's drafts, and what to do once one is saved. */
+export type StoreDraftMode = { readonly drafts: readonly ConfigDraft[]; readonly onSaved: () => void };
+
+/** What the store runs, with its saved drafts' bodies in place of the nodes they would publish. */
+function withDrafts(effective: Json | null, drafts: readonly ConfigDraft[] | undefined): Json | null {
+  if (drafts === undefined || drafts.length === 0) {
+    return effective;
+  }
+  const base = effective !== null && typeof effective === "object" && !Array.isArray(effective) ? effective : {};
+  const held = drafts.filter((draft) => draft.node === "locale" || draft.node === "store_profile");
+  return { ...base, ...Object.fromEntries(held.map((draft) => [draft.node, draft.body as Json])) };
+}
+
+/**
+ * In the Settings area: saves a node's body as the store's draft, and publishes nothing. Takes the
+ * form's own error and busy setters, so a refused save reads as a refused publish does.
+ */
+function draftSaver(
+  mode: StoreDraftMode,
+  form: { setError: (message: string) => void; setBusy: (busy: boolean) => void; fail: (caught: unknown) => void },
+) {
+  return async (node: "locale" | "store_profile", body: object) => {
+    form.setError("");
+    form.setBusy(true);
+    try {
+      await saveNodeDraft(tenantId(), storeId(), node, body);
+      toast.ok(t("settings.nodes.saved", { store: storeName() }));
+      mode.onSaved();
+    } catch (caught) {
+      form.fail(caught);
+    } finally {
+      form.setBusy(false);
+    }
+  };
+}
+
+/**
+ * How many days the store's edge keeps a synced event before it may forget it (ADR-0145), primed
+ * from what the store runs and published on its own. It is not a node a draft is kept for, so it
+ * stays on this screen when the rest of the form is the Settings area's.
+ */
+function RetentionCard(props: { effective: Json | null; published: ReturnType<typeof usePublishedNodes> }) {
+  const [eventLogDays, setEventLogDays] = createSignal(DEFAULT_EVENT_LOG_DAYS);
+  const [busy, setBusy] = createSignal(false);
+  createEffect(() => {
+    const days = readNumber(node(props.effective, "retention"), "event_log_days");
+    setEventLogDays(days === null ? DEFAULT_EVENT_LOG_DAYS : clampEventLogDays(days));
+  });
+  const publishRetention = async () => {
+    setBusy(true);
+    try {
+      await api.publishRetention(tenantId(), storeId(), eventLogDays());
+      toast.ok(t("storeSettings.retentionPublished", { store: storeName() }));
+      await props.published.refresh();
+    } catch (caught) {
+      toast.error(apiMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title={t("storeSettings.retention")}>
+      <p class="mb-4 max-w-2xl text-sm text-ink-muted">{t("storeSettings.retentionHint")}</p>
+      <div class="grid max-w-xl gap-4">
+        <NumberField
+          label={t("storeSettings.eventLogDays")}
+          value={eventLogDays()}
+          // Clamped as the edge and the cloud clamp it: the spinner's bounds do not bound what
+          // can be typed.
+          onChange={(days) => setEventLogDays(clampEventLogDays(days ?? DEFAULT_EVENT_LOG_DAYS))}
+          min={MIN_EVENT_LOG_DAYS}
+          max={MAX_EVENT_LOG_DAYS}
+          hint={t("storeSettings.eventLogDaysHint")}
+        />
+        <StickyActions>
+          <PublishBar
+            label={t("storeSettings.retention")}
+            publishedAtMs={props.published.publishedAtMs("retention")}
+            describe={describePublish}
+            publishLabel={t("storeSettings.publishRetention")}
+            busy={busy()}
+            onPublish={() => void publishRetention()}
+          />
+        </StickyActions>
+      </div>
+    </Card>
+  );
+}
+
+export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
   const [currency, setCurrency] = createSignal("VND");
   const [timezone, setTimezone] = createSignal("Asia/Ho_Chi_Minh");
   const [cutoffHour, setCutoffHour] = createSignal(4);
@@ -216,8 +314,6 @@ export function StoreSettings() {
   const [notesText, setNotesText] = createSignal("");
   // The notes and coins the till counts a drawer by (ADR-0186); blank publishes no counter.
   const [countNotesText, setCountNotesText] = createSignal("");
-  // How many days the store's edge keeps a synced event before it may forget it (ADR-0145).
-  const [eventLogDays, setEventLogDays] = createSignal(DEFAULT_EVENT_LOG_DAYS);
   // A write's refusal. The read's own refusal lives in the resource below; the two are kept apart
   // because a form that could not be read and a publish that was rejected want different words.
   const [error, setError] = createSignal("");
@@ -283,7 +379,6 @@ export function StoreSettings() {
     setRegistrationLabel("");
     setContactText("");
     setFooterText("");
-    setEventLogDays(DEFAULT_EVENT_LOG_DAYS);
   };
 
   /**
@@ -303,10 +398,6 @@ export function StoreSettings() {
   const hydrate = (effective: Json | null, countryList: readonly Country[]) => {
     const locale = node(effective, "locale");
     const profile = node(effective, "store_profile");
-    const days = readNumber(node(effective, "retention"), "event_log_days");
-    if (days !== null) {
-      setEventLogDays(clampEventLogDays(days));
-    }
 
     const currencyCode = readString(locale, "currency_code");
     if (currencyCode !== null) {
@@ -372,7 +463,7 @@ export function StoreSettings() {
       return;
     }
     resetToDefaults();
-    hydrate(value.effective, value.countries);
+    hydrate(withDrafts(value.effective, props.draft?.drafts), value.countries);
   });
 
   /**
@@ -448,7 +539,11 @@ export function StoreSettings() {
     localeArgs({ country, currency, timezone, cutoffHour, displayLanguage, pricesIncludeTax, roundingValue, notesText, countNotesText });
   const profileBody = () =>
     profileArgs({ legalName, tradingName, addressText, registrationNumber, registrationLabel, contactText, footerText, country });
+  const saveDraft = props.draft ? draftSaver(props.draft, { setError, setBusy, fail }) : null;
   const publishProfile = async () => {
+    if (saveDraft) {
+      return saveDraft("store_profile", profileBody());
+    }
     setError("");
     setBusy(true);
     try {
@@ -464,21 +559,10 @@ export function StoreSettings() {
     }
   };
 
-  const publishRetention = async () => {
-    setError("");
-    setBusy(true);
-    try {
-      await api.publishRetention(tenantId(), storeId(), eventLogDays());
-      toast.ok(t("storeSettings.retentionPublished", { store: storeName() }));
-      await published.refresh();
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const publish = async () => {
+    if (saveDraft) {
+      return saveDraft("locale", localeBody());
+    }
     setError("");
     setBusy(true);
     try {
@@ -494,7 +578,10 @@ export function StoreSettings() {
 
   return (
     <div>
-      <PageHeader title={t("storeSettings.title")} description={t("storeSettings.description")} />
+      <Show when={!props.draft}>
+        <PageHeader title={t("storeSettings.title")} description={t("storeSettings.description")} />
+        <MovedToSettings group="store" />
+      </Show>
       <RequireContext need="store">
         <Card title={t("storeSettings.locale")}>
           {/* Two banners, because they answer different questions: the read could not be made, or
@@ -629,10 +716,10 @@ export function StoreSettings() {
               <StickyActions>
               <PublishBar
                 label={t("storeSettings.locale")}
-                staged={{ node: "locale", args: localeBody }}
+                staged={props.draft ? undefined : { node: "locale", args: localeBody }}
                 publishedAtMs={published.publishedAtMs("locale")}
                 describe={describeLocale}
-                publishLabel={t("storeSettings.publish")}
+                publishLabel={props.draft ? t("settings.nodes.saveDraft") : t("storeSettings.publish")}
                 busy={busy()}
                 disabled={country().trim() === ""}
                 disabledReason={t("storeSettings.countryRequired")}
@@ -704,41 +791,19 @@ export function StoreSettings() {
             <StickyActions>
             <PublishBar
               label={t("storeSettings.identity")}
-              staged={{ node: "store_profile", args: profileBody }}
+              staged={props.draft ? undefined : { node: "store_profile", args: profileBody }}
               publishedAtMs={published.publishedAtMs("store_profile")}
               describe={describePublish}
-              publishLabel={t("storeSettings.publishProfile")}
+              publishLabel={props.draft ? t("settings.nodes.saveDraft") : t("storeSettings.publishProfile")}
               busy={busy()}
               onPublish={() => void publishProfile()}
             />
             </StickyActions>
           </div>
         </Card>
-        <Card title={t("storeSettings.retention")}>
-          <p class="mb-4 max-w-2xl text-sm text-ink-muted">{t("storeSettings.retentionHint")}</p>
-          <div class="grid max-w-xl gap-4">
-            <NumberField
-              label={t("storeSettings.eventLogDays")}
-              value={eventLogDays()}
-              // Clamped as the edge and the cloud clamp it: the spinner's bounds do not bound what
-              // can be typed.
-              onChange={(days) => setEventLogDays(clampEventLogDays(days ?? DEFAULT_EVENT_LOG_DAYS))}
-              min={MIN_EVENT_LOG_DAYS}
-              max={MAX_EVENT_LOG_DAYS}
-              hint={t("storeSettings.eventLogDaysHint")}
-            />
-            <StickyActions>
-              <PublishBar
-                label={t("storeSettings.retention")}
-                publishedAtMs={published.publishedAtMs("retention")}
-                describe={describePublish}
-                publishLabel={t("storeSettings.publishRetention")}
-                busy={busy()}
-                onPublish={() => void publishRetention()}
-              />
-            </StickyActions>
-          </div>
-        </Card>
+        <Show when={!props.draft}>
+          <RetentionCard effective={read.value()?.effective ?? null} published={published} />
+        </Show>
       </RequireContext>
     </div>
   );

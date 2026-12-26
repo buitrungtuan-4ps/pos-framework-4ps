@@ -1,0 +1,127 @@
+// The Settings area's node groups (step 4.3; ADR-0331 decision 8): a list beside the register's
+// groups, and a group's page with each node's saved draft (`DraftReview.tsx`) above the node's
+// editor, which saves with `publish: false`. A node's old screen says where it moved
+// (`MovedToSettings`), and keeps working until the old screens are removed (step 4.9).
+
+import { A } from "@solidjs/router";
+import { For, type JSX, Show } from "solid-js";
+
+import { api } from "../../api/client";
+import type { ConfigDraft } from "../../api/schemas";
+import { StatusBadge } from "../../components/ui";
+import { t } from "../../i18n";
+import { draftCount, draftOf, GROUP_LABEL, NODE_GROUPS, type NodeGroup } from "../../lib/node-groups";
+import { createAdminResource } from "../../lib/resource";
+import { screenHref } from "../../state/screens";
+import { storeId, tenantId } from "../../state/session";
+import { StoreSettings } from "../StoreSettings";
+import { DraftReview } from "./DraftReview";
+import { FOCUS_RING, GROUP_LINK } from "./GroupList";
+
+/** The node groups as links, each saying how many of its nodes hold a draft. */
+export function NodeGroupList(props: {
+  current: string | undefined;
+  drafts: readonly ConfigDraft[] | null;
+  hrefOf: (id: string) => string;
+}) {
+  return (
+    <nav aria-label={t("settings.nodes.groups")}>
+      <ul class="flex flex-col divide-y divide-line rounded-token border border-line bg-surface" data-node-groups>
+        <For each={NODE_GROUPS}>
+          {(group) => (
+            <li>
+              <A
+                href={props.hrefOf(group.id)}
+                data-node-group={group.id}
+                aria-current={props.current === group.id ? "page" : undefined}
+                class={GROUP_LINK}
+              >
+                <span class="font-medium">{t(GROUP_LABEL[group.id] ?? "settings.nodes.groups")}</span>
+                <Show when={draftCount(group, props.drafts) > 0}>
+                  <span class="flex flex-wrap gap-2 text-sm">
+                    <StatusBadge tone="active" label={t("settings.nodes.draftCount", { count: draftCount(group, props.drafts) })} />
+                  </span>
+                </Show>
+              </A>
+            </li>
+          )}
+        </For>
+      </ul>
+    </nav>
+  );
+}
+
+/** A group's editor, saving drafts. */
+function editorOf(group: NodeGroup, drafts: readonly ConfigDraft[], onSaved: () => void): JSX.Element {
+  switch (group.id) {
+    default:
+      return <StoreSettings draft={{ drafts, onSaved }} />;
+  }
+}
+
+/** A node group's page: each node's draft, then the editor. */
+export function NodeGroupDetail(props: {
+  group: NodeGroup;
+  drafts: readonly ConfigDraft[] | null;
+  onChanged: () => void;
+  backHref: string | undefined;
+}) {
+  // Who saved a draft is a courtesy: a list that cannot be read costs the names, not the review.
+  const admins = createAdminResource(() => api.listAdmins().catch(() => null), { scope: "tenant" });
+  return (
+    <section aria-labelledby="settings-node-group" class="flex flex-col gap-4" data-node-detail={props.group.id}>
+      <Show when={props.backHref}>
+        {(href) => (
+          <A href={href()} data-settings-back class={`inline-flex min-h-touch items-center self-start text-accent underline ${FOCUS_RING}`}>
+            {t("settings.area.back")}
+          </A>
+        )}
+      </Show>
+      <h2 id="settings-node-group" class="text-lg font-semibold text-ink">
+        {t(GROUP_LABEL[props.group.id] ?? "settings.nodes.groups")}
+      </h2>
+      <Show when={storeId()} fallback={<p class="max-w-measure text-sm text-ink-muted">{t("settings.nodes.needsStore")}</p>}>
+        {(store) => (
+          <>
+            <p class="max-w-measure text-sm text-ink-muted">{t("settings.nodes.howItWorks")}</p>
+            <For each={props.group.nodes}>
+              {(node) => (
+                <DraftReview
+                  tenant={tenantId()}
+                  store={store()}
+                  node={node}
+                  draft={draftOf(props.drafts, node)}
+                  admins={admins.value() ?? null}
+                  onChanged={props.onChanged}
+                />
+              )}
+            </For>
+            {editorOf(props.group, props.drafts ?? [], props.onChanged)}
+          </>
+        )}
+      </Show>
+    </section>
+  );
+}
+
+/**
+ * On a node's old screen: where its editing now lives. A plain link, which the router still takes
+ * over, so the screen renders outside a route in its tests.
+ */
+export function MovedToSettings(props: { group: string }) {
+  const href = () => {
+    const base = screenHref("settingsArea", tenantId(), storeId());
+    return `${base}${base.includes("?") ? "&" : "?"}node=${props.group}`;
+  };
+  return (
+    <p class="mb-4 max-w-measure rounded-token border border-line bg-surface p-3 text-sm text-ink" data-moved-to-settings={props.group}>
+      {t("settings.nodes.movedHere")}{" "}
+      <a
+        href={href()}
+        class={`text-accent underline ${FOCUS_RING}`}
+      >
+        {t("settings.nodes.openInSettings")}
+      </a>
+    </p>
+  );
+}
