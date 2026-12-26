@@ -78,7 +78,7 @@
   --spacing-keypad-key: 3.5rem; /* 56 */
 
   /* Letter spacing for a code a person reads out or types: a PIN, a pairing or activation code. The
-     0.4em the PIN and pairing fields use today; not yet used. */
+     0.4em the PIN and pairing fields draw, as `tracking-code`. */
   --tracking-code: 0.4em;
 
   /* Colour utilities forward to the runtime variables in `palette.css`, so `bg-surface` flips with the theme. */

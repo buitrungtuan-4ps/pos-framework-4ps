@@ -10,8 +10,7 @@
 "dashboard/src/components/CommandPalette.tsx" = { z_index = 1, colour = 1 }
 "dashboard/src/components/ContextPicker.tsx" = { z_index = 1 }
 "dashboard/src/components/DateInput.tsx" = { z_index = 1 }
-"dashboard/src/components/Shell.tsx" = { arbitrary = 1 }
-"dashboard/src/components/Toast.tsx" = { z_index = 2 }
+"dashboard/src/components/Toast.tsx" = { z_index = 1 }
 "dashboard/src/components/kit.tsx" = { z_index = 3, colour = 2, size = 1 }
 "dashboard/src/components/ui.tsx" = { z_index = 1 }
 "dashboard/src/screens/SettingsArea.tsx" = { arbitrary = 1, size = 1 }
@@ -35,6 +34,4 @@
 "ui/src/screens/Devices.tsx" = { arbitrary = 1 }
 "ui/src/screens/Floor.tsx" = { arbitrary = 4, z_index = 1, inline_style = 1 }
 "ui/src/screens/Order.tsx" = { arbitrary = 2, z_index = 1 }
-"ui/src/screens/Pairing.tsx" = { arbitrary = 1 }
 "ui/src/screens/Setup.tsx" = { arbitrary = 1 }
-"ui/src/screens/SignIn.tsx" = { arbitrary = 1 }
