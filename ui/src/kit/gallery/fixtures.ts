@@ -127,3 +127,6 @@ export const AMOUNTS = {
 
 /** A stepper's count and its keys' names, the long way. */
 export const STEPPER = { one: "1", many: "12", fewer: "Bớt một Pizza phô mai burrata cà chua bi", remove: "Bỏ Pizza phô mai burrata cà chua bi", more: "Thêm một Pizza phô mai burrata cà chua bi" } as const;
+
+/** A row menu's name and its acts, the long way. */
+export const ROW_MENU = { label: "Tùy chọn cho Pizza phô mai burrata cà chua bi", acts: ["Đổi giá", "Hủy món đã gửi bếp"] } as const;

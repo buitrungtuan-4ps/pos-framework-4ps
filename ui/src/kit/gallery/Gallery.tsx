@@ -33,6 +33,7 @@ import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { ReasonList } from "../ReasonList";
+import { RowMenu } from "../RowMenu";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
@@ -56,6 +57,7 @@ import {
   PIN_LABELS,
   REASONS,
   REFUSAL,
+  ROW_MENU,
   SEGMENTS,
   SHEET_TEXT,
   STEPPER,
@@ -438,6 +440,61 @@ function BoundPad(): JSX.Element {
   );
 }
 
+/** The bill's parts, in the order the order screen's bill line adopted them: last on the page. */
+function BillParts(): JSX.Element {
+  return (
+    <>
+      <Specimen name="Money/styles">
+        <For each={AMOUNTS.rows}>
+          {(row) => (
+            <p class="flex items-baseline justify-between">
+              <span class="font-mono text-xs text-ink-muted">{row.amount.amount_minor}</span>
+              <Money amount={row.amount} moneyStyle={AMOUNTS[row.style]} />
+            </p>
+          )}
+        </For>
+      </Specimen>
+      <Specimen name="Stepper/one-and-many">
+        <p class="flex flex-wrap gap-4">
+          <Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+          <Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+        </p>
+      </Specimen>
+      <Specimen name="ListRow/lines">
+        <ul class="flex flex-col gap-2">
+          <ListRow end={<Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[0]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow changed end={<Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[1]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow>
+            <span>{DISHES[2]}</span>
+          </ListRow>
+        </ul>
+      </Specimen>
+      <Specimen name="RowMenu/closed-and-open">
+        <ul class="flex flex-col gap-2">
+          <ListRow end={<RowMenu label={ROW_MENU.label} open={false} onOpenChange={() => undefined}>{null}</RowMenu>}>
+            <span>{DISHES[0]}</span>
+          </ListRow>
+          <ListRow
+            end={
+              <RowMenu label={ROW_MENU.label} open onOpenChange={() => undefined}>
+                <For each={ROW_MENU.acts}>{(act) => <Button onClick={() => undefined}>{act}</Button>}</For>
+              </RowMenu>
+            }
+          >
+            <span>{DISHES[1]}</span>
+          </ListRow>
+        </ul>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -490,37 +547,7 @@ export function Gallery(): JSX.Element {
       <Tenders />
       <Segments />
       <BoundPad />
-      <Specimen name="Money/styles">
-        <For each={AMOUNTS.rows}>
-          {(row) => (
-            <p class="flex items-baseline justify-between">
-              <span class="font-mono text-xs text-ink-muted">{row.amount.amount_minor}</span>
-              <Money amount={row.amount} moneyStyle={AMOUNTS[row.style]} />
-            </p>
-          )}
-        </For>
-      </Specimen>
-      <Specimen name="Stepper/one-and-many">
-        <p class="flex flex-wrap gap-4">
-          <Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
-          <Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
-        </p>
-      </Specimen>
-      <Specimen name="ListRow/lines">
-        <ul class="flex flex-col gap-2">
-          <ListRow end={<Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
-            <span>{DISHES[0]}</span>
-            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
-          </ListRow>
-          <ListRow changed end={<Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
-            <span>{DISHES[1]}</span>
-            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
-          </ListRow>
-          <ListRow>
-            <span>{DISHES[2]}</span>
-          </ListRow>
-        </ul>
-      </Specimen>
+      <BillParts />
     </main>
   );
 }
