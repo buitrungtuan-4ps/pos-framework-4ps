@@ -788,14 +788,15 @@ test("Devices shows the store-LAN root and each store's HTTPS standing, and Keys
 // One settings history with a "by version" view, linked both ways with the audit log (UI standard
 // v2, step 4.4): a published setting is in the store's newest version with who saved it, the
 // version's audit link lands on a narrowed audit log, and its entry links back. The old address
-// redirects. Its setting is one no other replay reads, so the store running it changes nothing else.
+// redirects. Its setting is one no other replay reads or saves (the review replay saves
+// `billing.check_before_payment` and expects it pending), so publishing it changes nothing else.
 test("the settings history shows what a version changed, and links into the audit log and back", async ({ browser }) => {
   await cloud.call("PUT", "/admin/settings", {
     tenant_id: fixtures.tenant.tenant_id,
-    setting_key: "billing.check_before_payment",
+    setting_key: "printing.receipt_tax_components",
     scope: "SETTING_SCOPE_STORE",
     scope_id: fixtures.store.store_id,
-    value: true,
+    value: false,
   });
   const { context, page } = await openConsole(browser);
   const tenantPath = `${cloud.consoleURL}/t/${fixtures.tenant.tenant_id}`;
@@ -805,7 +806,7 @@ test("the settings history shows what a version changed, and links into the audi
   await expect(page).toHaveURL(/view=versions/);
   const newest = page.locator("[data-version-row]").first();
   await newest.locator("button").first().click();
-  const line = newest.locator('[data-version-change="billing.check_before_payment"]');
+  const line = newest.locator('[data-version-change="printing.receipt_tax_components"]');
   await expect(line).toContainText(/→/);
   await expect(line).toContainText(/@/);
   await newest.locator("[data-version-audit]").click();
