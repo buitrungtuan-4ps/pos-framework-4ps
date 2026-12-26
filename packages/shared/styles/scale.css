@@ -37,7 +37,16 @@
   --kds-type: 1.75rem; /* 28: a dish on a ticket */
   --kds-gap: 1rem; /* 16: between tickets */
 
-  /* The device's text size preference, multiplied into the type scale: 1, 1.15 or 1.3
-     (ADR-0160 decision 4). Not a tenant setting. */
+  /* The device's text size preference, multiplied into every type token in `theme.css`: 1, 1.15 or
+     1.3 (ADR-0160 decision 4). Not a tenant setting. The till's device menu sets the root's
+     `data-text-scale` (`ui/src/lib/text-scale.ts`); a surface that never sets it draws at 1. */
   --text-scale: 1;
+}
+
+:root[data-text-scale="large"] {
+  --text-scale: 1.15;
+}
+
+:root[data-text-scale="largest"] {
+  --text-scale: 1.3;
 }

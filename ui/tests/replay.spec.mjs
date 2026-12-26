@@ -4719,7 +4719,7 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
   }
 });
 
-/** Opens the device menu (language and theme) under the status bar, if it is not open already. */
+/** Opens the device menu (language, theme and text size) under the status bar, if it is not open already. */
 async function openDeviceMenu(page) {
   if (!(await page.locator("#device-menu").isVisible())) {
     await page.locator('[data-outcome="device-menu-button"]').click();
@@ -4762,6 +4762,40 @@ for (const device of [
     }
   });
 }
+
+// The text size is the device's (step 3.9): the device menu steps it standard, large, largest and
+// back; the type grows with it and the page still does not scroll sideways; and it is still chosen
+// after a reload, before anyone signs in again, because it is this screen's and not the person's.
+test("the device menu sets this device's text size, and a reload keeps it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pair(page, edge);
+    await signIn(page, edge);
+    const html = page.locator("html");
+    const bodySize = () => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    const standard = await bodySize();
+
+    await openDeviceMenu(page);
+    const menu = page.locator("#device-menu");
+    await menu.getByRole("button", { name: "Large text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "large");
+    await menu.getByRole("button", { name: "Largest text" }).click();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    expect(await bodySize()).toBeCloseTo(standard * 1.3, 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await page.reload();
+    await expect(html).toHaveAttribute("data-text-scale", "largest");
+    await openDeviceMenu(page);
+    await menu.getByRole("button", { name: "Standard text" }).click();
+    await expect(html).not.toHaveAttribute("data-text-scale");
+    expect(await bodySize()).toBeCloseTo(standard, 1);
+  } finally {
+    await edge.stop();
+  }
+});
 
 // Before anyone signs in, the status bar offers no destinations and no sign-out.
 //
@@ -7946,6 +7980,49 @@ test("a touch or a key puts the idle lock off", async ({ page }) => {
     await expect(page.locator('[data-outcome="locked"]')).toHaveCount(0);
     await page.clock.fastForward(21_000);
     await expect(page.locator('[data-outcome="locked"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("the lock covers a sheet left open, takes the PIN over it, and gives the sheet back as it was", async ({
+  page,
+}) => {
+  const edge = await startEdge("idle-lock");
+  try {
+    await page.clock.install();
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await page.locator("#menu-search").fill("margherita");
+    await page.locator('[data-step="onItem"]').click();
+    const chosen = page.locator('[data-step="chooseModifier"]').first();
+    await chosen.click();
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+
+    await page.clock.fastForward(121_000);
+    const lock = page.locator('[data-outcome="locked"]');
+    await expect(lock).toBeVisible();
+    // The lock is the top modal: what is at the middle of the screen is the lock, not the sheet,
+    // and the sheet's own buttons are under it, out of reach.
+    const top = await page.evaluate(() => {
+      const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+      return hit?.closest('[data-outcome="locked"]') !== null;
+    });
+    expect(top).toBe(true);
+    const confirm = page.locator('[data-step="confirmItem"]');
+    await expect(confirm.click({ trial: true, timeout: 1_000 })).rejects.toThrow();
+    expect(await confirm.evaluate((button) => (button.focus(), document.activeElement === button))).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(lock).toBeVisible();
+
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(lock).toHaveCount(0);
+    // The sheet is still open with its choice, and finishes the sale it was for.
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+    await confirm.click();
+    await expect(page.locator('[data-outcome="line-modifiers"]').first()).toBeVisible();
   } finally {
     await edge.stop();
   }

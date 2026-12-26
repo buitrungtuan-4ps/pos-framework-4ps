@@ -111,8 +111,8 @@ export function Floor() {
   // is configured on the cloud, which surfaces as a 404 → a gentle "unavailable" note, not an error.
   const [qr, setQr] = createSignal<TableQrToken[] | null>(null);
   const [qrUnavailable, setQrUnavailable] = createSignal(false);
-  // The guest page's own origin, when the cloud serves it on a host of its own (ADR-0283).
-  const [qrOrigin, setQrOrigin] = createSignal<string | undefined>(undefined);
+  // The guest page's own origin, when it has a host of its own (ADR-0283), and the store's address (ADR-0330).
+  const [qrWhere, setQrWhere] = createSignal<{ origin?: string; path?: string }>({});
 
   // A `412` means somebody else saved this row while the form was open (ADR-0094). The screen
   // reloads rather than offering a retry: retrying would re-apply the overwrite the refusal exists
@@ -367,7 +367,7 @@ export function Floor() {
     try {
       const sheet = await api.tableQrTokens(tenantId(), storeId());
       setQr([...sheet.tokens]);
-      setQrOrigin(sheet.guest_origin);
+      setQrWhere({ origin: sheet.guest_origin, path: sheet.guest_path });
       toast.ok(t("floor.qrLoaded"));
     } catch (caught) {
       // The route is absent (404) when the cloud has no table-token secret configured — a
@@ -608,7 +608,7 @@ export function Floor() {
                     when={tokens().length > 0}
                     fallback={<EmptyState title={t("floor.qrEmpty")} />}
                   >
-                    <QrSheet tokens={tokens()} origin={qrOrigin()} />
+                    <QrSheet tokens={tokens()} origin={qrWhere().origin} path={qrWhere().path} />
                   </Show>
                 )}
               </Show>

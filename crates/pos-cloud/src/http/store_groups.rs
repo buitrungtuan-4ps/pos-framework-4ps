@@ -40,6 +40,7 @@ mod settings_nodes;
 
 pub use batch_node::{BatchNode, BatchNodePlan};
 pub use data_nodes::batch_nodes;
+pub(in crate::http) use data_nodes::draft_batch_nodes;
 // What the people, settings and release-schedule routes use.
 pub(super) use batch_node::BoxFuture;
 pub(super) use publish::{publishable_membership, unknown_batch_node};

@@ -917,6 +917,14 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
     .expect("archive T2");
 
     let secret = TableTokenSecret::new("a-test-secret");
+    // ADR-0332: a guest opened the active table's code at the old address.
+    let old = Arc::new(pos_cloud::old_codes::OldAddresses::default());
+    old.record(
+        mine,
+        store,
+        active,
+        pos_proto::Timestamp::from_milliseconds_since_epoch(crate::NOW_MS).expect("an instant"),
+    );
     let router = http::router(app_all(
         Cloud::new(FakeStore::new()),
         FakeRollups::default(),
@@ -925,12 +933,13 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
         FakeConfigTrees::default(),
         FakeWebhooks::default(),
     ))
-    .merge(http::table_qr_router(
+    .merge(http::table_qr_router_seeing(
         floor,
         admin,
         clock(),
         secret.clone(),
         None,
+        old,
     ));
     let cookie = admin_cookie(&router).await;
 
@@ -954,6 +963,17 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
     let table_ref = pos_cloud::qr::verify_table_token(&secret, token).expect("verifies");
     assert_eq!(table_ref.table_id, active);
     assert_eq!(table_ref.store_id, store);
+    assert!(tokens[0]["old_address_seen_time"].is_string(), "{body}");
+    // ADR-0330: the store's address, signed, which the sheet prints before `#t=<token>`.
+    let path = body["guest_path"].as_str().expect("a guest path");
+    let store_ref = path
+        .strip_prefix("/qr/s/")
+        .and_then(|rest| rest.strip_suffix('/'))
+        .expect("the store address");
+    assert_eq!(
+        pos_cloud::qr::verify_store_ref(&secret, store_ref),
+        Ok((mine, store))
+    );
 }
 
 // --- pinned before `admin_create_routing` is split (ADR-0170 decision 7) -------------------------
