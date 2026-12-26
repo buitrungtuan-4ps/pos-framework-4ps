@@ -686,6 +686,10 @@ export function Order() {
         onOpenChange={setBillOpen}
         data-outcome="bill-bar"
       >
+        {/* Whose dish the next items are, pinned above the lines (`../components/SeatPicker`). */}
+        <Show when={showSeats()}>
+          <SeatPicker count={seatCount()} chosen={seatFor(params.id)} chooseSeat={(seat) => chooseSeat(params.id, seat)} />
+        </Show>
         {/* Everything between the bar and the two buttons scrolls, and the buttons stay under it:
             beside the menu on a terminal (`bill-side:`, `app.css`), and in the open bill's sheet on
             a phone or a tablet, whose footer they are however long the bill (step 0.5). The line a
@@ -871,11 +875,6 @@ export function Order() {
               onCancel={closeChoosing}
             />
           )}
-        </Show>
-
-        {/* Whose dish the next items are, where the store assigns seats (`../components/SeatPicker`). */}
-        <Show when={showSeats()}>
-          <SeatPicker count={seatCount()} chosen={seatFor(params.id)} chooseSeat={(seat) => chooseSeat(params.id, seat)} />
         </Show>
 
         {/* What the table owes, without opening a bill (`../components/CheckTotals`). */}
