@@ -4337,5 +4337,6 @@
   "settings.nodes.movedHere": "This is now edited in Settings, where it is saved as a draft and applied when you are ready.",
   "settings.nodes.openInSettings": "Open in Settings",
   "settings.nodes.saved": "Draft saved for {store}. Apply it when you are ready.",
-  "settings.nodes.saveDraft": "Save draft"
+  "settings.nodes.saveDraft": "Save draft",
+  "settings.nodes.group.channels": "Sales channels and payment methods"
 }

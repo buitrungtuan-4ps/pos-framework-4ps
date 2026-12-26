@@ -4337,5 +4337,6 @@
   "settings.nodes.movedHere": "Mục này giờ được sửa trong Cài đặt: lưu thành bản nháp và áp dụng khi bạn sẵn sàng.",
   "settings.nodes.openInSettings": "Mở trong Cài đặt",
   "settings.nodes.saved": "Đã lưu bản nháp cho {store}. Áp dụng khi bạn sẵn sàng.",
-  "settings.nodes.saveDraft": "Lưu bản nháp"
+  "settings.nodes.saveDraft": "Lưu bản nháp",
+  "settings.nodes.group.channels": "Kênh bán và phương thức thanh toán"
 }
