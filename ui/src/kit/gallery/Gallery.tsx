@@ -26,6 +26,7 @@ import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Keypad as KitKeypad } from "../Keypad";
 import { MenuTile } from "../MenuTile";
+import { Money } from "../Money";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
@@ -40,6 +41,7 @@ import { SplitPane } from "../SplitPane";
 import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
+  AMOUNTS,
   BILL_LINES,
   BUTTON_LABELS,
   CHECK_ROWS,
@@ -558,6 +560,16 @@ export function Gallery(): JSX.Element {
       <Tiles />
       <Panes />
       <FailedRegion />
+      <Specimen name="Money/styles">
+        <For each={AMOUNTS.rows}>
+          {(row) => (
+            <p class="flex items-baseline justify-between">
+              <span class="font-mono text-xs text-ink-muted">{row.amount.amount_minor}</span>
+              <Money amount={row.amount} moneyStyle={AMOUNTS[row.style]} />
+            </p>
+          )}
+        </For>
+      </Specimen>
     </main>
   );
 }
