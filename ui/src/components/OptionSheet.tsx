@@ -1,7 +1,17 @@
-// The choices for an item with option groups (ADR-0127, ADR-0291): each group the item asks, its
-// rule for this item, and its options with what each adds. The order screen draws this inside its
-// picker, with Add and Cancel under it.
+// The item chooser (ADR-0127, ADR-0291, ADR-0321 decision 2): the choices an item needs before it
+// can be sold, as the kit's modal `Sheet` (`../kit/Sheet.tsx`) on every device class, a terminal
+// included, with each group the item asks, its rule for this item, and its options with what each
+// adds. Under them, pinned, **Add** with the price the choices come to, and **Cancel**.
 //
+// - The sheet is the kit's: a native `<dialog>` in the top layer, everything under it inert, so on
+//   a terminal the bill stays readable under the scrim but Send and Take payment cannot be pressed
+//   mid-choice. At the bottom on a phone and a tablet, at the end side on a terminal, as every sheet
+//   is. Escape, a tap on the scrim and Cancel all cancel. Focus starts on the title, so opening the
+//   sheet chooses nothing and lights no option (ADR-0321 decision 10).
+// - **Add is never disabled.** Pressed while a group still needs a choice, it moves focus to the
+//   first such group, in the order the sheet draws them, and that group says what it is short. A
+//   disabled Add said nothing about why. The edge stays the authority; this only keeps its refusal
+//   off a guest's eyeline.
 // - An option may be taken more than once (up to its limit): a tap adds one, "−" takes one off,
 //   and the count shows on the option. A full single-choice group swaps, as it always has.
 // - An option that is an item with groups of its own opens them under it, indented ("Coke → no
@@ -14,10 +24,12 @@
 //
 // The arithmetic is `../state/options.ts`; nothing here decides what is allowed.
 
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { Button } from "../kit/Button";
+import { Sheet } from "../kit/Sheet";
 import { isCombo } from "../state/combo";
 import { formatAmount } from "../state/store";
 import {
@@ -25,12 +37,14 @@ import {
   askedGroups,
   type Choice,
   depthOf,
+  firstGap,
   type Gap,
   lessOf,
   MAX_OPTION_DEPTH,
   type MenuView,
   type Offered,
   tapOption,
+  unitPriceWith,
 } from "../state/options";
 
 /** What a group says above its options: its rule, and how its choices are charged. */
@@ -214,23 +228,71 @@ function Groups(props: {
   );
 }
 
-/** Every group the item asks, with the ones its chosen options ask nested under them. */
+/** The chooser: every group the item asks, the ones its chosen options ask nested under them. */
 export function OptionSheet(props: {
   item: MenuItemResponse;
   choices: readonly Choice[];
   onChoices: (choices: Choice[]) => void;
   menu: MenuView;
-  /** The group a press of Add found short, if any. */
-  gap?: Gap | undefined;
+  /** The screen's refusal, said in the sheet: nothing under a modal sheet can be read. */
+  error: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
 }) {
+  let body: HTMLDivElement | undefined;
+  // The group the last press of Add found short, shown while it is still the first one short: once
+  // it is satisfied the word goes, and the next press names the next.
+  const [pressed, setPressed] = createSignal<Gap | undefined>(undefined);
+  const gap = () => {
+    const was = pressed();
+    const now = firstGap(props.item, props.choices, props.menu);
+    return was !== undefined && now !== undefined && now.groupId === was.groupId && now.parent === was.parent ? now : undefined;
+  };
+
+  const confirmItem = () => {
+    const short = firstGap(props.item, props.choices, props.menu);
+    if (short === undefined) {
+      props.onConfirm();
+      return;
+    }
+    setPressed(short);
+    requestAnimationFrame(() => {
+      const group = body?.querySelector<HTMLElement>("[data-choice-gap]");
+      group?.scrollIntoView({ block: "nearest" });
+      group?.focus({ preventScroll: true });
+    });
+  };
+
   return (
-    <>
-      <Show when={isCombo(props.item)}>
-        <p class="text-sm font-medium" data-outcome="combo-sheet">
-          {t("order.combo_sheet")}
-        </p>
-      </Show>
-      <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} gap={props.gap} />
-    </>
+    <Sheet
+      title={t("order.choose_title", { item: props.item.display_name })}
+      onCancel={() => props.onCancel()}
+      footer={
+        <>
+          <Show when={props.error}>
+            {(message) => (
+              <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
+          <Button class="w-full" kind="primary" height="money" data-step="confirmItem" onClick={() => confirmItem()}>
+            {t("order.choose_add_price", { price: formatAmount(unitPriceWith(props.item, props.choices, props.menu)) })}
+          </Button>
+          <Button class="mt-2 w-full" onClick={() => props.onCancel()}>
+            {t("common.cancel")}
+          </Button>
+        </>
+      }
+    >
+      <div ref={(element) => (body = element)} class="pb-1">
+        <Show when={isCombo(props.item)}>
+          <p class="text-sm font-medium" data-outcome="combo-sheet">
+            {t("order.combo_sheet")}
+          </p>
+        </Show>
+        <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} gap={gap()} />
+      </div>
+    </Sheet>
   );
 }

@@ -217,6 +217,28 @@
       }
     },
     {
+      "selector": {
+        "device_class": "DEVICE_CLASS_TERMINAL"
+      },
+      "body": {
+        "screen_id": "pay",
+        "root": {
+          "component_id": "screen_frame",
+          "properties": {
+            "width": "full"
+          },
+          "children": [
+            {
+              "component_id": "pay_back"
+            },
+            {
+              "component_id": "pay_flow"
+            }
+          ]
+        }
+      }
+    },
+    {
       "body": {
         "screen_id": "kds",
         "root": {
