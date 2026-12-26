@@ -19,7 +19,13 @@
 // new, and offers a revert (`lib/settings-edit.ts`); «Xem & áp dụng» makes it live. A list or a
 // template, and every setting for any other role, links to Shared settings, where it is changed.
 //
-// Nothing here is personal data: setting keys, labels, values and counts.
+// Below the register's groups, the node groups (`?node=<id>`, step 4.3; ADR-0331 decision 8): a
+// store's form-driven config nodes, each saved as the store's draft and applied, reviewed or
+// discarded on the group's page (`settings-area/NodeGroup.tsx`). A node group opens in the same place
+// a register group does, and the two never open at once.
+//
+// Nothing here is personal data: setting keys, labels, values and counts. A draft says who saved it,
+// by name, as the audit trail already does.
 
 import { useSearchParams } from "@solidjs/router";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
@@ -44,7 +50,11 @@ import {
 import { fieldOf, pendingSettingsAt, type PendingSetting } from "../lib/pending-settings";
 import { screenHref } from "../state/screens";
 import { storeId, tenantId } from "../state/session";
+import { listConfigDrafts } from "../api/config-drafts";
+import { notePendingChange } from "../lib/apply-scope";
+import { nodeGroupOf } from "../lib/node-groups";
 import { createAreaEdit } from "./settings-area/edit";
+import { NodeGroupDetail, NodeGroupList } from "./settings-area/NodeGroup";
 import { GroupDetail } from "./settings-area/GroupDetail";
 import { GroupList, type GroupRow } from "./settings-area/GroupList";
 
@@ -109,6 +119,22 @@ function runningValue(published: unknown, setting: SettingDefinition): Effective
   return (fieldOf(published, setting) ?? setting.default ?? null) as EffectiveSetting["value"];
 }
 
+/**
+ * A store's drafts, for the node groups, read again after a save, an apply or a discard, which also
+ * tells the pending-changes bar to look again. A role that may not read them sees no counts.
+ */
+function createAreaDrafts() {
+  const drafts = createAdminResource(
+    (tenant, store) => (store ? listConfigDrafts(tenant, store).catch(() => null) : Promise.resolve(null)),
+    { scope: "tenant" },
+  );
+  const draftsChanged = () => {
+    void drafts.refetch();
+    notePendingChange();
+  };
+  return { drafts, draftsChanged };
+}
+
 /** A wide screen with a fine pointer: the list beside the detail. Wide where nothing can be asked. */
 const LIST_DETAIL_QUERY = "(min-width: 1024px) and (pointer: fine)";
 
@@ -136,7 +162,9 @@ export function SettingsArea() {
 }
 
 function AreaBody() {
-  const [params, setParams] = useSearchParams<{ group?: string; q?: string }>();
+  const [params, setParams] = useSearchParams<{ group?: string; node?: string; q?: string }>();
+  const { drafts, draftsChanged } = createAreaDrafts();
+  const openNode = createMemo(() => nodeGroupOf(params.node));
   const area = createAdminResource((tenant, store) => readArea(api, tenant, store), { scope: "tenant" });
   const edit = createAreaEdit(() => area.value()?.catalogue ?? [], () => area.refetch());
   const wide = createListDetail();
@@ -158,6 +186,9 @@ function AreaBody() {
   });
   // The open group: the one the URL names, else on a wide screen the first one listed.
   const open = createMemo(() => {
+    if (openNode() !== null) {
+      return null;
+    }
     const named = params.group;
     if (named !== undefined) {
       return rows().find((row) => row.group.prefix === named) ?? null;
@@ -166,10 +197,13 @@ function AreaBody() {
   });
   const missing = () => params.group !== undefined && area.value() !== null && query().trim() === "" && open() === null;
   const base = () => screenHref("settingsArea", tenantId(), storeId());
-  const hrefOf = (prefix?: string): string => {
+  const hrefOf = (prefix?: string, node?: string): string => {
     const search = new URLSearchParams();
     if (prefix !== undefined) {
       search.set("group", prefix);
+    }
+    if (node !== undefined) {
+      search.set("node", node);
     }
     if (query()) {
       search.set("q", query());
@@ -177,7 +211,7 @@ function AreaBody() {
     const text = search.toString();
     return text ? `${base()}?${text}` : base();
   };
-  const showList = () => wide() || params.group === undefined;
+  const showList = () => wide() || (params.group === undefined && openNode() === null);
 
   return (
     <Show when={area.value()} fallback={<AreaLoading failure={failureOf(area)} />}>
@@ -199,7 +233,13 @@ function AreaBody() {
           <Show when={rows().length > 0} fallback={<NoSettings query={query()} />}>
             <div class={wide() ? "grid grid-cols-[minmax(16rem,22rem)_1fr] items-start gap-6" : "flex flex-col gap-4"}>
               <Show when={showList()}>
-                <GroupList rows={rows()} current={open()?.group.prefix} searching={query().trim() !== ""} hrefOf={hrefOf} />
+                <div class="flex flex-col gap-4">
+                  <GroupList rows={rows()} current={open()?.group.prefix} searching={query().trim() !== ""} hrefOf={hrefOf} />
+                  <NodeGroupList current={openNode()?.id} drafts={drafts.value() ?? null} hrefOf={(id) => hrefOf(undefined, id)} />
+                </div>
+              </Show>
+              <Show when={openNode()}>
+                {(group) => <NodeGroupDetail group={group()} drafts={drafts.value() ?? null} onChanged={draftsChanged} backHref={wide() ? undefined : hrefOf()} />}
               </Show>
               <Show when={open()}>
                 {(row) => (

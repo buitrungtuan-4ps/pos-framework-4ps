@@ -41,3 +41,24 @@ export const publishConfigDraft = (
     node,
     accept_stale: acceptStale,
   });
+
+/** The node routes a draft is saved through, by node. */
+export const DRAFT_ROUTES = {
+  store_profile: "/admin/config/store-profile",
+  locale: "/admin/config/locale",
+  channels: "/admin/config/channels",
+  tender: "/admin/config/tender",
+  qr: "/admin/config/qr",
+  vendors: "/admin/config/vendors",
+  capabilities: "/admin/config/capabilities",
+} as const;
+
+/** A node a store can keep a draft of. */
+export type DraftNode = keyof typeof DRAFT_ROUTES;
+
+/**
+ * Saves `body` as the store's draft of `node` with `publish: false`: the node route runs every
+ * check its publish runs, and publishes nothing (ADR-0331 decision 2).
+ */
+export const saveNodeDraft = (tenantId: string, storeId: string, node: DraftNode, body: object): Promise<ConfigDraft> =>
+  requestJson<ConfigDraft>("PUT", DRAFT_ROUTES[node], { ...body, tenant_id: tenantId, store_id: storeId, publish: false });

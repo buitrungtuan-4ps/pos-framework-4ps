@@ -11,6 +11,8 @@ import { createScreenRead } from "../state/screen-read";
 import { confirmGuestOrder, rejectGuestOrder } from "../state/kitchen-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
+import { Button } from "../kit/Button";
 
 // The staff-confirmation queue: the guest orders waiting, and the two ways one leaves this screen
 // (ADR-0116).
@@ -159,22 +161,12 @@ export function Confirm() {
               </p>
               <Show when={can("sales.order.confirm_qr")}>
               <div class="mt-3 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-                  disabled={busy()}
-                  onClick={() => confirm(order)}
-                >
+                <Button kind="primary" disabled={busy()} onClick={() => confirm(order)}>
                   {t(order.confirm_fires ? "confirm.accept_and_send" : "confirm.accept")}
-                </button>
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-                  disabled={busy() || reasons().length === 0}
-                  onClick={() => setRefusing(order)}
-                >
+                </Button>
+                <Button disabled={busy() || reasons().length === 0} onClick={() => setRefusing(order)}>
                   {t("confirm.refuse")}
-                </button>
+                </Button>
               </div>
               </Show>
             </li>
@@ -204,17 +196,14 @@ export function Confirm() {
               )}
             </For>
           </div>
-          <button
-            type="button"
-            class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
-            onClick={() => setRefusing(null)}
-          >
+          <Button class="mt-2 w-full" onClick={() => setRefusing(null)}>
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
       )}
     </Show>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="guests" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame (`../package/screen-frame.tsx`): the title pinned, the queue scrolling under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="guests" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

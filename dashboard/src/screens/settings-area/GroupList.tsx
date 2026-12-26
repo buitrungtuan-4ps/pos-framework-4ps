@@ -20,6 +20,9 @@ export type GroupRow = {
 /** The focus token's ring, on the kit's links. */
 export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
+/** A group's link in a list: the register's groups and the node groups draw alike. */
+export const GROUP_LINK = `flex min-h-touch flex-col gap-1 px-4 py-3 text-ink transition-colors hover:bg-surface-raised aria-[current=page]:bg-surface-raised ${FOCUS_RING}`;
+
 export function GroupList(props: {
   rows: readonly GroupRow[];
   current: string | undefined;
@@ -36,7 +39,7 @@ export function GroupList(props: {
                 href={props.hrefOf(row.group.prefix)}
                 data-settings-group={row.group.prefix}
                 aria-current={props.current === row.group.prefix ? "page" : undefined}
-                class={`flex min-h-touch flex-col gap-1 px-4 py-3 text-ink transition-colors hover:bg-surface-raised aria-[current=page]:bg-surface-raised ${FOCUS_RING}`}
+                class={GROUP_LINK}
               >
                 <span class="font-medium">{row.label}</span>
                 <span class="flex flex-wrap gap-2 text-sm text-ink-muted">

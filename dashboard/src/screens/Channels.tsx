@@ -29,7 +29,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { PublishedQr, QrGuardrails, VendorPolicy } from "../api/schemas";
-import { VENDOR_AVAILABILITIES, type KnownVendorAvailability } from "../lib/vendors";
+import { AVAILABILITY_LABEL, newVendorPolicy, VENDOR_AVAILABILITIES, vendorPoliciesBody } from "../lib/vendors";
 import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { describePublish, previewNode } from "../lib/publish-copy";
@@ -50,33 +50,11 @@ import {
 import { PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
-import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
+import { MovedToSettings } from "./settings-area/NodeGroup";
+import { QR_DEFAULTS, qrFormOf, qrGuardrailsOf } from "../lib/qr-guardrails";
+import { CHANNEL_LABEL, PAYMENT_METHODS, SALES_CHANNELS, TENDER_LABEL, toggled, type KnownSalesChannel } from "../lib/channels";
 
 
-/** The payment-method wire tokens the tender editor offers, with their labels. */
-const PAYMENT_METHODS: readonly string[] = [
-  "PAYMENT_METHOD_CASH",
-  "PAYMENT_METHOD_CARD",
-  "PAYMENT_METHOD_QR",
-  "PAYMENT_METHOD_VOUCHER",
-  "PAYMENT_METHOD_GIFT_CARD",
-  "PAYMENT_METHOD_OTHER",
-];
-
-const TENDER_LABEL: Record<string, MessageKey> = {
-  PAYMENT_METHOD_CASH: "channels.tender.cash",
-  PAYMENT_METHOD_CARD: "channels.tender.card",
-  PAYMENT_METHOD_QR: "channels.tender.qr",
-  PAYMENT_METHOD_VOUCHER: "channels.tender.voucher",
-  PAYMENT_METHOD_GIFT_CARD: "channels.tender.giftCard",
-  PAYMENT_METHOD_OTHER: "channels.tender.other",
-};
-
-const AVAILABILITY_LABEL: Record<KnownVendorAvailability, MessageKey> = {
-  VENDOR_AVAILABILITY_OPEN: "channels.vendor.open",
-  VENDOR_AVAILABILITY_BUSY: "channels.vendor.busy",
-  VENDOR_AVAILABILITY_CLOSED: "channels.vendor.closed",
-};
 
 /**
  * The most origins a store may publish, mirroring `pos_proto::origins::MAX_ORIGINS`.
@@ -230,27 +208,7 @@ function UnreadBanner(props: { reason: MessageKey | null }) {
 }
 
 /** The QR guardrail defaults, matching the server's `QrConfig::default` (ADR-0057). */
-const QR_DEFAULTS: QrGuardrails = {
-  staff_confirmation_required: true,
-  per_table_limit: 10,
-  rate_window_secs: 60,
-  business_hours: null,
-};
 
-/**
- * The guardrails form for what the store's `qr` node carries. The node leaves out a guardrail it was
- * never given, and the form then shows the default the store runs: confirmation required (ADR-0057)
- * and the guest intake's limit and window.
- */
-function qrFormOf(read: PublishedQr): QrGuardrails {
-  return {
-    staff_confirmation_required:
-      read.staff_confirmation_required ?? QR_DEFAULTS.staff_confirmation_required,
-    per_table_limit: read.per_table_limit ?? QR_DEFAULTS.per_table_limit,
-    rate_window_secs: read.rate_window_secs ?? QR_DEFAULTS.rate_window_secs,
-    business_hours: read.business_hours ?? null,
-  };
-}
 
 export function Channels() {
   const [error, setError] = createSignal("");
@@ -333,15 +291,8 @@ export function Channels() {
   });
 
 
-  const toggleChannel = (channel: KnownSalesChannel) =>
-    setChannels((prev) =>
-      prev.includes(channel) ? prev.filter((c) => c !== channel) : [...prev, channel],
-    );
-
-  const toggleTender = (method: string) =>
-    setTender((prev) =>
-      prev.includes(method) ? prev.filter((m) => m !== method) : [...prev, method],
-    );
+  const toggleChannel = (channel: KnownSalesChannel) => setChannels((prev) => toggled(prev, channel));
+  const toggleTender = (method: string) => setTender((prev) => toggled(prev, method));
 
   const publishChannels = async () => {
     setBusy(true);
@@ -371,37 +322,12 @@ export function Channels() {
 
   // Assemble the QR guardrails from the form, or set an error and return null.
   const buildQr = (): QrGuardrails | null => {
-    const limit = Number(qr().per_table_limit);
-    const window = Number(qr().rate_window_secs);
-    if (!Number.isInteger(limit) || limit < 0 || !Number.isInteger(window) || window < 0) {
-      setError(t("channels.qrNumbersInvalid"));
+    const built = qrGuardrailsOf(qr(), { on: qrHoursOn(), open: qrOpen(), close: qrClose(), offset: qrOffset() });
+    if (typeof built === "string") {
+      setError(t(built));
       return null;
     }
-    let hours: QrGuardrails["business_hours"] = null;
-    if (qrHoursOn()) {
-      const open = Number(qrOpen());
-      const close = Number(qrClose());
-      const offset = Number(qrOffset());
-      if (
-        !Number.isInteger(open) ||
-        !Number.isInteger(close) ||
-        open < 0 ||
-        open > 23 ||
-        close < 0 ||
-        close > 23 ||
-        !Number.isInteger(offset)
-      ) {
-        setError(t("channels.qrHoursInvalid"));
-        return null;
-      }
-      hours = { open_hour: open, close_hour: close, tz_offset_minutes: offset };
-    }
-    return {
-      staff_confirmation_required: qr().staff_confirmation_required,
-      per_table_limit: limit,
-      rate_window_secs: window,
-      business_hours: hours,
-    };
+    return built;
   };
 
   const publishQr = async () => {
@@ -443,23 +369,14 @@ export function Channels() {
   };
 
   const publishVendors = async () => {
-    for (const policy of vendors()) {
-      if (!policy.vendor.trim()) {
-        setError(t("channels.vendorNameRequired"));
-        return;
-      }
-      if (!Number.isInteger(Number(policy.prep_minutes)) || Number(policy.prep_minutes) < 0) {
-        setError(t("channels.vendorPrepInvalid"));
-        return;
-      }
+    const policies = vendorPoliciesBody(vendors());
+    if (typeof policies === "string") {
+      setError(t(policies));
+      return;
     }
     setBusy(true);
     try {
-      await api.publishVendorPolicies(
-        tenantId(),
-        storeId(),
-        vendors().map((policy) => ({ ...policy, prep_minutes: Number(policy.prep_minutes) })),
-      );
+      await api.publishVendorPolicies(tenantId(), storeId(), policies);
       toast.ok(t("channels.vendorsPublished", { store: storeName() }));
       await published.refresh();
     } catch (caught) {
@@ -472,17 +389,7 @@ export function Channels() {
   const updateVendor = (index: number, patch: Partial<VendorPolicy>) =>
     setVendors((prev) => prev.map((policy, i) => (i === index ? { ...policy, ...patch } : policy)));
 
-  const addVendor = () =>
-    setVendors((prev) => [
-      ...prev,
-      {
-        vendor: "",
-        enabled: true,
-        availability: "VENDOR_AVAILABILITY_OPEN",
-        prep_minutes: 0,
-        suppressed_items: [],
-      },
-    ]);
+  const addVendor = () => setVendors((prev) => [...prev, newVendorPolicy()]);
 
   const publishOrigins = async () => {
     // Trimmed and de-blanked before the round trip: a row an operator left empty is a row they
@@ -528,6 +435,7 @@ export function Channels() {
           {/* Channels */}
           <Card title={t("channels.channelsTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.channelsHint")}</p>
+            <MovedToSettings group="channels" />
             {storeGate(() => (
               <div class="flex flex-col gap-4">
                 <UnreadBanner reason={unread("channels")} />
@@ -571,6 +479,7 @@ export function Channels() {
           {/* Tender */}
           <Card title={t("channels.tenderTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.tenderHint")}</p>
+            <MovedToSettings group="channels" />
             {storeGate(() => (
               <div class="flex flex-col gap-4">
                 <UnreadBanner reason={unread("tender")} />
@@ -630,6 +539,7 @@ export function Channels() {
           {/* QR guardrails */}
           <Card title={t("channels.qrTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.qrHint")}</p>
+            <MovedToSettings group="qr" />
             {storeGate(() => (
               <div class="flex flex-col gap-3">
                 <UnreadBanner reason={unread("qr")} />
@@ -702,6 +612,7 @@ export function Channels() {
             }
           >
             <p class="mb-3 text-sm text-ink-muted">{t("channels.vendorsHint")}</p>
+            <MovedToSettings group="vendors" />
             {storeGate(() => (
               <div class="flex flex-col gap-3">
                 <UnreadBanner reason={unread("vendors")} />

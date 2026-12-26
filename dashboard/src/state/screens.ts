@@ -256,8 +256,10 @@ export const SCREENS = {
     icon: "users",
   },
 
+  // The raw config-tree editor (ADR-0033): the Settings area's "Advanced" since UI standard v2 step
+  // 4.5, where its address now sits; `MOVED` keeps the old one.
   config: {
-    path: "/config",
+    path: "/settings/advanced",
     key: "nav.config",
     scope: "store",
     tenantScoped: true,
@@ -455,6 +457,7 @@ export type ScreenId = keyof typeof SCREENS;
  */
 export const MOVED: Readonly<Record<string, ScreenId>> = {
   "/settings-history": "settingsHistory",
+  "/config": "config",
 };
 
 export function specOf(screen: ScreenId): Screen {
