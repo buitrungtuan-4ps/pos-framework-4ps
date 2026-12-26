@@ -23,10 +23,12 @@ import { ScanField } from "../components/ScanField";
 import { KioskCart, KioskDone, KioskMenu } from "../components/Kiosk";
 import { WeightDisplay } from "../components/WeightDisplay";
 import { OrderColumn, OrderLayout, OrderMenu } from "./order-regions";
+import { TillScreenFrame } from "./screen-frame";
 
 /** Every catalogued component's implementation. */
 export const IMPLEMENTATIONS: Implementations = {
   ...BASE,
+  screen_frame: TillScreenFrame,
   floor_alerts: FloorAlerts,
   floor_plan: FloorPlan,
   order_layout: OrderLayout,
