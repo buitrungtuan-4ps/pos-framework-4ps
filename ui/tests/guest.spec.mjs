@@ -431,7 +431,7 @@ test.describe("guest page", () => {
       return answer;
     });
     await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
-    const chips = page.locator(".find nav button");
+    const chips = page.locator(".find nav a");
     await expect(chips).toHaveText(["Demo Pizzas", "Demo Drinks"]);
 
     // A chip brings its category's heading into view, and the chips stay on screen above it.
@@ -472,6 +472,55 @@ test.describe("guest page", () => {
     await expect(page.locator("#sheet")).toBeHidden();
     await expect(count).toHaveAttribute("aria-expanded", "false");
   });
+
+  // ADR-0330 decision 6: at a store address the cloud has drawn the menu; the page keeps it until the
+  // table's own read, adopts the same menu without redrawing a node, and redraws a different one.
+  for (const [tag, same] of [['"drawn-tag"', true], ['"another-tag"', false]]) {
+    test(`a menu the cloud drew is ${same ? "adopted, not redrawn" : "redrawn when the read differs"}`, async ({ page }) => {
+      const row = (id, name, price, sold) =>
+        `<div class="item" aria-disabled="${sold}" data-menu-item-id="${id}"><span>${name}</span><span class="muted"></span>` +
+        `<span class="muted">${price}</span><button data-focus="add:${id}" aria-label="Add: ${name}" disabled>Add</button></div>`;
+      const region =
+        '<h1>Menu</h1><div class="find"><input type="search" data-focus="search" aria-label="Search the menu" placeholder="Search the menu"></div>' +
+        row(PIZZA, "Demo Pizza A", "150.000₫", false) + row(TEA, "Demo Tea B", "Sold out", true) +
+        '<p class="muted" role="status" hidden>No dish matches.</p>';
+      const drawn = readFileSync(join(GUEST, "index.html"), "utf8").replace(
+        '<section id="menu"></section>',
+        `<section id="menu" data-menu-tag="&quot;drawn-tag&quot;" data-menu-language="en">${region}</section>`,
+      );
+      let answer;
+      const answered = new Promise((resolve) => (answer = resolve));
+      await page.route(`${ORIGIN}/**`, async (route) => {
+        const url = new URL(route.request().url());
+        const file = FILES[url.pathname];
+        if (url.pathname === "/qr/s/01J00000000000000000000T01.01J00000000000000000000S01.abc/") {
+          return route.fulfill({ status: 200, headers: { "content-type": "text/html", "content-security-policy": POLICY }, body: drawn });
+        }
+        if (file) {
+          return route.fulfill({ status: 200, headers: { "content-type": file[1], "content-security-policy": POLICY }, body: readFileSync(join(GUEST, file[0])) });
+        }
+        if (url.pathname === "/v1/qr/menu") {
+          expect(url.searchParams.get("lang")).toBe("en");
+          await answered;
+          return route.fulfill({ headers: { etag: tag }, json: menu("en") });
+        }
+        return route.fulfill({ status: 404, body: "" });
+      });
+      await page.goto(`${ORIGIN}/qr/s/01J00000000000000000000T01.01J00000000000000000000S01.abc/#t=${TOKEN}`);
+      const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
+      await expect(pizza).toContainText("150.000₫");
+      await expect(pizza.getByRole("button", { name: "Add" })).toBeDisabled();
+      await page.evaluate(() => {
+        window.drawnRow = document.querySelector(".item");
+      });
+      answer();
+      await expect(pizza.getByRole("button", { name: "Add" })).toBeEnabled();
+      expect(await page.evaluate(() => window.drawnRow === document.querySelector(".item"))).toBe(same);
+      await pizza.getByRole("button", { name: "Add" }).click();
+      await page.locator(".choices button.primary").click();
+      await expect(page.locator(".bar .count")).toHaveText("Your order (1)");
+    });
+  }
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {
     await serve(page, [], (language) => ({ language, languages: ["en", "vi"], items: [], modifier_groups: [] }));
