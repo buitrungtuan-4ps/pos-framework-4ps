@@ -785,6 +785,39 @@ test("Devices shows the store-LAN root and each store's HTTPS standing, and Keys
   await context.close();
 });
 
+// One settings history with a "by version" view, linked both ways with the audit log (UI standard
+// v2, step 4.4): a published setting is in the store's newest version with who saved it, the
+// version's audit link lands on a narrowed audit log, and its entry links back. The old address
+// redirects. Its setting is one no other replay reads or saves (the review replay saves
+// `billing.check_before_payment` and expects it pending), so publishing it changes nothing else.
+test("the settings history shows what a version changed, and links into the audit log and back", async ({ browser }) => {
+  await cloud.call("PUT", "/admin/settings", {
+    tenant_id: fixtures.tenant.tenant_id,
+    setting_key: "printing.receipt_tax_components",
+    scope: "SETTING_SCOPE_STORE",
+    scope_id: fixtures.store.store_id,
+    value: false,
+  });
+  const { context, page } = await openConsole(browser);
+  const tenantPath = `${cloud.consoleURL}/t/${fixtures.tenant.tenant_id}`;
+  await page.goto(`${tenantPath}/settings-history?store=${fixtures.store.store_id}`);
+  await expect(page).toHaveURL(/\/settings\/history/);
+  await page.locator('[role="tab"]').nth(1).click();
+  await expect(page).toHaveURL(/view=versions/);
+  const newest = page.locator("[data-version-row]").first();
+  await newest.locator("button").first().click();
+  const line = newest.locator('[data-version-change="printing.receipt_tax_components"]');
+  await expect(line).toContainText(/→/);
+  await expect(line).toContainText(/@/);
+  await newest.locator("[data-version-audit]").click();
+  await expect(page).toHaveURL(/\/audit\?tenant_id=.*since_ms=/);
+  await expect(page.locator("[data-audit-narrowed]")).toBeVisible();
+  await page.getByRole("button", { name: /^(Details|Chi tiết)$/ }).first().click();
+  await page.locator("[data-audit-history]").click();
+  await expect(page).toHaveURL(/\/settings\/history/);
+  await context.close();
+});
+
 // The Settings area (UI standard v2, step 4.1; ADR-0323): a value saved without publishing it counts
 // as not applied in its group, the search finds it by its words, and its group opens as a page of
 // its own on a narrow screen and beside the list on a wide one.
