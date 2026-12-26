@@ -21,7 +21,7 @@
     "steps": "node scripts/step-budget.mjs",
     "replay": "playwright test",
     "screens": "playwright test --config playwright.screens.config.mjs",
-    "kit": "playwright test --config playwright.kit.config.mjs",
+    "kit": "node scripts/kit.mjs",
     "perf": "playwright test --config playwright.perf.config.mjs",
     "load:p17": "node perf/load-p17.mjs",
     "classes": "node scripts/device-classes.mjs",

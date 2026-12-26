@@ -77,7 +77,7 @@ const RUST: &[&str] = &["rust"];
 const UI: &[&str] = &["ui", "shared", "rust"];
 
 /// Every job in `pr.yml`, in file order. A test holds this to the workflow.
-pub const JOBS: [Job; 20] = [
+pub const JOBS: [Job; 21] = [
     job("changes", When::Always, 1, &[], "computes the classes"),
     job("rules", When::Always, 1, &[], ""),
     job(
@@ -128,6 +128,13 @@ pub const JOBS: [Job; 20] = [
         1,
         &[],
         "the 10 ms tap budget at 2x (ADR-0208)",
+    ),
+    job(
+        "kit-visual",
+        When::Any(&["ui", "shared"]),
+        1,
+        &[],
+        "the component gallery against its baselines (ADR-0329)",
     ),
     job(
         "replay",
@@ -503,7 +510,7 @@ mod tests {
         assert!(row(&text, "replay-shard").starts_with("| `replay-shard` ×3 | skips"));
         assert!(row(&text, "test").contains("| runs | every pull request |"));
         assert!(row(&text, "build").contains("its steps have nothing to do"));
-        assert!(text.contains("**Jobs:** 9 of 25 checks run"));
+        assert!(text.contains("**Jobs:** 9 of 26 checks run"));
     }
 
     #[test]
@@ -532,7 +539,9 @@ mod tests {
         ));
         assert!(text.contains("- `docs/snapshots/permissions.txt` (`pos-core`): changed here;"));
         assert!(text.contains("- `docs/snapshots/events.txt` (`pos-proto`): unchanged;"));
-        assert!(text.contains("**Jobs:** 25 of 25 checks run"));
+        // Every check but the gallery's, which only a `ui` or `shared` change can affect.
+        assert!(row(&text, "kit-visual").contains("| skips |"));
+        assert!(text.contains("**Jobs:** 25 of 26 checks run"));
     }
 
     #[test]
