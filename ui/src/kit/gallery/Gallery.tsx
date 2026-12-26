@@ -22,8 +22,13 @@ import { RefusalPanel } from "../../components/RefusalPanel";
 import { VendorBadge } from "../../components/VendorBadge";
 import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
+import { ActionBar } from "../ActionBar";
+import { AppFrame } from "../AppFrame";
 import { Nav, type NavItem } from "../Nav";
+import { Screen } from "../Screen";
+import { ScrollRegion } from "../ScrollRegion";
 import {
+  BILL_LINES,
   CHECK_ROWS,
   CHOICE_ROWS,
   CLASSES,
@@ -111,6 +116,72 @@ function Pads(): JSX.Element {
   );
 }
 
+/** A bill's lines, the one at `changed` marked as the line a tap last changed. */
+function Lines(props: { changed?: number }): JSX.Element {
+  return (
+    <ul class="flex flex-col gap-2 p-2">
+      <For each={BILL_LINES}>
+        {(line, index) => (
+          <li class="rounded-token border border-line bg-surface-raised px-3 py-2" data-changed={index() === props.changed ? "" : undefined}>
+            {line}
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
+/** The acts that end the order screen, as its `ActionBar` holds them. */
+function Acts(): JSX.Element {
+  return (
+    <ActionBar class="border-t border-line bg-canvas p-2">
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" class="min-h-touch rounded-token bg-primary px-3 font-semibold text-primary-ink">{DISHES[2]}</button>
+        <button type="button" class="min-h-touch rounded-token border border-primary px-3 font-semibold text-ink">{DISHES[3]}</button>
+      </div>
+    </ActionBar>
+  );
+}
+
+/**
+ * The frame primitives (ADR-0321 decision 1), each in a box of fixed height standing for the
+ * viewport, so a specimen shows what stays put while the rest scrolls.
+ */
+function Frames(): JSX.Element {
+  return (
+    <>
+      <Specimen name="AppFrame/bounded">
+        <div class="h-64 border border-line">
+          <AppFrame status={<p class="border-b border-line bg-surface px-3 py-2 font-semibold">{DISHES[0]}</p>} banners={<p class="border-b border-line bg-surface-raised px-3 py-2 text-sm">{REFUSAL}</p>}>
+            <ScrollRegion body>
+              <Lines />
+            </ScrollRegion>
+          </AppFrame>
+        </div>
+      </Specimen>
+      <Specimen name="Screen/header-body-actions">
+        <div class="h-64 border border-line">
+          <Screen header={<h3 class="px-3 py-2 font-semibold">{DISHES[1]}</h3>} actions={<Acts />}>
+            <ScrollRegion body>
+              <Lines />
+            </ScrollRegion>
+          </Screen>
+        </div>
+      </Specimen>
+      <Specimen name="ScrollRegion/changed-in-view">
+        <div class="flex h-48 flex-col border border-line">
+          <ScrollRegion changed="last">
+            <Lines changed={BILL_LINES.length - 1} />
+          </ScrollRegion>
+        </div>
+      </Specimen>
+      <Specimen name="ActionBar/two-acts">
+        <Acts />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -148,6 +219,7 @@ export function Gallery(): JSX.Element {
         <Grid look={{ columns: 2, tile: "large" }} />
       </Specimen>
       <Pads />
+      <Frames />
       <Specimen name="Nav/role-filtered">
         <NavOn items={NAV_ITEMS} />
       </Specimen>
