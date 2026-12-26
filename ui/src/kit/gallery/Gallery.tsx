@@ -12,6 +12,7 @@
 // specimen on each class in each theme.
 
 import { createSignal, For, type JSX } from "solid-js";
+import { MemoryRouter, createMemoryHistory } from "@solidjs/router";
 
 import { ChoiceList } from "../../components/ChoiceList";
 import { CodePad } from "../../components/CodePad";
@@ -23,9 +24,33 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Board } from "../Board";
+import { Button } from "../Button";
+import { Nav, type NavItem } from "../Nav";
+import { PinField } from "../PinField";
+import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { Ticket } from "../Ticket";
+import {
+  BILL_LINES,
+  BUTTON_LABELS,
+  CHECK_ROWS,
+  CHOICE_ROWS,
+  CLASSES,
+  DISHES,
+  NAV_ITEMS,
+  NAV_ITEMS_LONG,
+  NAV_LABEL,
+  NAV_SHOWN,
+  PAD_LABEL,
+  PIN_LABELS,
+  REFUSAL,
+  SHEET_TEXT,
+  THEMES,
+  TICKET,
+  VENDOR,
+} from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -70,6 +95,13 @@ function Grid(props: { look: MenuLook }): JSX.Element {
   );
 }
 
+/** The nav under a router of its own that is on `NAV_SHOWN`, so one destination is the current one. */
+function NavOn(props: { items: readonly NavItem[] }): JSX.Element {
+  const history = createMemoryHistory();
+  history.set({ value: NAV_SHOWN });
+  return <MemoryRouter history={history} root={() => <Nav label={NAV_LABEL} items={props.items} />} />;
+}
+
 function Pads(): JSX.Element {
   const [amount, setAmount] = createSignal("125000");
   const [percent, setPercent] = createSignal("10");
@@ -88,6 +120,27 @@ function Pads(): JSX.Element {
       </Specimen>
       <Specimen name="CodePad/digits">
         <CodePad value={pin()} onChange={setPin} mode="digits" label={PAD_LABEL} />
+      </Specimen>
+    </>
+  );
+}
+
+/** A manager's badge and PIN: empty, the badge bound to the pad, and both typed with the PIN bound. */
+function PinFields(): JSX.Element {
+  const [code, setCode] = createSignal("A01");
+  const [pin, setPin] = createSignal("0512");
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="PinField/empty">
+        <PinField id="kit-pin-empty-code" kind="code" label={PIN_LABELS.code} value="" onInput={none} />
+        <PinField id="kit-pin-empty-pin" class="mt-2" kind="pin" label={PIN_LABELS.pin} value="" onInput={none} />
+      </Specimen>
+      <Specimen name="PinField/code-bound">
+        <PinField id="kit-pin-code" kind="code" label={PIN_LABELS.code} value={code()} onInput={setCode} bound />
+      </Specimen>
+      <Specimen name="PinField/pin-bound">
+        <PinField id="kit-pin-pin" kind="pin" label={PIN_LABELS.pin} value={pin()} onInput={setPin} bound />
       </Specimen>
     </>
   );
@@ -159,6 +212,125 @@ function Frames(): JSX.Element {
   );
 }
 
+/** A kitchen ticket in one state, its dishes at the kitchen's type. */
+function KitchenTicket(props: { late?: boolean; disabled?: boolean }): JSX.Element {
+  return (
+    <Ticket
+      late={props.late}
+      disabled={props.disabled}
+      onClick={() => undefined}
+      heading={<span class="text-sm text-ink-muted">{TICKET.heading}</span>}
+      age={
+        <span
+          class="text-lg font-semibold tabular-nums"
+          classList={{ "text-ink-muted": props.late !== true, "text-danger": props.late === true }}
+        >
+          {props.late === true ? TICKET.lateAge : TICKET.age}
+        </span>
+      }
+      foot={props.disabled === true ? undefined : <span class="mt-1 text-sm text-ink-muted">{TICKET.foot}</span>}
+    >
+      <ul class="flex w-full flex-col gap-1">
+        <For each={TICKET.dishes}>{(dish) => <li class="text-xl font-semibold kds:text-kds">{dish}</li>}</For>
+      </ul>
+    </Ticket>
+  );
+}
+
+function Kitchen(): JSX.Element {
+  return (
+    <>
+      <Specimen name="Ticket/waiting">
+        <KitchenTicket />
+      </Specimen>
+      <Specimen name="Ticket/late">
+        <KitchenTicket late />
+      </Specimen>
+      <Specimen name="Ticket/disabled">
+        <KitchenTicket disabled />
+      </Specimen>
+      <Specimen name="Board/four-columns">
+        <Board columns={4}>
+          <KitchenTicket />
+          <KitchenTicket late />
+          <KitchenTicket />
+          <KitchenTicket />
+          <KitchenTicket />
+        </Board>
+      </Specimen>
+      {/* The kitchen's density set, as a device published as a kitchen display draws it: the
+          `kds:` variant reads the class from any ancestor, so this box stands in for the root. */}
+      <Specimen name="Board/kitchen-display">
+        <div data-device-class="kitchen_display">
+          <Board columns={4}>
+            <KitchenTicket />
+            <KitchenTicket late />
+          </Board>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
+function Buttons(): JSX.Element {
+  const none = (): void => undefined;
+  // The pressed paint, held on: in use it lasts as long as the finger does.
+  const held = (row: HTMLElement) => queueMicrotask(() => row.querySelectorAll("button").forEach((button) => (button.dataset["pressed"] = "")));
+  return (
+    <>
+      <Specimen name="Button/kinds">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+          <Button kind="primary" height="money" onClick={none}>{BUTTON_LABELS.money}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/pressed">
+        <div ref={held} class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/disabled-and-busy">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" disabled onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button busy onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/**
+ * A sheet's and a dialog's panel: title, a body longer than the panel so it scrolls, footer. The
+ * modal around it is the browser's and cannot be photographed in a page; replays open it for real.
+ */
+function Sheets(): JSX.Element {
+  const none = (): void => undefined;
+  // A function, not one element: a node drawn in two specimens would be moved into the second.
+  const footer = () => (
+    <div class="grid grid-cols-2 gap-2">
+      <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+      <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+    </div>
+  );
+  return (
+    <>
+      <Specimen name="Sheet/panel">
+        <SheetPanel title={SHEET_TEXT.title} titleId="kit-sheet-title" placement="sheet" footer={footer()}>
+          <For each={SHEET_TEXT.body}>{(line) => <p class="py-1">{line}</p>}</For>
+        </SheetPanel>
+      </Specimen>
+      <Specimen name="Dialog/panel">
+        <SheetPanel title={SHEET_TEXT.approval} titleId="kit-dialog-title" placement="dialog" footer={footer()}>
+          <p class="py-1">{SHEET_TEXT.body[0]}</p>
+        </SheetPanel>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -196,7 +368,17 @@ export function Gallery(): JSX.Element {
         <Grid look={{ columns: 2, tile: "large" }} />
       </Specimen>
       <Pads />
+      <PinFields />
       <Frames />
+      <Buttons />
+      <Sheets />
+      <Specimen name="Nav/role-filtered">
+        <NavOn items={NAV_ITEMS} />
+      </Specimen>
+      <Specimen name="Nav/long-vi">
+        <NavOn items={NAV_ITEMS_LONG} />
+      </Specimen>
+      <Kitchen />
     </main>
   );
 }

@@ -108,6 +108,9 @@ fn config_form_app(admin: FakeAdmin, config_trees: FakeConfigTrees) -> axum::Rou
     ))
     .merge(http::config_channels_router(
         config_trees,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),

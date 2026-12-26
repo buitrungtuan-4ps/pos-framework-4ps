@@ -371,6 +371,9 @@ async fn a_store_s_event_retention_is_published_within_its_range() {
     ))
     .merge(http::config_channels_router(
         trees,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -446,6 +449,9 @@ async fn the_retention_node_reads_back_through_its_type() {
     ))
     .merge(http::config_channels_router(
         trees.clone(),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -518,6 +524,9 @@ async fn a_store_publishes_the_origins_its_edge_will_answer() {
     ))
     .merge(http::config_channels_router(
         trees,
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -1020,6 +1029,9 @@ async fn a_vendor_policy_publish_keeps_the_store_s_delivery_connections() {
     ))
     .merge(http::config_channels_router(
         trees.clone(),
+        http::DraftNodes::new(Arc::new(
+            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+        )),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
