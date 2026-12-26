@@ -12,6 +12,7 @@ import { formatAmount, reasonsFor, walkInAsks } from "../state/store";
 import { createScreenRead } from "../state/screen-read";
 import { closeEmptyTab, labelTab, openTab, tabLabelsEnabled } from "../state/tabs";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { KitFrame } from "../package/screen-frame";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 // A bar's open tabs (ADR-0221 decision 3), as every till lists them: by the day's number, with the
@@ -19,7 +20,8 @@ import { NO_ACTS, PackageScreen } from "../package/screen";
 // tab is taken up on the counter's order screen, where it takes rounds, fires and is paid as any
 // order. One nothing was sold on closes here with the store's reason; a label is written here.
 //
-// Other tills open and settle tabs too, so the list reads again every `REFRESH_MS` while it is open.
+// The screen is on the kit's frame (`KitFrame`, step 3.6): its heading pinned, the list scrolling
+// under it. Other tills open and settle tabs too, so the list reads again every `REFRESH_MS` while it is open.
 const REFRESH_MS = 15_000;
 
 /** The reason action a close cites (`sales.order.close`). */
@@ -180,5 +182,5 @@ export function Tabs() {
       </Show>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="tabs" host={NO_ACTS} /></RegionsContext.Provider>;
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="tabs" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

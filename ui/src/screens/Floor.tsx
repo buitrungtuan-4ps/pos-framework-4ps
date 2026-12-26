@@ -25,6 +25,7 @@ import { GUEST_COUNTS } from "../components/GuestCountPrompt";
 import { errorMessage } from "../lib/errors";
 import { Button } from "../kit/Button";
 import { Sheet } from "../kit/Sheet";
+import { KitFrame } from "../package/screen-frame";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
 const DOT: Record<string, string> = {
@@ -364,10 +365,13 @@ export function Floor() {
   }
 
   // Drawn from the default package's `floor` screen (ADR-0190): its frame and heading, then
-  // `floor_alerts` and `floor_plan` above, which read this screen's state.
+  // `floor_alerts` and `floor_plan` above, which read this screen's state. The frame is the kit's
+  // (`KitFrame`, step 3.6): the heading stays pinned while the room scrolls under it.
   return (
-    <FloorContext.Provider value={{ error, setError, seatedMinutes }}>
-      <PackageScreen screenId="floor" host={NO_ACTS} />
-    </FloorContext.Provider>
+    <KitFrame.Provider value={true}>
+      <FloorContext.Provider value={{ error, setError, seatedMinutes }}>
+        <PackageScreen screenId="floor" host={NO_ACTS} />
+      </FloorContext.Provider>
+    </KitFrame.Provider>
   );
 }
