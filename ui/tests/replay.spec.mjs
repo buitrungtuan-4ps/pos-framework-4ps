@@ -6754,6 +6754,8 @@ test("a store that enforces each person's own permissions hides what they may no
     await page.locator('[data-step="askVoidBill"]').click();
     await expect(page.locator("#void-bill-approver-code")).toBeVisible();
     await expect(page.locator('[data-step="voidBillReason"]').first()).toBeDisabled();
+    // The void is a modal sheet: closed before the status bar's link can be followed.
+    await page.locator('[data-outcome="void-bill-sheet"]').getByRole("button", { name: "Cancel" }).click();
 
     // Directly: the drawer opens with nobody's PIN, and the shift itself is not theirs to open.
     await navigateTo(page, "/shift");
