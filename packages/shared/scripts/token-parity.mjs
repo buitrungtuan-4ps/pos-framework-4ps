@@ -41,6 +41,11 @@ export function readStyles() {
     .join("\n");
 }
 
+/** The guest page's stylesheet, which declares the shared tokens it uses under their shared names. */
+export function readGuestStyle() {
+  return readFileSync(fileURLToPath(new URL("../../../guest/style.css", import.meta.url)), "utf8");
+}
+
 /** The bodies of every rule whose selector is exactly `selector`, comments removed. */
 function bodies(css, selector) {
   const found = [];
