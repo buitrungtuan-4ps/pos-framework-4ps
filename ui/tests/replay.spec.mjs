@@ -5635,6 +5635,10 @@ test("a counter order on the kitchen board and the pass is called by the guest's
     await expect(page.locator('[data-step="onBump"]').first()).toContainText("No. 1");
     await navigateTo(page, "/expo");
     await expect(page.getByText("No. 1", { exact: true })).toBeVisible();
+    // The pass is on the kit's frame: its tickets in the one scrolling region, its title above it.
+    await expect(page.locator("[data-screen] [data-scroll-region] [data-board]")).toBeVisible();
+    await expect(page.locator("[data-screen] h1")).toBeVisible();
+    await expect(page.locator("[data-screen] [data-scroll-region] h1")).toHaveCount(0);
   } finally {
     await edge.stop();
   }

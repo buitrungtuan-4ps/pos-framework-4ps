@@ -12,6 +12,7 @@ import {
 import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 import { Board } from "../kit/Board";
 import { Ticket } from "../kit/Ticket";
 
@@ -148,5 +149,6 @@ export function Expo() {
     </Show>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="expo" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame: the title pinned, the tickets scrolling under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="expo" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }
