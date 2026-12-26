@@ -3,8 +3,13 @@
 // drafts with `publish: false`. It opens on a draft where there is one, else on what the store runs,
 // else on everything allowed, which is what a store that never published either node behaves like.
 // The QR channel follows the QR ordering switch (ADR-0160 decision 5), so it is shown, not offered.
+//
+// It reads what the store runs for the store in context and is read-only until that read has
+// landed. Each node is its own form (they are saved one at a time): once someone has changed one, a
+// later read (a drafts re-read after saving the other) does not seed over it until it is saved or
+// the store changes (`lib/seeded-form.ts`).
 
-import { createEffect, createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, For, type JSX, Show } from "solid-js";
 
 import { api } from "../../api/client";
 import { saveNodeDraft } from "../../api/config-drafts";
@@ -16,6 +21,7 @@ import { CHANNEL_LABEL, type KnownSalesChannel, PAYMENT_METHODS, SALES_CHANNELS,
 import { apiMessage } from "../../lib/errors";
 import { draftList, draftOf } from "../../lib/node-groups";
 import { createAdminResource } from "../../lib/resource";
+import { createSeededForm } from "../../lib/seeded-form";
 import { storeId, storeName, tenantId } from "../../state/session";
 
 export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
@@ -26,21 +32,25 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
       api.readTender(tenant, store).catch(() => null),
     ]);
     return { channels: channels?.enabled ?? null, tender: tender?.accepted ?? null };
-  });
-  const [channels, setChannels] = createSignal<string[]>([]);
-  const [tender, setTender] = createSignal<string[]>([]);
+  }, { scope: "store" });
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
-  createEffect(() => {
-    const runs = read.value();
-    setChannels(draftList(draftOf(props.drafts, "channels"), "enabled") ?? runs?.channels ?? [...SALES_CHANNELS]);
-    setTender(draftList(draftOf(props.drafts, "tender"), "accepted") ?? runs?.tender ?? [...PAYMENT_METHODS]);
-  });
+  const loading = () => read.state().state === "loading" || read.loading();
+  const channels = createSeededForm<readonly string[]>(
+    () => draftList(draftOf(props.drafts, "channels"), "enabled") ?? read.value()?.channels ?? [...SALES_CHANNELS],
+    () => !loading(),
+  );
+  const tender = createSeededForm<readonly string[]>(
+    () => draftList(draftOf(props.drafts, "tender"), "accepted") ?? read.value()?.tender ?? [...PAYMENT_METHODS],
+    () => !loading(),
+  );
   const save = async (node: "channels" | "tender") => {
     setFailure("");
     setBusy(true);
     try {
-      await saveNodeDraft(tenantId(), storeId(), node, node === "channels" ? { enabled: channels() } : { accepted: tender() });
+      await saveNodeDraft(tenantId(), storeId(), node, node === "channels" ? { enabled: [...channels.value()] } : { accepted: [...tender.value()] });
+      // Saved: the drafts re-read that follows seeds this node's form with what was just saved.
+      (node === "channels" ? channels : tender).saved();
       toast.ok(t("settings.nodes.saved", { store: storeName() }));
       props.onSaved();
     } catch (caught) {
@@ -50,7 +60,7 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
     }
   };
   const saveButton = (node: "channels" | "tender"): JSX.Element => (
-    <Button class="self-start" disabled={busy() || read.value() === null} onClick={() => void save(node)} data-step={`saveDraft-${node}`}>
+    <Button class="self-start" disabled={busy() || loading()} onClick={() => void save(node)} data-step={`saveDraft-${node}`}>
       {t("settings.nodes.saveDraft")}
     </Button>
   );
@@ -64,9 +74,9 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
               {(channel: KnownSalesChannel) => (
                 <CheckboxField
                   label={t(CHANNEL_LABEL[channel])}
-                  checked={channels().includes(channel)}
-                  disabled={channel === "SALES_CHANNEL_QR"}
-                  onChange={() => setChannels((prev) => toggled(prev, channel))}
+                  checked={channels.value().includes(channel)}
+                  disabled={channel === "SALES_CHANNEL_QR" || loading()}
+                  onChange={() => channels.set(toggled(channels.value(), channel))}
                 />
               )}
             </For>
@@ -82,8 +92,9 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
               {(method) => (
                 <CheckboxField
                   label={t(TENDER_LABEL[method] ?? "channels.tender.other")}
-                  checked={tender().includes(method)}
-                  onChange={() => setTender((prev) => toggled(prev, method))}
+                  checked={tender.value().includes(method)}
+                  disabled={loading()}
+                  onChange={() => tender.set(toggled(tender.value(), method))}
                 />
               )}
             </For>
