@@ -53,6 +53,10 @@ export interface AuditFilter {
   readonly entityId?: string;
   readonly action?: string;
   readonly actorAdminId?: string;
+  /** Only entries at or after this instant, in Unix milliseconds. */
+  readonly sinceMs?: number;
+  /** Only entries at or before this instant, in Unix milliseconds. */
+  readonly untilMs?: number;
   /**
    * The most recent this many entries — a *window*, not a page size (ADR-0069).
    *
