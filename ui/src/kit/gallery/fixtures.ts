@@ -5,6 +5,7 @@
 // (`docs/ui-ux.md` §1 principle 10).
 
 import type { ChoiceRow } from "../../state/line-choices";
+import type { NavItem } from "../Nav";
 
 /** A dish name, short and long. */
 export const DISHES = ["Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi", "Iced tea", "Tiramisu"] as const;
@@ -36,3 +37,28 @@ export const CLASSES = ["phone", "tablet", "terminal"] as const;
 
 /** The themes a specimen is drawn in. */
 export const THEMES = ["light", "dark"] as const;
+
+/** The nav's destinations: one the signed-in person is not offered, which the nav leaves out. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  { href: "/", label: "Floor" },
+  { href: "/counter", label: "Counter" },
+  { href: "/kds", label: "Kitchen", allowed: () => false },
+  { href: "/today", label: "Today" },
+  { href: "/shift", label: "Shift" },
+];
+
+/** The same destinations in long Vietnamese. */
+export const NAV_ITEMS_LONG: readonly NavItem[] = [
+  { href: "/", label: "Sơ đồ bàn" },
+  { href: "/counter", label: "Quầy mang về" },
+  { href: "/guests", label: "Đơn khách đặt" },
+  { href: "/today", label: "Hôm nay" },
+  { href: "/shift", label: "Ca làm việc" },
+  { href: "/devices", label: "Thiết bị" },
+];
+
+/** What the nav is named for a screen reader. */
+export const NAV_LABEL = "Màn hình";
+
+/** The screen the nav's specimens are drawn on. */
+export const NAV_SHOWN = "/shift";
