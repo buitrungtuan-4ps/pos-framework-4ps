@@ -15,8 +15,11 @@ Read the root [`AGENTS.md`](../AGENTS.md) first. This file adds to it and never 
 - The design tokens and the `wcag-contrast`, `i18n-lint`, `i18n-parity` and ESLint-baseline
   scripts live once, in [`packages/shared`](../packages/shared/README.md). Never copy one here
   (`xtask mirrored-files`).
-- `src/api/types.ts` is copied by hand from the Rust views, and nothing checks it against Rust.
-  Read the handler before changing a type.
+- A wire type is an alias in `src/api/schemas.ts` of a schema in `src/api/generated/admin.d.ts`.
+  `src/api/types.ts` keeps only what the document cannot say, each listed with its reason at its
+  top; nothing checks a type there against Rust, so read the handler before changing one. A query
+  or path parameter's type is in `src/api/queries.ts`. An open wire
+  token's known values live in `src/lib/` and are labelled through `src/lib/tokens.ts`.
 - A behaviour change has a vitest test in `tests/*.test.ts(x)`; `pnpm build` runs them.
 - `src/installers.mjs` generates the Windows installers under `deploy/edge/`. Change the generator,
   never the generated files.

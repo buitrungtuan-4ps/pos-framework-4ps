@@ -49,7 +49,7 @@ describe("the grouping itself", () => {
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "einvoices", "inventory", "layout", "media", "newStore", "settingsHistory", "storeTechnician", "wording"].sort(),
+      ["activation", "einvoices", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
   });

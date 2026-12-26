@@ -1,0 +1,42 @@
+# Values the front ends write instead of naming a token from packages/shared/styles, per file
+# (ADR-0320 decision 9). Each count only falls: `cargo xtask token-lint` fails above it, and
+# below it until `cargo xtask token-lint --write-baseline` lowers it. Never edit by hand; the
+# writer refuses to raise a front end's total for any kind.
+
+[files]
+"dashboard/src/app.css" = { size = 2 }
+"dashboard/src/components/AccountMenu.tsx" = { z_index = 1 }
+"dashboard/src/components/CellPanel.tsx" = { arbitrary = 1 }
+"dashboard/src/components/CommandPalette.tsx" = { z_index = 1, colour = 1 }
+"dashboard/src/components/ContextPicker.tsx" = { z_index = 1 }
+"dashboard/src/components/DateInput.tsx" = { z_index = 1 }
+"dashboard/src/components/Shell.tsx" = { arbitrary = 1 }
+"dashboard/src/components/Toast.tsx" = { z_index = 2 }
+"dashboard/src/components/kit.tsx" = { z_index = 3, colour = 2, size = 1 }
+"dashboard/src/components/ui.tsx" = { z_index = 1 }
+"dashboard/src/screens/SettingsArea.tsx" = { arbitrary = 1, size = 1 }
+"dashboard/src/screens/floor/AreaTree.tsx" = { inline_style = 1 }
+"dashboard/src/screens/floor/PlanView.tsx" = { size = 1, inline_style = 1 }
+"dashboard/src/screens/floor/QrSheet.tsx" = { colour = 2 }
+"dashboard/src/screens/layout/LayoutGrid.tsx" = { size = 1, inline_style = 1 }
+"dashboard/src/screens/packages/rules/ConditionEditor.tsx" = { arbitrary = 1 }
+"dashboard/src/screens/packages/screens/Canvas.tsx" = { arbitrary = 2 }
+"dashboard/src/screens/packages/screens/ScreensPart.tsx" = { arbitrary = 2 }
+"dashboard/src/screens/settings-area/GroupList.tsx" = { arbitrary = 1 }
+"ui/src/app.css" = { size = 2 }
+"ui/src/components/ChoiceList.tsx" = { inline_style = 2 }
+"ui/src/components/DenominationCounter.tsx" = { arbitrary = 3 }
+"ui/src/components/IdleLock.tsx" = { arbitrary = 1, z_index = 1 }
+"ui/src/components/Keypad.tsx" = { arbitrary = 1 }
+"ui/src/components/KioskApp.tsx" = { arbitrary = 1 }
+"ui/src/components/MenuGrid.tsx" = { arbitrary = 7, inline_style = 1 }
+"ui/src/lib/device-class.ts" = { size = 2 }
+"ui/src/package/order-look.ts" = { size = 3 }
+"ui/src/package/order-regions.tsx" = { arbitrary = 3, inline_style = 1 }
+"ui/src/screens/Claim.tsx" = { arbitrary = 1 }
+"ui/src/screens/Devices.tsx" = { arbitrary = 1 }
+"ui/src/screens/Floor.tsx" = { arbitrary = 4, z_index = 1, inline_style = 1 }
+"ui/src/screens/Order.tsx" = { arbitrary = 3, z_index = 3 }
+"ui/src/screens/Pairing.tsx" = { arbitrary = 1 }
+"ui/src/screens/Setup.tsx" = { arbitrary = 1 }
+"ui/src/screens/SignIn.tsx" = { arbitrary = 1 }

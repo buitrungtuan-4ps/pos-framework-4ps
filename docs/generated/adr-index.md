@@ -25,8 +25,8 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0321](../adr/0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md) The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
 - [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
+- [ADR-0329](../adr/0329-the-gallery-is-photographed-in-a-pinned-playwright-image-against-committed-baselines.md) The gallery is photographed in a pinned Playwright image, against committed baselines
 
 ## Citations of ADRs that do not exist
 
