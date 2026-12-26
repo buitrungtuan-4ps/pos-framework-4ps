@@ -25,6 +25,7 @@ import {
   askedGroups,
   type Choice,
   depthOf,
+  type Gap,
   lessOf,
   MAX_OPTION_DEPTH,
   type MenuView,
@@ -130,6 +131,7 @@ function Groups(props: {
   choices: readonly Choice[];
   onChoices: (choices: Choice[]) => void;
   menu: MenuView;
+  gap: Gap | undefined;
 }) {
   const chooseModifier = (asked: Asked, option: Offered) =>
     props.onChoices(tapOption(props.choices, props.parent, asked, option, props.menu));
@@ -140,11 +142,28 @@ function Groups(props: {
         choice.groupId === asked.group.modifier_group_id &&
         choice.menuItemId === option.menuItemId,
     );
+  // The group a press of Add found short: focusable, so Add can move focus to it, and saying there
+  // what it still needs (ADR-0321 decision 2).
+  const shortHere = (asked: Asked) =>
+    props.gap !== undefined && props.gap.parent === props.parent && props.gap.groupId === asked.group.modifier_group_id ? props.gap : undefined;
   return (
     <For each={askedGroups(props.item, props.menu)}>
       {(asked) => (
-        <div class="mt-3" data-option-group={asked.group.modifier_group_id}>
+        <div
+          class="mt-3 rounded-token"
+          classList={{ "outline outline-2 outline-danger outline-offset-4": shortHere(asked) !== undefined }}
+          data-option-group={asked.group.modifier_group_id}
+          data-choice-gap={shortHere(asked) === undefined ? undefined : ""}
+          tabindex={shortHere(asked) === undefined ? undefined : -1}
+        >
           <p class="text-sm text-ink-muted">{groupHint(asked)}</p>
+          <Show when={shortHere(asked)}>
+            {(gap) => (
+              <p class="mt-1 text-sm font-semibold text-danger" role="alert" data-outcome="choice-gap">
+                {t("order.choose_missing", { group: gap().name, count: gap().short })}
+              </p>
+            )}
+          </Show>
           <div class="mt-2 grid grid-cols-2 gap-2">
             <For each={asked.options}>
               {(option) => (
@@ -181,6 +200,7 @@ function Groups(props: {
                         choices={props.choices}
                         onChoices={props.onChoices}
                         menu={props.menu}
+                        gap={props.gap}
                       />
                     </div>
                   </Show>
@@ -200,6 +220,8 @@ export function OptionSheet(props: {
   choices: readonly Choice[];
   onChoices: (choices: Choice[]) => void;
   menu: MenuView;
+  /** The group a press of Add found short, if any. */
+  gap?: Gap | undefined;
 }) {
   return (
     <>
@@ -208,7 +230,7 @@ export function OptionSheet(props: {
           {t("order.combo_sheet")}
         </p>
       </Show>
-      <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} />
+      <Groups item={props.item} parent={null} choices={props.choices} onChoices={props.onChoices} menu={props.menu} gap={props.gap} />
     </>
   );
 }
