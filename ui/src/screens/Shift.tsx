@@ -14,6 +14,7 @@ import { ActionBar } from "../kit/ActionBar";
 import { Button } from "../kit/Button";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
+import { SegmentedControl } from "../kit/SegmentedControl";
 import { SafeDrop } from "../components/SafeDrop";
 import { PendingSettle } from "../components/PendingSettle";
 import { OpenTabsWarning } from "../components/OpenTabsWarning";
@@ -85,11 +86,35 @@ function drawerPhase(drawer: DrawerEntry): DrawerPhase {
   return drawer.shift.state === "SHIFT_STATE_COUNTED" ? "counted" : "open";
 }
 
-// A drawer's handle in the list: its till. The store's one drawer has none, and is never listed.
+// One of the open shift's cards (ux-store #17).
 type ShiftCard = "cash" | "count" | "handover";
-const cardClass = (on: boolean) =>
-  `min-h-touch rounded-token border px-2 text-sm font-semibold ${on ? "border-primary bg-surface text-ink" : "border-line text-ink-muted"}`;
 
+// The open shift's cards, where the person may use more than one: a segmented choice of one of them
+// (`kit/SegmentedControl.tsx`), each mode the declared step that shows its card.
+function ShiftCards(props: {
+  cards: readonly ShiftCard[];
+  card: ShiftCard;
+  showCash: () => void;
+  showCount: () => void;
+  showHandover: () => void;
+}) {
+  return (
+    <div class="mt-3" data-outcome="shift-cards">
+      <SegmentedControl<ShiftCard>
+        label={t("shift.cards")}
+        segments={[
+          { value: "cash" as const, label: t("shift.card_cash"), step: "showCash" },
+          { value: "count" as const, label: t("shift.card_count"), step: "showCount" },
+          { value: "handover" as const, label: t("shift.card_handover"), step: "showHandover" },
+        ].filter((segment) => props.cards.includes(segment.value))}
+        value={props.card}
+        onChange={(next) => (next === "count" ? props.showCount() : next === "handover" ? props.showHandover() : props.showCash())}
+      />
+    </div>
+  );
+}
+
+// A drawer's handle in the list: its till. The store's one drawer has none, and is never listed.
 const tillKey = (drawer: DrawerEntry) => drawer.terminal_device_id ?? "";
 
 // A drawer's till by name, or one the store no longer lists, whose shift is still open.
@@ -628,12 +653,8 @@ export function Shift() {
       <Show when={shift()?.expected}>
         {(expected) => <p class="mt-1 text-sm tabular-nums" data-outcome="shift-expected">{t("shift.expected_now", { amount: formatAmount(expected()) })}</p>}
       </Show>
-      <Show when={cards().length > 1}>
-        <div class="mt-3 grid grid-cols-3 gap-2" role="tablist" aria-label={t("shift.cards")} data-outcome="shift-cards">
-          <Show when={cards().includes("cash")}><button type="button" role="tab" aria-selected={card() === "cash"} class={cardClass(card() === "cash")} data-step="showCash" onClick={() => showCash()}>{t("shift.card_cash")}</button></Show>
-          <Show when={cards().includes("count")}><button type="button" role="tab" aria-selected={card() === "count"} class={cardClass(card() === "count")} data-step="showCount" onClick={() => showCount()}>{t("shift.card_count")}</button></Show>
-          <Show when={cards().includes("handover")}><button type="button" role="tab" aria-selected={card() === "handover"} class={cardClass(card() === "handover")} data-step="showHandover" onClick={() => showHandover()}>{t("shift.card_handover")}</button></Show>
-        </div>
+      <Show when={cards().length > 1 ? card() : undefined}>
+        {(shown) => <ShiftCards cards={cards()} card={shown()} showCash={showCash} showCount={showCount} showHandover={showHandover} />}
       </Show>
 
       {/*

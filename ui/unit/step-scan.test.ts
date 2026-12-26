@@ -40,6 +40,25 @@ describe("one file's taps and outcome marks", () => {
     expect(scanned.marked).toEqual(new Set(["payCash"]));
   });
 
+  it("counts a segment's step where the segmented control's onChange calls it", () => {
+    const scanned = tapActions(
+      "Shift.tsx",
+      `export function Cards(props) {
+        return (
+          <SegmentedControl
+            segments={[
+              { value: "cash", label: "Cash", step: "showCash" },
+              { value: "count", label: "Count", step: "showCount" },
+              { value: "other", label: "Other", step: "showOther" },
+            ]}
+            onChange={(next) => (next === "count" ? props.showCount() : props.showCash())}
+          />
+        );
+      }`,
+    );
+    expect(scanned.marked).toEqual(new Set(["showCash", "showCount"]));
+  });
+
   it("says a file does not parse rather than finding nothing in it", () => {
     expect(tapActions("Broken.tsx", "export const x = <div").parseError).toBeTypeOf("string");
   });
