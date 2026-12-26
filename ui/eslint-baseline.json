@@ -15,7 +15,7 @@
     "max-lines-per-function": 358
   },
   "src/screens/Order.tsx": {
-    "max-lines-per-function": 745
+    "max-lines-per-function": 744
   },
   "src/screens/Pay.tsx": {
     "max-lines-per-function": 570
