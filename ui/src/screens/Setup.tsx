@@ -3,11 +3,13 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
 import { ReadFailed } from "../components/StoreData";
+import { Button } from "../kit/Button";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { createScreenRead, onStatus } from "../state/screen-read";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 
 // Activating the store server: the operator reads the `XXXX-XXXX-XXXX` code off the box's setup sheet
 // and enters it here. The edge exchanges it with the cloud once, keeps the device credential it gets
@@ -208,17 +210,13 @@ export function Setup() {
             {error()}
           </p>
         )}
-        <button
-          type="button"
-          class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-          disabled={busy() || symbolCount(code()) !== CODE_LENGTH}
-          onClick={() => void submit()}
-        >
+        <Button kind="primary" class="mt-3 w-full" disabled={busy() || symbolCount(code()) !== CODE_LENGTH} onClick={() => void submit()}>
           {t("setup.submit")}
-        </button>
+        </Button>
       </Match>
     </Switch>
     </>,
   };
-  return <RegionsContext.Provider value={regions}><PackageScreen screenId="setup" host={NO_ACTS} /></RegionsContext.Provider>;
+  // On the kit's frame (`../package/screen-frame.tsx`): the title pinned, the activation under it.
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="setup" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }
