@@ -15,6 +15,7 @@ import { createAdminResource } from "../../lib/resource";
 import { screenHref } from "../../state/screens";
 import { storeId, tenantId } from "../../state/session";
 import { StoreSettings } from "../StoreSettings";
+import { ChannelsTenderEditor } from "./ChannelsTenderEditor";
 import { DraftReview } from "./DraftReview";
 import { FOCUS_RING, GROUP_LINK } from "./GroupList";
 
@@ -54,6 +55,8 @@ export function NodeGroupList(props: {
 /** A group's editor, saving drafts. */
 function editorOf(group: NodeGroup, drafts: readonly ConfigDraft[], onSaved: () => void): JSX.Element {
   switch (group.id) {
+    case "channels":
+      return <ChannelsTenderEditor drafts={drafts} onSaved={onSaved} />;
     default:
       return <StoreSettings draft={{ drafts, onSaved }} />;
   }

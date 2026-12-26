@@ -37,3 +37,27 @@ export const isKnownChannel = (channel: string): channel is KnownSalesChannel =>
 
 /** A channel's label, or the raw token for one this console does not know. */
 export const channelLabel = (channel: string): string => tokenLabel(CHANNEL_LABEL, channel);
+
+/** The payment-method wire tokens the tender editor offers, with their labels. */
+export const PAYMENT_METHODS: readonly string[] = [
+  "PAYMENT_METHOD_CASH",
+  "PAYMENT_METHOD_CARD",
+  "PAYMENT_METHOD_QR",
+  "PAYMENT_METHOD_VOUCHER",
+  "PAYMENT_METHOD_GIFT_CARD",
+  "PAYMENT_METHOD_OTHER",
+];
+
+export const TENDER_LABEL: Record<string, MessageKey> = {
+  PAYMENT_METHOD_CASH: "channels.tender.cash",
+  PAYMENT_METHOD_CARD: "channels.tender.card",
+  PAYMENT_METHOD_QR: "channels.tender.qr",
+  PAYMENT_METHOD_VOUCHER: "channels.tender.voucher",
+  PAYMENT_METHOD_GIFT_CARD: "channels.tender.giftCard",
+  PAYMENT_METHOD_OTHER: "channels.tender.other",
+};
+
+/** `list` with `entry` added, or taken out when it is there. */
+export function toggled<T>(list: readonly T[], entry: T): T[] {
+  return list.includes(entry) ? list.filter((held) => held !== entry) : [...list, entry];
+}
