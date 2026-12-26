@@ -1,6 +1,6 @@
 # ADR-0334 — The kit's promoted components live in `packages/ui-kit`, which the package renderer may import
 
-**Status** Proposed: waits on the owner's approval · **Owner** @maintainers-architecture · **Date**
+**Status** Accepted 2026-12-26 under the owner's delegated review of 2026-12-26 · **Owner** @maintainers-architecture · **Date**
 2026-12-26 · Extends [ADR-0209](0209-the-console-previews-a-screen-with-the-tills-renderer.md)
 decisions 1 and 2 · Carries out [ADR-0320](0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md)
 decision 5 · Relates to [ADR-0170](0170-repository-layout-code-naming-and-size-rules.md)
