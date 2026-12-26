@@ -51,6 +51,7 @@ import { PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { MovedToSettings } from "./settings-area/NodeGroup";
+import { QR_DEFAULTS, qrFormOf, qrGuardrailsOf } from "../lib/qr-guardrails";
 import { CHANNEL_LABEL, PAYMENT_METHODS, SALES_CHANNELS, TENDER_LABEL, toggled, type KnownSalesChannel } from "../lib/channels";
 
 
@@ -212,27 +213,7 @@ function UnreadBanner(props: { reason: MessageKey | null }) {
 }
 
 /** The QR guardrail defaults, matching the server's `QrConfig::default` (ADR-0057). */
-const QR_DEFAULTS: QrGuardrails = {
-  staff_confirmation_required: true,
-  per_table_limit: 10,
-  rate_window_secs: 60,
-  business_hours: null,
-};
 
-/**
- * The guardrails form for what the store's `qr` node carries. The node leaves out a guardrail it was
- * never given, and the form then shows the default the store runs: confirmation required (ADR-0057)
- * and the guest intake's limit and window.
- */
-function qrFormOf(read: PublishedQr): QrGuardrails {
-  return {
-    staff_confirmation_required:
-      read.staff_confirmation_required ?? QR_DEFAULTS.staff_confirmation_required,
-    per_table_limit: read.per_table_limit ?? QR_DEFAULTS.per_table_limit,
-    rate_window_secs: read.rate_window_secs ?? QR_DEFAULTS.rate_window_secs,
-    business_hours: read.business_hours ?? null,
-  };
-}
 
 export function Channels() {
   const [error, setError] = createSignal("");
@@ -346,37 +327,12 @@ export function Channels() {
 
   // Assemble the QR guardrails from the form, or set an error and return null.
   const buildQr = (): QrGuardrails | null => {
-    const limit = Number(qr().per_table_limit);
-    const window = Number(qr().rate_window_secs);
-    if (!Number.isInteger(limit) || limit < 0 || !Number.isInteger(window) || window < 0) {
-      setError(t("channels.qrNumbersInvalid"));
+    const built = qrGuardrailsOf(qr(), { on: qrHoursOn(), open: qrOpen(), close: qrClose(), offset: qrOffset() });
+    if (typeof built === "string") {
+      setError(t(built));
       return null;
     }
-    let hours: QrGuardrails["business_hours"] = null;
-    if (qrHoursOn()) {
-      const open = Number(qrOpen());
-      const close = Number(qrClose());
-      const offset = Number(qrOffset());
-      if (
-        !Number.isInteger(open) ||
-        !Number.isInteger(close) ||
-        open < 0 ||
-        open > 23 ||
-        close < 0 ||
-        close > 23 ||
-        !Number.isInteger(offset)
-      ) {
-        setError(t("channels.qrHoursInvalid"));
-        return null;
-      }
-      hours = { open_hour: open, close_hour: close, tz_offset_minutes: offset };
-    }
-    return {
-      staff_confirmation_required: qr().staff_confirmation_required,
-      per_table_limit: limit,
-      rate_window_secs: window,
-      business_hours: hours,
-    };
+    return built;
   };
 
   const publishQr = async () => {
@@ -492,7 +448,6 @@ export function Channels() {
   return (
     <div>
       <PageHeader title={t("channels.title")} description={t("channels.description")} />
-      <MovedToSettings group="channels" />
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
           {/* Two failures, two banners: the read's refusal is not the operator's to correct. */}
@@ -504,6 +459,7 @@ export function Channels() {
           {/* Channels */}
           <Card title={t("channels.channelsTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.channelsHint")}</p>
+            <MovedToSettings group="channels" />
             {storeGate(() => (
               <div class="flex flex-col gap-4">
                 <UnreadBanner reason={unread("channels")} />
@@ -547,6 +503,7 @@ export function Channels() {
           {/* Tender */}
           <Card title={t("channels.tenderTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.tenderHint")}</p>
+            <MovedToSettings group="channels" />
             {storeGate(() => (
               <div class="flex flex-col gap-4">
                 <UnreadBanner reason={unread("tender")} />
@@ -606,6 +563,7 @@ export function Channels() {
           {/* QR guardrails */}
           <Card title={t("channels.qrTitle")}>
             <p class="mb-3 text-sm text-ink-muted">{t("channels.qrHint")}</p>
+            <MovedToSettings group="qr" />
             {storeGate(() => (
               <div class="flex flex-col gap-3">
                 <UnreadBanner reason={unread("qr")} />

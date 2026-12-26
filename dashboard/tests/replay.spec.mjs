@@ -953,7 +953,7 @@ test("payment methods saved as a draft in Settings apply from their group", asyn
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
-  await page.locator('[data-moved-to-settings="channels"] a').click();
+  await page.locator('[data-moved-to-settings="channels"] a').first().click();
   await expect(page).toHaveURL(/node=channels/);
   const editor = page.locator('[data-node-editor="channels"]');
   const voucher = editor.getByLabel("Voucher", { exact: true });
@@ -969,6 +969,30 @@ test("payment methods saved as a draft in Settings apply from their group", asyn
   await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
   const applied = await cloud.call("GET", `/admin/config/tender?tenant_id=${tenant}&store_id=${store}`);
   expect(applied.accepted).not.toContain("PAYMENT_METHOD_VOUCHER");
+  await context.close();
+});
+
+// The "QR ordering limits" group (step 4.3; ADR-0331): a per-table limit saved there is a draft,
+// its change is reviewed, and Apply makes it what the store runs.
+test("a QR limit saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="qr"] a').click();
+  await expect(page).toHaveURL(/node=qr/);
+  const editor = page.locator('[data-node-editor="qr"]');
+  await editor.getByLabel(/^(Open orders per table|Số đơn đang mở mỗi bàn)/).fill("7");
+  await editor.locator('[data-step="saveDraft-qr"]').click();
+  const draft = page.locator('[data-node-draft="qr"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  await draft.locator('[data-step="reviewDraft"]').click();
+  await expect(draft.locator("[data-draft-diff]")).toContainText("per_table_limit: 7");
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/qr?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.per_table_limit).toBe(7);
   await context.close();
 });
 
