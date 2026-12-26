@@ -25,6 +25,7 @@ import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Keypad as KitKeypad } from "../Keypad";
+import { ListRow } from "../ListRow";
 import { Money } from "../Money";
 import { Stepper } from "../Stepper";
 import { Board } from "../Board";
@@ -504,6 +505,21 @@ export function Gallery(): JSX.Element {
           <Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
           <Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
         </p>
+      </Specimen>
+      <Specimen name="ListRow/lines">
+        <ul class="flex flex-col gap-2">
+          <ListRow end={<Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[0]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow changed end={<Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[1]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow>
+            <span>{DISHES[2]}</span>
+          </ListRow>
+        </ul>
       </Specimen>
     </main>
   );
