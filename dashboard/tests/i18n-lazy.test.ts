@@ -1,6 +1,6 @@
-// The catalogues other than `en` are fetched when first wanted (`src/i18n/index.ts`): a switch to one
-// not yet held keeps the current language on screen until it arrives, and a late arrival for a
-// language the operator has moved past does not switch the page back.
+// Every catalogue, `en` included, is fetched when first wanted (`src/i18n/index.ts`): a switch to one
+// not yet held keeps the current language on screen until it arrives, a late arrival for a language
+// the operator has moved past does not switch the page back, and a failed fetch falls to English.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,5 +61,31 @@ describe("catalogues fetched on demand", () => {
     await i18n.loadCatalogue("ja");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(i18n.locale()).toBe("en");
+  });
+
+  it("holds only the starting language's catalogue, so English is not fetched beside Vietnamese", async () => {
+    localStorage.setItem("pos.dashboard.locale", "vi");
+    const english = vi.fn();
+    vi.doMock("virtual:catalogue/en", () => {
+      english();
+      return { default: en };
+    });
+    const i18n = await fresh();
+    expect(i18n.locale()).toBe("vi");
+    expect(i18n.t(translated(viCatalogue))).not.toBe(en[translated(viCatalogue) as keyof typeof en]);
+    expect(english).not.toHaveBeenCalled();
+    vi.doUnmock("virtual:catalogue/en");
+  });
+
+  it("shows English when the language's catalogue cannot be fetched", async () => {
+    const key = translated(ja);
+    vi.doMock("virtual:catalogue/ja", () => {
+      throw new Error("offline");
+    });
+    const i18n = await fresh();
+    i18n.setLocale("ja");
+    await vi.waitFor(() => expect(i18n.locale()).toBe("ja"));
+    expect(i18n.t(key)).toBe((en as Record<string, string>)[key]);
+    vi.doUnmock("virtual:catalogue/ja");
   });
 });
