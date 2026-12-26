@@ -274,10 +274,12 @@ mod tests {
         }
     }
 
-    /// ADR-0324 decision 2: the page's own files (its shell, scripts and styles) stay within 15 kB
-    /// gzip, each file compressed as a browser fetches it.
+    /// ADR-0324 decision 2, with ADR-0327's number: the page's own files (its shell, scripts and
+    /// styles) stay within 18 × 1024 bytes gzip, each file compressed as a browser fetches it. The
+    /// ceiling only falls: lower it when the page shrinks, never raise it without a new record.
     #[test]
-    fn the_page_stays_within_fifteen_kilobytes_gzip() {
+    fn the_page_stays_within_its_gzip_ceiling() {
+        const OWN_FILES_GZIP_MAX: usize = 18 * 1024;
         let gzip = |body: &str| {
             let mut encoder =
                 flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
@@ -289,13 +291,16 @@ mod tests {
             .chain(SCRIPTS.iter().map(|(_, body)| *body))
             .map(gzip)
             .sum();
-        assert!(total <= 15 * 1024, "{total} bytes gzip");
+        assert!(
+            total <= OWN_FILES_GZIP_MAX,
+            "{total} bytes gzip, over {OWN_FILES_GZIP_MAX}"
+        );
     }
 
     /// ADR-0324 decision 2: one language's strings have a budget of their own, apart from the
-    /// page's 15 kB. A guest fetches one catalogue, so each is held to the ceiling alone: 1,141 bytes
-    /// gzip for the largest (`ja.json`) on 2026-12-25, plus 4%, the margin the till's and the
-    /// console's entry budgets use (`ui/scripts/bundle-budget.mjs`). Lower it when a catalogue
+    /// page's own-files ceiling. A guest fetches one catalogue, so each is held to the ceiling
+    /// alone: 1,141 bytes gzip for the largest (`ja.json`) on 2026-12-25, plus 4%, the margin the
+    /// till's and the console's entry budgets use (`ui/scripts/bundle-budget.mjs`). Lower it when a catalogue
     /// shrinks; raise it only with the reason here.
     #[test]
     fn each_languages_strings_stay_within_their_budget() {
