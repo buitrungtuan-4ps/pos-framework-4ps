@@ -6,6 +6,11 @@
 // The screen draws it only where the store assigns seats and said how many this table has: the edge
 // refuses a seat when the capability is off, and offering an act that can only be refused teaches an
 // operator the till is unreliable.
+//
+// Where it is drawn, it is pinned above the bill's lines whenever the bill shows, the closed bill
+// bar included (ADR-0321 decision 7), so choosing the seat stays the first of the two taps from
+// any state of the bill. It is one line however many seats the table has: it scrolls sideways
+// rather than wrapping, so a twelve-seat table costs the bill no more height than a two-seat one.
 
 import { For } from "solid-js";
 
@@ -19,17 +24,13 @@ export function SeatPicker(props: {
   readonly chooseSeat: (seat: number) => void;
 }) {
   return (
-    <div class="mb-3 flex flex-wrap items-center gap-2">
-      <span class="text-sm text-ink-muted">{t("order.seat_for")}</span>
+    <div class="mb-3 flex shrink-0 items-center gap-2 overflow-x-auto">
+      <span class="shrink-0 whitespace-nowrap text-sm text-ink-muted">{t("order.seat_for")}</span>
       <For each={Array.from({ length: props.count }, (_, index) => index + 1)}>
         {(seat) => (
           <button
             type="button"
-            class="min-h-touch w-11 rounded-token border border-line tabular-nums"
-            classList={{
-              "bg-primary text-primary-ink": props.chosen === seat,
-              "text-ink": props.chosen !== seat,
-            }}
+            class={`min-h-touch w-11 shrink-0 rounded-token border border-line tabular-nums ${props.chosen === seat ? "bg-primary text-primary-ink" : "text-ink"}`}
             aria-pressed={props.chosen === seat}
             data-step="chooseSeat"
             onClick={() => props.chooseSeat(seat)}
