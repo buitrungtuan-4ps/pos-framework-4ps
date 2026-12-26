@@ -9636,6 +9636,8 @@ test("a refused void keeps the panel and its refusal must be dismissed", async (
     await openVoidPanel(page, edge);
     await page.locator('[data-step="voidBillReason"]').first().click();
     await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    // Said in the void's sheet, at its reasons, not under it where a modal leaves it unreadable.
+    await expect(page.locator('[data-outcome="void-bill-sheet"] [data-outcome="money-refused"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-voided"]')).toHaveCount(0);
     await expect(page.locator("#void-bill-approver-code")).toHaveValue(edge.staffCode);
     await page.locator('[data-step="dismissRefusal"]').click();
