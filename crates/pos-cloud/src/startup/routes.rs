@@ -363,6 +363,7 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             ),
             // The `settings` node, compiled by the settings publish's own code (ADR-0323).
             super::packages::settings_compile(store, audit),
+            http::DraftNodes::new(Arc::new(store.config_drafts())),
             store.admin(),
             SystemClock,
         ))
@@ -849,6 +850,16 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
         // applies each as a policy gate. Publish behind console.config.publish, audited.
         .merge(http::config_channels_router(
             store.config_trees(),
+            http::DraftNodes::new(Arc::new(store.config_drafts())),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+        ))
+        // A store's saved, unpublished node bodies (ADR-0331): listed, discarded, and published
+        // through the node's own compile.
+        .merge(http::config_drafts_router(
+            store.config_trees(),
+            http::DraftNodes::new(Arc::new(store.config_drafts())),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
