@@ -3,7 +3,7 @@
     "max-lines-per-function": 201
   },
   "src/components/StatusBar.tsx": {
-    "max-lines-per-function": 137
+    "max-lines-per-function": 126
   },
   "src/screens/Confirm.tsx": {
     "max-lines-per-function": 140
@@ -12,7 +12,7 @@
     "max-lines-per-function": 312
   },
   "src/screens/Kds.tsx": {
-    "max-lines-per-function": 358
+    "max-lines-per-function": 312
   },
   "src/screens/Order.tsx": {
     "max-lines-per-function": 744
