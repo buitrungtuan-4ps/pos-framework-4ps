@@ -2,7 +2,10 @@
 // changed and has not applied, for the scope chosen here (the store in context, a brand, a country
 // (ADR-0318), a group or every store), and one Áp dụng that applies it all. The pairs come from the
 // cloud's own dry run (`lib/pending.ts`); applying calls the same per-node routes each screen's own
-// button calls, in order. Each screen keeps its own Áp dụng.
+// button calls, in order. Each screen keeps its own Áp dụng. Register settings saved and not applied
+// are listed one by one, by the scope they are saved at, each with "Apply this change"
+// (`pending/SettingsReview.tsx`, ADR-0323 decisions 3–6). A save or an apply of a setting bumps
+// `pendingRevision`, so the bar and the Settings area read what is pending again.
 
 import { createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { useLocation } from "@solidjs/router";
@@ -23,7 +26,8 @@ import {
   type PendingPair,
 } from "../lib/pending";
 import {
-  applyScope, mayApplyScope as mayApply, offeredLevels, scopeChoices, scopeKey, scopeOf, setApplyScope, storesIn,
+  applyScope, mayApplyScope as mayApply, notePendingChange, offeredLevels, pendingRevision, scopeChoices, scopeKey, scopeOf,
+  setApplyScope, storesIn,
 } from "../lib/apply-scope";
 import { countryName } from "../lib/setting-source";
 import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
@@ -31,6 +35,7 @@ import { stagedFor } from "../lib/staged";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
+import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
 
@@ -57,9 +62,12 @@ export function pendingNodeName(node: PendingNode): string {
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
-  "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings",
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings", "settingsArea",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
+
+/** Whether the screen at `path` edits configuration. */
+const onConfigScreen = (path: string) => CONFIG_SCREENS.includes(screenIdAtPath(screenPathOf(path)) as ScreenId);
 
 /** Why `pair` was not applied in the last Áp dụng, in words, or `null`. */
 function refusalOf(outcomes: readonly PairOutcome[], pair: PendingPair): string | null {
@@ -144,7 +152,7 @@ export function PendingBar() {
   };
   // Re-checked when the scope, the store or the screen changes: a screen left is usually a change saved.
   createEffect(
-    on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role], () => void check()),
+    on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role, pendingRevision], () => void check()),
   );
   useFormChecks(check, pairs);
 
@@ -157,15 +165,17 @@ export function PendingBar() {
     const applied = done.filter((row) => row.outcome === "applied").length;
     toast.ok(t("pending.result", { applied, left: done.length - applied }));
     await check();
+    if (done.some((row) => row.pair.node === "settings" && row.outcome === "applied")) {
+      notePendingChange();
+    }
     if (done.every((row) => row.outcome === "applied")) {
       setOpen(false);
     }
   };
-  const onConfigScreen = () => CONFIG_SCREENS.includes(screenIdAtPath(screenPathOf(location.pathname)) as ScreenId);
 
   return (
-    <Show when={mayApply() && tenantId() && (pairs().length > 0 || onConfigScreen())}>
-      <BarRow count={pairs().length} menuMissing={menuMissing()} onReview={() => setOpen(true)} registry={registry()} />
+    <Show when={mayApply() && tenantId() && (pairs().length > 0 || onConfigScreen(location.pathname))}>
+      <BarRow count={pairs().length} menuMissing={menuMissing()} openReview={() => setOpen(true)} registry={registry()} />
       <Drawer
         open={open()}
         title={t("pending.title")}
@@ -183,6 +193,7 @@ export function PendingBar() {
         }
       >
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
+        <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={notePendingChange} />
         <ul class="flex flex-col gap-2" data-testid="pending-list">
           <For each={pairs()}>
             {(pair) => (
@@ -209,7 +220,7 @@ export function PendingBar() {
 function BarRow(props: {
   count: number;
   menuMissing: number;
-  onReview: () => void;
+  openReview: () => void;
   registry: { brands: Brand[]; groups: StoreGroup[]; places: CountryPlaces } | undefined;
 }) {
   return (
@@ -243,7 +254,7 @@ function BarRow(props: {
           <span aria-hidden="true" class="text-danger">● </span>
           {t("pending.count", { count: props.count })}
         </span>
-        <button type="button" class="text-accent underline" onClick={() => props.onReview()}>
+        <button type="button" class="text-accent underline" data-step="openReview" onClick={() => props.openReview()}>
           {t("pending.review")}
         </button>
       </Show>

@@ -1,13 +1,14 @@
 // The i18n runtime (ADR-0020): ICU MessageFormat over the platform `Intl`, with `en` the enforced
 // floor. `t(key, args)` reads the active locale (a signal, so a locale change re-renders every
-// caller), formats the message with intl-messageformat, and falls back to the English catalogue for
-// any key a translation is missing — never a blank, never a raw key on a merged build. `en.json` is
-// the canonical key list; `MessageKey` makes a typo a type error.
+// caller) and formats the message with intl-messageformat. Each language's catalogue is filled with
+// the English message for any key it lacks when the console is built (`scripts/filled-catalogues.mjs`),
+// so the floor holds without English being downloaded beside it — never a blank, never a raw key on a
+// merged build. `en.json` is the canonical key list; `MessageKey` makes a typo a type error.
 
 import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
-import en from "./en.json";
+import type en from "./en.json";
 
 export type MessageKey = keyof typeof en;
 export type Locale = "en" | "vi" | "ja";
@@ -23,29 +24,36 @@ export const AI_DRAFTED: readonly Locale[] = ["ja"];
 // The AI-drafted languages the chain marked reviewed (ADR-0273 decision 3), from its settings.
 const [reviewed, setReviewed] = createSignal<readonly string[]>([]);
 
-// The catalogues this page holds. Only `en` ships in the entry chunk: it is the floor every key
-// falls back to and the key list `MessageKey` is typed from. The others are their own chunks, fetched
-// when they are first wanted — the console's entry chunk was 1.16 MB, more than two thirds of it the
-// two catalogues an operator was not reading (measured, docs/capacity-and-reliability.md). A signal,
-// so a catalogue that arrives re-renders whatever drew from the floor.
-const [catalogues, setCatalogues] = createSignal<Partial<Record<Locale, Record<string, string>>>>({ en });
+// The catalogues this page holds. None ships in the entry chunk: each language, English included, is
+// a chunk of its own, already filled with English for any key it lacks, fetched when first wanted.
+// The entry once carried the whole English catalogue as the run-time floor, so a Vietnamese manager
+// downloaded two catalogues before the first screen (measured, docs/capacity-and-reliability.md). A
+// signal, so a catalogue that arrives re-renders whatever drew from it.
+const [catalogues, setCatalogues] = createSignal<Partial<Record<Locale, Record<string, string>>>>({});
 
 // Each catalogue's chunk. A literal `import()` per language, so the bundler can see and split each.
-const FETCH: Record<Exclude<Locale, "en">, () => Promise<{ default: Record<string, string> }>> = {
-  vi: () => import("./vi.json"),
-  ja: () => import("./ja.json"),
+const FETCH: Record<Locale, () => Promise<{ default: Record<string, string> }>> = {
+  en: () => import("virtual:catalogue/en"),
+  vi: () => import("virtual:catalogue/vi"),
+  ja: () => import("virtual:catalogue/ja"),
 };
 
-/**
- * Fetches `code`'s catalogue once; resolves when it is held. A failed fetch rejects and leaves the
- * page on the `en` floor for that language, as a missing key would.
- */
+/** Fetches `code`'s filled catalogue once; resolves when it is held, rejects when the fetch fails. */
 export async function loadCatalogue(code: Locale): Promise<void> {
-  if (code === "en" || catalogues()[code] !== undefined) {
+  if (catalogues()[code] !== undefined) {
     return;
   }
   const { default: catalogue } = await FETCH[code]();
   setCatalogues((held) => ({ ...held, [code]: catalogue }));
+}
+
+/** Fetches `code`'s catalogue, and English instead when that fetch fails; never rejects. */
+async function loadOrFloor(code: Locale): Promise<void> {
+  try {
+    await loadCatalogue(code);
+  } catch {
+    await loadCatalogue("en").catch(() => undefined);
+  }
 }
 
 // A language's own name, shown in the switcher. An endonym is written in that language and is never
@@ -95,7 +103,7 @@ export { locale };
 // The starting language's catalogue before anything renders, so a Vietnamese operator's first paint
 // is Vietnamese, not English and then Vietnamese. A failed fetch starts on the `en` floor instead of
 // failing the page.
-await loadCatalogue(locale()).catch(() => undefined);
+await loadOrFloor(locale());
 
 // The languages written right to left, for a browser whose `Intl.Locale` cannot say (ADR-0271).
 const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["ar", "fa", "he", "ur"]);
@@ -132,7 +140,8 @@ function apply(next: Locale): void {
 /**
  * Switches to `next` and remembers it. A held catalogue switches at once; one not yet fetched keeps
  * the current language on screen until it arrives, so the page never flashes English between the
- * two. A fetch that fails switches anyway, onto the `en` floor.
+ * two. A fetch that fails switches anyway, onto the `en` floor (or, with that unreachable too, the
+ * catalogue already on screen).
  */
 export function setLocale(next: Locale): void {
   wanted = next;
@@ -141,7 +150,7 @@ export function setLocale(next: Locale): void {
   } catch {
     // Persistence is a convenience; a failure to store is not an error worth surfacing.
   }
-  if (next === "en" || catalogues()[next] !== undefined) {
+  if (catalogues()[next] !== undefined) {
     apply(next);
     return;
   }
@@ -152,15 +161,16 @@ export function setLocale(next: Locale): void {
       apply(next);
     }
   };
-  loadCatalogue(next).then(settle, settle);
+  void loadOrFloor(next).then(settle);
 }
 
 /**
- * The message `key` has in `catalogue`, or the English one when the catalogue lacks it: `en` is the
- * floor every language falls back to, a key at a time (ADR-0020, docs/languages.md).
+ * The catalogue `active` reads: its own; else English, when its fetch failed; else whichever one
+ * the page holds, so a page cut off from the network keeps the words it already shows.
  */
-export function messageIn(catalogue: Record<string, string>, key: MessageKey): string {
-  return catalogue[key] ?? en[key];
+function catalogueFor(active: Locale): Record<string, string> {
+  const held = catalogues();
+  return held[active] ?? held.en ?? Object.values(held)[0] ?? {};
 }
 
 // Compiled formatters are cached by locale+key: intl-messageformat parses the ICU pattern once.
@@ -186,9 +196,12 @@ export function isReviewed(code: string): boolean {
   return reviewed().includes(code);
 }
 
-/** The text a key shows in `active`: the chain's correction, else the catalogue's, else English. */
+/**
+ * The text a key shows in `active`: the chain's correction, else the catalogue's (English filled in
+ * at build time). The key itself only when no catalogue could be fetched at all.
+ */
 function textOf(active: Locale, key: MessageKey): string {
-  return overrides()[active]?.[key] ?? messageIn(catalogues()[active] ?? en, key);
+  return overrides()[active]?.[key] ?? catalogueFor(active)[key] ?? key;
 }
 
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {
@@ -226,5 +239,5 @@ export function t(key: MessageKey, args?: Record<string, string | number>): stri
  * schema, and a schema can outrun the console that draws it).
  */
 export function tFromServer(key: string, fallback: string): string {
-  return Object.hasOwn(en, key) ? t(key as MessageKey) : fallback;
+  return Object.hasOwn(catalogueFor(locale()), key) ? t(key as MessageKey) : fallback;
 }

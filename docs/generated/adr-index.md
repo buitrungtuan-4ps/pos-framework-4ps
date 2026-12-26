@@ -25,7 +25,9 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0326](../adr/0326-the-settings-node-is-previewed-not-batch-published.md) The `settings` node is previewed, not batch-published
+- [ADR-0330](../adr/0330-the-guest-menu-is-drawn-by-the-cloud-at-a-store-address-that-carries-no-table-token.md) The guest menu is drawn by the cloud at a store address that carries no table token
+- [ADR-0331](../adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md) A store's form-driven config nodes keep a saved draft until it is published
+- [ADR-0332](../adr/0332-the-guest-pages-own-files-may-weigh-eighteen-and-a-half-kilobytes-gzip-for-hydration.md) The guest page's own files may weigh 18.5 kB gzip, once, for hydration, and the console says which tables still hold old codes
 
 ## Citations of ADRs that do not exist
 
