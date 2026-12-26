@@ -201,34 +201,7 @@ where
     for _ in 0..CONDITIONAL_WRITE_ATTEMPTS {
         let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
         let nodes = compose(loaded.state.as_ref())?;
-        let nodes = if level == ConfigLevel::Store {
-            // The `vendors` node's two writers keep each other's half (`crate::vendors_node`).
-            let nodes = crate::vendors_node::keep_other_writer(loaded.state.as_ref(), nodes);
-            crate::qr_ordering::align(loaded.state.as_ref(), nodes)
-        } else {
-            nodes
-        };
-        let layer = layer_with_nodes(loaded.state.as_ref(), level, &nodes);
-        let mut tree = match loaded.state {
-            Some(existing) => ConfigTree::from_state(store_id, CapabilityValidator, existing),
-            None => ConfigTree::new(store_id, CapabilityValidator),
-        };
-        let Some(version_id) = mint_version_id(clock.now().as_milliseconds_since_epoch()) else {
-            tracing::error!("could not read OS entropy to mint a config version id");
-            return Err(service_unavailable("configuration"));
-        };
-        // The keys this publish set, recorded on the version so the console can say which node is
-        // stale rather than only which tree is (F6).
-        let node_keys: Vec<String> = nodes.iter().map(|(key, _)| key.clone()).collect();
-        let before = tree.effective();
-        check_prerequisites(&before, &node_keys)?;
-        let id = match tree.publish(level, layer, version_id, node_keys) {
-            Ok(id) => id,
-            Err(ConfigError::Invalid(violations)) => {
-                return Err(unprocessable_violations(&violations));
-            }
-        };
-        confirmed(check, &before, &tree.effective())?;
+        let (tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
         match config_trees
             .save(tenant_id, store_id, &tree.state(), loaded.version.as_ref())
             .await
@@ -247,6 +220,84 @@ where
         );
     }
     Err(version_mismatch())
+}
+
+/// The tree a publish of `nodes` at `level` would save, with the version it would mint: aligned,
+/// validated, its prerequisites and recorded confirmations checked. Saves nothing.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it *is* the refusal the caller returns"
+)]
+fn candidate<C: ClockSource>(
+    clock: &C,
+    store_id: StoreId,
+    level: ConfigLevel,
+    check: ConfirmCheck,
+    state: Option<ConfigTreeState>,
+    nodes: Vec<(String, serde_json::Value)>,
+) -> Result<(ConfigTree<CapabilityValidator>, ConfigVersionId), Response> {
+    let nodes = if level == ConfigLevel::Store {
+        // The `vendors` node's two writers keep each other's half (`crate::vendors_node`).
+        let nodes = crate::vendors_node::keep_other_writer(state.as_ref(), nodes);
+        crate::qr_ordering::align(state.as_ref(), nodes)
+    } else {
+        nodes
+    };
+    let layer = layer_with_nodes(state.as_ref(), level, &nodes);
+    let mut tree = match state {
+        Some(existing) => ConfigTree::from_state(store_id, CapabilityValidator, existing),
+        None => ConfigTree::new(store_id, CapabilityValidator),
+    };
+    let Some(version_id) = mint_version_id(clock.now().as_milliseconds_since_epoch()) else {
+        tracing::error!("could not read OS entropy to mint a config version id");
+        return Err(service_unavailable("configuration"));
+    };
+    // The keys this publish set, recorded on the version so the console can say which node is
+    // stale rather than only which tree is (F6).
+    let node_keys: Vec<String> = nodes.iter().map(|(key, _)| key.clone()).collect();
+    let before = tree.effective();
+    check_prerequisites(&before, &node_keys)?;
+    let id = match tree.publish(level, layer, version_id, node_keys) {
+        Ok(id) => id,
+        Err(ConfigError::Invalid(violations)) => {
+            return Err(unprocessable_violations(&violations));
+        }
+    };
+    confirmed(check, &before, &tree.effective())?;
+    Ok((tree, id))
+}
+
+/// Runs every check a Store-layer publish of `nodes` would run against the store's tree as it is
+/// now — alignment, validation, prerequisites, recorded confirmations — and saves nothing. What a
+/// draft is held to when it is saved
+/// ([ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)
+/// decision 2).
+///
+/// # Errors
+///
+/// The refusal the publish would answer with, as [`publish_config_nodes_with`] gives it, short of
+/// the `412` a lost race earns.
+pub async fn check_store_nodes<Cfg, C>(
+    config_trees: &Cfg,
+    clock: &C,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    nodes: Vec<(String, serde_json::Value)>,
+) -> Result<(), Response>
+where
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+{
+    let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
+    candidate(
+        clock,
+        store_id,
+        ConfigLevel::Store,
+        ConfirmCheck::Required,
+        loaded.state,
+        nodes,
+    )
+    .map(|_| ())
 }
 
 /// Refuses a publish whose node needs one the store has not got yet ([ADR-0122](../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md) §7, finding **F7**).
