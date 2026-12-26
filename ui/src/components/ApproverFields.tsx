@@ -3,6 +3,7 @@ import { Show, createSignal, type Accessor } from "solid-js";
 import type { ApproverRequest } from "../api/schemas";
 
 import { t } from "../i18n";
+import { PinField, pinDigits } from "../kit/PinField";
 import { CodePad } from "./CodePad";
 
 // A manager's badge code and PIN, typed in place on a panel that needs one — voiding a fired line,
@@ -15,8 +16,9 @@ import { CodePad } from "./CodePad";
 // a discount was impossible. Three copies of the same pair is the third occurrence, so they are one
 // component now (`docs/design-principles.md`, rule of three).
 //
-// The pad appears once one of the fields has focus, and follows it: letters and digits for the
-// badge, digits alone for the PIN — sign-in's rule. It does not appear before, because these panels
+// Each field is the kit's `PinField`, and the one the pad types into is marked. The pad appears once
+// one of the fields has focus, and follows it: letters and digits for the badge, digits alone for
+// the PIN — sign-in's rule. It does not appear before, because these panels
 // already carry a reason picker (and, for a discount, the amount's own keypad), and a pad nobody has
 // asked for pushes the reasons below the fold on a phone.
 export function ApproverFields(props: {
@@ -34,13 +36,12 @@ export function ApproverFields(props: {
 }) {
   const [filling, setFilling] = createSignal<"code" | "pin" | null>(null);
 
-  // A PIN is digits, whichever way it was typed: the pad in digits mode cannot type a letter, and a
-  // letter from a physical keyboard is dropped for the same reason sign-in drops it.
-  const digitsOnly = (text: string) => text.replace(/\D/g, "");
+  // A PIN is digits, whichever way it was typed: the pad in digits mode cannot type a letter, and
+  // `PinField` drops one from a physical keyboard for the same reason sign-in drops it.
   const padValue = () => (filling() === "pin" ? props.pin : props.code);
   const padChange = (next: string) => {
     if (filling() === "pin") {
-      props.onPin(digitsOnly(next));
+      props.onPin(pinDigits(next));
     } else {
       props.onCode(next);
     }
@@ -48,30 +49,25 @@ export function ApproverFields(props: {
 
   return (
     <>
-      <label class="mt-2 block text-sm" for={`${props.id}-code`}>
-        {props.codeLabel}
-      </label>
-      <input
+      <PinField
         id={`${props.id}-code`}
-        type="text"
-        autocomplete="off"
-        class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
+        class="mt-2"
+        kind="code"
+        label={props.codeLabel}
         value={props.code}
+        bound={filling() === "code"}
         onFocus={() => setFilling("code")}
-        onInput={(event) => props.onCode(event.currentTarget.value)}
+        onInput={props.onCode}
       />
-      <label class="mt-2 block text-sm" for={`${props.id}-pin`}>
-        {props.pinLabel}
-      </label>
-      <input
+      <PinField
         id={`${props.id}-pin`}
-        type="password"
-        inputmode="numeric"
-        autocomplete="off"
-        class="mt-1 min-h-touch w-full rounded-token border border-line bg-surface px-2"
+        class="mt-2"
+        kind="pin"
+        label={props.pinLabel}
         value={props.pin}
+        bound={filling() === "pin"}
         onFocus={() => setFilling("pin")}
-        onInput={(event) => props.onPin(digitsOnly(event.currentTarget.value))}
+        onInput={props.onPin}
       />
       <Show when={filling()}>
         {(field) => (

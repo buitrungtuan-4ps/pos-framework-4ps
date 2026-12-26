@@ -1226,6 +1226,7 @@
   "floor.qrCardTitle": "テーブル {table}",
   "floor.qrCardAlt": "テーブル {table} で注文するためのQRコード",
   "floor.qrPrint": "シートを印刷",
+  "floor.qrReprint": "次のテーブルはまだ古いQRコードです：{tables}。シートを印刷し直して貼り替えると、お客様がメニューをより速く開けます。",
   "floor.qrTable": "テーブル",
   "floor.qrToken": "QRトークン",
   "floor.qrUnavailable": "このPOS CloudではQRの発行が設定されていません。印刷用QRコードを有効にするには、運用者にテーブルトークンのシークレットの設定を依頼してください。",

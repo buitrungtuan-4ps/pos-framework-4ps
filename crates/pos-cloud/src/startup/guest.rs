@@ -30,6 +30,10 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
     } = *deps;
     if let Some(secret) = config.table_token_secret.clone() {
         tracing::info!("QR ordering enabled (POST /v1/qr/orders)");
+        // Written by the guest's menu reads, read by the console's QR sheet (ADR-0332).
+        let old_addresses = Arc::new(pos_cloud::old_codes::OldAddresses::new(
+            config.guest_qr.menu_cache_entries.saturating_mul(16),
+        ));
         service
             .merge(qr_http::qr_router_serving(
                 TableTokenSecret::new(secret.clone()),
@@ -50,15 +54,17 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                     relay: Arc::new(QueueLookup(store.order_queue())),
                     progress: Arc::new(store.qr_guest()),
                     status_streams_max: config.guest_qr.status_streams_max,
+                    old_addresses: Arc::clone(&old_addresses),
                 },
             ))
             // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.
-            .merge(http::table_qr_router(
+            .merge(http::table_qr_router_seeing(
                 store.floor(),
                 store.admin(),
                 SystemClock,
                 TableTokenSecret::new(secret),
                 config.guest_origin(),
+                old_addresses,
             ))
     } else {
         tracing::warn!("no table_token_secret configured; the QR ordering endpoint is off");
