@@ -35,4 +35,5 @@ builds. What they must agree on lives here, once, and each reaches it as `../pac
 ## How to test
 
 From `ui/` or `dashboard/`: `pnpm build` runs the gates, and `pnpm lint` runs ESLint. The money
-formatter's vectors run in `pnpm test` from `ui/` and in `cargo test -p pos-edge-printing`.
+formatter's vectors run in `pnpm test` from `ui/` and from `dashboard/` (`tests/money.test.tsx`, the
+console's figures in the reader's marks), and in `cargo test -p pos-edge-printing`.

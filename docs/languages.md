@@ -135,6 +135,9 @@ language; its decision 1 is superseded by ADR-0273:
   today, is written with its ISO code before the amount, `JPY 1,000`, and no minor unit for the yen
   (ADR-0134). A front end never infers a symbol from a currency code. The console formats with the language's tag; the till writes a time with
   `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
+- **The console's money** is drawn by the same integer formatter, `packages/shared/format/money.js`,
+  given the reader's marks rather than a store's (ADR-0136 amendment 1, ADR-0322 decision 4), with
+  the currency's code after the figure: `150,000 VND` to an `en` reader, `150.000 VND` to a `vi` one.
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
   order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
   delivery, X/Z, product mix), which hold most of the physical classes left.
