@@ -3482,6 +3482,48 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
   }
 });
 
+// A fired line's void is a sheet over the order screen (migration step 3.3): modal, so the bill under
+// it takes no tap; the manager's code and PIN above the store's reasons, which wait for both; and a
+// reason sends it, so the void is still the two taps the step gate declares (askVoid, voidReason).
+// Escape closes it, as Cancel and a tap on the scrim do.
+test("a fired line is voided from a sheet: the manager above the reasons, and a reason sends it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+
+    const sheet = page.locator('[data-outcome="void-sheet"]');
+    await page.locator('[data-step="askVoid"]').first().click();
+    await expect(sheet).toBeVisible();
+    expect(await sheet.evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.locator('[data-step="askVoid"]').first().click();
+    const reasons = sheet.locator('[data-step="voidReason"]');
+    await expect(reasons.first()).toBeDisabled();
+    // The bill under the sheet is inert while it is open.
+    await expect(page.locator('[data-step="askVoid"]').first().click({ trial: true, timeout: 1_000 })).rejects.toThrow();
+    await page.locator("#void-line-approver-code").fill(edge.staffCode);
+    await page.locator("#void-line-approver-pin").fill(edge.staffPin);
+    await expect(reasons.first()).toBeEnabled();
+    // A refusal is said in the sheet, at the reasons, and the sheet stays open to try again.
+    await refusePost(page, "**/api/lines/*/void", "VOID_REASON_NOT_VALID");
+    await reasons.first().click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(page.locator('[data-outcome="line-voided"]')).toHaveCount(0);
+    await page.unroute("**/api/lines/*/void");
+    await reasons.first().click();
+    await expect(page.locator('[data-outcome="line-voided"]')).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The discount panel on every device class (step 0.7 of the UI plan). It opens with its heading on
 // screen, as the phone's did (ADR-0304 decision 3) and the terminal's and tablet's did not; the
 // entry mode chosen is filled and checked, not a border a shade different; a percentage is typed on

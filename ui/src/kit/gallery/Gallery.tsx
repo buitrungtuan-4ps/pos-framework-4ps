@@ -28,6 +28,7 @@ import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
+import { ReasonList } from "../ReasonList";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
@@ -45,6 +46,7 @@ import {
   NAV_SHOWN,
   PAD_LABEL,
   PIN_LABELS,
+  REASONS,
   REFUSAL,
   SHEET_TEXT,
   THEMES,
@@ -331,6 +333,21 @@ function Sheets(): JSX.Element {
   );
 }
 
+/** The store's reasons, ready to commit, and held while the act cannot be sent. */
+function Reasons(): JSX.Element {
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="ReasonList/ready">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} />
+      </Specimen>
+      <Specimen name="ReasonList/held">
+        <ReasonList label={SHEET_TEXT.title} reasons={REASONS} onChange={none} disabled />
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -379,6 +396,7 @@ export function Gallery(): JSX.Element {
         <NavOn items={NAV_ITEMS_LONG} />
       </Specimen>
       <Kitchen />
+      <Reasons />
     </main>
   );
 }
