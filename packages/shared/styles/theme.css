@@ -71,7 +71,8 @@
   --spacing-money: 3.75rem; /* 60 */
   /* The console's control heights and the cash keypad's key (ADR-0320 decision 3): 40px for a
      control a mouse presses, 32px in a table row or a toolbar, 56px for a key tapped all shift.
-     The values the console's `h-10`/`h-8` and the till's `min-h-[56px]` draw today; not yet used. */
+     The values the console's `h-10`/`h-8` and the till's cash keys draw; the denomination counter's
+     steps and fields are `min-h-keypad-key`. */
   --spacing-control: 2.5rem; /* 40 */
   --spacing-control-dense: 2rem; /* 32 */
   --spacing-keypad-key: 3.5rem; /* 56 */

@@ -27,17 +27,20 @@ export function createChangedLine(lines: Accessor<readonly Counted[]>, scope: Ac
       setChanged(undefined);
     }),
   );
+  // Each line's quantity read where it is tracked: a quantity change alone, a `+` or a repeat tap
+  // that raises a line (ADR-0321 decision 6), changes no line's id, and `on` runs its body untracked.
+  const counted = () => lines().map((line) => [line.orderLineId, line.quantityMilli] as const);
   createEffect(
-    on(lines, (now) => {
+    on(counted, (now) => {
       const before = seen;
-      seen = new Map(now.map((line) => [line.orderLineId, line.quantityMilli]));
+      seen = new Map(now);
       if (before === undefined) {
         return;
       }
       for (let index = now.length - 1; index >= 0; index -= 1) {
-        const line = now[index];
-        if (line !== undefined && before.get(line.orderLineId) !== line.quantityMilli) {
-          setChanged(line.orderLineId);
+        const [id, quantity] = now[index] ?? [];
+        if (id !== undefined && before.get(id) !== quantity) {
+          setChanged(id);
           return;
         }
       }
