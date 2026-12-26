@@ -2,6 +2,14 @@
 @import "../../packages/shared/styles/tokens.css";
 @source "../../packages/package-renderer/src";
 
+/* The console's `md` breakpoint, declared `static` so the built CSS carries it: the `md:` variant and
+   the code that has to know the width (`DataTable`'s table-or-cards switch, `components/kit.tsx`)
+   read this one value. The console's own, not the till's `--breakpoint-tablet`, which names a device
+   class (ADR-0320 decision 3). 48rem is Tailwind's stock `md`, so no `md:` rule moves. */
+@theme static {
+  --breakpoint-md: 48rem;
+}
+
 /*
  * The console's typeface, self-hosted (Wave 4 · PR-2, decision D2).
  *

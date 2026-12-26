@@ -32,22 +32,36 @@ const COLUMNS: readonly Column<Shop>[] = [
   { key: "city", header: "City", cell: (row) => <span>{row.city}</span> },
 ];
 
-/** Pins `matchMedia` to one answer for the life of a test. */
-function setViewport(wide: boolean) {
+/** The media queries the table asked, newest last. */
+let asked: string[] = [];
+
+/**
+ * Pins `matchMedia` to one answer for the life of a test, with the console's `md` token on the root
+ * as `app.css` puts it there (`token: false` leaves it off, as before the stylesheet applies).
+ */
+function setViewport(wide: boolean, token = true) {
+  if (token) {
+    document.documentElement.style.setProperty("--breakpoint-md", "48rem");
+  }
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     writable: true,
-    value: () => ({
-      matches: wide,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }),
+    value: (query: string) => {
+      asked.push(query);
+      return {
+        matches: wide,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+    },
   });
 }
 
 function restoreMatchMedia() {
   // Back to jsdom's own state — absent — which is the "wide" fallback the component documents.
   Reflect.deleteProperty(window, "matchMedia");
+  document.documentElement.style.removeProperty("--breakpoint-md");
+  asked = [];
 }
 
 afterEach(() => {
@@ -76,6 +90,22 @@ describe("a list wider than the screen", () => {
     expect(screen.getAllByText("Shop")).toHaveLength(SHOPS.length);
     expect(screen.getByText("Bến Thành")).toBeTruthy();
     expect(screen.getByText("Hồ Chí Minh")).toBeTruthy();
+  });
+
+  it("asks for the console's md token, not a width of its own", () => {
+    setViewport(true);
+    render(() => <DataTable columns={COLUMNS} rows={SHOPS} empty={<p>none</p>} />);
+
+    expect(asked).toEqual(["(min-width: 48rem)"]);
+  });
+
+  it("falls back to the table when the md token reads empty, rather than asking an empty width", () => {
+    // Before the stylesheet applies: "(min-width: )" would never match and every table would be cards.
+    setViewport(false, false);
+    render(() => <DataTable columns={COLUMNS} rows={SHOPS} empty={<p>none</p>} />);
+
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(asked).toEqual([]);
   });
 
   it("falls back to the table when there is no matchMedia to ask", () => {

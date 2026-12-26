@@ -3,7 +3,8 @@
 // terminal's bill pane, so a course is one tap away on a terminal and two (open the bar, the
 // course) on a phone or a tablet, however long the bill. Its height is bounded: one row of buttons
 // that scrolls sideways rather than wrapping, so a store with many courses costs the bill's lines
-// no room.
+// no room. The edge with courses past it fades (`../lib/more-cue.ts`), so a course cut off there
+// reads as more to come rather than the end of the strip.
 //
 // Only the courses that still have food waiting: a "Send desserts" button on a table whose desserts
 // have already gone is a control that does nothing, and an operator who presses a few of those stops
@@ -19,6 +20,7 @@ import { For, Show } from "solid-js";
 
 import type { CourseResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { moreCue } from "../lib/more-cue";
 import { fireCourse } from "../state/order-writes";
 import { can } from "../state/permissions";
 
@@ -36,14 +38,14 @@ export function CourseSends(props: {
 }) {
   return (
     <Show when={props.courses.length > 0 && can("sales.line.fire")}>
-      <div class={`mb-3 flex shrink-0 items-center gap-2 overflow-x-auto ${props.barClosed ? "bill-bar:hidden" : ""}`}>
-        <h3 class="shrink-0 whitespace-nowrap text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
-        <div class="flex gap-2">
+      <div ref={moreCue} class={`mb-3 shrink-0 overflow-x-auto ${props.barClosed ? "bill-bar:hidden" : ""}`}>
+        <div class="flex w-max items-center gap-2">
+          <h3 class="whitespace-nowrap text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
           <For each={props.courses}>
             {(course) => (
               <button
                 type="button"
-                class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-primary px-3 text-base font-semibold text-ink"
+                class="min-h-touch whitespace-nowrap rounded-token border border-primary px-3 text-base font-semibold text-ink"
                 data-step="fireCourse"
                 onClick={() => void props.guard(() => fireCourse(props.tableKey, course.course_id))}
               >

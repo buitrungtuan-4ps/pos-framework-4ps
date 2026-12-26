@@ -73,6 +73,31 @@
 }
 
 /*
+ * A row that scrolls sideways fades out at an edge with more past it (`lib/more-cue.ts` names the
+ * edges in `data-more`), so a cut-off seat or course reads as "more this way" without a tap. A mask,
+ * so it fades whatever the row sits on; only its alpha counts, so the opaque ink stands for "shown".
+ * The fade is the scroll padding too, so a seat scrolled into view lands clear of it.
+ */
+[data-more] {
+  --more-fade: calc(var(--spacing) * 6);
+  --more-dir: to right;
+  scroll-padding-inline: var(--more-fade);
+}
+[dir="rtl"] [data-more] {
+  --more-dir: to left;
+}
+[data-more~="start"],
+[data-more~="end"] {
+  mask-image: linear-gradient(var(--more-dir), var(--more-start, var(--ink)), var(--ink) var(--more-fade), var(--ink) calc(100% - var(--more-fade)), var(--more-end, var(--ink)));
+}
+[data-more~="start"] {
+  --more-start: transparent;
+}
+[data-more~="end"] {
+  --more-end: transparent;
+}
+
+/*
  * Base: paint the ground with a token (never borrow the host's), set the body type, and keep the
  * page from scrolling sideways. Motion tokens apply only when the viewer allows motion.
  */
@@ -99,7 +124,7 @@ body,
 body {
   margin: 0;
   background: var(--color-canvas);
-  color: var(--color-ink);
+  color: var(--ink);
   font-family:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     "Noto Sans", sans-serif;
