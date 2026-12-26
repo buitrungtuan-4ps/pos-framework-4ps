@@ -11,6 +11,7 @@ import { createEffect, createResource, createSignal, For, on, onCleanup, Show } 
 import { useLocation } from "@solidjs/router";
 
 import { api } from "../api/client";
+import { previewDraft, publishConfigDraft } from "../api/config-drafts";
 import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
 import { t, type MessageKey } from "../i18n";
 import type { Brand, StoreGroup } from "../api/schemas";
@@ -55,6 +56,9 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   campaigns: "pending.node.campaigns",
 };
 
+
+/** The bar's calls: the client's, and the saved drafts' (ADR-0331). */
+const calls = { ...api, previewDraft, publishConfigDraft: (tenant: string, store: string, node: string) => publishConfigDraft(tenant, store, node) };
 /** A pending node in words, as the bar names it ("Kênh bán"). */
 export function pendingNodeName(node: PendingNode): string {
   return t(NODE_NAME[node]);
@@ -142,8 +146,8 @@ export function PendingBar() {
       setPairs([]);
       return;
     }
-    const found = await findPending(targets(), (node, at) => previewPair(api, tenant, node, at));
-    const unknown = await bounded(targets(), PREVIEW_CONCURRENCY, (at) => menuUnknown(api, tenant, at));
+    const found = await findPending(targets(), (node, at) => previewPair(calls, tenant, node, at));
+    const unknown = await bounded(targets(), PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at));
     // A scope or store switched mid-check answers for the old one; only the newest may write.
     if (tenantId() === tenant && scopeKey(applyScope()) + storeId() === asked) {
       setPairs(found);
@@ -159,7 +163,7 @@ export function PendingBar() {
   const applyAll = async () => {
     setBusy(true);
     const tenant = tenantId();
-    const done = await applyPending(pairs(), (node, store) => publishPair(api, tenant, node, store), apiMessage);
+    const done = await applyPending(pairs(), (node, store) => publishPair(calls, tenant, node, store), apiMessage);
     setBusy(false);
     setOutcomes(done);
     const applied = done.filter((row) => row.outcome === "applied").length;
