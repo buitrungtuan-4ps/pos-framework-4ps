@@ -6,10 +6,10 @@
     "max-lines-per-function": 126
   },
   "src/screens/Confirm.tsx": {
-    "max-lines-per-function": 140
+    "max-lines-per-function": 126
   },
   "src/screens/Devices.tsx": {
-    "max-lines-per-function": 288
+    "max-lines-per-function": 278
   },
   "src/screens/Kds.tsx": {
     "max-lines-per-function": 312
