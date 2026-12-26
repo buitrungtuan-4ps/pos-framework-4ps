@@ -33,7 +33,7 @@ use axum::routing::get;
 use super::cache::{entity_tag, still_fresh};
 
 /// The page's files, compiled in.
-const INDEX: &str = include_str!("../../../../guest/index.html");
+pub(super) const INDEX: &str = include_str!("../../../../guest/index.html");
 /// The page's scripts, each served at `/qr/<name>`: the entry, the store and what the regions
 /// share, then one module per region, then the shared money formatter.
 const SCRIPTS: [(&str, &str); 8] = [
@@ -150,6 +150,61 @@ fn script(headers: &HeaderMap, index: usize) -> Response {
     )
 }
 
+/// The page's compiled words for the language at `index` in
+/// [`PAGE_LANGUAGES`](super::menu::document::PAGE_LANGUAGES): English, Vietnamese, Japanese.
+pub(super) fn catalogue(index: usize) -> &'static str {
+    [STRINGS_EN, STRINGS_VI, STRINGS_JA]
+        .get(index)
+        .copied()
+        .unwrap_or(STRINGS_EN)
+}
+
+/// The shell with no menu drawn in it, as `/qr/` serves it: what a store address answers when the
+/// cloud draws no menu, so the page draws its own
+/// ([ADR-0330](../../../../docs/adr/0330-the-guest-menu-is-drawn-by-the-cloud-at-a-store-address-that-carries-no-table-token.md)
+/// decision 2).
+pub(super) fn shell(headers: &HeaderMap) -> Response {
+    file(headers, &PAGE[0])
+}
+
+/// A drawn document, with every header the page's files carry, `public, no-cache` (it carries no
+/// credential, so a shared cache may keep it, and must ask again) and `Vary: Accept-Language`
+/// (ADR-0330 decision 5).
+pub(super) fn drawn(headers: &HeaderMap, built: &super::cache::Built) -> Response {
+    let mut response = built.respond(headers, "text/html; charset=utf-8");
+    let out = response.headers_mut();
+    for (name, value) in page_headers() {
+        if name != header::CONTENT_TYPE {
+            out.insert(name, value);
+        }
+    }
+    out.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, no-cache"),
+    );
+    out.append(header::VARY, HeaderValue::from_static("accept-language"));
+    response
+}
+
+/// The headers every page response carries but its type and its caching.
+fn page_headers() -> [(header::HeaderName, HeaderValue); 4] {
+    [
+        (
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(POLICY),
+        ),
+        (
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ),
+        (
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+        (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+    ]
+}
+
 /// `GET /qr/i18n/{file}`: `en.json`, `vi.json` or `ja.json`, and nothing else.
 async fn strings(headers: HeaderMap, Path(name): Path<String>) -> Response {
     match name.as_str() {
@@ -174,31 +229,16 @@ fn file(request: &HeaderMap, page: &PageFile) -> Response {
     } else {
         StatusCode::NOT_MODIFIED
     };
-    let mut response = (
-        status,
-        [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static(page.content_type),
-            ),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static(POLICY),
-            ),
-            (
-                header::REFERRER_POLICY,
-                HeaderValue::from_static("no-referrer"),
-            ),
-            (
-                header::X_CONTENT_TYPE_OPTIONS,
-                HeaderValue::from_static("nosniff"),
-            ),
-            (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
-        ],
-        body.unwrap_or_default(),
-    )
-        .into_response();
+    let mut response = (status, body.unwrap_or_default()).into_response();
+    let out = response.headers_mut();
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(page.content_type),
+    );
+    for (name, value) in page_headers() {
+        out.insert(name, value);
+    }
+    out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     if let Ok(tag) = HeaderValue::from_str(tag) {
         response.headers_mut().insert(header::ETAG, tag);
     }
@@ -328,7 +368,7 @@ mod tests {
     #[test]
     fn every_module_imported_is_served() {
         let served: Vec<&str> = SCRIPTS.iter().map(|(name, _)| *name).collect();
-        assert!(INDEX.contains("src=\"app.js\""));
+        assert!(INDEX.contains("src=\"/qr/app.js\""));
         for (name, body) in SCRIPTS {
             for piece in body.split("from \"./").skip(1) {
                 let module = piece.split('"').next().unwrap_or_default();
