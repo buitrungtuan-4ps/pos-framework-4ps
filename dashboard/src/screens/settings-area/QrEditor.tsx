@@ -7,53 +7,38 @@
 // what the store runs (this editor's). It stays read-only until the store's read has landed, so
 // nobody types over defaults that are about to be replaced, and once someone has typed, a read that
 // lands later (a drafts re-read, say) does not put the old values back over theirs: the form is
-// theirs until they save it or switch store. Re-seeding on every read is how a typed limit used to
-// be saved as the old one (#1936's replay run).
+// theirs until they save it or switch store (`lib/seeded-form.ts`). Re-seeding on every read is how
+// a typed limit used to be saved as the old one (#1936's replay run).
 
-import { createEffect, createSignal, on, Show, untrack } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 import { api } from "../../api/client";
 import { saveNodeDraft } from "../../api/config-drafts";
-import type { ConfigDraft, PublishedQr } from "../../api/schemas";
+import type { ConfigDraft, PublishedQr, QrGuardrails } from "../../api/schemas";
 import { toast } from "../../components/Toast";
 import { Banner, Button, Card, CheckboxField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { draftOf } from "../../lib/node-groups";
-import { hoursFormOf, QR_DEFAULTS, qrFormOf, qrGuardrailsOf, type QrHoursForm } from "../../lib/qr-guardrails";
+import { hoursFormOf, qrFormOf, qrGuardrailsOf, type QrHoursForm } from "../../lib/qr-guardrails";
 import { createAdminResource } from "../../lib/resource";
+import { createSeededForm } from "../../lib/seeded-form";
 import { storeId, storeName, tenantId } from "../../state/session";
 
 export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
   // A store that never published the node runs the defaults.
   const read = createAdminResource((tenant, store) => api.readQrGuardrails(tenant, store).catch(() => null), { scope: "store" });
-  const [qr, setQrForm] = createSignal({ ...QR_DEFAULTS });
-  const [hours, setHoursForm] = createSignal<QrHoursForm>(hoursFormOf(QR_DEFAULTS));
-  const [edited, setEdited] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
   const loading = () => read.state().state === "loading" || read.loading();
-  // What the person changes; the reads below no longer seed over it.
-  const setQr = (next: ReturnType<typeof qr>) => {
-    setEdited(true);
-    setQrForm(next);
-  };
-  const setHours = (next: QrHoursForm) => {
-    setEdited(true);
-    setHoursForm(next);
-  };
-  // What was typed for one store is not another's.
-  createEffect(on(storeId, () => setEdited(false), { defer: true }));
-  createEffect(() => {
-    const drafted = draftOf(props.drafts, "qr")?.body as PublishedQr | undefined;
-    const runs = read.value();
-    if (loading() || untrack(edited)) {
-      return;
-    }
-    const form = qrFormOf(drafted ?? runs ?? {});
-    setQrForm(form);
-    setHoursForm(hoursFormOf(form));
-  });
+  const form = createSeededForm(() => {
+    const seeded = qrFormOf((draftOf(props.drafts, "qr")?.body as PublishedQr | undefined) ?? read.value() ?? {});
+    return { qr: seeded, hours: hoursFormOf(seeded) };
+  }, () => !loading());
+  const qr = () => form.value().qr;
+  const hours = () => form.value().hours;
+  const setQr = (next: QrGuardrails) => form.set({ ...form.value(), qr: next });
+  const setHours = (next: QrHoursForm) => form.set({ ...form.value(), hours: next });
   const save = async () => {
     setFailure("");
     const body = qrGuardrailsOf(qr(), hours());
@@ -65,7 +50,7 @@ export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () =>
     try {
       await saveNodeDraft(tenantId(), storeId(), "qr", body);
       // Saved: the drafts re-read that follows seeds the form with what was just saved.
-      setEdited(false);
+      form.saved();
       toast.ok(t("settings.nodes.saved", { store: storeName() }));
       props.onSaved();
     } catch (caught) {

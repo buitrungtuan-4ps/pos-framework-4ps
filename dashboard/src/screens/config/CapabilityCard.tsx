@@ -4,7 +4,7 @@
 // area's Features group (step 4.3; ADR-0331 decision 8) saves it as the store's draft of
 // `capabilities` instead.
 
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 
 import type { CapabilityCatalogue, CapabilityFlag, CapabilityPreset } from "../../api/schemas";
 import type { Json } from "../../api/types";
@@ -28,6 +28,7 @@ import {
 import { capabilityHelp, capabilityRule, capabilityTitle } from "../../lib/capability-words";
 import { apiMessage } from "../../lib/errors";
 import { describePublish, previewNode } from "../../lib/publish-copy";
+import { createSeededForm } from "../../lib/seeded-form";
 import { storeId, tenantId } from "../../state/session";
 import { MovedToSettings } from "../settings-area/NodeGroup";
 
@@ -145,33 +146,45 @@ function PresetButtons(props: {
   );
 }
 
+/** The line said after a write. A new baseline (another store, a publish, a saved draft) retires it. */
+function createOutcome(baseline: () => unknown) {
+  const [error, setError] = createSignal("");
+  const [ok, setOk] = createSignal("");
+  const clear = () => {
+    setError("");
+    setOk("");
+  };
+  createEffect(on(baseline, clear, { defer: true }));
+  return { error, ok, setError, setOk, clear };
+}
+
 export function CapabilityCard(props: CapabilityCardProps) {
-  const [flags, setFlags] = createSignal<Flags>({});
-  const [capError, setCapError] = createSignal("");
-  const [capOk, setCapOk] = createSignal("");
+  const outcome = createOutcome(() => [props.catalogue, props.effective, props.seed]);
   const [busy, setBusy] = createSignal(false);
+  // Seeded from every read (a store change, a publish, a saved draft), so the switches show the live
+  // baseline rather than what the last store happened to have on, until someone flips one: a read
+  // landing after that does not flip it back (`lib/seeded-form.ts`).
+  const form = createSeededForm(() => seedFlags(props.catalogue, props.effective, props.seed));
+  const flags = form.value;
   const sent = () => sentFlags(props.catalogue, props.effective, flags());
   const violated = () => violatedRules(props.catalogue, flags());
   const setForm = (next: Flags) => {
-    setFlags(next);
-    setCapError("");
-    setCapOk("");
+    form.set(next);
+    outcome.clear();
   };
-  // Re-seeded on every read (a store change, a publish, a saved draft), so the switches show the
-  // live baseline rather than what the last store happened to have on.
-  createEffect(() => setForm(seedFlags(props.catalogue, props.effective, props.seed)));
   // Publishes in Config, saves a draft in the Settings area: whichever `onSubmit` does.
   const submit = async () => {
-    setCapError("");
-    setCapOk("");
+    outcome.clear();
     setBusy(true);
     try {
       const message = await props.onSubmit(sent());
-      setCapOk(message);
+      // Written: the next read seeds the switches with what was just written.
+      form.saved();
+      outcome.setOk(message);
       toast.ok(message);
     } catch (caught) {
       const message = apiMessage(caught);
-      setCapError(message);
+      outcome.setError(message);
       toast.error(message);
     } finally {
       setBusy(false);
@@ -215,8 +228,8 @@ export function CapabilityCard(props: CapabilityCardProps) {
           </ul>
         </Show>
         <ChangeList changes={flagChanges(props.catalogue, props.effective, flags())} />
-        <Show when={capError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-        <Show when={capOk()}>{(message) => <Banner tone="ok" message={message()} />}</Show>
+        <Show when={outcome.error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+        <Show when={outcome.ok()}>{(message) => <Banner tone="ok" message={message()} />}</Show>
         <Show
           when={props.draft}
           fallback={

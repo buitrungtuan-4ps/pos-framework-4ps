@@ -2,6 +2,10 @@
 // store's draft of `capabilities` with `publish: false`. It opens on the draft's switches where there
 // is one and diffs them against the store's effective config, so the change list says what Apply
 // will change.
+//
+// Both reads are for the store in context, and the form is drawn once they have landed (again on a
+// store change, so a form is never shown over another store's baseline). Once someone has flipped
+// a switch, a drafts re-read does not flip it back until they save (`CapabilityCard`).
 
 import { Show } from "solid-js";
 
@@ -28,7 +32,7 @@ export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSa
   const read = createAdminResource(async (tenant, store) => {
     const [catalogue, effective] = await Promise.all([api.capabilityCatalogue(), api.effectiveConfig(tenant, store).catch(() => null)]);
     return { catalogue, effective };
-  });
+  }, { scope: "store" });
   const save = async (flags: Record<string, boolean>): Promise<string> => {
     await saveNodeDraft(tenantId(), storeId(), "capabilities", { flags });
     props.onSaved();
@@ -36,7 +40,7 @@ export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSa
   };
   return (
     <div data-node-editor="capabilities">
-      <Show when={read.value()}>
+      <Show when={read.loading() ? null : read.value()}>
         {(value) => (
           <CapabilityCard
             catalogue={value().catalogue}
