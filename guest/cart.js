@@ -1,0 +1,141 @@
+// Copyright (c) 2026 Pizza 4P's. All rights reserved.
+// Proprietary and confidential. Internal use only. See LICENSE.
+
+// The order region (ADR-0324 decision 1): the bar pinned to the bottom, built once and updated in
+// place, says what a send came to right above Send, counts the dishes and estimates the total. Its
+// count, a polite live region, opens the lines as a sheet inside the bar (step 5.3).
+
+import { follow } from "./status.js";
+import { get, set, watch } from "./store.js";
+import { SEND_REFUSALS, el, flash, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
+
+// A changed order: what the last send came to no longer applies.
+const change = (cart) => set({ cart, notice: null });
+
+const same = (line, key) => JSON.stringify([line.menu_item_id, [...line.modifier_menu_item_ids].sort()]) === key;
+
+export function add(item, modifiers) {
+  const key = JSON.stringify([item.menu_item_id, [...modifiers].sort()]);
+  const cart = get("cart");
+  const found = cart.find((line) => same(line, key));
+  if (found) change(cart.map((line) => (line === found ? { ...line, quantity: Math.min(limit("max_line_quantity"), line.quantity + 1) } : line)));
+  else if (cart.length < limit("max_lines")) change([...cart, { menu_item_id: item.menu_item_id, quantity: 1, modifier_menu_item_ids: modifiers }]);
+}
+
+function lineRow(line, index) {
+  const name = nameOf(line.menu_item_id);
+  const names = [name, ...line.modifier_menu_item_ids.map(nameOf)].join(" + ");
+  const gone = !lineAvailable(line);
+  const by = (step) => () => {
+    const cart = [...get("cart")];
+    const quantity = Math.min(limit("max_line_quantity"), line.quantity + step);
+    if (quantity < 1) cart.splice(index, 1);
+    else cart[index] = { ...line, quantity };
+    change(cart);
+  };
+  const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name }), onClick: by(-1) });
+  const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name }), onClick: by(1) });
+  more.disabled = gone || line.quantity >= limit("max_line_quantity");
+  const label = gone ? `${line.quantity} × ${names} — ${t("guest.sold_out")}` : `${line.quantity} × ${names}`;
+  return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
+}
+
+// `refresh` reads the menu again, after a refused send.
+let refresh = async () => {};
+
+export function mountCart(region, reread) {
+  refresh = reread;
+  // Not modal: Send and the total stay in reach while it is open.
+  const sheet = el("dialog", { id: "sheet", "aria-labelledby": "cart" });
+  const count = el("button", { class: "count", "aria-live": "polite", "aria-controls": "sheet", "aria-expanded": "false",
+    onClick: () => open(!sheet.open) });
+  const open = (shown) => {
+    if (shown) sheet.show();
+    else sheet.close();
+    count.setAttribute("aria-expanded", String(shown));
+  };
+  const total = el("span", { class: "total" });
+  const send = el("button", { class: "primary", onClick: submit });
+  const notice = el("div", { class: "notice" });
+  paint(region, [el("div", { class: "bar" }, [sheet, notice, el("div", {}, [count, total, send])])]);
+  let counted = 0;
+  watch(["cart", "menu", "strings", "notice", "sending", "view"], () => {
+    region.hidden = !get("menu") || get("view") === "sent";
+    if (region.hidden) return open(false);
+    const cart = get("cart");
+    const said = get("notice");
+    const blocked = cart.some((line) => !lineAvailable(line));
+    const n = cart.reduce((sum, line) => sum + line.quantity, 0);
+    const currency = get("menu").items[0]?.unit_price.currency_code;
+    const sum = cart.reduce((all, line) => all + lineTotal(line), 0);
+    count.textContent = t("guest.cart_count", { count: n });
+    if (n > counted) flash(count);
+    counted = n;
+    total.textContent = currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: sum })}` : "";
+    send.textContent = get("sending") ? t("guest.sending") : t("guest.send");
+    send.disabled = get("sending") || cart.length === 0 || blocked;
+    paint(notice, [
+      said ? el("p", { class: "error", role: "alert", text: t(said.key, said.values) })
+        : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
+    ]);
+    paint(sheet, [
+      el("h2", { id: "cart", text: t("guest.cart") }),
+      ...(cart.length ? cart.map(lineRow) : [el("p", { class: "muted", text: t("guest.cart_empty") })]),
+      cart.length >= limit("max_lines") ? el("p", { class: "muted", text: t("guest.cart_full") }) : null,
+      el("p", { class: "muted", text: `${t("guest.total_note")} ${t("guest.pay_at_counter")}` }),
+      el("button", { focusKey: "close", text: t("guest.close"), onClick: () => open(false) }),
+    ]);
+  });
+}
+
+// A reference that makes a repeated send the same order, even without `crypto.randomUUID`.
+function newReference() {
+  if (typeof window.crypto?.randomUUID === "function") return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof window.crypto?.getRandomValues === "function") window.crypto.getRandomValues(bytes);
+  else for (let at = 0; at < bytes.length; at += 1) bytes[at] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// After a refused send re-read the menu, name the line it now shows sold out.
+function noticeOf(key) {
+  const gone = get("cart").filter((line) => !lineAvailable(line)).map((line) => nameOf(line.menu_item_id));
+  return key === "guest.not_now" && gone.length > 0 ? { key: "guest.refused_item", values: { name: listOf(gone) } } : { key };
+}
+
+async function submit() {
+  const cart = get("cart");
+  if (get("sending") || cart.length === 0) return;
+  const reference = get("reference") || newReference();
+  set({ sending: true, reference, notice: null });
+  try {
+    const response = await fetch("/v1/qr/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        table_token: token,
+        external_reference: reference,
+        lines: cart.map((line) => ({
+          menu_item_id: line.menu_item_id,
+          quantity_milli: line.quantity * 1000,
+          modifier_menu_item_ids: line.modifier_menu_item_ids,
+        })),
+        placed_at_ms: Date.now(),
+      }),
+    });
+    if (!response.ok) {
+      const key = await refusalOf(response, SEND_REFUSALS);
+      // Most likely a dish the till just ran out of: read again to show which.
+      if (key === "guest.not_now") await refresh();
+      set({ sending: false, notice: noticeOf(key) });
+      return;
+    }
+    set({ sending: false, followed: reference, standing: null, cart: [], reference: null, view: "sent" });
+    follow();
+  } catch {
+    set({ sending: false, notice: { key: "guest.offline" } });
+  }
+}

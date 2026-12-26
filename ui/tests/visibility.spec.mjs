@@ -2,12 +2,13 @@
 // payment, on each device class the till ships for, with a short bill and a long one.
 //
 // The size decides the class here, as on a device the store has published no class for
-// (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal.
+// (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal, and the
+// root's `data-device-class` says so.
 
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
-import { expectDialogsInView, expectResultInView, tapInView } from "./visibility.mjs";
+import { expectDialogsInView, expectReachable, expectResultInView, tapInView } from "./visibility.mjs";
 
 const DEVICES = [
   { name: "phone", width: 390, height: 844 },
@@ -25,6 +26,13 @@ const LINES = [3, 30];
  */
 const KNOWN = {};
 
+/**
+ * The `index`th dish of the large menu (`POS_DEMO_PROFILE=large-menu`), each one different: a repeat
+ * tap raises the line it repeats (ADR-0321 decision 6), so a long bill takes as many dishes.
+ */
+const CATEGORIES = ["Pizza", "Pasta", "Salad", "Starters", "Mains", "Desserts", "Drinks", "Wine"];
+const dish = (index) => `${CATEGORIES[index % CATEGORIES.length]} ${Math.floor(index / CATEGORIES.length) + 1}`;
+
 /** What shows a line was added or changed: the line, or the bar that counts the bill (ADR-0312). */
 const LINE_SHOWN = ['[data-outcome="line-added"]', '[data-outcome="bill-bar"]'];
 
@@ -33,7 +41,7 @@ for (const device of DEVICES) {
     const known = KNOWN[`${device.name} ${lines}`];
     test(`a tap's result is on screen: ${device.name} ${device.width}x${device.height}, ${lines} lines`, async ({ browser }) => {
       test.fail(known !== undefined, known);
-      const edge = await startEdge();
+      const edge = await startEdge("large-menu");
       const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, hasTouch: true });
       const page = await context.newPage();
       try {
@@ -44,11 +52,21 @@ for (const device of DEVICES) {
         await tapInView(page, "submit", ['[data-outcome="floor"]']);
         await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
         await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
-        // The first dish on the menu asks no question, so each tap is one line (`addItem` in the
-        // replay suite does the same).
+        // No class is published for this device, so the root's class is the one the width implies.
+        await expect(page.locator("html")).toHaveAttribute("data-device-class", device.name);
+        // Found by name, which is typing, not a tap; no dish on the large menu asks a question.
         for (let line = 0; line < lines; line += 1) {
+          await page.locator("#menu-search").fill(dish(line));
           await tapInView(page, "onItem", LINE_SHOWN);
         }
+        // The first dish again raises its line, the bill's first, rather than adding one, and that
+        // line is the one brought into view (ADR-0321 decisions 3 and 6).
+        await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
+        await page.locator("#menu-search").fill(dish(0));
+        await tapInView(page, "onItem", LINE_SHOWN);
+        await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(lines);
+        await expect(page.locator('[data-changed] [data-outcome="line-quantity"]')).toHaveText("2");
+        await page.locator("#menu-search").fill("");
         // Where the bill is a bar, open it: the sheet's footer must still hold Send and Take
         // payment, however long the bill (step 0.5), and the newest line must be in view.
         const bar = page.locator('[data-outcome="bill-bar"]');
@@ -65,4 +83,58 @@ for (const device of DEVICES) {
       }
     });
   }
+}
+
+/** Whether whatever is drawn at the centre of `locator` belongs to an open modal dialog. */
+function underDialog(locator) {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return top !== null && top.closest("dialog[open]") !== null && !element.closest("dialog[open]");
+  });
+}
+
+// The item chooser is a sheet over the whole screen on every class, a terminal included (ADR-0321
+// decision 2): open, it is wholly on screen, Send and Take payment under it cannot be pressed, and
+// Add, pressed short, points at the slot still empty, on screen.
+for (const device of DEVICES) {
+  test(`the chooser covers the screen: ${device.name} ${device.width}x${device.height}`, async ({ browser }) => {
+    const edge = await startEdge();
+    const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, hasTouch: true });
+    const page = await context.newPage();
+    try {
+      await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+      await page.locator("#pair-submit").click();
+      await page.locator("#signin-code").fill(edge.staffCode);
+      await page.locator("#signin-pin").fill(edge.staffPin);
+      await tapInView(page, "submit", ['[data-outcome="floor"]']);
+      await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
+      await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
+      await tapInView(page, "onItem", LINE_SHOWN);
+
+      // The demo's lunch set: a main and a drink, each slot required.
+      await page.locator("#menu-search").fill("lunch");
+      await tapInView(page, "onItem", ['[data-outcome="combo-sheet"]']);
+      for (const step of ["fireOrder", "takePayment"]) {
+        const under = page.locator(`[data-step="${step}"]`).filter({ visible: true }).first();
+        await expect(under, `\`${step}\` is drawn under the chooser`).toHaveCount(1);
+        expect(await underDialog(under), `\`${step}\` can be pressed while the chooser is open`).toBe(true);
+      }
+
+      await tapInView(page, "confirmItem", ["[data-choice-gap]"]);
+      await expect(page.locator("[data-choice-gap]")).toBeFocused();
+      await expect(page.locator('[data-outcome="choice-gap"]')).toBeVisible();
+
+      const dish = (name) => page.locator('[data-step="chooseModifier"]', { hasText: name });
+      for (const name of ["Fried rice", "Lime soda"]) {
+        await expectReachable(dish(name), name);
+        await dish(name).click();
+      }
+      await tapInView(page, "confirmItem", LINE_SHOWN);
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    } finally {
+      await context.close();
+      await edge.stop();
+    }
+  });
 }

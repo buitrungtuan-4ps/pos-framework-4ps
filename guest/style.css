@@ -1,35 +1,41 @@
-/* The guest page (ADR-0224 decision 2). Plain CSS, no external fonts or images. */
+/* The guest page (ADR-0224). No external fonts or images. Tokens are the shared ones, held equal by
+   ui/unit/guest-tokens.test.ts. */
 :root {
-  --bg: #fffdf8;
-  --fg: #1d1b16;
-  --muted: #6b6559;
-  --line: #e4ddcf;
-  --accent: #8a2c0d;
-  --accent-fg: #ffffff;
-  --danger: #a3200f;
+  --surface: oklch(1 0 0);
+  --ink: oklch(0.22 0.02 260);
+  --ink-muted: oklch(0.48 0.02 260);
+  --line: oklch(0.9 0.01 260);
+  --primary: oklch(0.32 0.02 260);
+  --primary-ink: oklch(0.99 0 0);
+  --selected: oklch(0.93 0.04 25);
+  --danger: oklch(0.55 0.19 25);
+  --size-guest-column: 40rem;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171512;
-    --fg: #f3efe6;
-    --muted: #b3ab9c;
-    --line: #3a352d;
-    --accent: #e48a5c;
-    --accent-fg: #171512;
-    --danger: #ff8a78;
+  :root:not([data-theme="light"]) {
+    --surface: oklch(0.21 0.012 260);
+    --ink: oklch(0.95 0.008 260);
+    --ink-muted: oklch(0.72 0.02 260);
+    --line: oklch(0.32 0.014 260);
+    --primary: oklch(0.92 0.008 260);
+    --primary-ink: oklch(0.2 0.012 260);
+    --selected: oklch(0.31 0.05 25);
+    --danger: oklch(0.64 0.18 25);
   }
 }
 * { box-sizing: border-box; }
+/* A region that has nothing to show is hidden, whatever its own display. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
+  background: var(--surface);
+  color: var(--ink);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 11rem; }
+main { max-width: var(--size-guest-column); margin: 0 auto; padding: 1rem 1rem 11rem; }
 h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
 h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
-.muted { color: var(--muted); }
+.muted { color: var(--ink-muted); }
 .error { color: var(--danger); }
 .lang { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
 .item, .line { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -39,18 +45,18 @@ h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
 .choices fieldset { border: 1px solid var(--line); border-radius: 0.5rem; margin: 0.5rem 0; }
 .choices label { display: flex; gap: 0.75rem; align-items: center; min-height: 2.75rem; padding: 0.25rem 0.5rem;
   margin: 0 -0.5rem; border-radius: 0.5rem; cursor: pointer; }
-.choices label:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.choices input { width: 1.25rem; height: 1.25rem; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.choices label:has(input:checked) { background: var(--selected); }
+.choices input { width: 1.25rem; height: 1.25rem; margin: 0; flex: 0 0 auto; accent-color: var(--primary); }
 .choices label > span { flex: 1 1 auto; }
 button { font: inherit; min-height: 2.75rem; min-width: 2.75rem; padding: 0.5rem 1rem;
-  border-radius: 0.5rem; border: 1px solid var(--line); background: transparent; color: var(--fg); }
-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  border-radius: 0.5rem; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+button.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 button:disabled { opacity: 0.5; }
 /* The pressed one of a set, such as the language the menu is in. */
-button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
-.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg);
+button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-weight: 600; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface);
   border-top: 1px solid var(--line); padding: 0.75rem 1rem; }
-.bar > div { max-width: 40rem; margin: 0 auto; display: flex; justify-content: space-between;
+.bar > div { max-width: var(--size-guest-column); margin: 0 auto; display: flex; justify-content: space-between;
   align-items: center; gap: 0.5rem 1rem; flex-wrap: wrap; }
 /* What went wrong with a send sits right above Send, so the guest sees it where they tapped. */
 .bar > .notice { display: block; margin-bottom: 0.5rem; }
@@ -61,3 +67,14 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg)
 .line > span:last-child { display: flex; gap: 0.5rem; flex: 0 0 auto; }
 .line.gone > span:first-child { color: var(--danger); }
 .status { font-weight: 600; }
+/* Step 5.3: the search and chips stay on top; the lines are a sheet inside the bar. */
+.find { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 0.5rem 0; }
+.find input { font: inherit; width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.5rem;
+  border: 1px solid var(--line); background: transparent; color: inherit; }
+.find nav { display: flex; gap: 0.5rem; overflow-x: auto; margin-top: 0.5rem; }
+.find nav button { flex: none; }
+h2[id] { scroll-margin-top: 7.5rem; }
+.bar dialog { position: static; width: 100%; max-width: var(--size-guest-column); max-height: 60vh; overflow: auto; margin: 0 auto 0.5rem;
+  padding: 0; border: 0; border-bottom: 1px solid var(--line); background: inherit; color: inherit; }
+.added { animation: added 0.8s; }
+@keyframes added { from { background: var(--selected); } }

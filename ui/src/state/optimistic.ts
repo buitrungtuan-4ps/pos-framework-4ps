@@ -27,7 +27,8 @@ import { editWrite } from "./edge-write";
 import { forgetGuests, learnMissingGuests, recordGuests, seatSteps, tableFacts } from "./flows";
 import { hasReactions, react } from "./reactions";
 import { load } from "./engine";
-import { PENDING, type OrderLine, loadLiveOrders, moveOrder, state, updateStore, walkInOrder } from "./store";
+import { PENDING, type OrderLine, linesForTable, loadLiveOrders, moveOrder, state, updateStore, walkInOrder } from "./store";
+import { repeatOf, type Wanted } from "./repeat-tap";
 
 
 // How long a write the edge answered waits for its event before the open orders are read again.
@@ -146,6 +147,10 @@ export async function addItem(
   const modifiers = flatModifiers(choices);
   const unitPrice =
     walkIn !== undefined ? item.unit_price : menu === undefined ? withModifiers(item, modifiers) : unitPriceWith(item, choices, menu);
+  const place = placeOf(tableId, item, walkIn);
+  if (await raisedRepeat(tableId, { item, choices, note, unitPrice, ...place })) {
+    return;
+  }
   const ghost = `${PENDING}${(provisionalCount += 1)}`;
   const line: OrderLine = {
     orderLineId: ghost,
@@ -155,10 +160,7 @@ export async function addItem(
     // Never shown while the line is sending; the edge's event brings the line's own figure.
     lineTotal: unitPrice,
     state: "ORDER_LINE_STATE_ADDED",
-    // Whose dish it is, where the store assigns seats and a server has said (never on a walk-in).
-    seat: walkIn === undefined && state.seatsEnabled ? state.seatForTable[tableId] : undefined,
-    // The course the catalog puts the item on, where the store runs courses (ADR-0130).
-    courseId: state.coursesEnabled ? (item.course_id ?? undefined) : undefined,
+    ...place,
     modifierMenuItemIds: modifiers,
     // The tree, so the line reads nested before the edge's event brings its own.
     modifierChoices:
@@ -181,8 +183,8 @@ export async function addItem(
   });
   // A table still being seated takes the line once the seat is confirmed; a refused seat has kept the
   // line in its note already.
-  const seat = seats.get(tableId);
-  if (seat !== undefined && !(await seat)) {
+  const seating = seats.get(tableId);
+  if (seating !== undefined && !(await seating)) {
     return;
   }
   await editWrite("sales.line.add", {
@@ -199,6 +201,27 @@ export async function addItem(
     confirmed: (response) => addConfirmed(tableId, walkIn, ghost, line, response),
     reread: rereadOrders,
   });
+}
+
+/**
+ * Whose dish a line is, where the store assigns seats and a server has said (never on a walk-in),
+ * and the course the catalog puts the item on, where the store runs courses (ADR-0130).
+ */
+function placeOf(tableId: string, item: MenuItemResponse, walkIn: string | undefined): { seat: number | undefined; courseId: string | undefined } {
+  return {
+    seat: walkIn === undefined && state.seatsEnabled ? state.seatForTable[tableId] : undefined,
+    courseId: state.coursesEnabled ? (item.course_id ?? undefined) : undefined,
+  };
+}
+
+/** A repeat tap raises the identical unsent line rather than adding one (`./repeat-tap`); whether it did. */
+async function raisedRepeat(tableId: string, wanted: Wanted): Promise<boolean> {
+  const same = repeatOf(linesForTable(tableId), wanted);
+  if (same === undefined) {
+    return false;
+  }
+  await setQuantity(same.orderLineId, same.quantityMilli + 1000);
+  return true;
 }
 
 // The edge took the line: it replaces the provisional one, unless the edge's event got here first.

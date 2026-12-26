@@ -16,7 +16,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { FeeRuleFields, Json } from "../src/api/types";
+import type { FeeRuleFields } from "../src/api/schemas";
+import type { Json } from "../src/api/types";
 import {
   draftFromRule,
   draftGap,

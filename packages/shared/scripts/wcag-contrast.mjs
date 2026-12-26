@@ -168,11 +168,19 @@ const PAIRS = [
   // row's label — and it is the pair most easily got wrong, since a tint pale enough to sit under a
   // whole row is also pale enough to lose its foreground.
   ["selected-ink", "selected", "text"],
+  // The guest page's chosen option: its row tinted `selected`, its label in the page's own ink.
+  ["ink", "selected", "text"],
   ["primary", "surface", "text"],
   ["accent", "surface", "text"],
   ["accent", "canvas", "text"],
   ["danger", "surface", "text"],
   ["ok", "surface", "text"],
+  // A warning or a notice: its ink on its own tint (the message box), and on the plain surface (a
+  // line of text that carries the state without a box). Gated as text because each is a sentence.
+  ["warning-ink", "warning", "text"],
+  ["warning-ink", "surface", "text"],
+  ["info-ink", "info", "text"],
+  ["info-ink", "surface", "text"],
   // The focus ring against every ground it is drawn over. The ring sits 2px outside the control
   // (`outline-offset`), so what touches it is the page or card behind, or a selected row's tint —
   // never the control's own fill.
