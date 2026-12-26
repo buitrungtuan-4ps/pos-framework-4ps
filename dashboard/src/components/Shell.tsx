@@ -492,7 +492,7 @@ export function Shell(props: ParentProps) {
               side padding is on this element and nothing inside it re-adds a gutter, so the
               measure is decided once. */}
           <main class="flex-1 overflow-y-auto p-4 md:p-6">
-            <div class="mx-auto w-full max-w-[80rem]"><RouteBoundary>{props.children}</RouteBoundary></div>
+            <div class="mx-auto w-full max-w-(--size-page)"><RouteBoundary>{props.children}</RouteBoundary></div>
           </main>
           <footer class="shrink-0 border-t border-line px-4 py-2 text-xs text-ink-muted md:px-6">
             <span>{t("app.title")}</span>
