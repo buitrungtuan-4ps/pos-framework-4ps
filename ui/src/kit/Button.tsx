@@ -1,9 +1,11 @@
 // The till's button (ADR-0320 decision 5, `docs/ui-ux.md` §2): the one place a button's size,
 // shape, colour and pressed paint are written, where the till had over a hundred spellings of them.
 //
-// Two kinds, because the till has two: `primary`, the act a screen or a sheet ends with, in
-// `--primary` (never the brand accent, `scripts/token-roles.mjs`); and `secondary`, a bordered
-// button for everything else. Two heights: `touch` (48 px) for most, `money` for an act that takes
+// Three kinds: `primary`, the act a screen or a sheet ends with, in `--primary` (never the brand
+// accent, `scripts/token-roles.mjs`); `danger`, in `--danger`, only for the act inside a
+// confirmation that cannot be taken back (retire a device, release a till), never for the button
+// that opens the confirmation; and `secondary`, a bordered button for everything else. Every kind
+// takes the one focus ring in `--focus` (`../app.css`), never a ring in its own colour. Two heights: `touch` (48 px) for most, `money` for an act that takes
 // or moves money. The label stays on one line; a count beside it is a badge, never a wrapped label.
 //
 // The press is painted from `data-pressed` (`./press.ts`), not `:active`, and `touch-action:
@@ -22,6 +24,7 @@ const BASE =
 
 const KIND = {
   primary: "bg-primary font-semibold text-primary-ink data-pressed:opacity-80",
+  danger: "bg-danger font-semibold text-danger-ink data-pressed:opacity-80",
   secondary: "border border-line bg-surface text-ink data-pressed:bg-surface-raised",
 } as const;
 
@@ -41,6 +44,8 @@ export function Button(props: {
   id?: string;
   /** Where the label alone does not say enough, as for a symbol. */
   "aria-label"?: string;
+  /** The id of the line that says why the button is disabled, where one does. */
+  "aria-describedby"?: string;
   /** Placement only (ADR-0320 decision 5). */
   class?: string;
   "data-step"?: string;
@@ -55,6 +60,7 @@ export function Button(props: {
       disabled={props.disabled === true || props.busy === true}
       aria-busy={props.busy === true ? true : undefined}
       aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
       data-step={props["data-step"]}
       data-outcome={props["data-outcome"]}
       onClick={() => props.onClick()}
