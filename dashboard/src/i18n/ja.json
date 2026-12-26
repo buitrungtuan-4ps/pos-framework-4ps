@@ -4340,5 +4340,6 @@
   "settings.nodes.saveDraft": "下書きを保存",
   "settings.nodes.group.channels": "販売チャネルと支払方法",
   "settings.nodes.group.qr": "QR注文の上限",
-  "settings.nodes.group.vendors": "デリバリーアプリの方針"
+  "settings.nodes.group.vendors": "デリバリーアプリの方針",
+  "settings.nodes.group.capabilities": "機能"
 }

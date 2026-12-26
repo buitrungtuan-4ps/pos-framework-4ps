@@ -101,10 +101,10 @@ export const TASKS = [
     note: "Three. Same shape as the price flow and the same risk: the change is authored and then published, and only the published half reaches the till.",
     steps: [
       { nav: "config" },
-      { screen: "config", action: "applyPreset" },
-      { screen: "config", action: "publishCapabilities" },
+      { file: "screens/config/CapabilityCard.tsx", action: "applyPreset" },
+      { file: "screens/config/CapabilityCard.tsx", action: "publishCapabilities" },
     ],
-    outcome: { screen: "config", mark: "capabilities-published" },
+    outcome: { file: "screens/config/CapabilityCard.tsx", mark: "capabilities-published" },
   },
   {
     task: "Add a fee, try it on a sample bill and publish it",
