@@ -15,6 +15,23 @@ describe("the table QR sheet's address", () => {
     expect(screen.getByText("https://order.example.com/qr/#t=fake-token")).toBeTruthy();
   });
 
+  // ADR-0330: the store's own address, which the cloud names, comes before the token.
+  it("prints the store's guest address when the cloud names one", () => {
+    render(() => <QrSheet tokens={tokens} origin="https://order.example.com" path="/qr/s/T.S.sig/" />);
+    expect(screen.getByText("https://order.example.com/qr/s/T.S.sig/#t=fake-token")).toBeTruthy();
+    expect(screen.queryByText(/old QR code/)).toBeNull();
+  });
+
+  // ADR-0332 decision 4: tables whose old code a guest opened lately are named, to print again.
+  it("names the tables that still have an old code", () => {
+    const rows = [
+      ...tokens,
+      { table_id: "01J0000000000000000000TBL2", label: "T2", token: "t2", old_address_seen_time: "2026-12-20T10:00:00Z" },
+    ];
+    render(() => <QrSheet tokens={rows} />);
+    expect(screen.getByRole("status").textContent).toContain("old QR code: T2.");
+  });
+
   it("falls back to this console's origin", () => {
     render(() => <QrSheet tokens={tokens} />);
     expect(screen.getByText(tableAddress(window.location.origin, "fake-token"))).toBeTruthy();
