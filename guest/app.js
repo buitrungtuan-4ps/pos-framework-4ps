@@ -31,12 +31,14 @@ async function loadStrings(language) {
 // The menu now; an unchanged one costs a `304` from the browser's cache (ADR-0316 decision 3).
 function fetchMenu() {
   const query = new URLSearchParams({ lang: get("menuLanguage") });
-  return fetch(`/v1/qr/menu?${query}`, { headers: tokenHeaders() }).catch(() => null);
+  // At the old address, say so, so the console can ask for the code to be printed again (ADR-0332).
+  const headers = location.pathname === "/qr/" ? { ...tokenHeaders(), "pos-guest-address": "table" } : tokenHeaders();
+  return fetch(`/v1/qr/menu?${query}`, { headers }).catch(() => null);
 }
 
-function take(next) {
+function take(next, response) {
   for (const item of next.items) known.set(item.menu_item_id, item.name);
-  set({ menu: next });
+  set({ menu: next, menuTag: response.headers.get("etag") });
 }
 
 // Reads the menu in `language`, the page's words following it; whether it could be read.
@@ -51,7 +53,7 @@ async function load(language) {
     set({ phase: { key: response ? await refusalOf(response) : "guest.offline", error: true } });
     return false;
   }
-  take(next);
+  take(next, response);
   schedule();
   return true;
 }
@@ -78,7 +80,7 @@ async function refresh() {
   }
   set({ failures: 0 });
   const next = response.ok ? await response.json().catch(() => null) : null;
-  if (next && JSON.stringify(next) !== JSON.stringify(get("menu"))) take(next);
+  if (next && JSON.stringify(next) !== JSON.stringify(get("menu"))) take(next, response);
   schedule();
 }
 
@@ -142,7 +144,7 @@ async function start() {
     await words;
     return set({ phase: { key: "guest.no_table", error: true } });
   }
-  const read = await load(tag);
+  const read = await load(shell("menu")?.dataset.menuLanguage || tag);
   await words;
   if (!read) return;
   restore();

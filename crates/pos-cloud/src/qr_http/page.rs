@@ -314,12 +314,13 @@ mod tests {
         }
     }
 
-    /// ADR-0324 decision 2, with ADR-0327's number: the page's own files (its shell, scripts and
-    /// styles) stay within 18 × 1024 bytes gzip, each file compressed as a browser fetches it. The
-    /// ceiling only falls: lower it when the page shrinks, never raise it without a new record.
+    /// ADR-0324 decision 2, with ADR-0332's number: the page's own files (its shell, scripts and
+    /// styles) stay within 18 × 1024 + 512 bytes gzip (ADR-0332's one raise, for ADR-0330's
+    /// hydration), each file compressed as a browser fetches it. The ceiling only falls: lower it
+    /// when the page shrinks, never raise it without a new record.
     #[test]
     fn the_page_stays_within_its_gzip_ceiling() {
-        const OWN_FILES_GZIP_MAX: usize = 18 * 1024;
+        const OWN_FILES_GZIP_MAX: usize = 18 * 1024 + 512;
         let gzip = |body: &str| {
             let mut encoder =
                 flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());

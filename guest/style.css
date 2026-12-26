@@ -48,7 +48,7 @@ h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
 .choices label:has(input:checked) { background: var(--selected); }
 .choices input { width: 1.25rem; height: 1.25rem; margin: 0; flex: 0 0 auto; accent-color: var(--primary); }
 .choices label > span { flex: 1 1 auto; }
-button { font: inherit; min-height: 2.75rem; min-width: 2.75rem; padding: 0.5rem 1rem;
+button, nav a { font: inherit; min-height: 2.75rem; min-width: 2.75rem; padding: 0.5rem 1rem;
   border-radius: 0.5rem; border: 1px solid var(--line); background: transparent; color: var(--ink); }
 button.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 button:disabled { opacity: 0.5; }
@@ -72,7 +72,7 @@ button[aria-pressed="true"] { background: var(--primary); color: var(--primary-i
 .find input { font: inherit; width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.5rem;
   border: 1px solid var(--line); background: transparent; color: inherit; }
 .find nav { display: flex; gap: 0.5rem; overflow-x: auto; margin-top: 0.5rem; }
-.find nav button { flex: none; }
+.find nav a { flex: none; display: flex; align-items: center; text-decoration: none; }
 h2[id] { scroll-margin-top: 7.5rem; }
 .bar dialog { position: static; width: 100%; max-width: var(--size-guest-column); max-height: 60vh; overflow: auto; margin: 0 auto 0.5rem;
   padding: 0; border: 0; border-bottom: 1px solid var(--line); background: inherit; color: inherit; }
