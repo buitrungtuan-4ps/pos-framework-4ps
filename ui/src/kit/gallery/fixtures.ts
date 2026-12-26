@@ -24,6 +24,13 @@ export const PAD_LABEL = "Mã nhân viên";
 /** Button labels: an act, a way out, and a money act in its long Vietnamese form. */
 export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫" } as const;
 
+/** A sheet's title and body, and a dialog's title, the Vietnamese long. */
+export const SHEET_TEXT = {
+  title: "Hủy món đã gửi bếp: Pizza phô mai burrata",
+  approval: "Quản lý duyệt",
+  body: ["Khách đổi ý", "Món ra sai", "Nhà bếp làm hỏng món, phải làm lại từ đầu", "Hết nguyên liệu"],
+} as const;
+
 /** A manager's badge and PIN fields, named the long way. */
 export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
