@@ -635,3 +635,42 @@ async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
         ]
     );
 }
+
+/// ADR-0332 decision 3: a menu read from the page at the old address records the table, and a
+/// read without the header records nothing.
+#[tokio::test]
+async fn a_read_from_the_old_address_records_the_table_for_the_console() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let old = Arc::new(pos_cloud::old_codes::OldAddresses::default());
+    let router = qr_router_serving(
+        secret,
+        None,
+        FakeIntake::new(),
+        store_trees(10),
+        clock(),
+        GuestServices {
+            old_addresses: old.clone(),
+            ..GuestServices::default()
+        },
+    );
+    let now = pos_proto::Timestamp::from_milliseconds_since_epoch(NOW_MS).expect("an instant");
+    let response = router
+        .clone()
+        .oneshot(get_with_token("/v1/qr/menu?lang=vi", &token))
+        .await
+        .expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(old.seen(tenant(), order_store(), qr_table(), now), None);
+    let mut read = get_with_token("/v1/qr/menu?lang=vi", &token);
+    read.headers_mut().insert(
+        "pos-guest-address",
+        axum::http::HeaderValue::from_static("table"),
+    );
+    let response = router.oneshot(read).await.expect("route the menu read");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        old.seen(tenant(), order_store(), qr_table(), now),
+        Some(now)
+    );
+}
