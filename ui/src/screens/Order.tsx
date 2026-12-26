@@ -692,9 +692,9 @@ export function Order() {
         <ScrollRegion changed={changedLine()} shown={billOpen()}>
         {/* A refusal, directly under the table's header on a phone and a terminal, where the bar
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
-            is open or closed: the open bill covers the top of a tablet's screen. While a dish's
-            choices are open it shows in the picker instead, beside the button that drew it. */}
-        <Show when={choosing() ? null : error()}>
+            is open or closed: the open bill covers the top of a tablet's screen. While a sheet is
+            open (a dish's choices, a void's reasons) it shows in the sheet instead. */}
+        <Show when={choosing() || voiding() ? null : error()}>
           {(message) => (
             <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
               {message()}
@@ -858,7 +858,7 @@ export function Order() {
               onApproverCode={setApproverCode}
               onApproverPin={setApproverPin}
               reasons={reasonsFor(VOID_LINE)}
-              ready={readyToVoid(line())}
+              ready={readyToVoid(line())} error={error()}
               voidReason={(reason) => void voidReason(line(), reason)}
               onCancel={closeVoid}
             />
