@@ -253,6 +253,9 @@ fn menu_fees_app() -> (axum::Router, FakeConfigTrees, FakeCatalog, MenuId) {
                 registry.clone(),
             ),
             settings_compile_over(registry.clone(), config_trees.clone(), admin.clone()),
+            http::DraftNodes::new(Arc::new(
+                pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+            )),
             admin.clone(),
             clock(),
         ))

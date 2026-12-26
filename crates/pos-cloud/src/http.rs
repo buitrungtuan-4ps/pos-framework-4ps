@@ -109,6 +109,7 @@ pub(crate) mod cell;
 pub(crate) mod cell_standing;
 mod chain;
 mod cloud_routes;
+pub(crate) mod config_drafts;
 pub(crate) mod config_nodes;
 pub(crate) mod config_publish;
 pub(crate) mod countries;
@@ -171,6 +172,7 @@ pub use cell::cell_router;
 pub use cell_standing::cell_standing_router;
 pub(crate) use chain::__path_admin_chain_findings;
 pub use chain::chain_router;
+pub use config_drafts::{DraftNodes, config_drafts_router};
 pub use config_nodes::{
     config_channels_router, config_locale_router, config_store_profile_router, config_tax_router,
     einvoice_symbol_router,
@@ -215,7 +217,7 @@ pub(crate) use fees::{
 };
 pub(crate) use fleet::__path_admin_acknowledge_region;
 pub use fleet::fleet_router;
-pub use floor::{floor_publish_router, floor_router, table_qr_router};
+pub use floor::{floor_publish_router, floor_router, table_qr_router, table_qr_router_seeing};
 pub(crate) use grid_sync::__path_serve_store_grid;
 pub use grid_sync::store_grid_router;
 pub use health::health_router;

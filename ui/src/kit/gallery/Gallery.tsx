@@ -23,9 +23,11 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { Button } from "../Button";
+import { PinField } from "../PinField";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import { BILL_LINES, BUTTON_LABELS, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, PIN_LABELS, REFUSAL, THEMES, VENDOR } from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -88,6 +90,27 @@ function Pads(): JSX.Element {
       </Specimen>
       <Specimen name="CodePad/digits">
         <CodePad value={pin()} onChange={setPin} mode="digits" label={PAD_LABEL} />
+      </Specimen>
+    </>
+  );
+}
+
+/** A manager's badge and PIN: empty, the badge bound to the pad, and both typed with the PIN bound. */
+function PinFields(): JSX.Element {
+  const [code, setCode] = createSignal("A01");
+  const [pin, setPin] = createSignal("0512");
+  const none = (): void => undefined;
+  return (
+    <>
+      <Specimen name="PinField/empty">
+        <PinField id="kit-pin-empty-code" kind="code" label={PIN_LABELS.code} value="" onInput={none} />
+        <PinField id="kit-pin-empty-pin" class="mt-2" kind="pin" label={PIN_LABELS.pin} value="" onInput={none} />
+      </Specimen>
+      <Specimen name="PinField/code-bound">
+        <PinField id="kit-pin-code" kind="code" label={PIN_LABELS.code} value={code()} onInput={setCode} bound />
+      </Specimen>
+      <Specimen name="PinField/pin-bound">
+        <PinField id="kit-pin-pin" kind="pin" label={PIN_LABELS.pin} value={pin()} onInput={setPin} bound />
       </Specimen>
     </>
   );
@@ -159,6 +182,36 @@ function Frames(): JSX.Element {
   );
 }
 
+/** The two kinds and two heights, and the states a press, a disabled act and an act out paint. */
+function Buttons(): JSX.Element {
+  const none = (): void => undefined;
+  // The pressed paint, held on: in use it lasts as long as the finger does.
+  const held = (row: HTMLElement) => queueMicrotask(() => row.querySelectorAll("button").forEach((button) => (button.dataset["pressed"] = "")));
+  return (
+    <>
+      <Specimen name="Button/kinds">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+          <Button kind="primary" height="money" onClick={none}>{BUTTON_LABELS.money}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/pressed">
+        <div ref={held} class="flex flex-wrap gap-2">
+          <Button kind="primary" onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/disabled-and-busy">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="primary" disabled onClick={none}>{BUTTON_LABELS.primary}</Button>
+          <Button busy onClick={none}>{BUTTON_LABELS.secondary}</Button>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -196,7 +249,9 @@ export function Gallery(): JSX.Element {
         <Grid look={{ columns: 2, tile: "large" }} />
       </Specimen>
       <Pads />
+      <PinFields />
       <Frames />
+      <Buttons />
     </main>
   );
 }

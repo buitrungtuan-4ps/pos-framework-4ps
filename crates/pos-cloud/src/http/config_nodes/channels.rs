@@ -19,6 +19,7 @@ use super::{
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
+use crate::http::config_drafts::held_body;
 use crate::http::{Json, read_store_node_as_run};
 use pos_proto::channels::{PublishedChannels, PublishedTender};
 use pos_proto::origins::PublishedOrigins;
@@ -82,10 +83,11 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishChannelsRequest, description = "`tenant_id` and `store_id`, then `enabled`, the sales-channel tokens the store takes orders on (ADR-0080)",
+        content = PublishChannelsRequest, description = "`tenant_id` and `store_id`, then `enabled`, the sales-channel tokens the store takes orders on (ADR-0080), and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `channels`, replacing any earlier one. Nothing is published. Audited as `config.channels.save` (ADR-0331)"),
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `channels` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. Audited with the node's value"),
@@ -141,6 +143,7 @@ where
         "channels",
         "config.channels.publish",
         value,
+        held_body(&request, request.publish),
     )
     .await
 }
@@ -204,10 +207,11 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishTenderRequest, description = "`tenant_id` and `store_id`, then `accepted`, the payment-method tokens the store takes (ADR-0080)",
+        content = PublishTenderRequest, description = "`tenant_id` and `store_id`, then `accepted`, the payment-method tokens the store takes (ADR-0080), and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `tender`, replacing any earlier one. Nothing is published. Audited as `config.tender.save` (ADR-0331)"),
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `tender` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. Audited with the node's value"),
@@ -263,6 +267,7 @@ where
         "tender",
         "config.tender.publish",
         value,
+        held_body(&request, request.publish),
     )
     .await
 }
@@ -395,6 +400,7 @@ where
         "origins",
         "config.origins.publish",
         value,
+        None,
     )
     .await
 }
