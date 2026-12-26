@@ -58,7 +58,7 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 /** The field `setting` names in a configuration document, or `undefined` where it has none. */
-function fieldOf(document: unknown, setting: SettingDefinition): unknown {
+export function fieldOf(document: unknown, setting: SettingDefinition): unknown {
   return objectOf(objectOf(document)?.[setting.node])?.[setting.field];
 }
 
