@@ -133,7 +133,10 @@ language; its decision 1 is superseded by ADR-0273:
   carries: digits stay Latin, and the currency's symbol and its position come from the pack's
   published `number_format` (ADR-0322): `49.000₫` for the VN pack. A pack that names no symbol, JP
   today, is written with its ISO code before the amount, `JPY 1,000`, and no minor unit for the yen
-  (ADR-0134). A front end never infers a symbol from a currency code. The console formats with the language's tag; the till writes a time with
+  (ADR-0134). A front end never infers a symbol from a currency code. The till draws every amount
+  with the one shared integer formatter, `packages/shared/format/money.js`, through `formatAmount`
+  and the store's published `number_format`; until a store's format has synced, or where an older
+  cloud or edge sends no symbol, a đồng amount reads `VND 49,000`, never `49,000₫`. The console formats with the language's tag; the till writes a time with
   `localeTag()` (`en-GB`, `vi-VN`, `ja-JP`).
 - **The console's money** is drawn by the same integer formatter, `packages/shared/format/money.js`,
   given the reader's marks rather than a store's (ADR-0136 amendment 1, ADR-0322 decision 4), with
