@@ -2,9 +2,10 @@
 // payment, on each device class the till ships for, with a short bill and a long one.
 //
 // The size decides the class here, as on a device the store has published no class for
-// (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal.
+// (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal, and the
+// root's `data-device-class` says so.
 
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
 import { expectDialogsInView, expectResultInView, tapInView } from "./visibility.mjs";
@@ -44,6 +45,8 @@ for (const device of DEVICES) {
         await tapInView(page, "submit", ['[data-outcome="floor"]']);
         await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
         await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
+        // No class is published for this device, so the root's class is the one the width implies.
+        await expect(page.locator("html")).toHaveAttribute("data-device-class", device.name);
         // The first dish on the menu asks no question, so each tap is one line (`addItem` in the
         // replay suite does the same).
         for (let line = 0; line < lines; line += 1) {
