@@ -166,7 +166,7 @@ function TicketDishes(props: { lineIds: string[] }) {
           };
           return (
             <li>
-              <span class="text-kds">
+              <span class="text-xl font-semibold kds:text-kds">
                 <Show when={(line()?.quantityMilli ?? 1000) !== 1000}>
                   <span class="tabular-nums">
                     {formatQuantity(line()?.quantityMilli ?? 1000)}

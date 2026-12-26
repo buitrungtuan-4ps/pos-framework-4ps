@@ -59,7 +59,7 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
         <For each={props.group.lines}>
           {(line) => (
             <li>
-              <span class="text-kds">{line.name}</span>
+              <span class="kds:text-kds">{line.name}</span>
               {/* The choices, on the same row and dimmed. The pass is checking a plated
                   table against what was ordered, and "Margherita" alone cannot be checked
                   against a 30cm. One row rather than the board's list, because the expeditor

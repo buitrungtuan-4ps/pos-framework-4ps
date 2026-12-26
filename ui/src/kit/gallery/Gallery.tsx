@@ -180,7 +180,7 @@ function KitchenTicket(props: { late?: boolean; disabled?: boolean }): JSX.Eleme
       foot={props.disabled === true ? undefined : <span class="mt-1 text-sm text-ink-muted">{TICKET.foot}</span>}
     >
       <ul class="flex w-full flex-col gap-1">
-        <For each={TICKET.dishes}>{(dish) => <li class="text-kds">{dish}</li>}</For>
+        <For each={TICKET.dishes}>{(dish) => <li class="text-xl font-semibold kds:text-kds">{dish}</li>}</For>
       </ul>
     </Ticket>
   );
@@ -207,19 +207,32 @@ function Kitchen(): JSX.Element {
           <KitchenTicket />
         </Board>
       </Specimen>
+      {/* The kitchen's density set, as a device published as a kitchen display draws it: the
+          `kds:` variant reads the class from any ancestor, so this box stands in for the root. */}
+      <Specimen name="Board/kitchen-display">
+        <div data-device-class="kitchen_display">
+          <Board columns={4}>
+            <KitchenTicket />
+            <KitchenTicket late />
+          </Board>
+        </div>
+      </Specimen>
+      {/* The pass's card, on a kitchen display. */}
       <Specimen name="Ticket/with-act">
-        <Ticket
-          heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
-          foot={
-            <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
-              {TICKET.act}
-            </button>
-          }
-        >
-          <ul class="mt-1 flex w-full flex-col gap-1">
-            <For each={TICKET.dishes}>{(dish) => <li class="text-kds">{dish}</li>}</For>
-          </ul>
-        </Ticket>
+        <div data-device-class="kitchen_display">
+          <Ticket
+            heading={<span class="text-lg font-semibold">{TICKET.heading}</span>}
+            foot={
+              <button type="button" class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink">
+                {TICKET.act}
+              </button>
+            }
+          >
+            <ul class="mt-1 flex w-full flex-col gap-1">
+              <For each={TICKET.dishes}>{(dish) => <li class="kds:text-kds">{dish}</li>}</For>
+            </ul>
+          </Ticket>
+        </div>
       </Specimen>
     </>
   );
