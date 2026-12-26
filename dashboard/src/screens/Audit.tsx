@@ -7,7 +7,7 @@
 import { createSignal, onMount, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { TrailOrder } from "../api/types";
+import type { TrailOrder } from "../api/queries";
 import { t } from "../i18n";
 import { formatInstant, formatRelativeAge } from "../lib/format";
 import {

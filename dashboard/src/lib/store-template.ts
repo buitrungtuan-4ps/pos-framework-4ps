@@ -14,8 +14,18 @@
 // that needs a recorded confirmation is not staged, nor `permissions.enforced`, which a new store
 // keeps on (ADR-0266).
 
-import type { Area, FloorTable, SettingDefinition, Station, TaxClass, TaxRate, WrittenSetting } from "../api/schemas";
-import type { ETag, ReasonCode, ReasonCodeInput } from "../api/types";
+import type {
+  Area,
+  FloorTable,
+  SettingDefinition,
+  Station,
+  TaxClass,
+  TaxRate,
+  WrittenSetting,
+  ReasonCode,
+  ReasonCodeInput,
+} from "../api/schemas";
+import type { ETag } from "../api/types";
 import { type KnownSalesChannel, SALES_CHANNELS } from "./channels";
 import type { StagedSetting } from "./pending-calls";
 import type { Staged } from "./staged";

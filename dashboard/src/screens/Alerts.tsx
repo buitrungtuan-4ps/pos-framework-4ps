@@ -8,7 +8,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { AlertSeverity } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { formatInstant, formatRelativeAge } from "../lib/format";
 import { actingAdmin } from "../state/session";
@@ -57,6 +56,12 @@ export function chainIntegrityHref(alert: Pick<Alert, "kind" | "tenant_id">): st
 }
 
 /** The three severities, least-to-most, mapped to their localized labels. */
+/**
+ * A severity this console can label (ADR-0073), least to most serious. The wire's `severity` is a
+ * plain string, so one a newer cloud names is shown raw.
+ */
+type AlertSeverity = "info" | "warning" | "critical";
+
 const SEVERITY_LABEL: Record<AlertSeverity, MessageKey> = {
   info: "alerts.severity.info",
   warning: "alerts.severity.warning",

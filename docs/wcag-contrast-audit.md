@@ -40,6 +40,10 @@ even where a token is later reused at a smaller size.
 | `accent` | `canvas` | text | 4.97:1 | 4.5:1 | ✅ |
 | `danger` | `surface` | text | 5.35:1 | 4.5:1 | ✅ |
 | `ok` | `surface` | text | 5.16:1 | 4.5:1 | ✅ |
+| `warning-ink` | `warning` | text | 6.60:1 | 4.5:1 | ✅ |
+| `warning-ink` | `surface` | text | 7.64:1 | 4.5:1 | ✅ |
+| `info-ink` | `info` | text | 6.50:1 | 4.5:1 | ✅ |
+| `info-ink` | `surface` | text | 7.51:1 | 4.5:1 | ✅ |
 | `line` | `surface` | non-text | 1.35:1 | — (exempt) | see below |
 | `free` | `canvas` | non-text | 2.52:1 | — (exempt) | see below |
 | `occupied` | `canvas` | non-text | 3.66:1 | — (exempt) | see below |
@@ -62,6 +66,10 @@ even where a token is later reused at a smaller size.
 | `accent` | `canvas` | text | 4.89:1 | 4.5:1 | ✅ |
 | `danger` | `surface` | text | 4.84:1 | 4.5:1 | ✅ |
 | `ok` | `surface` | text | 6.51:1 | 4.5:1 | ✅ |
+| `warning-ink` | `warning` | text | 9.53:1 | 4.5:1 | ✅ |
+| `warning-ink` | `surface` | text | 12.30:1 | 4.5:1 | ✅ |
+| `info-ink` | `info` | text | 8.94:1 | 4.5:1 | ✅ |
+| `info-ink` | `surface` | text | 11.64:1 | 4.5:1 | ✅ |
 | `line` | `surface` | non-text | 1.40:1 | — (exempt) | see below |
 | `free` | `canvas` | non-text | 3.94:1 | 3.0:1 | ✅ |
 | `occupied` | `canvas` | non-text | 5.34:1 | 3.0:1 | ✅ |
@@ -80,9 +88,8 @@ even where a token is later reused at a smaller size.
 
 ## The focus ring
 
-The focus ring has its own token, `--focus`, declared in the shared `tokens.css`, and the gate holds it to
-two rules in every palette. The console also runs `dashboard/scripts/focus-contrast.mjs` after the shared
-gate, over the same two rules for the values its `app.css` restates, and exits non-zero if either fails.
+The focus ring has its own token, `--focus`, declared once in the shared `palette.css`, and the gate holds
+it to two rules in every palette. Both front ends paint that one value.
 
 | Theme | `focus` | on `canvas` | on `surface` | on `surface-raised` | on `selected` | Hue distance from `danger` |
 |---|---|---|---|---|---|---|

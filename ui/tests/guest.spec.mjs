@@ -21,6 +21,12 @@ const POLICY =
 const FILES = {
   "/qr/": ["index.html", "text/html"],
   "/qr/app.js": ["app.js", "text/javascript"],
+  "/qr/store.js": ["store.js", "text/javascript"],
+  "/qr/ui.js": ["ui.js", "text/javascript"],
+  "/qr/lang.js": ["lang.js", "text/javascript"],
+  "/qr/menu.js": ["menu.js", "text/javascript"],
+  "/qr/cart.js": ["cart.js", "text/javascript"],
+  "/qr/status.js": ["status.js", "text/javascript"],
   "/qr/style.css": ["style.css", "text/css"],
   "/qr/i18n/en.json": ["i18n/en.json", "application/json"],
   "/qr/i18n/vi.json": ["i18n/vi.json", "application/json"],
@@ -373,6 +379,27 @@ test.describe("guest page", () => {
     await expect(page.getByText("2 × Demo Pizza A")).toBeVisible();
     await expect(page.getByRole("button", { name: "One more Demo Pizza A" })).toBeDisabled();
     await expect(page.getByText("Estimated total: USD 2,469.12")).toBeVisible();
+  });
+
+  test("adding a dish updates that dish's count in place, and an unchanged re-read repaints nothing", async ({ page }) => {
+    // ADR-0324 decision 1: independent regions with keyed updates, not a rebuilt document.
+    let reads = 0;
+    await serve(page, [], (language) => {
+      reads += 1;
+      return { ...menu(language), refresh_secs: 1 };
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const pizza = page.locator(".item", { hasText: "Demo Pizza A" });
+    await pizza.evaluate((row) => {
+      row.dataset.kept = "yes";
+    });
+    await pizza.getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await expect(page.locator('.item[data-kept="yes"]')).toContainText("1 in your order");
+    await expect(page.getByRole("button", { name: "Your order (1)" })).toBeVisible();
+    // The same menu read again changes nothing on screen: the marked row is the one first drawn.
+    await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(2);
+    await expect(page.locator('.item[data-kept="yes"]')).toHaveCount(1);
   });
 
   test("a menu with nothing a table can order says so, and draws nothing stray", async ({ page }) => {

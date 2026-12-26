@@ -11,16 +11,8 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import {
-  UNITS,
-  type ETag,
-  type IngredientInput,
-  type Recipe,
-  type RecipeInput,
-  type RecipeLine,
-  type SupplierInput,
-  type UnitOfMeasure,
-} from "../api/types";
+import { UNITS, type KnownUnitOfMeasure } from "../lib/units";
+import { type ETag } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, isStale } from "../lib/errors";
 import { describePublish, previewNode } from "../lib/publish-copy";
@@ -47,12 +39,20 @@ import {
   PublishBar,
 } from "../components/kit";
 import { toast } from "../components/Toast";
-import type { Ingredient, Supplier } from "../api/schemas";
+import type {
+  Ingredient,
+  Supplier,
+  IngredientInput,
+  Recipe,
+  RecipeInput,
+  RecipeLine,
+  SupplierInput,
+} from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { technicalColumn } from "../components/technical-column";
 
 /** The unit tokens mapped to their labels. */
-const UNIT_LABEL: Record<UnitOfMeasure, MessageKey> = {
+const UNIT_LABEL: Record<KnownUnitOfMeasure, MessageKey> = {
   UNIT_OF_MEASURE_GRAM: "inventory.unit.gram",
   UNIT_OF_MEASURE_KILOGRAM: "inventory.unit.kilogram",
   UNIT_OF_MEASURE_MILLILITER: "inventory.unit.milliliter",
@@ -229,9 +229,9 @@ export function Inventory() {
   const openRecEdit = (row: Recipe) => {
     setRecEditing({ item: row.item, etag: row.etag });
     setRecItem(row.item);
-    setRecThreshold(String(row.auto_86_threshold));
+    setRecThreshold(String(row.auto_86_threshold ?? 0));
     setRecLines(
-      row.lines.map((line) => ({
+      (row.lines ?? []).map((line) => ({
         ingredient: line.ingredient,
         amount: milliToAmount(line.per_unit.milli),
       })),
@@ -402,15 +402,15 @@ export function Inventory() {
     {
       key: "lines",
       header: t("inventory.lineCount"),
-      sortValue: (row) => row.lines.length,
-      cell: (row) => <span class="tabular-nums text-ink">{String(row.lines.length)}</span>,
+      sortValue: (row) => row.lines?.length ?? 0,
+      cell: (row) => <span class="tabular-nums text-ink">{String(row.lines?.length ?? 0)}</span>,
     },
     {
       key: "threshold",
       header: t("inventory.threshold"),
-      sortValue: (row) => row.auto_86_threshold,
+      sortValue: (row) => row.auto_86_threshold ?? 0,
       cell: (row) => (
-        <span class="tabular-nums text-ink">{String(row.auto_86_threshold)}</span>
+        <span class="tabular-nums text-ink">{String(row.auto_86_threshold ?? 0)}</span>
       ),
     },
     technicalColumn((row) => row.item),
