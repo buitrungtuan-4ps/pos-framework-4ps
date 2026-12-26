@@ -40,6 +40,14 @@ describe("one file's taps and outcome marks", () => {
     expect(scanned.marked).toEqual(new Set(["payCash"]));
   });
 
+  it("pairs a stepper's two taps each with its own mark", () => {
+    const row = `<Stepper increaseStep="setQuantity" onIncrease={() => setQuantity(id, 2)} decreaseStep="removeLine" onDecrease={() => setQuantity(id, 0)} />`;
+    const scanned = tapActions("Row.tsx", row);
+    expect(scanned.actions).toEqual(new Set(["setQuantity"]));
+    // `removeLine` names a tap whose handler does not call it, so it is not counted.
+    expect(scanned.marked).toEqual(new Set(["setQuantity"]));
+  });
+
   it("says a file does not parse rather than finding nothing in it", () => {
     expect(tapActions("Broken.tsx", "export const x = <div").parseError).toBeTypeOf("string");
   });
