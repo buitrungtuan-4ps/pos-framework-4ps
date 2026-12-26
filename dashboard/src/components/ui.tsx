@@ -1041,12 +1041,15 @@ export function NumberField(props: {
   placeholder?: string;
   hint?: string;
   disabled?: boolean;
+  /** The step gate's mark, on the input itself (`scripts/step-tasks.mjs`). */
+  "data-step"?: string;
 }) {
   const hintId = createUniqueId();
   return (
     <label class="block">
       <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       <input
+        data-step={props["data-step"]}
         type="number"
         class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         inputmode="numeric"
