@@ -50,6 +50,10 @@
 <section class="mx-auto max-w-xl p-4">
   [region pay_back]
   [region pay_flow]
+== pay · DEVICE_CLASS_TERMINAL
+<section class="p-4">
+  [region pay_back]
+  [region pay_flow]
 == kds · every device
 [region kds_frame]
   [region kds_header]

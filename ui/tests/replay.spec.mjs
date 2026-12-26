@@ -5895,7 +5895,10 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    // Each key is the kit's `TenderKey`, as on the table pay screen: the store's percentage is its
+    // label and the amount it adds its second line.
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    await expect(page.locator('[data-step="setTip"] [data-tender-label]')).toHaveText(["10%", "20%"]);
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
@@ -5940,7 +5943,7 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     const today = ["VND 4,895", "VND 9,790", "VND 14,685"];
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
 
     let older = 0;
     await page.route("**/api/menu*", async (route) => {
@@ -5953,7 +5956,7 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     await page.goto(`${edge.baseURL}/counter`);
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
     await edge.stop();
