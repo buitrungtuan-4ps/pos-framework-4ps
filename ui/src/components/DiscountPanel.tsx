@@ -19,7 +19,6 @@ import { For, Show, createSignal, type Accessor } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
-import { reveal } from "../lib/reveal";
 import { errorMessage } from "../lib/errors";
 import { aboveHeadroom } from "../lib/discount-headroom";
 import { money, parsePercent } from "../lib/money";
@@ -27,6 +26,9 @@ import { useBillHeadroom } from "../state/bill-headroom";
 import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
 import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
+import { Button } from "../kit/Button";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
+import { Sheet } from "../kit/Sheet";
 import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 import { ApproverFields, type Approver } from "./ApproverFields";
@@ -180,9 +182,10 @@ export function useDiscount(options: {
 }
 
 /**
- * The open discount panel: the amount on its keypad, the manager's fields where asked, the store's
- * reasons, and Cancel. A reason calls `onSubmit` with its id; `data-step` marks the reason buttons
- * for the step gate.
+ * The open discount, as a sheet over the pay screen (`../kit/Sheet.tsx`, migration step 3.3): the
+ * amount on its keypad, the manager's fields where asked, then the store's reasons in the pinned
+ * footer, and Cancel. A reason calls `onSubmit` with its id, so the discount stays at three taps;
+ * `data-step` marks the reasons for the step gate. Escape and a tap on the scrim cancel.
  */
 export function DiscountPanel(props: {
   state: ReturnType<typeof useDiscount>;
@@ -191,30 +194,14 @@ export function DiscountPanel(props: {
   "data-step"?: string;
 }) {
   return (
-    <div ref={reveal} class="mt-6 rounded-token border border-line bg-surface p-3" data-outcome="discount-panel">
-      <h2 class="font-semibold">{t("pay.discount_title")}</h2>
+    <Sheet
+      title={t("pay.discount_title")}
+      onCancel={() => props.state.closeDiscount()}
+      data-outcome="discount-panel"
+      footer={<DiscountFooter state={props.state} onSubmit={props.onSubmit} data-step={props["data-step"]} />}
+    >
       <Show when={props.state.choosable()}>
-        <div class="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
-          <For each={[false, true]}>
-            {(rate) => (
-              <button
-                type="button"
-                class="inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3"
-                classList={{
-                  "border-selected-ink bg-selected font-semibold text-selected-ink": props.state.rateEntry() === rate,
-                  "border-line": props.state.rateEntry() !== rate,
-                }}
-                aria-pressed={props.state.rateEntry() === rate}
-                onClick={() => props.state.pickRate(rate)}
-              >
-                <Show when={props.state.rateEntry() === rate}>
-                  <Check />
-                </Show>
-                {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
-              </button>
-            )}
-          </For>
-        </div>
+        <EntryChoice state={props.state} />
       </Show>
       <label class="mt-2 block text-sm">
         {t(props.state.rateEntry() ? "pay.discount_rate" : "pay.discount_amount")}
@@ -246,34 +233,56 @@ export function DiscountPanel(props: {
           pinLabel={t("pay.approver_pin")}
         />
       </Show>
-      <p class="mt-3 text-sm text-ink-muted">{t("pay.discount_reason")}</p>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <For each={reasonsFor(DISCOUNT)}>
-          {(reason) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-              disabled={!props.state.ready() || props.state.act.phase() !== "idle" || props.state.act.refusal() !== null}
-              data-step={props["data-step"]}
-              onClick={() => props.onSubmit(reason.reason_code_id)}
-            >
-              {reason.display_name}
-            </button>
-          )}
-        </For>
-      </div>
+    </Sheet>
+  );
+}
+
+/** Amount or percentage, where the store takes both (ADR-0314): the chosen one filled and checked. */
+function EntryChoice(props: { state: ReturnType<typeof useDiscount> }) {
+  return (
+    <div class="grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
+      <For each={[false, true]}>
+        {(rate) => (
+          <button
+            type="button"
+            class={`inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3 ${
+              props.state.rateEntry() === rate ? "border-selected-ink bg-selected font-semibold text-selected-ink" : "border-line"
+            }`}
+            aria-pressed={props.state.rateEntry() === rate}
+            onClick={() => props.state.pickRate(rate)}
+          >
+            <Show when={props.state.rateEntry() === rate}>
+              <Check />
+            </Show>
+            {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** The pinned footer: the reasons that send it, what came of the last one, and Cancel. */
+function DiscountFooter(props: { state: ReturnType<typeof useDiscount>; onSubmit: (reasonCodeId: string) => void; "data-step"?: string }) {
+  return (
+    <>
+      <p class="text-sm text-ink-muted">{t("pay.discount_reason")}</p>
+      <ReasonList
+        class="mt-2"
+        label={t("pay.discount_reason")}
+        reasons={reasonChoices(reasonsFor(DISCOUNT))}
+        disabled={!props.state.ready() || props.state.act.phase() !== "idle" || props.state.act.refusal() !== null}
+        data-step={props["data-step"]}
+        onChange={(reason) => props.onSubmit(reason)}
+      />
       <Show when={props.state.act.phase() !== "idle"}>
         <PendingSettle act="discount" phase={props.state.act.phase()} amount="" onLeave={() => props.state.closeDiscount()} />
       </Show>
       <RefusalPanel message={props.state.act.refusal()} onDismiss={props.state.act.dismiss} />
-      <button
-        type="button"
-        class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-        onClick={() => props.state.closeDiscount()}
-      >
+      <Button class="mt-3 w-full" onClick={() => props.state.closeDiscount()}>
         {t("common.cancel")}
-      </button>
-    </div>
+      </Button>
+    </>
   );
 }
 
