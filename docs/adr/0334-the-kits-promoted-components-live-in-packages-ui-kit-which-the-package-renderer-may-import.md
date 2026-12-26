@@ -29,12 +29,15 @@ decision 5 · Relates to [ADR-0170](0170-repository-layout-code-naming-and-size-
 
 ## Decision
 
-1. **`packages/ui-kit/` holds the kit components with three occurrences**, under the kit's rules
-   (pure, no words, `class` for placement only, state as `data-*`, `data-step` and `data-outcome`
-   from props). It imports `solid-js` and `packages/shared`, nothing else, resolved from the front
+1. **`packages/ui-kit/` holds a kit component once a user outside `ui/` adopts it** (the renderer
+   or the console; uses inside `ui/` share `ui/src/kit` and never need the package, however many),
+   under the kit's rules (pure, no words, `class` for placement only, state as `data-*`, `data-step`
+   and `data-outcome` from props). It imports `solid-js` and `packages/shared`, nothing else, resolved from the front
    end that builds it, as the renderer is: no `package.json` dependencies, no `node_modules`, no
    third-party package. A promoted component lives once: its `ui/src/kit` file goes in the same pull
-   request and `xtask mirrored-files` holds it there.
+   request and `xtask mirrored-files` holds it there. A file the component imports moves with it:
+   `press.ts` goes with `Button`, and `MenuTile` and `ReasonList` (and any kit component that later
+   paints a press) import it from the package.
 2. **The renderer may import `packages/ui-kit`** as well as `solid-js` and `packages/shared`. The kit
    never imports the renderer.
 3. **Both front ends build it alone.** `deploy/Dockerfile` and the `dashboard` job's isolated build
@@ -42,14 +45,24 @@ decision 5 · Relates to [ADR-0170](0170-repository-layout-code-naming-and-size-
    as they treat `packages/package-renderer/`; each front end's Tailwind `@source` and the till's
    `css-vars` scan it. The kit gallery stays in `ui/` and photographs a promoted component from its
    new place.
-4. **`Button` moves first**, with `action_button` drawn by it. The preview-shape fixture is rewritten
-   by its generator in that pull request, since the button's DOM changes on purpose. `Sheet` and
-   `Money` move when a third occurrence adopts each: `base.tsx` draws neither today.
+4. **`Button` moves first**, with `action_button` drawn by it. `Button` gains one optional
+   `data-action-id` prop, written as `data-step` and `data-outcome` already are, which `base.tsx`
+   passes; `ui/unit`'s package tests and `shape.tsx` keep finding the button by it. No wrapper
+   element and no spread of arbitrary attributes. The preview-shape fixture is rewritten by its
+   generator in that pull request, since the button's DOM changes on purpose. `Sheet` and
+   `Money` move when a user outside `ui/` adopts each: `base.tsx` draws neither today.
+5. **The code pull request also changes**: `ui/` and `dashboard/` `vite.config.ts` and
+   `vitest.config.ts` (resolve and dedupe `solid-js` for `packages/ui-kit` as for the renderer); a
+   `CODEOWNERS` line `/packages/ui-kit/ @maintainers-architecture`; the console's bundle budget
+   (`dashboard/scripts/bundle-budget.mjs`), lowered or held, raised only under its own rule; the tap
+   perf gate at 2× and the full till replay (ADR-0209 decision 6); and `docs/ui-ux.md`,
+   `docs/repository-map.md` and the renderer's README.
 
 ## Consequences accepted
 
 - A third directory under `packages/`, with its own README, and a change to `pr.yml`, which takes
   the owner's review.
 - A package screen's action buttons take the kit `Button`'s look and press on the till and in the
-  console's preview.
+  console's preview: padding goes from `px-4` to `px-3`, a secondary button's label is no longer
+  bold (`font-semibold` stays on primary and danger), and the press is painted from `data-pressed`.
 - ADR-0209's import and copy lists grow by one directory; its other decisions stand.
