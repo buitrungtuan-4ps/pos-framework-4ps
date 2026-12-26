@@ -153,6 +153,7 @@ where
         "retention",
         "config.retention.publish",
         serde_json::json!({ "event_log_days": request.event_log_days }),
+        None,
     )
     .await
 }

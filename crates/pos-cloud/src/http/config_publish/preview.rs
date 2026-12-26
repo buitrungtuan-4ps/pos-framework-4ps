@@ -23,9 +23,11 @@ use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::merge::{diff, merge_layers};
 use crate::config_tree::validate::ConfigValidator;
 use crate::config_tree::{CapabilityValidator, ConfigLevel, ConfigTreeState, ConfigTreeStore};
+use crate::http::config_drafts::DraftNodes;
 use crate::http::settings::SettingsCompile;
 use crate::http::store_groups::{BatchNode, unknown_batch_node};
 use crate::http::{Json, unprocessable_violations};
+use pos_cloud_config::config_drafts::{drafts_unavailable, is_draft_node};
 
 /// What publishing a candidate node *would* change, computed without minting a version or saving:
 /// the RFC 7386 merge patch from the store's current effective document to the candidate, so the
@@ -149,6 +151,8 @@ struct ConfigPreviewState<Cfg, A, C> {
     nodes: Vec<Arc<dyn BatchNode>>,
     /// The `settings` node's compile, which is `POST /admin/settings/publish`'s (ADR-0323).
     settings: Arc<dyn SettingsCompile>,
+    /// The drafts `draft: true` compiles (ADR-0331 decision 4).
+    drafts: DraftNodes,
     admin: A,
     clock: C,
 }
@@ -166,6 +170,10 @@ struct PreviewNodeRequest {
     /// Nodes compiled from tenant-wide authoring take none, and an object is accepted and ignored.
     #[serde(default)]
     arguments: serde_json::Value,
+    /// Compile the store's saved draft of the node instead of `arguments`, which are then ignored.
+    /// A store with no draft of the node answers `unchanged: true` (ADR-0331 decision 4).
+    #[serde(default)]
+    draft: bool,
 }
 
 /// What a preview answers with: the node it compiled, and the diff a publish of it would apply.
@@ -192,8 +200,10 @@ struct NodePreview {
         content = PreviewNodeRequest, description = "`tenant_id`, `store_id`, `node` (one of the nodes a batch publish can \
                        compile, or `settings`: the store's saved settings as a settings publish \
                        would write them on its Tenant layer, which takes no arguments), and \
-                       `arguments`, that node's own publish body without the tenant and store. \
-                       Nothing is written",
+                       `arguments`, that node's own publish body without the tenant and store, \
+                       or `draft: true` to compile the store's saved draft of `locale`, \
+                       `store_profile`, `channels`, `tender`, `qr`, `vendors` or `capabilities` \
+                       instead (no draft answers `unchanged: true`, ADR-0331). Nothing is written",
         content_type = "application/json",
     ),
     responses(
@@ -292,6 +302,15 @@ where
     if request.node == SETTINGS_NODE {
         return preview_settings(&state, (tenant_id, store_id), context.admin.role).await;
     }
+    if request.draft {
+        return preview_draft(
+            &state,
+            (tenant_id, store_id),
+            request.node,
+            context.admin.role,
+        )
+        .await;
+    }
     let Some(node) = state
         .nodes
         .iter()
@@ -323,6 +342,96 @@ where
         preview_config_nodes(loaded.state.as_ref(), ConfigLevel::Store, &compiled),
         context.admin.role,
     )
+}
+
+/// A `draft: true` preview: the store's draft of `node` compiled by the node's own code and diffed
+/// against what the store runs, or `unchanged: true` when it has no draft (ADR-0331 decision 4).
+async fn preview_draft<Cfg, A, C>(
+    state: &ConfigPreviewState<Cfg, A, C>,
+    (tenant_id, store_id): (TenantId, StoreId),
+    node: String,
+    role: crate::auth::admin::AdminRole,
+) -> Response
+where
+    Cfg: ConfigTreeStore,
+{
+    let body = match draft_arguments(state, (tenant_id, store_id), &node).await {
+        Ok(Some(body)) => body,
+        Ok(None) => return nothing_drafted(state, (tenant_id, store_id), node).await,
+        Err(refusal) => return refusal,
+    };
+    let Some(compile) = state.drafts.compile_of(&node) else {
+        return nothing_drafted(state, (tenant_id, store_id), node).await;
+    };
+    let compiled = match compile.compile(tenant_id, store_id, &body).await {
+        Ok(compiled) => compiled,
+        Err(refusal) => return refusal,
+    };
+    let loaded = match load_tree_for_write(&state.config_trees, tenant_id, store_id).await {
+        Ok(loaded) => loaded,
+        Err(refusal) => return refusal,
+    };
+    preview_response(
+        node,
+        preview_config_nodes(loaded.state.as_ref(), ConfigLevel::Store, &compiled),
+        role,
+    )
+}
+
+/// The body of the store's draft of `node`, or `None` when it has none; a `400` for a node no draft
+/// is kept for.
+async fn draft_arguments<Cfg, A, C>(
+    state: &ConfigPreviewState<Cfg, A, C>,
+    (tenant_id, store_id): (TenantId, StoreId),
+    node: &str,
+) -> Result<Option<serde_json::Value>, Response> {
+    if !is_draft_node(node) {
+        return Err(pos_cloud_api::response::api_error_with_details(
+            pos_proto::ErrorStatus::InvalidArgument,
+            format!("{node} is not a node a draft is kept for"),
+            &[("node", "INVALID_ENUM_VALUE")],
+        ));
+    }
+    let drafts = state
+        .drafts
+        .store()
+        .list(tenant_id, store_id)
+        .await
+        .map_err(|error| drafts_unavailable(&error))?;
+    Ok(drafts
+        .into_iter()
+        .find(|draft| draft.node == node)
+        .map(|draft| draft.body))
+}
+
+/// A `draft: true` preview of a node the store has no draft of: nothing would change.
+async fn nothing_drafted<Cfg, A, C>(
+    state: &ConfigPreviewState<Cfg, A, C>,
+    (tenant_id, store_id): (TenantId, StoreId),
+    node: String,
+) -> Response
+where
+    Cfg: ConfigTreeStore,
+{
+    let loaded = match load_tree_for_write(&state.config_trees, tenant_id, store_id).await {
+        Ok(loaded) => loaded,
+        Err(refusal) => return refusal,
+    };
+    let from_version_id = loaded
+        .state
+        .as_ref()
+        .and_then(|tree| tree.history.last())
+        .map(|version| version.id.to_string());
+    (
+        StatusCode::OK,
+        Json(NodePreview {
+            node,
+            from_version_id,
+            diff: serde_json::Value::Object(serde_json::Map::new()),
+            unchanged: true,
+        }),
+    )
+        .into_response()
 }
 
 /// The node the preview compiles through the settings publish rather than the batch registry: its
@@ -391,6 +500,7 @@ pub fn config_preview_router<Cfg, A, C>(
     config_trees: Cfg,
     nodes: Vec<Arc<dyn BatchNode>>,
     settings: Arc<dyn SettingsCompile>,
+    drafts: DraftNodes,
     admin: A,
     clock: C,
 ) -> Router
@@ -408,6 +518,7 @@ where
             config_trees,
             nodes,
             settings,
+            drafts,
             admin,
             clock,
         })
