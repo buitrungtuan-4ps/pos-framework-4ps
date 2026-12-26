@@ -339,4 +339,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // What staff have done with each guest's QR order ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md) decision 2).
     migration!("0130_qr_order_progress"),
     migration!("0131_catalog_display_category_sort"),
+    // A store's saved, unpublished node bodies ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
+    migration!("0132_config_node_drafts"),
 ];

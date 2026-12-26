@@ -29,6 +29,7 @@ mod audit;
 mod campaigns;
 mod catalog;
 mod claims;
+mod config_drafts;
 mod config_releases;
 mod config_saved;
 mod config_tree_versions;
@@ -103,6 +104,7 @@ pub use catalog::{
     CatalogTaxonomyRow, ComboColumns, ItemOrder, PostgresCatalog,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
+pub use config_drafts::PostgresConfigDrafts;
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
 pub use config_saved::ConfigSaved;
 pub use config_tree_versions::StoredVersion;
