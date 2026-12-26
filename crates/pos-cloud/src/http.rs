@@ -215,7 +215,7 @@ pub(crate) use fees::{
 };
 pub(crate) use fleet::__path_admin_acknowledge_region;
 pub use fleet::fleet_router;
-pub use floor::{floor_publish_router, floor_router, table_qr_router};
+pub use floor::{floor_publish_router, floor_router, table_qr_router, table_qr_router_seeing};
 pub(crate) use grid_sync::__path_serve_store_grid;
 pub use grid_sync::store_grid_router;
 pub use health::health_router;
