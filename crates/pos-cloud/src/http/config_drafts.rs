@@ -18,8 +18,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use pos_cloud_api::console::{audit_action, require_permission};
 use pos_cloud_api::response::{api_error, api_error_with_details, parse_ulid_fields};
+pub(in crate::http) use pos_cloud_config::config_drafts::save_node_draft;
 use pos_cloud_config::config_drafts::{
-    ConfigDraft, ConfigDrafts, base_version, drafts_unavailable, is_draft_node, save_draft,
+    ConfigDraft, base_version, drafts_unavailable, is_draft_node,
 };
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
@@ -27,7 +28,7 @@ use pos_proto::ids::{StoreId, TenantId};
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditRecorder;
-use crate::auth::admin::{AdminContext, AdminStore};
+use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
 use crate::http::{Json, PublishedConfig, publish_config_nodes};
@@ -75,52 +76,6 @@ pub(in crate::http) fn with_version(
         );
     }
     after
-}
-
-/// Saves a node's draft for a `PUT` that sent `publish: false`, audits it as
-/// `config.<node>.save`, and answers `202` with the draft. `nodes` is what `body` compiles to.
-pub(in crate::http) async fn save_node_draft<Cfg, C>(
-    (config_trees, clock, drafts, audit): (&Cfg, &C, &dyn ConfigDrafts, &Arc<dyn AuditRecorder>),
-    context: &AdminContext,
-    (tenant_id, store_id): (TenantId, StoreId),
-    node: &str,
-    body: serde_json::Value,
-    nodes: Vec<(String, serde_json::Value)>,
-) -> Response
-where
-    Cfg: ConfigTreeStore + Sync,
-    C: ClockSource,
-{
-    let saved = save_draft(
-        (config_trees, clock, drafts),
-        (tenant_id, store_id),
-        node,
-        body,
-        nodes,
-        &context.admin.id,
-    )
-    .await;
-    let draft = match saved {
-        Ok(draft) => draft,
-        Err(refusal) => return refusal,
-    };
-    let mut after = draft.body.clone();
-    if let Some(fields) = after.as_object_mut() {
-        fields.insert("published".to_owned(), serde_json::Value::Bool(false));
-    }
-    audit_action(
-        audit,
-        clock,
-        context,
-        Some(tenant_id),
-        &format!("config.{node}.save"),
-        "store",
-        &store_id.to_string(),
-        None,
-        Some(after),
-    )
-    .await;
-    (StatusCode::ACCEPTED, Json(draft)).into_response()
 }
 
 /// The collaborators the draft routes need.
@@ -418,7 +373,12 @@ where
         Ok(nodes) => nodes,
         Err(refusal) => return refusal,
     };
+    let country_before = match state.config_trees.load(tenant_id, store_id).await {
+        Ok(tree) => tree.and_then(|tree| tree.record.published_country()),
+        Err(error) => return pos_cloud_config::route::config_store_error_response(&error),
+    };
     let after = serde_json::Value::Object(nodes.iter().cloned().collect());
+    let published = nodes.clone();
     let id = match publish_config_nodes(
         &state.config_trees,
         &state.clock,
@@ -432,6 +392,9 @@ where
         Ok(id) => id,
         Err(refusal) => return refusal,
     };
+    compiler
+        .after_publish(tenant_id, store_id, country_before, &published)
+        .await;
     // A draft left behind by a failure here equals what the store now runs: not pending.
     if let Err(error) = state
         .drafts

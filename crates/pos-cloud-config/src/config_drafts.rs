@@ -14,6 +14,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::response::IntoResponse as _;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::time::Timestamp;
@@ -184,6 +185,58 @@ where
         .await
         .map_err(|error| drafts_unavailable(&error))?;
     Ok(draft)
+}
+
+/// Saves a node's draft for a `PUT` that sent `publish: false`, audits it as
+/// `config.<node>.save` with `published: false`, and answers `202` with the draft (ADR-0331
+/// decisions 2 and 6). `nodes` is what `body` compiles to.
+pub async fn save_node_draft<Cfg, C>(
+    (config_trees, clock, drafts, audit): (
+        &Cfg,
+        &C,
+        &dyn ConfigDrafts,
+        &Arc<dyn pos_cloud_api::audit::AuditRecorder>,
+    ),
+    context: &pos_cloud_api::auth::admin::AdminContext,
+    (tenant_id, store_id): (TenantId, StoreId),
+    node: &str,
+    body: serde_json::Value,
+    nodes: Vec<(String, serde_json::Value)>,
+) -> axum::response::Response
+where
+    Cfg: ConfigTreeStore + Sync,
+    C: ClockSource,
+{
+    let saved = save_draft(
+        (config_trees, clock, drafts),
+        (tenant_id, store_id),
+        node,
+        body,
+        nodes,
+        &context.admin.id,
+    )
+    .await;
+    let draft = match saved {
+        Ok(draft) => draft,
+        Err(refusal) => return refusal,
+    };
+    let mut after = draft.body.clone();
+    if let Some(fields) = after.as_object_mut() {
+        fields.insert("published".to_owned(), serde_json::Value::Bool(false));
+    }
+    pos_cloud_api::console::audit_action(
+        audit,
+        clock,
+        context,
+        Some(tenant_id),
+        &format!("config.{node}.save"),
+        "store",
+        &store_id.to_string(),
+        None,
+        Some(after),
+    )
+    .await;
+    (axum::http::StatusCode::ACCEPTED, axum::Json(draft)).into_response()
 }
 
 /// The most drafts the in-memory store holds across every tenant.
