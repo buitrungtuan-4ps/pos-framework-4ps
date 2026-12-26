@@ -7,6 +7,7 @@
 // drew before for the device class, so a package published before these properties draws as it did.
 
 import type { PropertyValue, ScreenNode } from "../../../packages/package-renderer/src/components";
+import type { PaneWidth } from "../kit/SplitPane";
 
 /** Where the bill is drawn: a column beside (or, where narrow, above) the menu, or a bar at its foot. */
 export type BillPlacement = "side" | "bar";
@@ -29,21 +30,14 @@ export function billPlacement(node: ScreenNode, deviceClass: string): BillPlacem
   return deviceClass === TABLET ? "bar" : "side";
 }
 
-// The three widths are the layout size tokens in `packages/shared/styles/scale.css` (20/24/28rem),
-// named rather than restated, so the column is drawn from the one place that holds them.
-const BILL_WIDTHS: Readonly<Record<string, string>> = {
-  narrow: "var(--size-bill-narrow)",
-  medium: "var(--size-bill-medium)",
-  wide: "var(--size-bill-wide)",
-};
-
 /**
- * The bill column's width beside the menu, as a CSS length, or `undefined` for the column the till
- * drew before (the bill taking what the menu's 20rem leaves).
+ * The bill column's width beside the menu, one of the layout's pane widths (the size tokens
+ * `--size-bill-*` in `packages/shared/styles/scale.css`, 20/24/28rem), or `undefined` for the column
+ * the till drew before (the bill taking what the menu's 20rem leaves).
  */
-export function billWidth(node: ScreenNode): string | undefined {
+export function billWidth(node: ScreenNode): PaneWidth | undefined {
   const value = property(node, "bill_width");
-  return typeof value === "string" ? BILL_WIDTHS[value] : undefined;
+  return value === "narrow" || value === "medium" || value === "wide" ? value : undefined;
 }
 
 /** The fewest and the most columns `columns` takes, as the catalogue bounds it. */

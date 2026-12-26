@@ -6,10 +6,11 @@
 // geometry is the kit's, as the frame's positioning is (`bill-bar:`, `../app.css`), fixed to the
 // page on a frame too short to bound.
 //
-// Where the package puts the bill beside the menu (`bill: side`), the same element is the bill's
-// column on a terminal (`bill-side:`), and the row is not drawn, until the order screen's two panes
-// are the kit's `SplitPane`. Pure: the caller passes the summary in words, the open state and the
-// bill.
+// Where the package puts the bill beside the menu (`bill: side`), the element is no box at all
+// (`contents`) and the row is not drawn: the bill and its footer are rows of whatever holds them,
+// on a terminal the bill's pane of the order screen's `SplitPane`, which bounds it, scrolls its
+// lines and keeps the footer under them (`./SplitPane.tsx`). Pure: the caller passes the summary in
+// words, the open state and the bill.
 
 import type { JSX } from "solid-js";
 
@@ -24,7 +25,7 @@ export function BillBar(props: {
   readonly "data-outcome"?: string;
 }): JSX.Element {
   return (
-    <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-(--z-bar) bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
+    <div class="contents bill-bar:@container/bill bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-(--z-bar) bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
       <button
         type="button"
         class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
