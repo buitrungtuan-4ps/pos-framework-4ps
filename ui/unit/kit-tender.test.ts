@@ -49,7 +49,7 @@ describe("a tender key", () => {
 const segments = [
   { value: "amount", label: "Amount" },
   { value: "rate", label: "%" },
-  { value: "line", label: "Line" },
+  { value: "line", label: "Line", step: "chooseLine" },
 ] as const;
 
 function drawControl(): { target: HTMLElement; changes: string[] } {
@@ -102,5 +102,10 @@ describe("a segmented control", () => {
     radios(target)[2]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     expect(changes).toEqual(["line", "amount"]);
     expect(document.activeElement).toBe(radios(target)[0]);
+  });
+
+  it("puts a mode's step on that mode's button only", () => {
+    const { target } = drawControl();
+    expect(radios(target).map((radio) => radio.getAttribute("data-step"))).toEqual([null, null, "chooseLine"]);
   });
 });
