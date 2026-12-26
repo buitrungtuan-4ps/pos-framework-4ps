@@ -9290,6 +9290,7 @@ fn config_capabilities_app(admin: FakeAdmin, config: FakeConfigTrees) -> axum::R
     );
     http::router(app).merge(http::config_capabilities_router(
         config,
+        Arc::new(pos_cloud_config::config_drafts::InMemoryConfigDrafts::new()),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
