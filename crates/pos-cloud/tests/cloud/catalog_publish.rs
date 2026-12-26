@@ -121,6 +121,9 @@ fn publish_app(
         .merge(http::config_locale_router(
             &pos_cloud::countries::registry(),
             (config_trees.clone(), None),
+            http::DraftNodes::new(Arc::new(
+                pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
+            )),
             admin.clone(),
             clock(),
             Arc::new(NoopAuditRecorder),

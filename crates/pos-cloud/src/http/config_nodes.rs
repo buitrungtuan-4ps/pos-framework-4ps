@@ -42,7 +42,7 @@ mod einvoice_symbol;
 pub(super) mod locale;
 pub(super) mod qr;
 mod retention;
-mod store_profile;
+pub(super) mod store_profile;
 mod tax;
 mod vendors;
 

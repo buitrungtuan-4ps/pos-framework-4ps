@@ -5,6 +5,7 @@
 // (`docs/ui-ux.md` §1 principle 10).
 
 import type { ChoiceRow } from "../../state/line-choices";
+import type { NavItem } from "../Nav";
 
 /** A dish name, short and long. */
 export const DISHES = ["Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi", "Iced tea", "Tiramisu"] as const;
@@ -34,6 +35,9 @@ export const SHEET_TEXT = {
 /** A manager's badge and PIN fields, named the long way. */
 export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
+/** A store's reasons for an act, one long enough to wrap. */
+export const REASONS = SHEET_TEXT.body.map((label, index) => ({ id: `reason-${index}`, label }));
+
 /** A line's options, two levels deep, one marked for the kitchen. */
 export const CHOICE_ROWS: readonly ChoiceRow[] = [
   { key: "a", text: "Size L", depth: 1, kitchenOnly: false },
@@ -47,8 +51,59 @@ export const CHECK_ROWS = [
   { label: "Giảm giá thành viên", amount: "24.500", minus: true },
 ] as const;
 
+/** A kitchen ticket: whose food, how long it has waited (on time and late), and its dishes. */
+export const TICKET = {
+  heading: "Bàn 12 · Bếp nướng",
+  age: "4:05",
+  lateAge: "12:48",
+  dishes: ["2× Margherita", "Pizza phô mai burrata cà chua bi nướng lò củi"],
+  foot: "Chạm để hoàn tất",
+} as const;
+
+/** Cash presets as the pay screen words them, amounts already formatted. */
+export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
+
+/** A discount's modes, short and long. */
+export const SEGMENTS = {
+  label: "Cách nhập giảm giá",
+  two: [
+    { value: "amount", label: "Số tiền" },
+    { value: "rate", label: "%" },
+  ],
+  three: [
+    { value: "amount", label: "Theo số tiền cố định" },
+    { value: "rate", label: "Theo phần trăm hóa đơn" },
+    { value: "line", label: "Theo món" },
+  ],
+} as const;
+
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */
 export const CLASSES = ["phone", "tablet", "terminal"] as const;
 
 /** The themes a specimen is drawn in. */
 export const THEMES = ["light", "dark"] as const;
+
+/** The nav's destinations: one the signed-in person is not offered, which the nav leaves out. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  { href: "/", label: "Floor" },
+  { href: "/counter", label: "Counter" },
+  { href: "/kds", label: "Kitchen", allowed: () => false },
+  { href: "/today", label: "Today" },
+  { href: "/shift", label: "Shift" },
+];
+
+/** The same destinations in long Vietnamese. */
+export const NAV_ITEMS_LONG: readonly NavItem[] = [
+  { href: "/", label: "Sơ đồ bàn" },
+  { href: "/counter", label: "Quầy mang về" },
+  { href: "/guests", label: "Đơn khách đặt" },
+  { href: "/today", label: "Hôm nay" },
+  { href: "/shift", label: "Ca làm việc" },
+  { href: "/devices", label: "Thiết bị" },
+];
+
+/** What the nav is named for a screen reader. */
+export const NAV_LABEL = "Màn hình";
+
+/** The screen the nav's specimens are drawn on. */
+export const NAV_SHOWN = "/shift";

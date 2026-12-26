@@ -1,4 +1,5 @@
-// The device menu: this device's own preferences, the language and the theme, behind one button.
+// The device menu: this device's own preferences, the language, the theme and the text size, behind
+// one button.
 //
 // They used to be two buttons in the status bar on every screen, about 200 px of a terminal's
 // header spent on something a till sets once (step 0.9 of the UI plan, `docs/ui-ux.md` §1). Now
@@ -12,7 +13,16 @@
 
 import { Show, createSignal } from "solid-js";
 
-import { isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+import { type MessageKey, isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+import { type TextScale, nextTextScale, setTextScale, textScale } from "../lib/text-scale";
+
+// What the text size button says: the step it switches to, as the theme button names the theme it
+// switches to.
+const TEXT_SCALE_LABELS: Readonly<Record<TextScale, MessageKey>> = {
+  standard: "status.text_standard",
+  large: "status.text_large",
+  largest: "status.text_largest",
+};
 
 const [open, setOpen] = createSignal(false);
 
@@ -43,7 +53,24 @@ export function DeviceMenuButton() {
   );
 }
 
-/** The row the button opens, under the status bar: the language and the theme. */
+/**
+ * The device's own text size (step 3.9): a display preference kept on this device, not a store
+ * setting (`../lib/text-scale.ts` says why). It names the step it switches to.
+ */
+function TextScaleButton() {
+  return (
+    <button
+      type="button"
+      class={control}
+      data-text-scale={textScale()}
+      onClick={() => setTextScale(nextTextScale(textScale()))}
+    >
+      {t(TEXT_SCALE_LABELS[nextTextScale(textScale())])}
+    </button>
+  );
+}
+
+/** The row the button opens, under the status bar: the language, the theme and the text size. */
 export function DeviceMenuPanel() {
   const initial = document.documentElement.dataset["theme"] ?? "system";
   const [theme, setTheme] = createSignal(initial);
@@ -87,6 +114,7 @@ export function DeviceMenuPanel() {
         >
           {theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
         </button>
+        <TextScaleButton />
       </section>
     </Show>
   );
