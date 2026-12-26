@@ -6,6 +6,7 @@
 import { Show } from "solid-js";
 
 import { t } from "../i18n";
+import { Button } from "../kit/Button";
 
 export function RefusalPanel(props: { readonly message: string | null; readonly onDismiss: () => void }) {
   return (
@@ -20,14 +21,9 @@ export function RefusalPanel(props: { readonly message: string | null; readonly 
           <p id="refusal-message" class="text-danger">
             {message()}
           </p>
-          <button
-            type="button"
-            class="mt-3 min-h-touch w-full rounded-token border border-line font-semibold"
-            data-step="dismissRefusal"
-            onClick={() => props.onDismiss()}
-          >
+          <Button class="mt-3 w-full" data-step="dismissRefusal" onClick={() => props.onDismiss()}>
             {t("common.dismiss")}
-          </button>
+          </Button>
         </div>
       )}
     </Show>

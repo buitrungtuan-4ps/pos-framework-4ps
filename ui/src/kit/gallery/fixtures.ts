@@ -21,6 +21,9 @@ export const VENDOR = "Example Delivery";
 /** What a pad is named for a screen reader. */
 export const PAD_LABEL = "Mã nhân viên";
 
+/** Button labels: an act, a way out, and a money act in its long Vietnamese form. */
+export const BUTTON_LABELS = { primary: "Xác nhận", secondary: "Hủy", money: "Nhận tiền mặt 1.250.000 ₫" } as const;
+
 /** A manager's badge and PIN fields, named the long way. */
 export const PIN_LABELS = { code: "Mã nhân viên của quản lý", pin: "Mã PIN của quản lý" } as const;
 
