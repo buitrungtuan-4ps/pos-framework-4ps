@@ -20,11 +20,12 @@ import { Keypad } from "./Keypad";
 /** More of one note than any drawer holds: a quantity typed past it stops there. */
 const MOST = 9999;
 
-// 56px steps and fields, the floor `docs/ui-ux.md` §2 sets for a cash keypad: a count is tapped often.
+// Steps and fields at the keypad key size (`keypad-key`, 56px), the floor `docs/ui-ux.md` §2 sets
+// for a cash keypad: a count is tapped often.
 const STEP =
-  "min-h-[56px] min-w-[56px] rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface";
+  "min-h-keypad-key min-w-keypad-key rounded-token border border-line bg-surface-raised text-xl font-semibold text-ink active:bg-surface";
 const FIELD =
-  "min-h-[56px] rounded-token border border-line bg-surface p-2 text-center text-lg tabular-nums";
+  "min-h-keypad-key rounded-token border border-line bg-surface p-2 text-center text-lg tabular-nums";
 const ROW = "flex items-center gap-2 rounded-token border bg-surface p-2";
 
 /** A field's digits as a number, and anything else as none. */

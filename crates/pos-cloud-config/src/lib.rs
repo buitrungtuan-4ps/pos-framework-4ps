@@ -13,6 +13,7 @@
 //! - [`route`]: what the configuration routes share — the tenant query, the published version, the
 //!   unpublished-store and level refusals, a node read as the store runs it, and where a tenant's
 //!   stores sit (`TenantLayout`).
+//! - [`config_drafts`]: a store's saved, unpublished node bodies (ADR-0331).
 //! - [`registry`]: tenants, brands, stores and devices (ADR-0065).
 //! - [`settings`]: the values a tenant writes once for many stores (ADR-0160).
 //! - [`store_groups`]: store groups, the delivery cohorts a publish and a settings value reach
@@ -32,6 +33,7 @@
 // `crate::version::…` paths still resolve.
 use pos_cloud_api::version;
 
+pub mod config_drafts;
 pub mod config_tree;
 pub mod confirmed_values;
 pub mod data_migrations;

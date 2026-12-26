@@ -376,6 +376,16 @@ impl PostgresStore {
         crate::settings::PostgresSettings::new(self.pool.clone())
     }
 
+    /// A store's saved, unpublished node bodies over this pool
+    /// ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
+    ///
+    /// A cheap handle sharing the same pool; `pos-cloud-config` implements its `ConfigDrafts` seam
+    /// over it.
+    #[must_use]
+    pub fn config_drafts(&self) -> crate::config_drafts::PostgresConfigDrafts {
+        crate::config_drafts::PostgresConfigDrafts::new(self.pool.clone())
+    }
+
     /// The package store over this pool
     /// ([ADR-0189](../../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md)).
     #[must_use]
