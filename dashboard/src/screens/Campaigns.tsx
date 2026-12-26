@@ -9,16 +9,7 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import {
-  CAMPAIGN_KINDS,
-  type Campaign,
-  type CampaignAction,
-  type CampaignConditions,
-  type CampaignInput,
-  type CampaignKind,
-  type ETag,
-  type Voucher,
-} from "../api/types";
+import { CAMPAIGN_KINDS, type ETag } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { apiMessage, isStale } from "../lib/errors";
 import { formatInstant } from "../lib/format";
@@ -51,7 +42,15 @@ import { toast } from "../components/Toast";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
 import { WEEKDAY_KEYS } from "../lib/weekdays";
 import { daysOf, maskOf, minutesToTime, timeToMinutes } from "../../../packages/shared/time/weekly-windows";
-import type { ScheduledPublish } from "../api/schemas";
+import type {
+  ScheduledPublish,
+  Campaign,
+  CampaignAction,
+  CampaignConditions,
+  CampaignInput,
+  CampaignKind,
+  Voucher,
+} from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
 /** The five kinds, mapped to their labels. */
@@ -200,7 +199,7 @@ export function Campaigns() {
       setFCurrency(campaign.action.amount.currency_code);
       setFPercent("10");
     }
-    const conditions = campaign.conditions;
+    const conditions = campaign.conditions ?? {};
     setFMinBill(conditions.min_bill ? String(conditions.min_bill.amount_minor) : "");
     if (conditions.min_bill) {
       setFCurrency(conditions.min_bill.currency_code);

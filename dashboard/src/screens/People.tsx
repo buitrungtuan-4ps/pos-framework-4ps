@@ -15,7 +15,7 @@ import { useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import type { AssignmentTarget, Page } from "../api/types";
+import type { AssignmentTarget } from "../api/queries";
 import { t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
 import {
@@ -44,7 +44,16 @@ import {
 } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import type { Assignment, Employee, PermissionInfo, PermissionsPublishReport, RoleTemplate, StoreGroup, WrittenSetting } from "../api/schemas";
+import type {
+  Assignment,
+  Employee,
+  PermissionInfo,
+  PermissionsPublishReport,
+  RoleTemplate,
+  StoreGroup,
+  WrittenSetting,
+  Page,
+} from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 import { groupName, roleColumns } from "../components/role-columns";
 import { RolePresetsButton } from "../components/RolePresets";

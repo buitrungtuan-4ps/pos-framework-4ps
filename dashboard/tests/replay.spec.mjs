@@ -785,6 +785,45 @@ test("Devices shows the store-LAN root and each store's HTTPS standing, and Keys
   await context.close();
 });
 
+// The Settings area (UI standard v2, step 4.1; ADR-0323): a value saved without publishing it counts
+// as not applied in its group, the search finds it by its words, and its group opens as a page of
+// its own on a narrow screen and beside the list on a wide one.
+test("the Settings area counts a saved, unapplied setting, finds it and opens its group", async ({ browser }) => {
+  await cloud.call("PUT", "/admin/settings", {
+    tenant_id: fixtures.tenant.tenant_id,
+    setting_key: "shift.blind_close",
+    scope: "SETTING_SCOPE_TENANT",
+    scope_id: fixtures.tenant.tenant_id,
+    value: true,
+    publish: false,
+  });
+  const { context, page } = await openConsole(browser);
+  // Wide first, reached from the nav; then a phone's width, at the same address.
+  for (const [width, wide] of [[1440, true], [390, false]]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (wide) {
+      await openNavGroupFor(page, "settingsArea");
+      await page.locator('[data-nav="settingsArea"]').first().click();
+    } else {
+      await page.goto(`${cloud.consoleURL}/t/${fixtures.tenant.tenant_id}/settings?store=${fixtures.store.store_id}`);
+    }
+    const shift = page.locator('[data-settings-group="shift"]');
+    await expect(shift).toContainText(/\d+ not applied|\d+ chưa áp dụng/);
+    await page.getByRole("searchbox").fill("blind");
+    await expect(page.locator("[data-settings-group]")).toHaveCount(1);
+    await shift.click();
+    const detail = page.locator('[data-settings-detail="shift"]');
+    await expect(detail.locator('[data-setting="shift.blind_close"]')).toContainText(/Not applied|Chưa áp dụng/);
+    // Wide: the list stays beside the group; narrow: the group is the page, with a way back.
+    await expect(page.locator("[data-settings-groups]")).toHaveCount(wide ? 1 : 0);
+    if (!wide) {
+      await page.locator("[data-settings-back]").click();
+      await expect(page.locator("[data-settings-groups]")).toBeVisible();
+    }
+  }
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not
