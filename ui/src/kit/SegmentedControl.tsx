@@ -8,7 +8,9 @@
 // drops.
 //
 // Pure, as the kit's rule asks: it holds no words. The caller passes the group's name and each
-// mode's label, and takes each change back.
+// mode's label, and takes each change back. A mode that is a declared tap (`scripts/step-tasks.mjs`)
+// names its `step`, which its button carries as `data-step`; the step gate counts it where the
+// caller's `onChange` calls that action (`scripts/step-scan.mjs`).
 
 import { For, Show, type JSX } from "solid-js";
 
@@ -16,6 +18,8 @@ import { For, Show, type JSX } from "solid-js";
 export interface Segment<T extends string> {
   readonly value: T;
   readonly label: string;
+  /** The `data-step` of this mode's button, where choosing it is a declared tap (ADR-0109). */
+  readonly step?: string;
 }
 
 export function SegmentedControl<T extends string>(props: {
@@ -58,7 +62,7 @@ export function SegmentedControl<T extends string>(props: {
     >
       <For each={props.segments}>
         {(segment, index) => (
-          <SegmentButton label={segment.label} on={segment.value === props.value} onClick={() => choose(segment.value)} onKeyDown={(event) => step(event, index())} />
+          <SegmentButton label={segment.label} step={segment.step} on={segment.value === props.value} onClick={() => choose(segment.value)} onKeyDown={(event) => step(event, index())} />
         )}
       </For>
     </div>
@@ -66,7 +70,7 @@ export function SegmentedControl<T extends string>(props: {
 }
 
 /** One mode: a radio, reached by Tab only while it is the one on. */
-function SegmentButton(props: { label: string; on: boolean; onClick: () => void; onKeyDown: (event: KeyboardEvent) => void }): JSX.Element {
+function SegmentButton(props: { label: string; step: string | undefined; on: boolean; onClick: () => void; onKeyDown: (event: KeyboardEvent) => void }): JSX.Element {
   return (
     <button
       type="button"
@@ -77,6 +81,7 @@ function SegmentButton(props: { label: string; on: boolean; onClick: () => void;
         props.on ? "border-selected-ink bg-selected font-semibold text-selected-ink" : "border-line bg-surface"
       }`}
       data-selected={props.on ? "" : undefined}
+      data-step={props.step}
       onClick={() => props.onClick()}
       onKeyDown={(event) => props.onKeyDown(event)}
     >
