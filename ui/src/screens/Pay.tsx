@@ -22,7 +22,9 @@ import { SplitByItem, SplitPicker } from "../components/SplitByItem";
 import { SplitEvenly } from "../components/SplitEvenly";
 import { TipKeys } from "../components/TipKeys";
 import { PayAmount } from "../components/PayAmount";
-import { CashTender } from "../components/CashTender";
+import { CashTender, TakeCash } from "../components/CashTender";
+import { ActionBar } from "../kit/ActionBar";
+import { SplitPane } from "../kit/SplitPane";
 import { OtherTenders } from "../components/OtherTenders";
 import { PaySettled } from "../components/PaySettled";
 import { PayVoided } from "../components/PayVoided";
@@ -87,6 +89,21 @@ import {
 // budget would fail the build, correctly. So the tip row sits in the flow already visible: a
 // cashier who takes no tip taps nothing extra, and the tip's own taps are declared as their own
 // task in `ui/scripts/step-tasks.mjs`.
+//
+// # Cash first, in panes, over an action bar
+//
+// Cash comes first (step 0.2 of the UI plan): it is most of a day's settles, so its keys come before
+// split and tip, which most bills never touch. On a terminal the flow is two panes
+// (`../kit/SplitPane.tsx`, step 3.2): the figure, split and tip, then the tenders and their keypad.
+// Below a terminal the panes dissolve into one column in the order the blocks are numbered, which
+// keeps cash straight under the figure. **Take cash** is the screen's `ActionBar`, a sibling after
+// the panes, so it stays at the foot of the screen however long they run.
+//
+// Every tender waits for the edge's figure, and so do the cash keys, whose "Exact" is nothing until
+// the figure lands. Before it lands the amount owed reads as nothing, and a tap then would ask the
+// edge to settle for nothing — which it refuses, with the guest's money already on the counter. A
+// bill put on screen mid-flow (the next part of a split) starts in exactly that state, so the
+// window is not only the first load's.
 
 export function Pay() {
   const params = useParams<{ id: string }>();
@@ -640,6 +657,9 @@ export function Pay() {
       when={done()}
       fallback={
         <Show when={!voided() && ended() === null && acts.pending() === null} fallback={voided() ? <PayVoided givenBack={givenBack()} tableId={params.id} /> : acts.pending() !== null ? <PendingSettle phase={acts.pending()?.phase ?? "sending"} act={acts.pending()?.act} amount={formatAmount(money(currency(), total()))} onLeave={() => navigate("/")} /> : <BillEnded how={ended() ?? "settled"} tableId={params.id} />}>
+          {/* Two panes on a terminal, one column below it, in the order the blocks are numbered. */}
+          <SplitPane start={<>
+          <div class="order-1">
           <PayAmount check={check()} canWaive={canWaive} waiving={waiving() !== null} askWaiveFee={askWaiveFee} />
           {/* Waiving a fee (ADR-0159 decision 5), its own panel. */}
           <FeeWaivePanel
@@ -682,7 +702,6 @@ export function Pay() {
               {t("pay.put_back", { count: otherParts().length + 1 })}
             </button>
           </Show>
-
           {/* Before any money is taken: once a payment is against the bill, the guest has agreed
               the figure and the receipt is the paper that follows. */}
           <Show when={taken().length === 0 && can("billing.bill.open")}>
@@ -716,51 +735,7 @@ export function Pay() {
               </p>
             )}
           </Show>
-
-          {/*
-            Cash first (step 0.2 of the UI plan): it is most of a day's settles, so its keys and its
-            confirm come before split and tip, which most bills never touch. Every tender waits for
-            the edge's figure, and so do the cash keys, whose "Exact" is nothing until the figure
-            lands. Before it lands the amount owed reads as nothing, and a tap then would ask the
-            edge to settle for nothing — which it refuses, with the guest's money already on the
-            counter. A bill put on screen mid-flow (the next part of a split) starts in exactly that
-            state, so the window is not only the first load's.
-          */}
-          <Show when={can("billing.payment.take")}>
-          <DrawerOwner own approver />
-          <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-          <CashTender
-            currency={currency()}
-            typing={typing()}
-            typedText={typedText()}
-            typed={typedTender()}
-            shortBy={shortBy()}
-            change={change()}
-            waiting={check() === null}
-            invalid={typedTenderInvalid()}
-            busy={paying.busy()}
-            setTypedText={setTypedText}
-            payCash={payCash}
-          >
-            <CashKeys
-              amounts={quickCash()}
-              due={due()}
-              currency={currency()}
-              tender={tender()}
-              typing={typing()}
-              waiting={check() === null}
-              busy={paying.busy() !== null}
-              setTender={(amount) => {
-                setTyping(false);
-                setTender(amount);
-              }}
-              payExact={payExact}
-              typeTender={typeTender}
-            />
-          </CashTender>
-          </Show>
-          </Show>
-
+          </div><div class="order-3">
           {/* Splitting the bill evenly, then by item or by seat (ADR-0220, ADR-0128): each its own part. */}
           <SplitEvenly ways={ways()} takenCount={taken().length} picking={picking()} splitEvenly={splitEvenly} />
           <PartPayments check={check()} ways={ways()} due={due()} change={shareChange()} onCancel={cancelSplit} />
@@ -782,11 +757,9 @@ export function Pay() {
             splitOff={splitOff}
             setPicking={setPicking}
           />
-
-          {/* The tip, the buyer and the tenders are taking payment (ADR-0158). */}
+          {/* The tip and the buyer are taking payment (ADR-0158), as the tenders are. */}
           <Show when={can("billing.payment.take")}>
           <TipKeys ways={ways()} tip={tip()} keys={tipKeys()} currency={currency()} setTip={setTip} />
-
           <BuyerFields
             name={buyerName()}
             taxCode={buyerTaxCode()}
@@ -797,10 +770,8 @@ export function Pay() {
             setAddress={setBuyerAddress}
             setEmail={setBuyerEmail}
           />
-
-          <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
           </Show>
-
+          </div><div class="order-5">
           {/* Giving a whole line away (ADR-0219), its own panel. */}
           <CompPanel billId={billId()} lineIds={covered() ?? []} disabled={taken().length > 0} onComped={setCheck} />
           {/* Taking money off and voiding the bill: each its own panel, shared with the counter. */}
@@ -828,7 +799,6 @@ export function Pay() {
           >
             <DiscountPanel state={discount} approver={approver} data-step="discountReason" onSubmit={(id) => discount.discountReason(id)} />
           </Show>
-
           <Show
             when={voiding.open()}
             fallback={
@@ -849,6 +819,34 @@ export function Pay() {
           >
             <VoidBillPanel state={voiding} approver={approver} refusal={acts.refusal()} onDismiss={acts.dismiss} data-step="voidBillReason" onSubmit={(id) => voiding.voidBillReason(id)} />
           </Show>
+          </div></>} end={<Show when={can("billing.payment.take")}>
+          <div class="order-2">
+          <DrawerOwner own approver />
+          <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
+          <CashTender currency={currency()} typing={typing()} typedText={typedText()} typed={typedTender()} shortBy={shortBy()} change={change()} setTypedText={setTypedText}>
+            <CashKeys
+              amounts={quickCash()}
+              due={due()}
+              currency={currency()}
+              tender={tender()}
+              typing={typing()}
+              waiting={check() === null}
+              busy={paying.busy() !== null}
+              setTender={(amount) => {
+                setTyping(false);
+                setTender(amount);
+              }}
+              payExact={payExact}
+              typeTender={typeTender}
+            />
+          </CashTender>
+          </Show>
+          </div><div class="order-4">
+          <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
+          </div></Show>} />
+          <Show when={can("billing.payment.take")}><Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
+            <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={typedTenderInvalid()} busy={paying.busy()} payCash={payCash} /></ActionBar>
+          </Show></Show>
         </Show>
       }
     >
