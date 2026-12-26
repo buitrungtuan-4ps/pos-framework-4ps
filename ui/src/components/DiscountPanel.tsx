@@ -15,7 +15,7 @@
 // The fields are offered only to a person who holds the override with approval, and the button only
 // to one who holds `billing.discount.apply`, which every discount needs whatever its size.
 
-import { For, Show, createSignal, type Accessor } from "solid-js";
+import { Show, createSignal, type Accessor } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -28,6 +28,7 @@ import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
 import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
 import { Button } from "../kit/Button";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
+import { SegmentedControl } from "../kit/SegmentedControl";
 import { Sheet } from "../kit/Sheet";
 import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
@@ -237,28 +238,22 @@ export function DiscountPanel(props: {
   );
 }
 
-/** Amount or percentage, where the store takes both (ADR-0314): the chosen one filled and checked. */
+/**
+ * Amount or percentage, where the store takes both (ADR-0314): the kit's `SegmentedControl`, the
+ * chosen mode filled and checked. Choosing a mode clears what was typed, since an amount is not a
+ * percentage; the mode already on calls nothing.
+ */
 function EntryChoice(props: { state: ReturnType<typeof useDiscount> }) {
   return (
-    <div class="grid grid-cols-2 gap-2" role="group" aria-label={t("pay.discount_entry")}>
-      <For each={[false, true]}>
-        {(rate) => (
-          <button
-            type="button"
-            class={`inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3 ${
-              props.state.rateEntry() === rate ? "border-selected-ink bg-selected font-semibold text-selected-ink" : "border-line"
-            }`}
-            aria-pressed={props.state.rateEntry() === rate}
-            onClick={() => props.state.pickRate(rate)}
-          >
-            <Show when={props.state.rateEntry() === rate}>
-              <Check />
-            </Show>
-            {t(rate ? "pay.discount_by_rate" : "pay.discount_by_amount")}
-          </button>
-        )}
-      </For>
-    </div>
+    <SegmentedControl
+      label={t("pay.discount_entry")}
+      segments={[
+        { value: "amount", label: t("pay.discount_by_amount") },
+        { value: "rate", label: t("pay.discount_by_rate") },
+      ]}
+      value={props.state.rateEntry() ? "rate" : "amount"}
+      onChange={(mode) => props.state.pickRate(mode === "rate")}
+    />
   );
 }
 
@@ -351,14 +346,5 @@ function HeadroomOffer(props: { state: ReturnType<typeof useDiscount> }) {
         </button>
       )}
     </Show>
-  );
-}
-
-/** The mark on the chosen entry mode, beside its label: the choice is never colour alone. */
-function Check() {
-  return (
-    <svg class="size-4 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M3 8.5l3 3 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
   );
 }

@@ -66,6 +66,7 @@ import { releaseTable, setItemSoldOut } from "../state/floor-writes";
 import { errorMessage } from "../lib/errors";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { PackageScreen, orderHost } from "../package/screen";
+import { bounded } from "../package/bounded-regions";
 import { useInFlight } from "../lib/in-flight";
 import { createTableScoped, resetPerTable, useKeptTable } from "../state/kept-table";
 import { createTableCheck } from "../state/table-check";
@@ -599,7 +600,10 @@ export function Order() {
     const item = menuItemMap().get(button.menu_item_id);
     return <Show when={item}>{(found) => sellButton(found(), button.label)}</Show>;
   };
-  const regions: Regions = {
+  // Each region inside its own error boundary (`../package/bounded-regions.tsx`): a menu that
+  // throws while it draws says so in its place, with Try again, and the bill, Send and Take payment
+  // beside it keep working.
+  const regions: Regions = bounded({
     // Wraps rather than squeezes: on a narrow phone, in a longer language, the move button goes to a
     // line of its own instead of breaking every word in the row onto two.
     order_header: () => <div class="mb-3 flex flex-wrap items-center gap-3">
@@ -1057,7 +1061,7 @@ export function Order() {
           </For>
         </Show>
       </Show></MenuLookContext.Provider>,
-  };
+  });
 
   // A kept screen starts each table as a fresh screen would (`./kept.tsx`).
   resetPerTable(shown, scope, {
