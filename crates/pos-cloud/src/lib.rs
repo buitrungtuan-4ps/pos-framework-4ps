@@ -69,7 +69,7 @@ pub use pos_cloud_catalog::{
     catalog, catalog_compiler, export, fees, images, import, media, tax, translations,
 };
 // Moved to pos-cloud-floor (ADR-0170 decision 4); re-exported so their paths still work.
-pub use pos_cloud_floor::{floor_compiler, floorplan, qr};
+pub use pos_cloud_floor::{floor_compiler, floorplan, old_codes, qr};
 // Moved to pos-cloud-people (ADR-0170 decision 4); re-exported so their paths still work.
 pub use pos_cloud_people::{people, people_compiler, people_readiness, people_republish};
 pub mod alerts;

@@ -50,16 +50,20 @@ export function createChangedLine(lines: Accessor<readonly Counted[]>, scope: Ac
 }
 
 /**
- * Brings `element` into view each time `when` is told true, and again each time `shown` changes
- * while it holds: a bill that slides open shows its changed line rather than its top. For a `ref`,
- * inside its owner.
+ * Brings the element inside `region` marked `data-changed` into view each time `changed` is told an
+ * item, and again each time `shown` changes while one is marked: kept by the region that scrolls
+ * (`../kit/ScrollRegion.tsx`) rather than by each item, so a bill that slides open shows its changed
+ * line rather than its top. For a `ref`, inside its owner.
  */
-export function keepInView(element: HTMLElement, when: Accessor<boolean>, shown: Accessor<unknown> = () => undefined): void {
-  createEffect(
-    on([when, shown], ([now]) => {
-      if (now) {
-        reveal(element);
-      }
-    }),
-  );
+export function keepChangedInView(region: HTMLElement, changed: Accessor<string | undefined>, shown: Accessor<unknown>): void {
+  createEffect(() => {
+    shown();
+    if (changed() === undefined) {
+      return;
+    }
+    const item = region.querySelector<HTMLElement>("[data-changed]");
+    if (item !== null) {
+      reveal(item);
+    }
+  });
 }

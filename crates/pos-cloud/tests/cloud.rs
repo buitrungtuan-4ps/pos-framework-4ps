@@ -163,6 +163,8 @@ mod pricing_contract;
 mod qr_menu;
 #[path = "cloud/qr_status.rs"]
 mod qr_status;
+#[path = "cloud/qr_store_page.rs"]
+mod qr_store_page;
 #[path = "cloud/reason_codes.rs"]
 mod reason_codes;
 #[path = "cloud/reconcile.rs"]
