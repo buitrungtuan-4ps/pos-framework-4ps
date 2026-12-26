@@ -45,6 +45,8 @@ use super::{
 use crate::config_tree::ConfigTreeStore;
 
 mod categories;
+pub(super) mod document;
+mod money;
 
 use categories::{GuestCategory, categories_of};
 
@@ -65,9 +67,10 @@ pub(super) struct MenuQuery {
 
 /// The menu a guest reads.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub(crate) struct GuestMenu {
     /// The language the names are in: the one asked for, else the store's, else `en`.
-    language: String,
+    pub(super) language: String,
     /// The languages the menu carries names in, sorted, for the page's language switch.
     languages: Vec<String>,
     /// The items, in the menu's order.
@@ -97,6 +100,7 @@ pub(crate) struct GuestMenu {
 
 /// The input bounds of a guest order: the intake's own constants, not store preferences.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct GuestLimits {
     /// The most lines one order may carry.
     max_lines: usize,
@@ -106,6 +110,7 @@ struct GuestLimits {
 
 /// One item as the guest sees it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct GuestItem {
     menu_item_id: MenuItemId,
     name: DisplayName,
@@ -134,6 +139,7 @@ struct GuestItem {
 /// each option at the price it adds on this item, so a combo's dish reads as the set prices it and
 /// not at its own price.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct GuestModifierRule {
     modifier_group_id: ModifierGroupId,
     min_select: u16,
@@ -146,6 +152,7 @@ struct GuestModifierRule {
 
 /// One option of a group on one item.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct GuestOption {
     menu_item_id: MenuItemId,
     /// What one of it adds, before the group's pricing mode.
@@ -161,6 +168,7 @@ struct GuestOption {
 
 /// One modifier group as the guest sees it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 struct GuestModifierGroup {
     modifier_group_id: ModifierGroupId,
     name: DisplayName,
@@ -188,6 +196,17 @@ where
         Err(refused) => return varies_on_token(refused),
     };
     let table = admitted.table;
+    if headers
+        .get(super::GUEST_ADDRESS_HEADER)
+        .is_some_and(|value| value == "table")
+    {
+        state.services.old_addresses.record(
+            table.tenant_id,
+            table.store_id,
+            table.table_id,
+            state.clock.now(),
+        );
+    }
     // A set that cannot be read leaves the menu as published: the till still refuses a sold-out
     // line on send, so a guest is never sold what the kitchen cannot make.
     let sold_out = state

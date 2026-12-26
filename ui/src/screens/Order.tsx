@@ -2,10 +2,10 @@ import { For, Show, batch, createMemo, createSignal } from "solid-js";
 import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 
 import { api } from "../api/client";
-import { ApproverFields } from "../components/ApproverFields";
 import { t } from "../i18n";
-import { reveal } from "../lib/reveal";
-import { createChangedLine, keepInView } from "../lib/changed-line";
+import { createChangedLine } from "../lib/changed-line";
+import { ActionBar } from "../kit/ActionBar";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
 import { WhyNoReason, WritesPendingNote } from "../components/StoreData";
 import { tableStateKey } from "../i18n/labels";
@@ -13,6 +13,12 @@ import { formatQuantity } from "../lib/money";
 import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "../api/schemas";
 import { VoidPanel } from "../components/VoidPanel";
 import { ItemChooser } from "../components/ItemChooser";
+import { MoveTablePanel } from "../components/MoveTablePanel";
+import { SeatPicker } from "../components/SeatPicker";
+import { CheckTotals } from "../components/CheckTotals";
+import { OrderFeeWaive } from "../components/OrderFeeWaive";
+import { MenuToolbar } from "../components/MenuToolbar";
+import { CategoryTabs } from "../components/CategoryTabs";
 import { OptionSheet } from "../components/OptionSheet";
 import { type Choice, type MenuView, preselected } from "../state/options";
 import { LayoutChildren } from "../components/LayoutChildren";
@@ -654,56 +660,16 @@ export function Order() {
         )}
       </Show>
       </>,
-    // The free tables the guests can move to. A tap moves them, with their order, and opens the new
-    // table; the table they leave waits to be cleared.
-    order_move: () => <div hidden={!(moving() && movable())}>
-        <div class="mb-3 rounded-token border border-line bg-surface p-3">
-          <div class="mb-1 flex items-center justify-between gap-2">
-            <h2 class="font-semibold">{t("order.move_title", { label: label() })}</h2>
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line px-3 text-sm"
-              onClick={() => setMoving(false)}
-            >
-              {t("common.cancel")}
-            </button>
-          </div>
-          <p class="mb-2 text-sm text-ink-muted">{t("order.move_hint")}</p>
-          <Show when={moveError()}>
-            {(message) => (
-              <p class="mb-2 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
-          <Show
-            when={freeTables().length > 0}
-            fallback={<p class="text-sm text-ink-muted">{t("order.move_none_free")}</p>}
-          >
-            <div class="grid grid-cols-3 gap-2 tablet:grid-cols-6 terminal:grid-cols-4">
-              <For each={freeTables()}>
-                {(table) => (
-                  <button
-                    type="button"
-                    class="min-h-touch rounded-token border border-line px-2 py-2 font-semibold"
-                    data-step="moveTo"
-                    onClick={() => void moveTo(table.id)}
-                  >
-                    {t("common.table", { label: table.label })}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-        </div>
-      </div>,
+    // The free tables the guests can move to (`../components/MoveTablePanel`).
+    order_move: () => <MoveTablePanel open={moving() && movable()} label={label()} error={moveError()} freeTables={freeTables()} onCancel={() => setMoving(false)} moveTo={moveTo} />,
     // The bill, where the package's `order_layout` puts it (ADR-0312): in the column beside the menu
     // (`side`; above it below a terminal's width), or as a bar (`bar`) that slides up from the bottom
-    // of the screen: closed, it shows the bar saying what is on it, the seat row, and the two buttons
+    // of the screen, the kit `Screen` it sits in (fixed to the page on a frame too short to bound):
+    // closed, it shows the bar saying what is on it, the seat row, and the two buttons
     // that end the screen, so sending and paying stay one tap away; open, it is the whole bill, over
     // the menu, with the bar at its top to close it and the two buttons as its footer. `bill-bar:` is
     // the bar's variant (`app.css`).
-    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85dvh] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
+    order_bill: () => <div class="@container/bill bill-side:flex bill-side:min-h-0 bill-side:flex-1 bill-side:flex-col bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-10 bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
         <button
           type="button"
           class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
@@ -721,13 +687,14 @@ export function Order() {
 
         {/* Everything between the bar and the two buttons scrolls, and the buttons stay under it:
             beside the menu on a terminal (`bill-side:`, `app.css`), and in the open bill's sheet on
-            a phone or a tablet, whose footer they are however long the bill (step 0.5). */}
-        <div class="bill-side:min-h-0 bill-side:flex-1 bill-side:overflow-y-auto bill-bar:min-h-0 bill-bar:overflow-y-auto">
+            a phone or a tablet, whose footer they are however long the bill (step 0.5). The line a
+            tap last added or changed is kept in view there (ADR-0321 decision 3). */}
+        <ScrollRegion changed={changedLine()} shown={billOpen()}>
         {/* A refusal, directly under the table's header on a phone and a terminal, where the bar
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
-            is open or closed: the open bill covers the top of a tablet's screen. While a dish's
-            choices are open it shows in the picker instead, beside the button that drew it. */}
-        <Show when={choosing() ? null : error()}>
+            is open or closed: the open bill covers the top of a tablet's screen. While a sheet is
+            open (a dish's choices, a void's reasons) it shows in the sheet instead. */}
+        <Show when={choosing() || voiding() ? null : error()}>
           {(message) => (
             <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
               {message()}
@@ -741,7 +708,6 @@ export function Order() {
           >
             {(line) => (
               <li
-                ref={(element) => keepInView(element, () => changedLine() === line.orderLineId, billOpen)}
                 class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-token border border-line bg-surface p-3"
                 data-outcome="line-added"
                 data-changed={changedLine() === line.orderLineId ? "" : undefined}
@@ -892,7 +858,7 @@ export function Order() {
               onApproverCode={setApproverCode}
               onApproverPin={setApproverPin}
               reasons={reasonsFor(VOID_LINE)}
-              ready={readyToVoid(line())}
+              ready={readyToVoid(line())} error={error()}
               voidReason={(reason) => void voidReason(line(), reason)}
               onCancel={closeVoid}
             />
@@ -924,152 +890,29 @@ export function Order() {
           )}
         </Show>
 
-        {/* Whose dish the next items are. Chosen before the items, as `docs/ui-ux.md` §3 asks, and
-            sticky: a server orders a whole seat's worth at once, so making it per-item would be one
-            extra tap per dish. Tapping the chosen seat again clears it, which is how "this one is
-            for the table" is said without a second control.
-
-            Absent entirely unless the store assigns seats — the edge refuses a seat when the
-            capability is off, and offering an act that can only be refused teaches an operator the
-            till is unreliable. */}
+        {/* Whose dish the next items are, where the store assigns seats (`../components/SeatPicker`). */}
         <Show when={showSeats()}>
-          <div class="mb-3 flex flex-wrap items-center gap-2">
-            <span class="text-sm text-ink-muted">{t("order.seat_for")}</span>
-            <For each={Array.from({ length: seatCount() }, (_, index) => index + 1)}>
-              {(seat) => (
-                <button
-                  type="button"
-                  class="min-h-touch w-11 rounded-token border border-line tabular-nums"
-                  classList={{
-                    "bg-primary text-primary-ink": seatFor(params.id) === seat,
-                    "text-ink": seatFor(params.id) !== seat,
-                  }}
-                  aria-pressed={seatFor(params.id) === seat}
-                  data-step="chooseSeat"
-                  onClick={() => chooseSeat(params.id, seat)}
-                >
-                  {seat}
-                </button>
-              )}
-            </For>
-          </div>
+          <SeatPicker count={seatCount()} chosen={seatFor(params.id)} chooseSeat={(seat) => chooseSeat(params.id, seat)} />
         </Show>
 
-        {/*
-          What the table owes, on the screen the order is taken on. `docs/ui-ux.md` §8 asks for the
-          total to be the largest thing on a money screen; until now this screen carried no figure at
-          all, and the only way to read one was to press Take payment — which opens a bill. Asking a
-          guest's question should not change the order's state.
+        {/* What the table owes, without opening a bill (`../components/CheckTotals`). */}
+        <CheckTotals check={check()} barClosed={!billOpen()} canWaive={(fee) => canWaive(fee) && waiving() === null} askWaiveFee={askWaiveFee} />
 
-          The three lines are the edge's, not a sum this app made: one calculation, in the domain
-          (ADR-0028). A read that has not landed shows a dash rather than a zero, because a zero is a
-          number and "I do not know yet" is not.
-        */}
-        <div
-          class="mt-4 rounded-token border border-line bg-surface p-3"
-          classList={{ "bill-bar:hidden": !billOpen() }}
-          data-outcome="check-total"
-        >
-          <Show
-            when={check()}
-            fallback={<p class="text-right text-2xl font-semibold tabular-nums">{"—"}</p>}
-          >
-            {(totals) => (
-              <>
-                <div class="flex justify-between text-sm text-ink-muted">
-                  <span>{t("order.subtotal")}</span>
-                  <span class="tabular-nums">{formatAmount(totals().subtotal)}</span>
-                </div>
-                {/* Each fee under its own name, as the receipt prints it (ADR-0159): one that
-                    charged nothing is left off, as it is on paper. A fee its rule lets staff
-                    waive carries **Waive** once a bill is open to waive it on (decision 5). */}
-                <For
-                  each={(totals().fee_lines ?? []).filter(
-                    (fee) => fee.amount.amount_minor !== 0,
-                  )}
-                >
-                  {(fee) => (
-                    <div
-                      class="flex items-center justify-between gap-2 text-sm text-ink-muted"
-                      data-outcome="check-fee"
-                    >
-                      <span>{fee.display_name}</span>
-                      <span class="flex items-center gap-2">
-                        <span class="tabular-nums">{formatAmount(fee.amount)}</span>
-                        <Show when={canWaive(fee) && waiving() === null}>
-                          <button
-                            type="button"
-                            class="min-h-touch rounded-token border border-line px-3 text-sm"
-                            data-step="askWaiveFee"
-                            onClick={() => askWaiveFee(fee)}
-                          >
-                            {t("order.waive_fee")}
-                          </button>
-                        </Show>
-                      </span>
-                    </div>
-                  )}
-                </For>
-                <div class="flex justify-between text-sm text-ink-muted">
-                  <span>{t("order.tax")}</span>
-                  <span class="tabular-nums">{formatAmount(totals().tax_total)}</span>
-                </div>
-                <div class="mt-1 flex items-baseline justify-between">
-                  <span class="text-sm font-semibold">{t("order.total")}</span>
-                  <span class="text-2xl font-semibold tabular-nums">
-                    {formatAmount(totals().total_due)}
-                  </span>
-                </div>
-              </>
-            )}
-          </Show>
-        </div>
-
-        {/*
-          Waiving a fee (ADR-0159 decision 5): the reasons the store publishes for a waive, and
-          the manager's badge and PIN where the person needs an approver, the reasons disabled
-          until it is typed — the void's shape, beside the check it changes.
-        */}
+        {/* Waiving a fee (ADR-0159 decision 5, `../components/OrderFeeWaive`), beside the check it changes. */}
         <Show when={waiving()}>
           {(fee) => (
-            <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3">
-              <h2 class="font-semibold">{t("order.waive_title", { fee: fee().display_name })}</h2>
-              <Show when={waiveAsks()}>
-                <p class="mt-1 text-sm text-ink-muted">{t("order.waive_manager")}</p>
-                <ApproverFields
-                  id="waive-fee-approver"
-                  code={approverCode()}
-                  pin={approverPin()}
-                  onCode={setApproverCode}
-                  onPin={setApproverPin}
-                  codeLabel={t("order.approver_code")}
-                  pinLabel={t("order.approver_pin")}
-                />
-              </Show>
-              <p class="mt-3 text-sm text-ink-muted">{t("order.waive_reason")}</p>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <For each={reasonsFor(WAIVE_FEE)}>
-                  {(reason) => (
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                      disabled={!readyToWaive()}
-                      data-step="waiveFeeReason"
-                      onClick={() => void waiveFeeReason(fee(), reason.reason_code_id)}
-                    >
-                      {reason.display_name}
-                    </button>
-                  )}
-                </For>
-              </div>
-              <button
-                type="button"
-                class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-                onClick={() => closeWaive()}
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
+            <OrderFeeWaive
+              fee={fee()}
+              asks={waiveAsks()}
+              approverCode={approverCode()}
+              approverPin={approverPin()}
+              onApproverCode={setApproverCode}
+              onApproverPin={setApproverPin}
+              reasons={reasonsFor(WAIVE_FEE)}
+              ready={readyToWaive()}
+              waiveFeeReason={(reason) => void waiveFeeReason(fee(), reason)}
+              closeWaive={closeWaive}
+            />
           )}
         </Show>
         <Show when={waivedFee()}>
@@ -1080,7 +923,7 @@ export function Order() {
           )}
         </Show>
 
-        </div>
+        </ScrollRegion>
         {/*
           The two acts that end this screen, anchored to the bottom of a phone.
 
@@ -1089,13 +932,12 @@ export function Order() {
           the check total, which on a handheld puts them below however many lines the table has
           ordered. A server taking a large table's order had to scroll to send it.
 
-          Sticky rather than fixed: fixed would take the buttons out of the flow and float them over
-          the last line of the order, and the line under your thumb is the one you were reading. In
-          the bar they sit under the bill, so the anchor is released there (`bill-bar:static`). In a
-          terminal's column they are the column's last row, under the part that scrolls, so no
-          length of bill puts them below the screen (`bill-side:`).
+          An `ActionBar`: never inside the part that scrolls. In the bar they sit under the bill, so
+          the anchor is released there (`bill-bar:static`). In a terminal's column they are the
+          column's last row, under the part that scrolls (`bill-side:`). Elsewhere (a published
+          `side` bill below a terminal's width) they stick to the foot of the scrolling screen.
         */}
-        <div class="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
+        <ActionBar class="-mx-4 mt-4 border-t border-line bg-canvas px-4 pb-4 pt-3 bill-side:static bill-side:mx-0 bill-side:mt-0 bill-side:px-0 bill-side:pb-0 bill-bar:static bill-bar:mx-0 bill-bar:grid bill-bar:grid-cols-2 bill-bar:gap-3 bill-bar:border-0 bill-bar:bg-transparent bill-bar:p-0">
           {/* Send one course at a time, above the button that sends everything (ADR-0130). */}
           <CourseSends courses={unsentCourses()} waiting={courseWaitingCounts()} tableKey={key()} barClosed={!billOpen()} guard={guard} />
 
@@ -1148,54 +990,10 @@ export function Order() {
             </button>
             </Show>
           </Show>
-        </div>
+        </ActionBar>
       </div>,
     // On a tablet the menu is the screen, with room at its foot for the closed panel.
-    menu_toolbar: () => <>
-      <div class="mb-2 flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-ink-muted">{t("order.menu")}</h2>
-        <Show
-          when={marking()}
-          fallback={
-            <Show when={can("sales.item.mark_unavailable")}>
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
-              data-step="startMarking"
-              onClick={() => startMarking()}
-            >
-              {t("order.mark_sold_out")}
-            </button>
-            </Show>
-          }
-        >
-          <button
-            type="button"
-            class="min-h-touch rounded-token border border-line px-3 text-sm font-semibold"
-            onClick={() => setMarking(false)}
-          >
-            {t("order.mark_sold_out_done")}
-          </button>
-        </Show>
-      </div>
-      <Show when={marking()}>
-        <p class="mb-3 text-sm text-ink-muted" role="status">
-          {t("order.mark_sold_out_hint")}
-        </p>
-      </Show>
-      {/* The bill is open, so the menu sells nothing: said here, where the tap would have gone,
-          with the way to order more. Marking a dish sold out has nothing to do with the bill and
-          stays available. */}
-      <Show when={billed() && !marking()}>
-        <p
-          class="mb-3 rounded-token border border-line bg-surface px-3 py-2 text-sm"
-          role="status"
-          data-outcome="bill-open-locked"
-        >
-          {t("order.bill_open_locked")}
-        </p>
-      </Show>
-      </>,
+    menu_toolbar: () => <MenuToolbar marking={marking()} billed={billed()} startMarking={startMarking} stopMarking={() => setMarking(false)} />,
     menu_fields: () => <><OpenPricePrompt />
       {/*
         The box that makes a long menu usable. `type="search"` rather than `text` so the browser
@@ -1244,29 +1042,7 @@ export function Order() {
         >
           <FavouritesRow category={tabs().favourites} shown={showsFavourites(props.node)} button={arrangedButton} />
           <Show when={arranged().length > 1}>
-            <div
-              class="sticky top-0 z-[1] -mx-1 mb-3 flex gap-2 overflow-x-auto bg-canvas px-1 py-1"
-              role="tablist"
-              aria-label={t("order.categories")}
-            >
-              <For each={arranged()}>
-                {(category) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isShown(category)}
-                    class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
-                    classList={{
-                      "border-primary bg-selected text-selected-ink font-semibold": isShown(category),
-                      "border-line bg-surface text-ink": !isShown(category),
-                    }}
-                    onClick={() => setPickedCategory(category.display_category_id)}
-                  >
-                    {category.name}
-                  </button>
-                )}
-              </For>
-            </div>
+            <CategoryTabs categories={arranged()} isShown={isShown} pick={setPickedCategory} />
           </Show>
           <For each={shownCategories()}>
             {(category) => (

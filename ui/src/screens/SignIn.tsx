@@ -5,6 +5,10 @@ import { ApiError, api } from "../api/client";
 import { CodePad } from "../components/CodePad";
 import { homeRoute } from "../components/ScreenReactions";
 import { PageHeader } from "../components/ui";
+import { Button } from "../kit/Button";
+import { PinField, pinDigits } from "../kit/PinField";
+import { Screen } from "../kit/Screen";
+import { ScrollRegion } from "../kit/ScrollRegion";
 import { adoptStoreLanguage, t } from "../i18n";
 import { signedInAs } from "../state/session";
 import { loadStore } from "../state/registry";
@@ -33,6 +37,73 @@ function routeFromSession(navigate: Navigator, setUnstaffed: (unstaffed: boolean
         navigate("/pair", { replace: true });
       }
     });
+}
+
+/** The sign-in screen's left column: the heading, the badge and PIN fields, a refusal and the submit. */
+function SignInFields(props: {
+  code: string;
+  pin: string;
+  filling: "code" | "pin";
+  unstaffed: boolean;
+  error: string | null;
+  busy: boolean;
+  onCode: (next: string) => void;
+  onPin: (next: string) => void;
+  onFilling: (field: "code" | "pin") => void;
+  pinRef: (input: HTMLInputElement) => void;
+  /** Named `submit`, the action the step gate looks for on the tap (`scripts/step-scan.mjs`). */
+  submit: () => void;
+}) {
+  return (
+    <div>
+      <PageHeader title={t("signin.title")} />
+      <p class="text-ink-muted">{t("signin.hint")}</p>
+      <Show when={props.unstaffed}>
+        <p id="signin-no-staff" class="mt-3 rounded-token border border-awaiting px-3 py-2 text-ink" role="status">
+          {t("signin.no_staff")}
+        </p>
+      </Show>
+      <PinField
+        id="signin-code"
+        class="mt-3"
+        kind="code"
+        label={t("signin.code")}
+        autocomplete="username"
+        value={props.code}
+        bound={props.filling === "code"}
+        onFocus={() => props.onFilling("code")}
+        onInput={props.onCode}
+      />
+      <PinField
+        id="signin-pin"
+        class="mt-3"
+        kind="pin"
+        label={t("signin.pin")}
+        autocomplete="current-password"
+        ref={props.pinRef}
+        value={props.pin}
+        bound={props.filling === "pin"}
+        onFocus={() => props.onFilling("pin")}
+        onInput={props.onPin}
+      />
+      <Show when={props.error}>
+        {(message) => (
+          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
+      <Button
+        kind="primary"
+        class="mt-4 w-full"
+        disabled={props.busy || props.code.trim().length === 0 || props.pin.length === 0}
+        data-step="submit"
+        onClick={() => props.submit()}
+      >
+        {t("signin.submit")}
+      </Button>
+    </div>
+  );
 }
 
 // Staff sign-in on a paired device (S0b, ADR-0084). A paired device commands nothing until a real
@@ -124,7 +195,7 @@ export function SignIn() {
     if (filling() === "code") {
       setCode(next);
     } else {
-      setPin(next.replace(/\D/g, ""));
+      setPin(pinDigits(next));
     }
   };
 
@@ -132,72 +203,39 @@ export function SignIn() {
   const regions: Regions = {
     // Two columns on a terminal, the fields beside the pad: stacked, the pad's digit row sat below the
     // fold of a 1366x768 till, the commonest Windows POS screen, so a PIN needed a scroll first.
-    sign_in_screen: () => <>
-  <section class="mx-auto max-w-sm p-4 terminal:grid terminal:max-w-4xl terminal:grid-cols-2 terminal:items-start terminal:gap-8">
-    <div>
-    <PageHeader title={t("signin.title")} />
-    <p class="text-ink-muted">{t("signin.hint")}</p>
-    <Show when={unstaffed()}>
-      <p id="signin-no-staff" class="mt-3 rounded-token border border-awaiting px-3 py-2 text-ink" role="status">
-        {t("signin.no_staff")}
-      </p>
-    </Show>
-
-    <label class="mt-3 block text-ink-muted" for="signin-code">
-      {t("signin.code")}
-    </label>
-    <input
-      id="signin-code"
-      autocomplete="username"
-      class="mt-1 w-full rounded-token border border-line bg-surface p-3 text-lg"
-      value={code()}
-      onFocus={() => setFilling("code")}
-      onInput={(event) => setCode(event.currentTarget.value)}
-    />
-
-    <label class="mt-3 block text-ink-muted" for="signin-pin">
-      {t("signin.pin")}
-    </label>
-    <input
-      id="signin-pin"
-      ref={pinField}
-      type="password"
-      inputmode="numeric"
-      autocomplete="current-password"
-      class="mt-1 w-full rounded-token border border-line bg-surface p-3 text-center text-xl tracking-code tabular-nums"
-      value={pin()}
-      onFocus={() => setFilling("pin")}
-      onInput={(event) => setPin(event.currentTarget.value.replace(/\D/g, ""))}
-    />
-
-    <Show when={error()}>
-      {(message) => (
-        <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-          {message()}
-        </p>
-      )}
-    </Show>
-
-    <button
-      type="button"
-      class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-      disabled={busy() || code().trim().length === 0 || pin().length === 0}
-      data-step="submit"
-      onClick={() => void submit()}
-    >
-      {t("signin.submit")}
-    </button>
-    </div>
-
-    <CodePad
-      id="signin-pad"
-      value={padValue()}
-      onChange={padChange}
-      mode={filling() === "code" ? "text" : "digits"}
-      label={filling() === "code" ? t("signin.pad_code") : t("signin.pad_pin")}
-    />
-  </section>
-    </>,
+    //
+    // A kit `Screen` whose body is one `ScrollRegion` (ADR-0321 decision 1). The submit stays under
+    // the fields rather than in an `ActionBar` at the screen's foot: on a terminal the fields and
+    // the pad are two columns, and a bar under both would put "Sign in" a screen's height from the
+    // PIN it sends.
+    sign_in_screen: () => (
+      <Screen>
+        <ScrollRegion body>
+          <section class="mx-auto max-w-sm p-4 terminal:grid terminal:max-w-4xl terminal:grid-cols-2 terminal:items-start terminal:gap-8">
+            <SignInFields
+              code={code()}
+              pin={pin()}
+              filling={filling()}
+              unstaffed={unstaffed()}
+              error={error()}
+              busy={busy()}
+              onCode={setCode}
+              onPin={setPin}
+              onFilling={setFilling}
+              pinRef={(input) => (pinField = input)}
+              submit={() => void submit()}
+            />
+            <CodePad
+              id="signin-pad"
+              value={padValue()}
+              onChange={padChange}
+              mode={filling() === "code" ? "text" : "digits"}
+              label={filling() === "code" ? t("signin.pad_code") : t("signin.pad_pin")}
+            />
+          </section>
+        </ScrollRegion>
+      </Screen>
+    ),
   };
   return <RegionsContext.Provider value={regions}><PackageScreen screenId="sign_in" host={NO_ACTS} /></RegionsContext.Provider>;
 }
