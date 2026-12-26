@@ -7,6 +7,7 @@ import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
+import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { t } from "../i18n";
 import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
@@ -18,7 +19,6 @@ import {
   settle,
   tenderAccepted,
   tipPercents,
-  tipsEnabled,
   walkInAsks,
 } from "../state/store";
 import { errorMessage } from "../lib/errors";
@@ -37,6 +37,7 @@ import { Children } from "../../../packages/package-renderer/src/render";
 import { Button } from "../kit/Button";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
+import { TenderKey } from "../kit/TenderKey";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
@@ -399,66 +400,31 @@ export function Takeaway() {
 
                 {/* The tip and the tenders are taking payment (ADR-0158). */}
                 <Show when={can("billing.payment.take")}>
-                {/* No tip key left to offer, and the row is not drawn, as on the table pay screen:
-                    with no amount to type, a lone "No tip" would offer nothing. */}
-                <Show when={tipsEnabled() && tipPercents().length > 0}>
-                  <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.tip")}</h2>
-                  <div class="grid grid-cols-4 gap-2">
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface"
-                      classList={{ "border-accent": tip() === 0 }}
-                      onClick={() => setTip(0)}
-                    >
-                      {t("pay.tip_none")}
-                    </button>
-                    <For each={tipKeys()}>
-                      {(amount) => (
-                        <button
-                          type="button"
-                          class="min-h-touch rounded-token border border-line bg-surface tabular-nums"
-                          classList={{ "border-accent": tip() === amount && amount > 0 }}
-                          data-step="setTip"
-                          onClick={() => setTip(amount)}
-                        >
-                          {formatAmount(money(currency(), amount))}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
+                {/* The table pay screen's own tip row: the store's percentage on each key and the
+                    amount it adds as its second line. With no key left to offer the row is not
+                    drawn, since a lone "No tip" would offer nothing. */}
+                <TipKeys ways={null} tip={tip()} keys={tipKeys()} currency={currency()} setTip={setTip} />
 
                 <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
                 <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
+                {/* The kit's `TenderKey`, as on the table pay screen. Exact here is still a choice
+                    that Take cash takes, not the one-tap settle the table's Exact is (step 3.4). */}
                 <div class="grid grid-cols-2 gap-2">
                   <For each={quickCash()}>
                     {(amount) => (
-                      <button
-                        type="button"
-                        class="min-h-touch rounded-token border border-line bg-surface tabular-nums"
-                        classList={{ "border-accent": !typing() && tender() === amount }}
+                      <TenderKey
+                        label={amount === total() ? t("pay.exact") : formatAmount(money(currency(), amount))}
+                        amount={amount === total() ? formatAmount(money(currency(), amount)) : undefined}
+                        selected={!typing() && tender() === amount}
                         data-step="setTender"
                         onClick={() => {
                           setTyping(false);
                           setTender(amount);
                         }}
-                      >
-                        {amount === total()
-                          ? t("pay.exact")
-                          : formatAmount(money(currency(), amount))}
-                      </button>
+                      />
                     )}
                   </For>
-                  <button
-                    type="button"
-                    class="min-h-touch rounded-token border border-line bg-surface"
-                    classList={{ "border-accent": typing() }}
-                    aria-expanded={typing()}
-                    data-step="typeTender"
-                    onClick={() => typeTender()}
-                  >
-                    {t("pay.other_amount")}
-                  </button>
+                  <TenderKey label={t("pay.other_amount")} selected={typing()} expanded={typing()} data-step="typeTender" onClick={() => typeTender()} />
                 </div>
                 <Show when={typing()}>
                   <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
