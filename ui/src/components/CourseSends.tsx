@@ -1,4 +1,9 @@
-// Send one course at a time, above the button that sends everything (ADR-0130). The order screen's.
+// Send one course at a time (ADR-0130). The order screen's: a strip pinned at the top of the bill,
+// outside the part that scrolls (ADR-0321 decision 7), at the top of the open bill bar or of the
+// terminal's bill pane, so a course is one tap away on a terminal and two (open the bar, the
+// course) on a phone or a tablet, however long the bill. Its height is bounded: one row of buttons
+// that scrolls sideways rather than wrapping, so a store with many courses costs the bill's lines
+// no room.
 //
 // Only the courses that still have food waiting: a "Send desserts" button on a table whose desserts
 // have already gone is a control that does nothing, and an operator who presses a few of those stops
@@ -31,14 +36,14 @@ export function CourseSends(props: {
 }) {
   return (
     <Show when={props.courses.length > 0 && can("sales.line.fire")}>
-      <div class="mb-3 bill-bar:col-span-2" classList={{ "bill-bar:hidden": props.barClosed }}>
-        <h3 class="mb-2 text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
-        <div class="flex flex-wrap gap-2">
+      <div class={`mb-3 flex shrink-0 items-center gap-2 overflow-x-auto ${props.barClosed ? "bill-bar:hidden" : ""}`}>
+        <h3 class="shrink-0 whitespace-nowrap text-sm font-semibold text-ink-muted">{t("order.courses")}</h3>
+        <div class="flex gap-2">
           <For each={props.courses}>
             {(course) => (
               <button
                 type="button"
-                class="min-h-touch flex-1 rounded-token border border-primary px-3 text-base font-semibold text-ink"
+                class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-primary px-3 text-base font-semibold text-ink"
                 data-step="fireCourse"
                 onClick={() => void props.guard(() => fireCourse(props.tableKey, course.course_id))}
               >
