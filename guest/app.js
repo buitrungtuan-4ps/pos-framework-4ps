@@ -31,7 +31,9 @@ async function loadStrings(language) {
 // The menu now; an unchanged one costs a `304` from the browser's cache (ADR-0316 decision 3).
 function fetchMenu() {
   const query = new URLSearchParams({ lang: get("menuLanguage") });
-  return fetch(`/v1/qr/menu?${query}`, { headers: tokenHeaders() }).catch(() => null);
+  // At the old address, say so, so the console can ask for the code to be printed again (ADR-0332).
+  const headers = location.pathname === "/qr/" ? { ...tokenHeaders(), "pos-guest-address": "table" } : tokenHeaders();
+  return fetch(`/v1/qr/menu?${query}`, { headers }).catch(() => null);
 }
 
 function take(next, response) {

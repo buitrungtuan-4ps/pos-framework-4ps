@@ -1223,6 +1223,7 @@
   "floor.qrCardTitle": "Bàn {table}",
   "floor.qrCardAlt": "Mã QR để gọi món tại bàn {table}",
   "floor.qrPrint": "In trang mã QR",
+  "floor.qrReprint": "Các bàn này vẫn dùng mã QR cũ: {tables}. Hãy in lại tờ mã và thay mã mới để khách mở thực đơn nhanh hơn.",
   "floor.qrTable": "Bàn",
   "floor.qrToken": "Mã QR",
   "floor.qrUnavailable": "Chức năng tạo QR chưa được cấu hình trên POS Cloud này. Hãy nhờ quản trị viên đặt khóa mã bàn để bật in mã QR.",
