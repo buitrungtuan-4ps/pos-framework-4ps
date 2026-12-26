@@ -6,6 +6,7 @@
 //!
 //! The state, the router, the request bodies and the store-error helpers are here.
 
+use pos_cloud_config::config_drafts::ConfigDrafts;
 use std::sync::Arc;
 
 use axum::Router;
@@ -67,6 +68,10 @@ struct RegistryState<Rg, A, C> {
     /// ([ADR-0266](../../../docs/adr/0266-new-stores-enforce-each-persons-permissions-and-roles-start-from-presets.md)
     /// decision 1).
     starting_settings: Arc<dyn StartingSettings>,
+    /// The saved, unpublished config node bodies an archived store's are deleted from
+    /// ([ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)
+    /// decision 7).
+    drafts: Arc<dyn ConfigDrafts>,
 }
 
 /// Builds the org-registry sub-router ([ADR-0065](../../../docs/adr/0065-cloud-org-registry.md)).
@@ -77,7 +82,8 @@ struct RegistryState<Rg, A, C> {
 /// collide with the `/admin/devices/proposals` onboarding queue ([`device_router`](crate::http::device_router)). A tenant created
 /// here is given its six starting roles through `starting_roles`
 /// ([`crate::starting_roles`]), and a store created here its new-store values through
-/// `starting_settings` ([`crate::starting_settings`]).
+/// `starting_settings` ([`crate::starting_settings`]). A store archived here loses its config
+/// drafts, kept in `drafts`.
 pub fn registry_router<Rg, A, C>(
     registry: Rg,
     admin: A,
@@ -85,6 +91,7 @@ pub fn registry_router<Rg, A, C>(
     audit: Arc<dyn AuditRecorder>,
     starting_roles: Arc<dyn StartingRoles>,
     starting_settings: Arc<dyn StartingSettings>,
+    drafts: Arc<dyn ConfigDrafts>,
 ) -> Router
 where
     Rg: RegistryStore + Clone + Send + Sync + 'static,
@@ -141,6 +148,7 @@ where
             audit,
             starting_roles,
             starting_settings,
+            drafts,
         })
 }
 

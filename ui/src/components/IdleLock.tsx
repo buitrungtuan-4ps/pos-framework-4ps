@@ -33,6 +33,18 @@ import {
 // The kitchen board and the pass are read from across a kitchen, with nobody's hands on them, and a
 // board that locked mid-service would hide the food. The screens before anyone signs in have nobody
 // to lock out. A store that publishes `0`, the default, never locks.
+//
+// # Why it is a modal dialog, opened last
+//
+// A sheet or dialog the screen had open (the item chooser, a void's sheet) is a native `<dialog>`
+// in the browser's top layer, which paints over anything in the page however it is stacked, and
+// makes everything outside it inert. A lock drawn in the page would sit under that sheet, half
+// hidden, and could not take the PIN that opens it. So the lock is itself a `<dialog>` opened with
+// `showModal()` when the till locks: the last modal opened is the top one, everything under it —
+// an open sheet included — is inert, and the sheet is still there, as typed, once the PIN lifts the
+// lock (ADR-0320 decision 6). Escape does not close it. Focus starts on the title, as it did before
+// the lock was a dialog: a PIN field focused on opening would raise a phone's keyboard over the lock
+// (ADR-0321 decision 10).
 
 /** The screens nobody stands at, or where nobody is signed in yet. */
 const NEVER_LOCKS: readonly string[] = ["/kds", "/expo", "/pair", "/signin", "/setup", "/claim"];
@@ -40,6 +52,18 @@ const NEVER_LOCKS: readonly string[] = ["/kds", "/expo", "/pair", "/signin", "/s
 /** Whether the idle lock applies on `pathname`. */
 export function locksHere(pathname: string): boolean {
   return !NEVER_LOCKS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
+/**
+ * Opens the lock as the top modal once it is in the document. A `ref` runs before its element is
+ * inserted, so the call waits for the end of the task that draws it; leaving the document closes it.
+ */
+function openModal(dialog: HTMLDialogElement): void {
+  queueMicrotask(() => {
+    if (dialog.isConnected && !dialog.open) {
+      dialog.showModal();
+    }
+  });
 }
 
 /** What says a person is at the till. A scroll counts: someone reading a long order is using it. */
@@ -195,16 +219,16 @@ export function IdleLock() {
 
   return (
     <Show when={locked()}>
-      <div
-        class="fixed inset-0 z-50 overflow-y-auto bg-canvas"
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        ref={openModal}
+        class="m-0 h-full max-h-none w-full max-w-none overflow-y-auto border-0 bg-canvas p-0 text-ink backdrop:bg-canvas"
         aria-labelledby="lock-title"
         data-outcome="locked"
+        onCancel={(event) => event.preventDefault()}
       >
         <section class="mx-auto max-w-sm p-4 terminal:grid terminal:max-w-4xl terminal:grid-cols-2 terminal:items-start terminal:gap-8">
           <div>
-            <h1 id="lock-title" class="mb-4 text-lg font-semibold">
+            <h1 id="lock-title" class="mb-4 text-lg font-semibold outline-none" tabindex={-1} autofocus>
               {t("lock.title")}
             </h1>
             <p class="text-ink-muted">{knowsCode() ? t("lock.hint") : t("lock.hint_code")}</p>
@@ -276,7 +300,7 @@ export function IdleLock() {
             label={filling() === "code" ? t("signin.pad_code") : t("signin.pad_pin")}
           />
         </section>
-      </div>
+      </dialog>
     </Show>
   );
 }

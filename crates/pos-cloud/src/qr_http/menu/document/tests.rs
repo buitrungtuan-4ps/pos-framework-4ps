@@ -166,3 +166,33 @@ fn the_drawn_document_stays_within_its_budget() {
     );
     assert!(gzip <= GZIP_MAX, "{gzip} bytes gzip, over {GZIP_MAX}");
 }
+
+/// The perf script's 96-dish fixture, the menu answer it serves (ADR-0330 decision 8).
+const PERF_MENU: &str = include_str!("../../../../../../ui/perf/guest-menu-96.json");
+/// The `ETag` the perf script's menu answer carries, which the drawn page is tagged with.
+const PERF_TAG: &str = "\"perf-fixture-96\"";
+/// Where the perf script reads the page the cloud draws at a store address, from the repository root.
+const PERF_PAGE: &str = "ui/perf/guest-store-page.html";
+
+/// The page `ui/perf/guest-first-load.mjs` serves at the store address is what the cloud draws for
+/// its fixture, so the measure is of the real document. Regenerate it with
+/// `POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud --lib perf_store_page`.
+#[test]
+fn the_perf_store_page_is_what_the_cloud_draws() {
+    let answer: Value = serde_json::from_str(PERF_MENU).expect("the perf fixture");
+    let drawn = region(&menu(&answer), "en").expect("a published format");
+    let html = document(crate::qr_http::page::INDEX, &drawn, "en", "en", PERF_TAG);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(PERF_PAGE);
+    if std::env::var("POS_UPDATE_SNAPSHOTS").is_ok() {
+        std::fs::write(&path, &html).expect("write the perf store page");
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == html,
+        "{PERF_PAGE} is not what the cloud draws. Regenerate it:\
+         \n    POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud --lib perf_store_page\n"
+    );
+}
