@@ -77,7 +77,7 @@ const DOCS: [&str; 10] = [
 /// to one is a change to the crate: it sets `rust` beside its own class, and puts the crate in the
 /// affected set. A test in this module scans the crates for such reads and fails on one missing
 /// here.
-pub const READ_BY: [(&str, &str); 29] = [
+pub const READ_BY: [(&str, &str); 31] = [
     ("docs/snapshots/events.txt", "pos-proto"),
     ("docs/snapshots/actions.txt", "pos-proto"),
     ("packages/package-renderer/src/actions.ts", "pos-proto"),
@@ -117,6 +117,9 @@ pub const READ_BY: [(&str, &str); 29] = [
     ("packages/shared/format/money.js", "pos-cloud"),
     // The same vectors, which the menu the cloud draws for the guest page is held to (ADR-0330).
     ("packages/shared/format/money-vectors.json", "pos-cloud"),
+    // The perf script's fixture and the page the cloud draws from it, held equal by a test (ADR-0330).
+    ("ui/perf/guest-menu-96.json", "pos-cloud"),
+    ("ui/perf/guest-store-page.html", "pos-cloud"),
     // The business-type templates (ADR-0200), compiled in whole; the matrix that sells them is
     // `pos-simulator`, a dependent, so a template's change runs it.
     ("business-types/", "pos-business-types"),

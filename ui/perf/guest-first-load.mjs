@@ -3,7 +3,7 @@
 // gate, as `tap-to-paint.spec.mjs` is: a number from a shared runner is a number about the runner
 // (ADR-0109). It is run by hand before and after a change to the guest page, and its result is
 // written under `docs/metrics/` (`guest-2026-12-baseline.md` before the region work,
-// `guest-2026-12-regions.md` after it).
+// `guest-2026-12-regions.md` after it, `guest-2026-12-ssr.md` once the cloud draws the menu).
 //
 // # What it does
 //
@@ -12,12 +12,17 @@
 // `include_str!`s, `money.js` from `packages/shared/format/` included), and the run stops if that
 // file says something the reader does not understand or a file in `guest/` is served by no route.
 // It sends the same security headers and no compression, since the cloud compresses nothing itself,
-// and answers `GET /v1/qr/menu` with a fixture of 96 dishes in six categories. The fixture is made
-// up: dish names are "Demo dish 01" to "Demo dish 96", and no person appears anywhere in it.
+// and answers `GET /v1/qr/menu` with a fixture of 96 dishes in six categories,
+// `perf/guest-menu-96.json`, tagged `"perf-fixture-96"`. The fixture is made up: dish names are
+// "Demo dish 01" to "Demo dish 96", and no person appears anywhere in it.
+//
+// At the store address (`POS_GUEST_ADDRESS=store`, ADR-0330) it serves `perf/guest-store-page.html`
+// at `/qr/s/<store_ref>/`: the document the cloud draws for that fixture, with the same tag, which
+// `the_perf_store_page_is_what_the_cloud_draws` in `pos-cloud` holds equal to the code.
 //
 // Each round opens a fresh browser context (an empty cache, as a first scan of a table's code is),
 // throttles it to Chrome DevTools' "Slow 4G" preset through the DevTools Protocol, and loads
-// `/qr/#t=<token>`. The first dish is the first animation frame after the first `.item` row is in
+// `/qr/#t=<token>` (or the store address and `#t=<token>`). The first dish is the first animation frame after the first `.item` row is in
 // the document, read with a `MutationObserver` and a `requestAnimationFrame` on the page's own
 // clock (`performance.now()`, whose zero is the navigation's start). Weight is every response's
 // transferred bytes, as the browser's network log counts them, plus each file's raw and gzip size
@@ -34,8 +39,9 @@
 //   cd ui && node perf/guest-first-load.mjs
 //
 // Knobs: `POS_GUEST_ROUNDS` (default 20), `POS_GUEST_CPU_THROTTLE` (default 4), `POS_GUEST_GZIP=1`
-// (the local server compresses with gzip, as a front door would), `POS_GUEST_OUT` (a JSON report's
-// path), `POS_UI_CHROMIUM` (a browser already on the machine).
+// (the local server compresses with gzip, as a front door would), `POS_GUEST_ADDRESS` (`table`, the
+// default, for `/qr/`, or `store` for the store address), `POS_GUEST_OUT` (a JSON report's path),
+// `POS_UI_CHROMIUM` (a browser already on the machine).
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -49,6 +55,8 @@ const ROUNDS = Number(process.env["POS_GUEST_ROUNDS"] ?? 20);
 const CPU_THROTTLE = Number(process.env["POS_GUEST_CPU_THROTTLE"] ?? 4);
 const GZIP = process.env["POS_GUEST_GZIP"] === "1";
 const OUT = process.env["POS_GUEST_OUT"];
+const ADDRESS = process.env["POS_GUEST_ADDRESS"] ?? "table";
+if (!["table", "store"].includes(ADDRESS)) throw new Error(`POS_GUEST_ADDRESS is table or store, not ${ADDRESS}`);
 /** DevTools' "Slow 4G" preset (`front_end/core/sdk/NetworkManager.ts`). */
 const SLOW_4G = { offline: false, latency: 562.5, downloadThroughput: 180_000, uploadThroughput: 84_375 };
 const DISHES = 96;
@@ -56,6 +64,12 @@ const DISHES = 96;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PAGE_RS = join(ROOT, "crates", "pos-cloud", "src", "qr_http", "page.rs");
 const TOKEN = "01J00000000000000000000T01.01J00000000000000000000S01.01J00000000000000000000B01.abcdef";
+/** A store address of the right shape; the local server does not verify its tag. */
+const STORE_PATH = "/qr/s/01J00000000000000000000T01.01J00000000000000000000S01.0123456789abcdef0123456789abcdef/";
+const PERF = dirname(fileURLToPath(import.meta.url));
+/** The page the cloud draws for the fixture at a store address, and the tag it carries. */
+const STORE_PAGE = join(PERF, "guest-store-page.html");
+const MENU_TAG = '"perf-fixture-96"';
 const POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -124,49 +138,8 @@ function servedFiles() {
 }
 
 const FILES = servedFiles();
-const CATEGORIES = 6;
-
-/** A made-up id of the right shape: 26 characters, the last ones counting. */
-const id = (kind, n) => `01J0000000000000000000${kind}${String(n).padStart(3, "0")}`.slice(0, 26);
-
-/**
- * 96 dishes in six display categories of sixteen (ADR-0328); every fourth has a group of three
- * toppings, as a pizza menu does.
- */
-function fixture() {
-  const vnd = (amount_minor) => ({ currency_code: "VND", amount_minor });
-  const toppings = [1, 2, 3].map((n) => ({
-    menu_item_id: id("C", n), name: `Demo topping ${n}`, unit_price: vnd(10000 * n), available: true, standalone: false,
-    combo: false, modifier_group_ids: [], modifier_rules: [],
-  }));
-  const group = id("G", 1);
-  const categories = Array.from({ length: CATEGORIES }, (_, index) => ({ display_category_id: id("K", index + 1), name: `Demo category ${index + 1}` }));
-  const dishes = Array.from({ length: DISHES }, (_, index) => {
-    const n = index + 1;
-    const withToppings = n % 4 === 0;
-    return {
-      menu_item_id: id("D", n), name: `Demo dish ${String(n).padStart(2, "0")}`, unit_price: vnd(45000 + 5000 * (n % 30)),
-      available: n % 17 !== 0, standalone: true, combo: false,
-      display_category_id: categories[Math.floor(index / (DISHES / CATEGORIES))].display_category_id,
-      modifier_group_ids: withToppings ? [group] : [],
-      modifier_rules: withToppings ? [{
-        modifier_group_id: group, min_select: 0, max_select: 3, pricing_mode: "GROUP_PRICING_MODE_SUM",
-        options: toppings.map((topping) => ({ menu_item_id: topping.menu_item_id, price: topping.unit_price, preselected: false, max_quantity: 1, available: true })),
-      }] : [],
-    };
-  });
-  return {
-    language: "en", languages: ["en", "vi", "ja"], refresh_secs: 10,
-    limits: { max_lines: 30, max_line_quantity: 20 },
-    number_format: { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" },
-    currency_exponent: 0,
-    categories,
-    items: [...dishes, ...toppings],
-    modifier_groups: [{ modifier_group_id: group, name: "Demo toppings", min_select: 0, max_select: 3, member_menu_item_ids: toppings.map((t) => t.menu_item_id) }],
-  };
-}
-
-const MENU = Buffer.from(JSON.stringify(fixture()));
+/** 96 dishes in six display categories of sixteen (ADR-0328); every fourth has three toppings. */
+const MENU = Buffer.from(JSON.stringify(JSON.parse(readFileSync(join(PERF, "guest-menu-96.json"), "utf8"))));
 
 function serve() {
   const server = createServer((request, response) => {
@@ -175,6 +148,7 @@ function serve() {
     let body = null;
     let type = "";
     if (file) [body, type] = [readFileSync(file[0]), file[1]];
+    else if (url.pathname === STORE_PATH) [body, type] = [readFileSync(STORE_PAGE), "text/html; charset=utf-8"];
     else if (url.pathname === "/v1/qr/menu" && request.headers["pos-table-token"] === TOKEN) [body, type] = [MENU, "application/json"];
     if (!body) {
       response.writeHead(404).end();
@@ -184,6 +158,7 @@ function serve() {
       "content-type": type, "content-security-policy": POLICY, "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff", "x-frame-options": "DENY", "cache-control": "no-cache",
     };
+    if (body === MENU) headers["etag"] = MENU_TAG;
     if (GZIP && /gzip/.test(String(request.headers["accept-encoding"]))) {
       body = gzipSync(body);
       headers["content-encoding"] = "gzip";
@@ -193,16 +168,23 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-/** Records, on the page's own clock, the first frame after the first dish row is in the document. */
+/**
+ * Records, on the page's own clock, the first frame after the first dish row is in the document,
+ * and the first frame after a dish's Add button can be pressed (the table's read has answered).
+ */
 function watchFirstDish() {
-  const done = (at) => { window.__firstDish = at; };
+  const marks = [["__firstDish", ".item"], ["__firstAdd", ".item button:not([disabled])"]];
   const seen = () => {
-    if (!document.querySelector(".item")) return false;
-    requestAnimationFrame(() => done(performance.now()));
-    return true;
+    for (const [name, selector] of marks) {
+      if (window[name] === undefined && document.querySelector(selector)) {
+        window[name] = null;
+        requestAnimationFrame(() => { window[name] = performance.now(); });
+      }
+    }
+    return marks.every(([name]) => window[name] !== undefined);
   };
   const observer = new MutationObserver(() => { if (seen()) observer.disconnect(); });
-  observer.observe(document, { childList: true, subtree: true });
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
 }
 
 async function round(browser, origin) {
@@ -218,14 +200,14 @@ async function round(browser, origin) {
   cdp.on("Network.responseReceived", (event) => urls.set(event.requestId, new URL(event.response.url).pathname));
   cdp.on("Network.loadingFinished", (event) => transfers.set(event.requestId, event.encodedDataLength));
   await page.addInitScript(watchFirstDish);
-  await page.goto(`${origin}/qr/#t=${TOKEN}`);
-  await page.waitForFunction(() => typeof window.__firstDish === "number", null, { timeout: 60_000 });
-  const firstDish = await page.evaluate(() => window.__firstDish);
+  await page.goto(`${origin}${ADDRESS === "store" ? STORE_PATH : "/qr/"}#t=${TOKEN}`);
+  await page.waitForFunction(() => typeof window.__firstDish === "number" && typeof window.__firstAdd === "number", null, { timeout: 60_000 });
+  const [firstDish, firstAdd] = await page.evaluate(() => [window.__firstDish, window.__firstAdd]);
   const requests = await page.evaluate(() => performance.getEntriesByType("resource").length + 1);
   const bytes = {};
   for (const [request, size] of transfers) bytes[urls.get(request) ?? request] = size;
   await context.close();
-  return { firstDish, requests, bytes };
+  return { firstDish, firstAdd, requests, bytes };
 }
 
 function quantile(sorted, q) {
@@ -248,6 +230,9 @@ try {
 }
 
 const times = rounds.map((r) => r.firstDish).sort((a, b) => a - b);
+const addTimes = rounds.map((r) => r.firstAdd).sort((a, b) => a - b);
+const quantiles = (sorted) =>
+  Object.fromEntries(Object.entries({ min: 0, p50: 0.5, p75: 0.75, p95: 0.95, max: 1 }).map(([name, q]) => [name, Math.round(quantile(sorted, q))]));
 const files = Object.fromEntries(Object.entries(FILES).map(([path, [file]]) => {
   const raw = readFileSync(file);
   return [path, { raw: raw.length, gzip: gzipSync(raw).length, gzipBest: gzipSync(raw, { level: 9 }).length }];
@@ -256,15 +241,17 @@ const files = Object.fromEntries(Object.entries(FILES).map(([path, [file]]) => {
 // but the strings. `gzipBest` is the test's level (9), `gzip` zlib's default (6), as the baseline.
 const own = Object.keys(FILES).filter((path) => !path.startsWith("/qr/i18n/"));
 const report = {
-  profile: { network: "DevTools Slow 4G", ...SLOW_4G, cpuThrottle: CPU_THROTTLE, gzip: GZIP, viewport: "390x844", dishes: DISHES },
+  profile: { network: "DevTools Slow 4G", ...SLOW_4G, cpuThrottle: CPU_THROTTLE, gzip: GZIP, address: ADDRESS, viewport: "390x844", dishes: DISHES },
   rounds: ROUNDS,
-  firstDishMs: Object.fromEntries(Object.entries({ min: 0, p50: 0.5, p75: 0.75, p95: 0.95, max: 1 }).map(([name, q]) => [name, Math.round(quantile(times, q))])),
+  firstDishMs: quantiles(times),
+  firstAddMs: quantiles(addTimes),
   requests: rounds[0]?.requests,
   transferredBytes: rounds[0]?.bytes,
   transferredTotal: Object.values(rounds[0]?.bytes ?? {}).reduce((sum, size) => sum + size, 0),
   files,
   ownFiles: Object.fromEntries(["raw", "gzip", "gzipBest"].map((key) => [key, own.reduce((sum, path) => sum + files[path][key], 0)])),
   menuAnswer: { raw: MENU.length, gzip: gzipSync(MENU).length },
+  storePage: { raw: readFileSync(STORE_PAGE).length, gzip: gzipSync(readFileSync(STORE_PAGE)).length },
 };
 const text = JSON.stringify(report, null, 2);
 if (OUT) writeFileSync(OUT, text);
