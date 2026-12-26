@@ -159,11 +159,9 @@ export type Column<T> = {
  */
 export const CLIENT_PAGE_SIZE = 25;
 
-/** The `md` breakpoint, in the one place the table needs to know about it. */
-const WIDE_QUERY = "(min-width: 768px)";
 
 /**
- * Whether the viewport is at least `md` wide, as a signal.
+ * Whether the viewport is at least `md` wide (`--breakpoint-md`, `app.css`), as a signal.
  *
  * The table renders **either** its `<table>` **or** its cards, never both behind a `hidden` class.
  * Two renders of the same cell would be two DOM subtrees for one row: duplicate `id`s, duplicate
@@ -179,7 +177,9 @@ function createIsWide() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return () => true;
   }
-  const query = window.matchMedia(WIDE_QUERY);
+  // The console's `md` token (`app.css`), so the switch moves with the `md:` variant.
+  const md = getComputedStyle(document.documentElement).getPropertyValue("--breakpoint-md");
+  const query = window.matchMedia(`(min-width: ${md})`);
   const [wide, setWide] = createSignal(query.matches);
   const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
   query.addEventListener("change", onChange);
