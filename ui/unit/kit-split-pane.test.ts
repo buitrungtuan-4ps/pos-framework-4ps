@@ -38,4 +38,35 @@ describe("the split pane", () => {
       expect(pane.className).toContain("terminal:flex-col");
     }
   });
+
+  it("splits evenly and grows with its panes unless told otherwise", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    dispose = render(() => SplitPane({ start: block("figure"), end: block("tenders") }) as Node, target);
+    const split = target.querySelector<HTMLElement>("[data-split-pane]");
+    expect(split?.className).toContain("terminal:items-start");
+    expect(split?.className).not.toContain("terminal:h-full");
+    for (const pane of [...(split?.children ?? [])] as HTMLElement[]) {
+      expect(pane.className).not.toContain("overflow-y-auto");
+      expect(pane.className).not.toContain("terminal:w-");
+    }
+  });
+
+  it("gives a pane the width it is told, the other the rest, and bounded each pane scrolls on its own", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    dispose = render(() => SplitPane({ start: block("bill"), end: block("menu"), startWidth: "medium", bounded: true }) as Node, target);
+    const split = target.querySelector<HTMLElement>("[data-split-pane]");
+    expect(split?.className).toContain("terminal:flex-row");
+    expect(split?.className).not.toContain("terminal:grid-cols-2");
+    expect(split?.className).toContain("terminal:h-full");
+    const [bill, menu] = [...(split?.children ?? [])] as HTMLElement[];
+    expect(bill?.className).toContain("terminal:w-(--size-bill-medium)");
+    expect(menu?.className).toContain("terminal:flex-1");
+    for (const pane of [bill, menu]) {
+      expect(pane?.className.split(" ")).toContain("contents");
+      expect(pane?.className).toContain("terminal:min-h-0");
+      expect(pane?.className).toContain("terminal:overflow-y-auto");
+    }
+  });
 });

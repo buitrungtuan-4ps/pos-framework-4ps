@@ -584,6 +584,37 @@ function Panes(): JSX.Element {
   );
 }
 
+/**
+ * The order screen's two panes (ADR-0321 decisions 1 and 5): bounded to a box standing for the
+ * screen, the bill's pane the width a package's `bill_width` gives and the menu taking the rest,
+ * each scrolling on its own, the bill's acts pinned under its lines. Below a terminal, one column.
+ */
+function BoundedPanes(): JSX.Element {
+  return (
+    <Specimen name="SplitPane/bounded">
+      <div class="h-64 overflow-y-auto border border-line">
+        <SplitPane
+          bounded
+          startWidth="narrow"
+          start={
+            <>
+              <ScrollRegion>
+                <Lines />
+              </ScrollRegion>
+              <Acts />
+            </>
+          }
+          end={
+            <ul class="flex flex-col gap-2 p-2">
+              <For each={[...DISHES, ...DISHES]}>{(dish) => <li class={TILE}>{dish}</li>}</For>
+            </ul>
+          }
+        />
+      </div>
+    </Specimen>
+  );
+}
+
 export function Gallery(): JSX.Element {
   return (
     <main class="mx-auto grid max-w-5xl gap-4 p-4" data-outcome="kit-gallery">
@@ -640,6 +671,7 @@ export function Gallery(): JSX.Element {
       <Panes />
       <FailedRegion />
       <BillParts />
+      <BoundedPanes />
     </main>
   );
 }

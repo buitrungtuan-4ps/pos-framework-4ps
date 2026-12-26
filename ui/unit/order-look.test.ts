@@ -21,9 +21,9 @@ describe("the order screen's look", () => {
     });
 
     it("sizes the bill's column only where the node names a width", () => {
-        expect(billWidth(node({ bill_width: "narrow" }))).toBe("var(--size-bill-narrow)");
-        expect(billWidth(node({ bill_width: "medium" }))).toBe("var(--size-bill-medium)");
-        expect(billWidth(node({ bill_width: "wide" }))).toBe("var(--size-bill-wide)");
+        expect(billWidth(node({ bill_width: "narrow" }))).toBe("narrow");
+        expect(billWidth(node({ bill_width: "medium" }))).toBe("medium");
+        expect(billWidth(node({ bill_width: "wide" }))).toBe("wide");
         expect(billWidth(node())).toBeUndefined();
         expect(billWidth(node({ bill_width: "huge" }))).toBeUndefined();
     });
