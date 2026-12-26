@@ -29,7 +29,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { PublishedQr, QrGuardrails, VendorPolicy } from "../api/schemas";
-import { VENDOR_AVAILABILITIES, type KnownVendorAvailability } from "../lib/vendors";
+import { AVAILABILITY_LABEL, newVendorPolicy, VENDOR_AVAILABILITIES, vendorPoliciesBody } from "../lib/vendors";
 import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { describePublish, previewNode } from "../lib/publish-copy";
@@ -55,11 +55,6 @@ import { QR_DEFAULTS, qrFormOf, qrGuardrailsOf } from "../lib/qr-guardrails";
 import { CHANNEL_LABEL, PAYMENT_METHODS, SALES_CHANNELS, TENDER_LABEL, toggled, type KnownSalesChannel } from "../lib/channels";
 
 
-const AVAILABILITY_LABEL: Record<KnownVendorAvailability, MessageKey> = {
-  VENDOR_AVAILABILITY_OPEN: "channels.vendor.open",
-  VENDOR_AVAILABILITY_BUSY: "channels.vendor.busy",
-  VENDOR_AVAILABILITY_CLOSED: "channels.vendor.closed",
-};
 
 /**
  * The most origins a store may publish, mirroring `pos_proto::origins::MAX_ORIGINS`.
@@ -374,23 +369,14 @@ export function Channels() {
   };
 
   const publishVendors = async () => {
-    for (const policy of vendors()) {
-      if (!policy.vendor.trim()) {
-        setError(t("channels.vendorNameRequired"));
-        return;
-      }
-      if (!Number.isInteger(Number(policy.prep_minutes)) || Number(policy.prep_minutes) < 0) {
-        setError(t("channels.vendorPrepInvalid"));
-        return;
-      }
+    const policies = vendorPoliciesBody(vendors());
+    if (typeof policies === "string") {
+      setError(t(policies));
+      return;
     }
     setBusy(true);
     try {
-      await api.publishVendorPolicies(
-        tenantId(),
-        storeId(),
-        vendors().map((policy) => ({ ...policy, prep_minutes: Number(policy.prep_minutes) })),
-      );
+      await api.publishVendorPolicies(tenantId(), storeId(), policies);
       toast.ok(t("channels.vendorsPublished", { store: storeName() }));
       await published.refresh();
     } catch (caught) {
@@ -403,17 +389,7 @@ export function Channels() {
   const updateVendor = (index: number, patch: Partial<VendorPolicy>) =>
     setVendors((prev) => prev.map((policy, i) => (i === index ? { ...policy, ...patch } : policy)));
 
-  const addVendor = () =>
-    setVendors((prev) => [
-      ...prev,
-      {
-        vendor: "",
-        enabled: true,
-        availability: "VENDOR_AVAILABILITY_OPEN",
-        prep_minutes: 0,
-        suppressed_items: [],
-      },
-    ]);
+  const addVendor = () => setVendors((prev) => [...prev, newVendorPolicy()]);
 
   const publishOrigins = async () => {
     // Trimmed and de-blanked before the round trip: a row an operator left empty is a row they
@@ -636,6 +612,7 @@ export function Channels() {
             }
           >
             <p class="mb-3 text-sm text-ink-muted">{t("channels.vendorsHint")}</p>
+            <MovedToSettings group="vendors" />
             {storeGate(() => (
               <div class="flex flex-col gap-3">
                 <UnreadBanner reason={unread("vendors")} />

@@ -4338,5 +4338,6 @@
   "settings.nodes.saved": "{store} の下書きを保存しました。準備ができたら適用してください。",
   "settings.nodes.saveDraft": "下書きを保存",
   "settings.nodes.group.channels": "販売チャネルと支払方法",
-  "settings.nodes.group.qr": "QR注文の上限"
+  "settings.nodes.group.qr": "QR注文の上限",
+  "settings.nodes.group.vendors": "デリバリーアプリの方針"
 }

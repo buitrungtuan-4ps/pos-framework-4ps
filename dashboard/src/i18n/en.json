@@ -4338,5 +4338,6 @@
   "settings.nodes.saved": "Draft saved for {store}. Apply it when you are ready.",
   "settings.nodes.saveDraft": "Save draft",
   "settings.nodes.group.channels": "Sales channels and payment methods",
-  "settings.nodes.group.qr": "QR ordering limits"
+  "settings.nodes.group.qr": "QR ordering limits",
+  "settings.nodes.group.vendors": "Delivery app policies"
 }

@@ -996,6 +996,30 @@ test("a QR limit saved as a draft in Settings applies from its group", async ({ 
   await context.close();
 });
 
+// The "Delivery app policies" group (step 4.3; ADR-0331): a policy added there for a fake delivery
+// app is a draft, and Apply makes it the store's.
+test("a delivery app policy saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
+  await page.locator('[data-moved-to-settings="vendors"] a').click();
+  await expect(page).toHaveURL(/node=vendors/);
+  const editor = page.locator('[data-node-editor="vendors"]');
+  await editor.getByRole("button", { name: /^(Add vendor|Thêm đối tác)$/ }).click();
+  const row = editor.locator("[data-vendor-row]").last();
+  await row.getByLabel(/^(Vendor|Đối tác)$/).fill("fake_eats");
+  await editor.locator('[data-step="saveDraft-vendors"]').click();
+  const draft = page.locator('[data-node-draft="vendors"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  const applied = await cloud.call("GET", `/admin/config/vendors?tenant_id=${tenant}&store_id=${store}`);
+  expect(applied.policies.map((policy) => policy.vendor)).toContain("fake_eats");
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

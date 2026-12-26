@@ -23,6 +23,7 @@ export const NODE_GROUPS: readonly NodeGroup[] = [
   { id: "store", nodes: ["store_profile", "locale"] },
   { id: "channels", nodes: ["channels", "tender"] },
   { id: "qr", nodes: ["qr"] },
+  { id: "vendors", nodes: ["vendors"] },
 ];
 
 /** Each group's name. */
@@ -30,6 +31,7 @@ export const GROUP_LABEL: Record<string, MessageKey> = {
   store: "settings.nodes.group.store",
   channels: "settings.nodes.group.channels",
   qr: "settings.nodes.group.qr",
+  vendors: "settings.nodes.group.vendors",
 };
 
 /** Each node's name. */
