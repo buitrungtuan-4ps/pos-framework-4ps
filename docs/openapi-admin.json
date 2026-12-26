@@ -8304,7 +8304,7 @@
         "summary": "Merges a store's capability flags into its Store config layer and versions it — the same\nload→merge→publish→version shape as the catalog publish, onto the top-level flag keys instead of a\nnode. Rejects an unknown flag key (the form only sends catalogue keys). The §10 inter-flag rules run\nin the config tree, so an invalid combination returns `422` with the violated rules.",
         "operationId": "admin_publish_capabilities",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then `flags`, each capability key from `GET /admin/capabilities` with its value. Only the flags named are changed",
+          "description": "`tenant_id` and `store_id`, then `flags`, each capability key from `GET /admin/capabilities` with its value. Only the flags named are changed, and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -8321,6 +8321,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `capabilities`, replacing any earlier one. Nothing is published. Audited as `config.capabilities.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -9718,7 +9728,7 @@
         "summary": "Validates a store's locale settings and writes them as its `locale` node, versioned — the same\nload→merge→publish→version shape as the other node publishes. Each field is checked with its domain\nconstructor before anything is written (a real IANA timezone against the tz database, a 3-letter\ncurrency, an hour in `0..=23`), so a bad value is a `400` naming it rather than a stored error.",
         "operationId": "admin_publish_locale",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then `country_code` (ISO 3166-1 alpha-2, required), `currency_code`, `timezone` (an IANA name), `cutoff_hour` (0 to 23, where a business day ends), and optionally `display_language`, `prices_include_tax`, `cash_rounding_increment`, `cash_denominations` and `cash_count_denominations` (absent takes the country pack's counting list, empty means no counter), in the currency's minor units (ADR-0074, ADR-0104, ADR-0105, ADR-0114, ADR-0186). The node is rebuilt whole",
+          "description": "`tenant_id` and `store_id`, then `country_code` (ISO 3166-1 alpha-2, required), `currency_code`, `timezone` (an IANA name), `cutoff_hour` (0 to 23, where a business day ends), and optionally `display_language`, `prices_include_tax`, `cash_rounding_increment`, `cash_denominations` and `cash_count_denominations` (absent takes the country pack's counting list, empty means no counter), in the currency's minor units (ADR-0074, ADR-0104, ADR-0105, ADR-0114, ADR-0186). The node is rebuilt whole. Optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -9735,6 +9745,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `locale`, replacing any earlier one. Nothing is published. Audited as `config.locale.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -11240,7 +11260,7 @@
         "summary": "Validates and writes a store's registered identity as its `store_profile` node.",
         "operationId": "admin_publish_store_profile",
         "requestBody": {
-          "description": "`tenant_id` and `store_id`, then who the store legally is (ADR-0106): `legal_name`, and optionally `trading_name`, `address_lines`, `tax_registration_number` and its `tax_registration_label`, `contact_lines`, `footer_lines`, and `country_code`, whose country module, where this cloud carries it, checks the registration number's shape",
+          "description": "`tenant_id` and `store_id`, then who the store legally is (ADR-0106): `legal_name`, and optionally `trading_name`, `address_lines`, `tax_registration_number` and its `tax_registration_label`, `contact_lines`, `footer_lines`, and `country_code`, whose country module, where this cloud carries it, checks the registration number's shape, and optionally `publish` (default true; false saves a draft, ADR-0331)",
           "content": {
             "application/json": {
               "schema": {
@@ -11257,6 +11277,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublishedConfig"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `store_profile`, replacing any earlier one. Nothing is published. Audited as `config.store_profile.save` (ADR-0331)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigDraft"
                 }
               }
             }
@@ -39073,6 +39103,10 @@
               "type": "string"
             }
           },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
+          },
           "store_id": {
             "type": "string"
           },
@@ -39297,6 +39331,10 @@
           "prices_include_tax": {
             "type": "boolean",
             "description": "Whether this store's menu prices already contain their tax\n([ADR-0104](../../../docs/adr/0104-multi-component-and-inclusive-tax.md)): Japan's 税込 and\nIndia's MRP are `true`, Vietnam's `++` is `false`. Defaults to `false`, which is what every\nstore did before the field existed."
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
           },
           "store_id": {
             "type": "string"
@@ -39563,6 +39601,10 @@
           "legal_name": {
             "type": "string",
             "description": "The registered name — what the law wants on the paper."
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "`false` saves the body as the store's draft of the node and publishes nothing (ADR-0331)."
           },
           "store_id": {
             "type": "string"

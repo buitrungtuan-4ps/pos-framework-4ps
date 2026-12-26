@@ -285,6 +285,13 @@ where
     };
     match state.registry.update_store(&record, &expected).await {
         Ok(UpdateOutcome::Updated(version)) => {
+            // An archived store publishes nothing more, so its drafts go with it (ADR-0331
+            // decision 7). The archive stands if this fails: a draft left behind is never published.
+            if record.status == EntityStatus::Archived
+                && let Err(error) = state.drafts.delete_store(tenant_id, store_id).await
+            {
+                tracing::warn!(%store_id, %error, "an archived store's config drafts were not deleted");
+            }
             let after = serde_json::to_value(&record).ok();
             audit_action(
                 &state.audit,
