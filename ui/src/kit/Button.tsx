@@ -41,6 +41,8 @@ export function Button(props: {
   id?: string;
   /** Where the label alone does not say enough, as for a symbol. */
   "aria-label"?: string;
+  /** The id of the line that says why the button is disabled, where one does. */
+  "aria-describedby"?: string;
   /** Placement only (ADR-0320 decision 5). */
   class?: string;
   "data-step"?: string;
@@ -55,6 +57,7 @@ export function Button(props: {
       disabled={props.disabled === true || props.busy === true}
       aria-busy={props.busy === true ? true : undefined}
       aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
       data-step={props["data-step"]}
       data-outcome={props["data-outcome"]}
       onClick={() => props.onClick()}
