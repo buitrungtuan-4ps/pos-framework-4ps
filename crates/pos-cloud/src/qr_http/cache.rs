@@ -112,17 +112,28 @@ pub(crate) struct MenuKey {
     pub(crate) minute: i64,
 }
 
-/// The menus held, and their keys oldest first.
-type Held = (HashMap<MenuKey, Arc<Built>>, VecDeque<MenuKey>);
-
-/// Built menus, at most `capacity`, the oldest going first.
-#[derive(Debug)]
-pub(crate) struct MenuCache {
-    capacity: usize,
-    held: Mutex<Held>,
+/// Everything a drawn guest document depends on: the menu it draws and the page's language
+/// ([ADR-0330](../../../../docs/adr/0330-the-guest-menu-is-drawn-by-the-cloud-at-a-store-address-that-carries-no-table-token.md)
+/// decision 5).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PageKey {
+    pub(crate) menu: MenuKey,
+    /// One of the page's languages (`en`, `vi`, `ja`).
+    pub(crate) words: &'static str,
 }
 
-impl MenuCache {
+/// The answers held, and their keys oldest first.
+type Held<K> = (HashMap<K, Arc<Built>>, VecDeque<K>);
+
+/// Built answers, at most `capacity`, the oldest going first: menus under a [`MenuKey`], drawn
+/// documents under a [`PageKey`].
+#[derive(Debug)]
+pub(crate) struct MenuCache<K = MenuKey> {
+    capacity: usize,
+    held: Mutex<Held<K>>,
+}
+
+impl<K: Clone + Eq + core::hash::Hash> MenuCache<K> {
     /// A cache of at most `capacity` menus; `0` keeps none.
     #[must_use]
     pub(crate) fn new(capacity: usize) -> Self {
@@ -133,7 +144,7 @@ impl MenuCache {
     }
 
     /// The menu held for `key`, or the one `build` makes, which is then held.
-    pub(crate) fn get_or_build(&self, key: MenuKey, make: impl FnOnce() -> Built) -> Arc<Built> {
+    pub(crate) fn get_or_build(&self, key: K, make: impl FnOnce() -> Built) -> Arc<Built> {
         if let Some(found) = self
             .held
             .lock()
