@@ -4339,5 +4339,6 @@
   "settings.nodes.saveDraft": "Save draft",
   "settings.nodes.group.channels": "Sales channels and payment methods",
   "settings.nodes.group.qr": "QR ordering limits",
-  "settings.nodes.group.vendors": "Delivery app policies"
+  "settings.nodes.group.vendors": "Delivery app policies",
+  "settings.nodes.group.capabilities": "Features"
 }

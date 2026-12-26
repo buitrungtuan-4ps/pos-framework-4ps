@@ -69,7 +69,7 @@ describe("a screen that publishes a config node", () => {
     "screens/catalog/Menus.tsx",
     "screens/Inventory.tsx",
     "screens/Channels.tsx",
-    "screens/Config.tsx",
+    "screens/config/CapabilityCard.tsx",
     "screens/StoreSettings.tsx",
     "screens/Campaigns.tsx",
   ];

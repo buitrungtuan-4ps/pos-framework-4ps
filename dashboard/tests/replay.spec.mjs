@@ -1020,6 +1020,31 @@ test("a delivery app policy saved as a draft in Settings applies from its group"
   await context.close();
 });
 
+// The "Features" group (step 4.3; ADR-0331): a capability switch flipped there is a draft, the store
+// runs the old value until Apply, and Apply makes it the store's.
+test("a capability switch saved as a draft in Settings applies from its group", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const configPath = `/admin/stores/${store}/config?tenant_id=${tenant}`;
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/config?store=${store}`);
+  await page.locator('[data-moved-to-settings="capabilities"] a').click();
+  await expect(page).toHaveURL(/node=capabilities/);
+  const tips = page.locator('[data-node-editor="capabilities"]').getByLabel(/^(Tips|Tiền tip)$/);
+  const wasOn = await tips.isChecked();
+  const before = (await cloud.call("GET", configPath))?.tips_enabled;
+  await tips.setChecked(!wasOn);
+  await page.locator('[data-step="saveDraft-capabilities"]').click();
+  const draft = page.locator('[data-node-draft="capabilities"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  expect((await cloud.call("GET", configPath))?.tips_enabled).toBe(before);
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  expect((await cloud.call("GET", configPath)).tips_enabled).toBe(!wasOn);
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

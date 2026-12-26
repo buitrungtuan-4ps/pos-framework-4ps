@@ -4339,5 +4339,6 @@
   "settings.nodes.saveDraft": "Lưu bản nháp",
   "settings.nodes.group.channels": "Kênh bán và phương thức thanh toán",
   "settings.nodes.group.qr": "Giới hạn gọi món QR",
-  "settings.nodes.group.vendors": "Chính sách ứng dụng giao hàng"
+  "settings.nodes.group.vendors": "Chính sách ứng dụng giao hàng",
+  "settings.nodes.group.capabilities": "Tính năng"
 }
