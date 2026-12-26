@@ -532,6 +532,8 @@ const auditFilterParams = (filter: AuditFilter) => {
   if (filter.entityId) params.set("entity_id", filter.entityId);
   if (filter.action) params.set("action", filter.action);
   if (filter.actorAdminId) params.set("actor_admin_id", filter.actorAdminId);
+  if (filter.sinceMs !== undefined) params.set("since_ms", String(filter.sinceMs));
+  if (filter.untilMs !== undefined) params.set("until_ms", String(filter.untilMs));
   if (filter.limit !== undefined) params.set("limit", String(filter.limit));
   return params;
 };

@@ -1,20 +1,22 @@
-// The settings history in words, with a rollback scoped by what and where (ADR-0246).
+// The settings history in words, with a rollback scoped by what and where (ADR-0246), and the same
+// history by config version (UI standard v2 step 4.4, ADR-0323 decision 5): one history, two views.
 //
 // Who changed which setting, from what to what, and where it applied, read from the audit trail.
 // "Undo this change" puts one setting back at its place; "Roll back to before this" puts back every
 // setting the chosen *what* takes (one setting, one group, or every setting) at the chosen *where*
 // (every store, a brand, a store group or one store), and nothing else. Each value goes back through
 // the ordinary setting write, so it is checked against the register now, published, and audited as
-// a new change: a later publish keeps it.
+// a new change: a later publish keeps it. Each change and each version links into the audit log.
 
+import { A, useSearchParams } from "@solidjs/router";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
-import type { Json, SettingScope } from "../api/types";
-import { t, tFromServer } from "../i18n";
+import type { SettingScope } from "../api/types";
+import { t } from "../i18n";
 import { apiMessage } from "../lib/errors";
-import { formatCount, formatInstant } from "../lib/format";
+import { formatInstant } from "../lib/format";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { countryName } from "../lib/setting-source";
@@ -31,27 +33,13 @@ import {
 } from "../lib/settings-history";
 import { tenantId } from "../state/session";
 import { Banner, Button, Card, PageHeader, SelectField } from "../components/ui";
-import { ConfirmDialog, EmptyState } from "../components/kit";
+import { ConfirmDialog, EmptyState, Tabs } from "../components/kit";
 import { toast } from "../components/Toast";
 import { StagedPublish } from "./settings/StagedPublish";
-
-/** A value in words: a token in the console's words, a switch as On or Off, "not set" for none. */
-export function valueWords(value: Json | undefined): string {
-  if (value === undefined || value === null) {
-    return t("settingsHistory.notSet");
-  }
-  if (typeof value === "string") {
-    return tFromServer(`settings.value.${value}`, value);
-  }
-  if (typeof value === "boolean") {
-    return value ? t("settings.on") : t("settings.off");
-  }
-  return typeof value === "number" ? formatCount(value) : JSON.stringify(value);
-}
-
-function titleOf(key: string): string {
-  return tFromServer(`settings.item.${key}.title`, key);
-}
+import { ByVersion } from "./settings-history/ByVersion";
+import { titleOf, valueWords } from "./settings-history/words";
+import { FOCUS_RING } from "./settings-area/GroupList";
+import { auditHref } from "../lib/settings-versions";
 
 /** A `what` as the picker's token, and back. */
 function whatOf(token: string): What {
@@ -108,7 +96,7 @@ function HistoryRow(props: {
         })}
       </p>
       <p class="text-xs text-ink-muted">{formatInstant(props.change.atMs)}</p>
-      <div class="mt-2 flex flex-wrap gap-2">
+      <div class="mt-2 flex flex-wrap items-center gap-2">
         {/* `permissions.enforced` is moved and paused in its own panel, never undone here (ADR-0272). */}
         <Show when={props.change.key !== "permissions.enforced"}>
           <Button variant="secondary" onClick={() => props.onUndo()} disabled={props.busy}>
@@ -118,6 +106,17 @@ function HistoryRow(props: {
         <Button variant="secondary" onClick={() => props.onRollBack()} disabled={props.busy}>
           {t("settingsHistory.rollBack")}
         </Button>
+        <A
+          href={auditHref({
+            tenantId: tenantId(),
+            entityType: "setting",
+            entityId: `${props.change.key} ${props.change.scope} ${props.change.scopeId}`,
+          })}
+          class={`text-sm text-accent underline ${FOCUS_RING}`}
+          data-history-audit
+        >
+          {t("settingsHistory.inAudit")}
+        </A>
       </div>
     </li>
   );
@@ -194,12 +193,18 @@ function Filters(props: {
 
 type Pending = { readonly from: SettingChange; readonly restores: Restore[] };
 
+/** The history's two views: each change, or what each of the store's config versions changed. */
+type View = "changes" | "versions";
+
 /**
  * The settings history with its filters and its undo, without the page around it: its own route
  * draws it under its title, and the change history draws it as a tab (UX Phase 2).
  */
 export function SettingsHistoryPanel() {
   const read = createAdminResource(loadHistory, { scope: "tenant" });
+  // The view rides in the address (`?view=versions`), so the audit log can link straight to it.
+  const [params, setParams] = useSearchParams<{ view?: string }>();
+  const view = (): View => (params.view === "versions" ? "versions" : "changes");
   const [place, setPlace] = createSignal("");
   const [what, setWhat] = createSignal("all");
   const [pending, setPending] = createSignal<Pending | null>(null);
@@ -237,45 +242,61 @@ export function SettingsHistoryPanel() {
   return (
     <>
       <RequireContext need="tenant">
-        <Filters
-          places={read.value()?.places ?? new Map<string, string>()}
-          place={place()}
-          onPlace={setPlace}
-          what={what()}
-          whatOptions={whatOptionsOf(changes())}
-          onWhat={setWhat}
-        />
-        <StagedPublish places={read.value()?.places ?? new Map<string, string>()} onPublished={() => read.refetch()} />
-        <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-        <Show when={refused().length > 0}>
-          <Banner tone="danger" message={t("settingsHistory.refused", { list: refused().join("; ") })} />
+        <div class="mb-4">
+          <Tabs
+            label={t("settingsHistory.views")}
+            tabs={[
+              { key: "changes", label: t("settingsHistory.viewChanges") },
+              { key: "versions", label: t("settingsHistory.viewVersions") },
+            ]}
+            active={view()}
+            onSelect={(next: View) => setParams({ view: next === "versions" ? next : undefined }, { replace: true })}
+          />
+        </div>
+        <Show when={view() === "versions"}>
+          <ByVersion writes={changes()} />
         </Show>
-        <Show when={shown().length > 0} fallback={<EmptyState title={t("settingsHistory.empty")} />}>
-          <ol class="mt-4 flex flex-col gap-2" data-testid="settings-history">
-            <For each={shown()}>
-              {(change) => (
-                <HistoryRow
-                  change={change}
-                  where={placeName(change.scope, change.scopeId)}
-                  busy={busy()}
-                  onUndo={() => ask(change, false)}
-                  onRollBack={() => ask(change, true)}
-                />
-              )}
-            </For>
-          </ol>
+        <Show when={view() === "changes"}>
+          <Filters
+            places={read.value()?.places ?? new Map<string, string>()}
+            place={place()}
+            onPlace={setPlace}
+            what={what()}
+            whatOptions={whatOptionsOf(changes())}
+            onWhat={setWhat}
+          />
+          <StagedPublish places={read.value()?.places ?? new Map<string, string>()} onPublished={() => read.refetch()} />
+          <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={refused().length > 0}>
+            <Banner tone="danger" message={t("settingsHistory.refused", { list: refused().join("; ") })} />
+          </Show>
+          <Show when={shown().length > 0} fallback={<EmptyState title={t("settingsHistory.empty")} />}>
+            <ol class="mt-4 flex flex-col gap-2" data-testid="settings-history">
+              <For each={shown()}>
+                {(change) => (
+                  <HistoryRow
+                    change={change}
+                    where={placeName(change.scope, change.scopeId)}
+                    busy={busy()}
+                    onUndo={() => ask(change, false)}
+                    onRollBack={() => ask(change, true)}
+                  />
+                )}
+              </For>
+            </ol>
+          </Show>
+          <ConfirmDialog
+            open={pending() !== null}
+            title={t("settingsHistory.confirmTitle")}
+            message={confirmMessage(confirming() ?? null)}
+            confirmLabel={t("settingsHistory.confirm")}
+            cancelLabel={t("action.cancel")}
+            closeLabel={t("action.close")}
+            busy={busy()}
+            onConfirm={() => void apply(pending()?.restores ?? [])}
+            onCancel={() => setPending(null)}
+          />
         </Show>
-        <ConfirmDialog
-          open={pending() !== null}
-          title={t("settingsHistory.confirmTitle")}
-          message={confirmMessage(confirming() ?? null)}
-          confirmLabel={t("settingsHistory.confirm")}
-          cancelLabel={t("action.cancel")}
-          closeLabel={t("action.close")}
-          busy={busy()}
-          onConfirm={() => void apply(pending()?.restores ?? [])}
-          onCancel={() => setPending(null)}
-        />
       </RequireContext>
     </>
   );
