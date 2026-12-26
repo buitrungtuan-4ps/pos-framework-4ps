@@ -111,3 +111,6 @@ export const NAV_LABEL = "Màn hình";
 
 /** The screen the nav's specimens are drawn on. */
 export const NAV_SHOWN = "/shift";
+
+/** A region's error state: what it says, and its button, the Vietnamese long. */
+export const REGION_TEXT = { message: "Không hiển thị được phần này của màn hình.", retry: "Thử lại" } as const;
