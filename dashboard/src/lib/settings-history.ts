@@ -47,6 +47,9 @@ const SCOPES: readonly SettingScope[] = [
   "SETTING_SCOPE_BRAND",
   "SETTING_SCOPE_STORE_GROUP",
   "SETTING_SCOPE_STORE",
+  // A country's value (ADR-0318): without it a change written for a country was dropped from the
+  // history, though the history already names the place.
+  "SETTING_SCOPE_COUNTRY",
 ];
 
 function valueOf(side: unknown): Json | undefined {
