@@ -4340,5 +4340,7 @@
   "settings.nodes.group.channels": "Sales channels and payment methods",
   "settings.nodes.group.qr": "QR ordering limits",
   "settings.nodes.group.vendors": "Delivery app policies",
-  "settings.nodes.group.capabilities": "Features"
+  "settings.nodes.group.capabilities": "Features",
+  "settings.nodes.advanced": "Advanced: the raw configuration",
+  "settings.nodes.advancedHint": "The store's whole config tree as JSON, its versions and a rollback. For technicians."
 }

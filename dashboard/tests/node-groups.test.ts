@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AdminIdentity, ConfigDraft } from "../src/api/schemas";
 import { toggled } from "../src/lib/channels";
 import { applyChoice, diffLines, draftList, draftCount, draftOf, nodeGroupOf, NODE_GROUPS, savedByName } from "../src/lib/node-groups";
+import { MOVED, SCREENS } from "../src/state/screens";
 
 function draft(node: string, stale = false): ConfigDraft {
   return {
@@ -67,5 +68,12 @@ describe("node groups", () => {
     expect(toggled(["a", "b"], "a")).toEqual(["b"]);
     expect(toggled(["a"], "b")).toEqual(["a", "b"]);
     expect(nodeGroupOf("channels")?.nodes).toEqual(["channels", "tender"]);
+  });
+});
+
+describe("the raw configuration editor (step 4.5)", () => {
+  it("is the Settings area's Advanced, and its old address still lands", () => {
+    expect(SCREENS.config.path).toBe("/settings/advanced");
+    expect(MOVED["/config"]).toBe("config");
   });
 });
