@@ -4003,6 +4003,9 @@ test("a bill larger than the largest note takes any amount handed over", async (
 
     await page.locator('[data-step="typeTender"]').click();
     const keypad = page.locator('[data-step="tenderKeypad"]');
+    // The pad names the field it types into, and that field wears the mark.
+    await expect(keypad).toHaveAttribute("aria-controls", "typed-tender");
+    await expect(page.locator("#typed-tender")).toHaveAttribute("data-bound", "");
     for (const digit of ["6", "0", "0", "0", "0", "0"]) {
       await keypad.getByRole("button", { name: digit, exact: true }).click();
     }

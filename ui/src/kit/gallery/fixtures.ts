@@ -40,6 +40,9 @@ export const CHECK_ROWS = [
 /** Cash presets as the pay screen words them, amounts already formatted. */
 export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
 
+/** A keypad's words and the field it is bound to, named the long way. */
+export const KEYPAD = { label: "Bàn phím số", clear: "Xóa số tiền", clearShort: "C", backspace: "Xóa chữ số cuối", field: "Khách đưa" } as const;
+
 /** A discount's modes, short and long. */
 export const SEGMENTS = {
   label: "Cách nhập giảm giá",
