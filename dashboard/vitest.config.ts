@@ -18,12 +18,15 @@
 import { defineConfig } from "vitest/config";
 import solid from "vite-plugin-solid";
 
+import { filledCatalogues } from "./scripts/filled-catalogues.mjs";
+
 export default defineConfig({
   // `hot: false` matters: the plugin's hot-reload wrapper calls a component through `untrack` from
   // outside the render tree, which makes `useNavigate` throw "router primitives can be only used
   // inside a Route" for any component that reads the router. There is nothing to hot-reload in a
   // single test run anyway.
-  plugins: [solid({ hot: false })],
+  // The filled catalogues (step 4.6), so a test reads what the build ships.
+  plugins: [solid({ hot: false }), filledCatalogues()],
   resolve: {
     // `packages/package-renderer` sits outside this root and imports `solid-js`: resolve it from
     // here, so the renderer and this front end share one Solid (ADR-0209).
