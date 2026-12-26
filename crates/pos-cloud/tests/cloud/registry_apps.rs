@@ -63,5 +63,6 @@ pub(crate) fn registry_app_over(
         audit,
         Arc::new(RoleSeeder::new(people)),
         starting_settings,
+        Arc::new(pos_cloud_config::config_drafts::InMemoryConfigDrafts::new()),
     ))
 }

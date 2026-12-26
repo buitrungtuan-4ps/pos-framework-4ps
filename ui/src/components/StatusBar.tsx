@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 
 import { api, deviceToken } from "../api/client";
@@ -10,6 +10,7 @@ import { signedOut } from "../state/session";
 import { tabsEnabled } from "../state/tabs";
 import { drawerPerTill, kdsEnabled, loadSync, state, tablesEnabled } from "../state/store";
 import { DeviceMenuButton, DeviceMenuPanel } from "./DeviceMenu";
+import { Nav, allowedDestinations } from "../kit/Nav";
 
 // The screens a device sees before anyone is signed in on it.
 const BEFORE_SIGN_IN: ReadonlySet<string> = new Set(["/pair", "/signin", "/setup"]);
@@ -56,7 +57,8 @@ function waitingText(): string {
 
 // Every destination, and what the store has to do for it to be one.
 //
-// `needs` is a predicate over the published capabilities, absent where a destination is unconditional.
+// `allowed` is a predicate over the published capabilities, absent where a destination is
+// unconditional; the kit's `Nav` draws only the destinations whose predicate holds.
 // A counter cafe has no floor and no kitchen board; offering either is the failure `tips_enabled` was
 // published to stop — an action the store cannot honour, presented as though it could.
 //
@@ -71,34 +73,34 @@ function waitingText(): string {
 // The floor link is dropped rather than relabelled on a counter store, because `/` is still home
 // there: it draws the counter list instead (see `App.tsx`), and a link to the page you are on is not
 // navigation. `nav.counter` below is the one that names it.
-const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
-  { href: "/", key: "nav.floor", needs: () => tablesEnabled() && mayUseFloor() },
+const NAV: { href: string; key: MessageKey; allowed?: () => boolean }[] = [
+  { href: "/", key: "nav.floor", allowed: () => tablesEnabled() && mayUseFloor() },
   {
     href: "/counter",
     key: "nav.counter",
-    needs: () => canAny(["sales.line.add", "billing.bill.open", "billing.payment.take"]),
+    allowed: () => canAny(["sales.line.add", "billing.bill.open", "billing.payment.take"]),
   },
   // A guest order that nobody confirms never reaches the kitchen (ADR-0116), so the queue needs to
   // be one tap from every screen rather than somewhere a server has to remember to look.
-  { href: "/guests", key: "nav.confirm", needs: () => can("sales.order.confirm_qr") },
+  { href: "/guests", key: "nav.confirm", allowed: () => can("sales.order.confirm_qr") },
   // A bar's open tabs (ADR-0221), for whoever takes orders where the store keeps tabs.
-  { href: "/tabs", key: "nav.tabs", needs: () => tabsEnabled() && can("sales.line.add") },
-  { href: "/kds", key: "nav.kitchen", needs: () => kdsEnabled() && can("sales.ticket.bump") },
-  { href: "/expo", key: "nav.pass", needs: () => kdsEnabled() && can("sales.ticket.bump") },
+  { href: "/tabs", key: "nav.tabs", allowed: () => tabsEnabled() && can("sales.line.add") },
+  { href: "/kds", key: "nav.kitchen", allowed: () => kdsEnabled() && can("sales.ticket.bump") },
+  { href: "/expo", key: "nav.pass", allowed: () => kdsEnabled() && can("sales.ticket.bump") },
   {
     href: "/today",
     key: "nav.today",
-    needs: () =>
+    allowed: () =>
       canAny(["billing.payment.take", "billing.receipt.reprint", "billing.bill.void_settled", "reports.takings.view"]),
   },
   // A package's custom records (ADR-0194), where the running package declares an object type.
-  { href: "/records", key: "nav.records", needs: () => (customData().object_types ?? []).length > 0 },
+  { href: "/records", key: "nav.records", allowed: () => (customData().object_types ?? []).length > 0 },
   {
     href: "/shift",
     key: "nav.shift",
     // For anybody who may do one of the screen's acts and, where the store keeps a drawer per till,
     // for whoever may act on another till's (ADR-0167).
-    needs: () =>
+    allowed: () =>
       canAny([
         "cash.shift.open",
         "cash.shift.close",
@@ -109,10 +111,10 @@ const NAV: { href: string; key: MessageKey; needs?: () => boolean }[] = [
   },
   // Pairing is done once per device (ux-store #20): a paired device that showed it on every screen
   // invited a cashier to start it again. A device that is not paired still reaches it from sign-in.
-  { href: "/pair", key: "nav.pair", needs: () => deviceToken() === null },
+  { href: "/pair", key: "nav.pair", allowed: () => deviceToken() === null },
   // Retiring a lost till (ADR-0091, production-readiness O1). Beside pairing, because it is the same
   // job from the other end: this is where a device stops being admitted.
-  { href: "/devices", key: "nav.devices", needs: () => can("admin.device.manage") },
+  { href: "/devices", key: "nav.devices", allowed: () => can("admin.device.manage") },
 ];
 
 // The persistent status bar. It names the store link (to the edge on the LAN), the cloud when there is
@@ -142,7 +144,7 @@ function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   // screen switch's frame lay the page out twice (ADR-0208).
   const scrollShown = () =>
     void afterPaint().then(() =>
-      held?.querySelector("a.text-ink")?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      held?.querySelector('a[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
   createEffect(() => {
     void path();
@@ -175,7 +177,7 @@ export function landingFor(route: string): string {
 
 /** The destinations this device and its signed-in person are offered, in the bar's order. */
 export function navDestinations(): readonly { href: string; key: MessageKey }[] {
-  return NAV.filter((item) => item.needs === undefined || item.needs());
+  return allowedDestinations(NAV);
 }
 
 export function StatusBar() {
@@ -300,24 +302,13 @@ export function StatusBar() {
           classList={{ hidden: !menuOpen(), flex: menuOpen() }}
         >
           <Show when={!beforeSignIn()}>
-          <nav ref={keepShownInView(() => location.pathname)}
-            aria-label={t("nav.menu")}
-            class="flex flex-col gap-1 overflow-x-auto text-ink-muted tablet:flex-row tablet:flex-wrap tablet:items-center terminal:min-w-0 terminal:flex-1 terminal:flex-nowrap"
-          >
-            <For each={navDestinations()}>
-              {(item) => (
-                <A
-                  href={item.href}
-                  class="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-token px-2 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                  activeClass="text-ink"
-                  onClick={() => setMenuOpen(false)}
-                  end
-                >
-                  {t(item.key)}
-                </A>
-              )}
-            </For>
-          </nav>
+            <Nav
+              ref={keepShownInView(() => location.pathname)}
+              label={t("nav.menu")}
+              items={NAV.map((item) => ({ href: item.href, label: t(item.key), allowed: item.allowed }))}
+              onNavigate={() => setMenuOpen(false)}
+              class="terminal:flex-1"
+            />
           </Show>
           <Show when={!beforeSignIn()}>
             <button
