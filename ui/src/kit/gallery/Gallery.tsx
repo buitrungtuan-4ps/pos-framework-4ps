@@ -12,6 +12,7 @@
 // specimen on each class in each theme.
 
 import { createSignal, For, type JSX } from "solid-js";
+import { MemoryRouter, createMemoryHistory } from "@solidjs/router";
 
 import { ChoiceList } from "../../components/ChoiceList";
 import { CodePad } from "../../components/CodePad";
@@ -24,11 +25,29 @@ import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
 import { Button } from "../Button";
+import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
-import { BILL_LINES, BUTTON_LABELS, SHEET_TEXT, CHECK_ROWS, CHOICE_ROWS, CLASSES, DISHES, PAD_LABEL, PIN_LABELS, REFUSAL, THEMES, VENDOR } from "./fixtures";
+import {
+  BILL_LINES,
+  BUTTON_LABELS,
+  CHECK_ROWS,
+  CHOICE_ROWS,
+  CLASSES,
+  DISHES,
+  NAV_ITEMS,
+  NAV_ITEMS_LONG,
+  NAV_LABEL,
+  NAV_SHOWN,
+  PAD_LABEL,
+  PIN_LABELS,
+  REFUSAL,
+  SHEET_TEXT,
+  THEMES,
+  VENDOR,
+} from "./fixtures";
 
 /** Takes `?class=` and `?theme=` onto the root, where the variants and the palette read them. */
 export function applyGalleryParams(search: string): void {
@@ -71,6 +90,13 @@ function Grid(props: { look: MenuLook }): JSX.Element {
       </MenuGrid>
     </MenuLookContext.Provider>
   );
+}
+
+/** The nav under a router of its own that is on `NAV_SHOWN`, so one destination is the current one. */
+function NavOn(props: { items: readonly NavItem[] }): JSX.Element {
+  const history = createMemoryHistory();
+  history.set({ value: NAV_SHOWN });
+  return <MemoryRouter history={history} root={() => <Nav label={NAV_LABEL} items={props.items} />} />;
 }
 
 function Pads(): JSX.Element {
@@ -283,6 +309,12 @@ export function Gallery(): JSX.Element {
       <Frames />
       <Buttons />
       <Sheets />
+      <Specimen name="Nav/role-filtered">
+        <NavOn items={NAV_ITEMS} />
+      </Specimen>
+      <Specimen name="Nav/long-vi">
+        <NavOn items={NAV_ITEMS_LONG} />
+      </Specimen>
     </main>
   );
 }
