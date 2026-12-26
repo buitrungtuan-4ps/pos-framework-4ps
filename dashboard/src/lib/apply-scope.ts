@@ -29,6 +29,16 @@ export { scope as applyScope, setScope as setApplyScope };
 const [offered, setOffered] = createSignal<readonly ApplyLevel[] | null>(null);
 export { offered as offeredLevels, setOffered as setOfferedLevels };
 
+// Bumped when a setting is saved, cleared or applied, so the bar and the Settings area read what is
+// pending again without waiting for the screen to change.
+const [revision, setRevision] = createSignal(0);
+export { revision as pendingRevision };
+
+/** Says that something saved or applied may have changed what is pending. */
+export function notePendingChange(): void {
+  setRevision((count) => count + 1);
+}
+
 /** Only a role that may apply sees the bar: owner and admin hold console.config.publish. */
 export function mayApplyScope(): boolean {
   const role = actingAdmin()?.role;
