@@ -41,6 +41,12 @@ export function tapActions(path, text) {
     return { actions: new Set(), marked: new Set(), outcomes: new Set(), parseError: broken };
   }
   const handlers = new Set(["onClick", "onSubmit", "onChange"]);
+  // A kit component with two taps on one tag (`Stepper`'s `−` and `+`) names each tap's handler and
+  // its mark as a pair, and each pair is held to the same rule as `data-step` and its handler.
+  const paired = new Map([
+    ["onDecrease", "decreaseStep"],
+    ["onIncrease", "increaseStep"],
+  ]);
   const actions = new Set();
   const marked = new Set();
   const outcomes = new Set();
@@ -55,12 +61,27 @@ export function tapActions(path, text) {
     }
     ts.forEachChild(node, (child) => collectCalls(child, into));
   };
+  // The `step` of each mode written into a kit `SegmentedControl`'s `segments`, which the kit puts on
+  // that mode's button as its `data-step`: one element in the source, a button per mode on screen.
+  const collectSegmentSteps = (node, into) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "step" &&
+      ts.isStringLiteral(node.initializer)
+    ) {
+      into.push(node.initializer.text);
+    }
+    ts.forEachChild(node, (child) => collectSegmentSteps(child, into));
+  };
   // Per *element*, not per file: the `data-step` and the handler have to be on the same tag, or the
   // attribute could name an action some other button on the screen happens to call
   // ([ADR-0109](../../docs/adr/0109-counting-the-taps-an-operator-makes.md)).
   const visitElement = (attributes) => {
     const called = new Set();
-    let step = null;
+    const steps = [];
+    const pairCalls = new Map();
+    const pairSteps = new Map();
     for (const attribute of attributes.properties) {
       if (!ts.isJsxAttribute(attribute) || attribute.initializer === undefined) {
         continue;
@@ -70,7 +91,18 @@ export function tapActions(path, text) {
         collectCalls(attribute.initializer, called);
       }
       if (name === "data-step" && ts.isStringLiteral(attribute.initializer)) {
-        step = attribute.initializer.text;
+        steps.push(attribute.initializer.text);
+      }
+      if (paired.has(name)) {
+        const into = new Set();
+        collectCalls(attribute.initializer, into);
+        pairCalls.set(paired.get(name), into);
+      }
+      if ([...paired.values()].includes(name) && ts.isStringLiteral(attribute.initializer)) {
+        pairSteps.set(name, attribute.initializer.text);
+      }
+      if (name === "segments") {
+        collectSegmentSteps(attribute.initializer, steps);
       }
       // An outcome mark carries no handler and needs none: it names a thing that becomes visible
       // when a flow has succeeded, which is what the browser gate waits on. Collected per file
@@ -83,9 +115,21 @@ export function tapActions(path, text) {
       actions.add(action);
     }
     // The attribute counts only when the element it sits on really calls what it names. That is the
-    // half of the lock the browser harness cannot check for itself.
-    if (step !== null && called.has(step)) {
-      marked.add(step);
+    // half of the lock the browser harness cannot check for itself. A segment's step is held to the
+    // same rule: the control's own `onChange` must call it.
+    for (const step of steps) {
+      if (called.has(step)) {
+        marked.add(step);
+      }
+    }
+    for (const [stepName, into] of pairCalls) {
+      for (const action of into) {
+        actions.add(action);
+      }
+      const pairStep = pairSteps.get(stepName);
+      if (pairStep !== undefined && into.has(pairStep)) {
+        marked.add(pairStep);
+      }
     }
   };
   const walk = (node) => {

@@ -3559,17 +3559,17 @@ for (const device of [
       await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#discount-amount")).toBeInViewport({ ratio: 1 });
 
-      const byAmount = panel.getByRole("button", { name: "Amount", exact: true });
-      const byRate = panel.getByRole("button", { name: "Percentage", exact: true });
+      const byAmount = panel.getByRole("radio", { name: "Amount", exact: true });
+      const byRate = panel.getByRole("radio", { name: "Percentage", exact: true });
       const pad = panel.locator('[data-step="discountKeypad"]');
-      await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+      await expect(byAmount).toHaveAttribute("aria-checked", "true");
       await expect(byAmount.locator("svg")).toHaveCount(1);
       await expect(byRate.locator("svg")).toHaveCount(0);
       await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(1);
       await expect(panel.locator('[data-outcome="discount-limit"]')).toHaveCount(1);
 
       await byRate.click();
-      await expect(byRate).toHaveAttribute("aria-pressed", "true");
+      await expect(byRate).toHaveAttribute("aria-checked", "true");
       await expect(byRate.locator("svg")).toHaveCount(1);
       await expect(byAmount.locator("svg")).toHaveCount(0);
       await expect(pad.getByRole("button", { name: "000", exact: true })).toHaveCount(0);
@@ -3589,6 +3589,38 @@ for (const device of [
     }
   });
 }
+
+// A tap on the discount mode already chosen keeps what was typed; switching to the other mode
+// clears it, since an amount is not a percentage (`EntryChoice` in `DiscountPanel.tsx`).
+test("the discount's chosen mode keeps the typed value, and the other mode clears it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="askDiscount"]').click();
+    const panel = page.locator('[data-outcome="discount-panel"]');
+    const byAmount = panel.getByRole("radio", { name: "Amount", exact: true });
+    const byRate = panel.getByRole("radio", { name: "Percentage", exact: true });
+    const pad = panel.locator('[data-step="discountKeypad"]');
+    const field = page.locator("#discount-amount");
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+
+    await pad.getByRole("button", { name: "5", exact: true }).click();
+    await expect(field).toHaveValue("5");
+    await byAmount.click();
+    await expect(byAmount).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("5");
+
+    await byRate.click();
+    await expect(byRate).toHaveAttribute("aria-checked", "true");
+    await expect(field).toHaveValue("");
+  } finally {
+    await edge.stop();
+  }
+});
 
 // On a tablet the menu is the screen and the bill slides up from the bottom of it.
 //
@@ -5895,7 +5927,10 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    // Each key is the kit's `TenderKey`, as on the table pay screen: the store's percentage is its
+    // label and the amount it adds its second line.
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    await expect(page.locator('[data-step="setTip"] [data-tender-label]')).toHaveText(["10%", "20%"]);
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
     await page.locator('[data-step="payCash"]').click();
@@ -5940,7 +5975,7 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     const today = ["VND 4,895", "VND 9,790", "VND 14,685"];
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
 
     let older = 0;
     await page.route("**/api/menu*", async (route) => {
@@ -5953,7 +5988,7 @@ test("a store that sets no tip keys, and an edge too old to send them, offer tod
     await page.goto(`${edge.baseURL}/counter`);
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
     await edge.stop();
@@ -10046,7 +10081,7 @@ test("a percentage the edge refuses past the ceiling offers what is left, and se
     });
     await page.locator('[data-step="askDiscount"]').click();
     const panel = page.locator('[data-outcome="discount-panel"]');
-    await panel.getByRole("button", { name: "Percentage", exact: true }).click();
+    await panel.getByRole("radio", { name: "Percentage", exact: true }).click();
     await page.locator("#discount-amount").fill("30");
     const offer = page.locator('[data-outcome="discount-headroom"]');
     await expect(offer).toHaveCount(0);

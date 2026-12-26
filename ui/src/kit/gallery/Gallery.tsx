@@ -24,21 +24,30 @@ import { WriteRefused } from "../../components/WriteRefused";
 import { CheckRow, PageHeader } from "../../components/ui";
 import { ActionBar } from "../ActionBar";
 import { AppFrame } from "../AppFrame";
+import { BillBar } from "../BillBar";
 import { Keypad as KitKeypad } from "../Keypad";
 import { MenuTile } from "../MenuTile";
+import { ListRow } from "../ListRow";
+import { Money } from "../Money";
+import { Stepper } from "../Stepper";
 import { Board } from "../Board";
 import { Button } from "../Button";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { ReasonList } from "../ReasonList";
+import { RowMenu } from "../RowMenu";
+import { Region } from "../Region";
 import { SheetPanel } from "../Sheet";
 import { Screen } from "../Screen";
 import { ScrollRegion } from "../ScrollRegion";
 import { SegmentedControl } from "../SegmentedControl";
+import { SplitPane } from "../SplitPane";
 import { TenderKey } from "../TenderKey";
 import { Ticket } from "../Ticket";
 import {
+  AMOUNTS,
   BILL_LINES,
+  BILL_SUMMARY,
   BUTTON_LABELS,
   CHECK_ROWS,
   CHOICE_ROWS,
@@ -54,8 +63,11 @@ import {
   PIN_LABELS,
   REASONS,
   REFUSAL,
+  ROW_MENU,
+  REGION_TEXT,
   SEGMENTS,
   SHEET_TEXT,
+  STEPPER,
   THEMES,
   TENDERS,
   TICKET,
@@ -440,6 +452,20 @@ function Tiles(): JSX.Element {
   );
 }
 
+/** A region that throws while it draws, in its error state. */
+function FailedRegion(): JSX.Element {
+  const fails = (): JSX.Element => {
+    throw new Error("a specimen region that always fails");
+  };
+  return (
+    <Specimen name="Region/error">
+      <Region name="specimen" message={REGION_TEXT.message} retry={REGION_TEXT.retry}>
+        {fails()}
+      </Region>
+    </Specimen>
+  );
+}
+
 /**
  * A pad bound to the field it types into, the field marked. Last on the page: drawn above the frame
  * specimens, it moved each of them by a fraction of a pixel and every one of their baselines repainted.
@@ -453,6 +479,138 @@ function BoundPad(): JSX.Element {
         {bound()}
       </output>
       <KitKeypad value={bound()} onChange={setBound} words={KEYPAD} thousands target="kit-keypad-field" />
+    </Specimen>
+  );
+}
+
+/** The bill's parts, in the order the order screen's bill line adopted them: last on the page. */
+function BillParts(): JSX.Element {
+  return (
+    <>
+      <Specimen name="Money/styles">
+        <For each={AMOUNTS.rows}>
+          {(row) => (
+            <p class="flex items-baseline justify-between">
+              <span class="font-mono text-xs text-ink-muted">{row.amount.amount_minor}</span>
+              <Money amount={row.amount} moneyStyle={AMOUNTS[row.style]} />
+            </p>
+          )}
+        </For>
+      </Specimen>
+      <Specimen name="Stepper/one-and-many">
+        <p class="flex flex-wrap gap-4">
+          <Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+          <Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />
+        </p>
+      </Specimen>
+      <Specimen name="ListRow/lines">
+        <ul class="flex flex-col gap-2">
+          <ListRow end={<Stepper value={STEPPER.one} decreaseLabel={STEPPER.remove} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[0]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow changed end={<Stepper value={STEPPER.many} decreaseLabel={STEPPER.fewer} increaseLabel={STEPPER.more} onDecrease={() => undefined} onIncrease={() => undefined} />}>
+            <span>{DISHES[1]}</span>
+            <Money amount={AMOUNTS.rows[0].amount} moneyStyle={AMOUNTS.vn} />
+          </ListRow>
+          <ListRow>
+            <span>{DISHES[2]}</span>
+          </ListRow>
+        </ul>
+      </Specimen>
+      <Specimen name="RowMenu/closed-and-open">
+        <ul class="flex flex-col gap-2">
+          <ListRow end={<RowMenu label={ROW_MENU.label} open={false} onOpenChange={() => undefined}>{null}</RowMenu>}>
+            <span>{DISHES[0]}</span>
+          </ListRow>
+          <ListRow
+            end={
+              <RowMenu label={ROW_MENU.label} open onOpenChange={() => undefined}>
+                <For each={ROW_MENU.acts}>{(act) => <Button onClick={() => undefined}>{act}</Button>}</For>
+              </RowMenu>
+            }
+          >
+            <span>{DISHES[1]}</span>
+          </ListRow>
+        </ul>
+      </Specimen>
+      <Specimen name="BillBar/closed">
+        <div data-bill="bar" class="relative h-64 border border-line">
+          <BillBar summary={BILL_SUMMARY} open={false} onOpenChange={() => undefined}>
+            <Acts />
+          </BillBar>
+        </div>
+      </Specimen>
+      <Specimen name="BillBar/open">
+        <div data-bill="bar" class="relative h-64 border border-line">
+          <BillBar summary={BILL_SUMMARY} open onOpenChange={() => undefined}>
+            <ScrollRegion>
+              <Lines />
+            </ScrollRegion>
+            <Acts />
+          </BillBar>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+/**
+ * The pay screen's two panes over its action bar: side by side on a terminal; below it one column,
+ * the blocks in the order they are numbered, so the end pane's first block reads second.
+ */
+function Panes(): JSX.Element {
+  const block = "rounded-token border border-line bg-surface-raised px-3 py-2";
+  return (
+    <Specimen name="SplitPane/pay">
+      <SplitPane
+        start={
+          <>
+            <p class={`order-1 ${block} text-2xl font-semibold tabular-nums`}>{TENDERS.due}</p>
+            <p class={`order-3 mt-2 ${block}`}>{DISHES[1]}</p>
+          </>
+        }
+        end={
+          <>
+            <p class={`order-2 mt-2 terminal:mt-0 ${block}`}>{TENDERS.exact}</p>
+            <p class={`order-4 mt-2 ${block}`}>{TENDERS.other}</p>
+          </>
+        }
+      />
+      <ActionBar class="mt-2 bg-canvas py-2">
+        <button type="button" class="min-h-money w-full rounded-token bg-primary text-lg font-semibold text-primary-ink">{DISHES[2]}</button>
+      </ActionBar>
+    </Specimen>
+  );
+}
+
+/**
+ * The order screen's two panes (ADR-0321 decisions 1 and 5): bounded to a box standing for the
+ * screen, the bill's pane the width a package's `bill_width` gives and the menu taking the rest,
+ * each scrolling on its own, the bill's acts pinned under its lines. Below a terminal, one column.
+ */
+function BoundedPanes(): JSX.Element {
+  return (
+    <Specimen name="SplitPane/bounded">
+      <div class="h-64 overflow-y-auto border border-line">
+        <SplitPane
+          bounded
+          startWidth="narrow"
+          start={
+            <>
+              <ScrollRegion>
+                <Lines />
+              </ScrollRegion>
+              <Acts />
+            </>
+          }
+          end={
+            <ul class="flex flex-col gap-2 p-2">
+              <For each={[...DISHES, ...DISHES]}>{(dish) => <li class={TILE}>{dish}</li>}</For>
+            </ul>
+          }
+        />
+      </div>
     </Specimen>
   );
 }
@@ -510,6 +668,10 @@ export function Gallery(): JSX.Element {
       <Segments />
       <BoundPad />
       <Tiles />
+      <Panes />
+      <FailedRegion />
+      <BillParts />
+      <BoundedPanes />
     </main>
   );
 }

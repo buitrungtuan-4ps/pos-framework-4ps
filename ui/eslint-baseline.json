@@ -15,16 +15,16 @@
     "max-lines-per-function": 312
   },
   "src/screens/Order.tsx": {
-    "max-lines-per-function": 744
+    "max-lines-per-function": 716
   },
   "src/screens/Pay.tsx": {
-    "max-lines-per-function": 570
+    "max-lines-per-function": 566
   },
   "src/screens/Shift.tsx": {
-    "max-lines-per-function": 889
+    "max-lines-per-function": 885
   },
   "src/screens/Takeaway.tsx": {
-    "max-lines-per-function": 415
+    "max-lines-per-function": 379
   },
   "src/screens/Today.tsx": {
     "max-lines-per-function": 133

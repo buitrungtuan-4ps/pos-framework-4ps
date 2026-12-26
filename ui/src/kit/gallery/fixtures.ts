@@ -119,3 +119,27 @@ export const MENU_TILES = [
   { label: DISHES[1], detail: "320.000", badge: "×12" },
   { label: DISHES[3], detail: "Hết món", struck: true },
 ] as const;
+
+/** A region's error state: what it says, and its button, the Vietnamese long. */
+export const REGION_TEXT = { message: "Không hiển thị được phần này của màn hình.", retry: "Thử lại" } as const;
+/** Amounts and the store styles they are drawn in: Vietnam's marks and symbol, a symbol before a fraction, and no symbol published. */
+export const AMOUNTS = {
+  vn: { exponent: 0, format: { decimal_separator: ",", group_separator: ".", digits_per_group: 3, currency_symbol: "₫", symbol_position: "SYMBOL_POSITION_AFTER" } },
+  us: { exponent: 2, format: { decimal_separator: ".", group_separator: ",", digits_per_group: 3, currency_symbol: "$", symbol_position: "SYMBOL_POSITION_BEFORE" } },
+  bare: { exponent: 0, format: { decimal_separator: ".", group_separator: ",", digits_per_group: 3 } },
+  rows: [
+    { style: "vn", amount: { currency_code: "VND", amount_minor: 1_250_000 } },
+    { style: "vn", amount: { currency_code: "VND", amount_minor: -49_000 } },
+    { style: "us", amount: { currency_code: "USD", amount_minor: 123_456 } },
+    { style: "bare", amount: { currency_code: "JPY", amount_minor: 1_000 } },
+  ],
+} as const;
+
+/** A stepper's count and its keys' names, the long way. */
+export const STEPPER = { one: "1", many: "12", fewer: "Bớt một Pizza phô mai burrata cà chua bi", remove: "Bỏ Pizza phô mai burrata cà chua bi", more: "Thêm một Pizza phô mai burrata cà chua bi" } as const;
+
+/** A row menu's name and its acts, the long way. */
+export const ROW_MENU = { label: "Tùy chọn cho Pizza phô mai burrata cà chua bi", acts: ["Đổi giá", "Hủy món đã gửi bếp"] } as const;
+
+/** The bill bar's summary, its total inside the one string as the order screen words it. */
+export const BILL_SUMMARY = "12 món · 2.940.000₫";
