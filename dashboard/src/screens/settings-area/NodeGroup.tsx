@@ -50,6 +50,12 @@ export function NodeGroupList(props: {
             </li>
           )}
         </For>
+        <li>
+          <A href={screenHref("config", tenantId(), storeId())} data-settings-advanced class={GROUP_LINK}>
+            <span class="font-medium">{t("settings.nodes.advanced")}</span>
+            <span class="text-sm text-ink-muted">{t("settings.nodes.advancedHint")}</span>
+          </A>
+        </li>
       </ul>
     </nav>
   );

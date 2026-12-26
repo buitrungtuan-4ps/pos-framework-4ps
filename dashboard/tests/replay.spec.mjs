@@ -1028,7 +1028,7 @@ test("a capability switch saved as a draft in Settings applies from its group", 
   const configPath = `/admin/stores/${store}/config?tenant_id=${tenant}`;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${cloud.consoleURL}/t/${tenant}/config?store=${store}`);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings/advanced?store=${store}`);
   await page.locator('[data-moved-to-settings="capabilities"] a').click();
   await expect(page).toHaveURL(/node=capabilities/);
   const tips = page.locator('[data-node-editor="capabilities"]').getByLabel(/^(Tips|Tiền tip)$/);
@@ -1042,6 +1042,21 @@ test("a capability switch saved as a draft in Settings applies from its group", 
   await draft.locator('[data-step="applyDraft"]').click();
   await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
   expect((await cloud.call("GET", configPath)).tips_enabled).toBe(!wasOn);
+  await context.close();
+});
+
+// The raw editor is the Settings area's "Advanced" (step 4.5): its old address still lands there, and
+// the Settings area lists it.
+test("the raw configuration editor sits at /settings/advanced, and /config still lands there", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const store = fixtures.store.store_id;
+  const { context, page } = await openConsole(browser);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/config?store=${store}`);
+  await expect(page).toHaveURL(/\/settings\/advanced/);
+  await expect(page.getByTestId("effective-json")).toBeVisible();
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}`);
+  await page.locator("[data-settings-advanced]").click();
+  await expect(page).toHaveURL(/\/settings\/advanced/);
   await context.close();
 });
 

@@ -4341,5 +4341,7 @@
   "settings.nodes.group.channels": "Kênh bán và phương thức thanh toán",
   "settings.nodes.group.qr": "Giới hạn gọi món QR",
   "settings.nodes.group.vendors": "Chính sách ứng dụng giao hàng",
-  "settings.nodes.group.capabilities": "Tính năng"
+  "settings.nodes.group.capabilities": "Tính năng",
+  "settings.nodes.advanced": "Nâng cao: cấu hình gốc",
+  "settings.nodes.advancedHint": "Toàn bộ cây cấu hình của cửa hàng dạng JSON, các phiên bản và khôi phục. Dành cho kỹ thuật viên."
 }

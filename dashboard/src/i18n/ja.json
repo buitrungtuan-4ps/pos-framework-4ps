@@ -4341,5 +4341,7 @@
   "settings.nodes.group.channels": "販売チャネルと支払方法",
   "settings.nodes.group.qr": "QR注文の上限",
   "settings.nodes.group.vendors": "デリバリーアプリの方針",
-  "settings.nodes.group.capabilities": "機能"
+  "settings.nodes.group.capabilities": "機能",
+  "settings.nodes.advanced": "詳細設定: 構成の原本",
+  "settings.nodes.advancedHint": "店舗の構成ツリー全体（JSON）、バージョン、ロールバック。技術者向け。"
 }
