@@ -449,7 +449,6 @@ export function Gallery(): JSX.Element {
       <Pads />
       <PinFields />
       <Frames />
-      <BoundPad />
       <Buttons />
       <Sheets />
       <Specimen name="Nav/role-filtered">
@@ -462,6 +461,7 @@ export function Gallery(): JSX.Element {
       <Reasons />
       <Tenders />
       <Segments />
+      <BoundPad />
     </main>
   );
 }
