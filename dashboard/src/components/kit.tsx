@@ -168,8 +168,9 @@ export const CLIENT_PAGE_SIZE = 25;
  * labels for a screen reader walking the whole document, and — for the grids whose cells hold an
  * uncontrolled input — two edit boxes for one value, of which the user can only see one.
  *
- * Falls back to wide when `matchMedia` is missing. That is jsdom under Vitest, where there is no
- * viewport to ask about and the table is the shape the assertions are written against; it is also
+ * Falls back to wide when `matchMedia` is missing or `--breakpoint-md` reads empty. That is jsdom
+ * under Vitest, where there is no viewport or stylesheet to ask and the table is the shape the
+ * assertions are written against; it is also
  * the safe direction generally, since the table degrades to a horizontal scroll while the cards
  * would simply be the wrong layout on a desktop.
  */
@@ -177,8 +178,14 @@ function createIsWide() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return () => true;
   }
-  // The console's `md` token (`app.css`), so the switch moves with the `md:` variant.
-  const md = getComputedStyle(document.documentElement).getPropertyValue("--breakpoint-md");
+  // The console's `md` token (`app.css`), so the switch moves with the `md:` variant. Where it reads
+  // empty (the stylesheet not applied, a test DOM without it), "(min-width: )" would never match and
+  // every table would be cards, so it is wide, the same safe direction as no `matchMedia`. Restating
+  // 48rem here instead is the copy the token removed.
+  const md = getComputedStyle(document.documentElement).getPropertyValue("--breakpoint-md").trim();
+  if (!md) {
+    return () => true;
+  }
   const query = window.matchMedia(`(min-width: ${md})`);
   const [wide, setWide] = createSignal(query.matches);
   const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
