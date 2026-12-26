@@ -606,6 +606,7 @@
   "pay.tendered": "Khách đưa",
   "pay.tip": "Tiền tip",
   "pay.tip_none": "Không tip",
+  "pay.tip_percent": "{percent}%",
   "pay.unreachable": "Không kết nối được máy chủ cửa hàng. Thanh toán này chưa được xác nhận — đừng thu lại.",
   "pay.void": "Hủy hóa đơn này",
   "pay.why_discount_taken": "Hóa đơn đã thu một phần tiền nên không giảm giá được nữa.",

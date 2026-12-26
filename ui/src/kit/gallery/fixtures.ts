@@ -37,6 +37,23 @@ export const CHECK_ROWS = [
   { label: "Giảm giá thành viên", amount: "24.500", minus: true },
 ] as const;
 
+/** Cash presets as the pay screen words them, amounts already formatted. */
+export const TENDERS = { exact: "Vừa đủ", due: "245.000₫", note: "500.000₫", other: "Số tiền khác", none: "Không tip", tip: "10%", tipAmount: "24.500₫" } as const;
+
+/** A discount's modes, short and long. */
+export const SEGMENTS = {
+  label: "Cách nhập giảm giá",
+  two: [
+    { value: "amount", label: "Số tiền" },
+    { value: "rate", label: "%" },
+  ],
+  three: [
+    { value: "amount", label: "Theo số tiền cố định" },
+    { value: "rate", label: "Theo phần trăm hóa đơn" },
+    { value: "line", label: "Theo món" },
+  ],
+} as const;
+
 /** The device classes a specimen is drawn on, as the root's `data-device-class` names them. */
 export const CLASSES = ["phone", "tablet", "terminal"] as const;
 

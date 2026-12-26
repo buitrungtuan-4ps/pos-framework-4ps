@@ -606,6 +606,7 @@
   "pay.tendered": "お預かり",
   "pay.tip": "チップ",
   "pay.tip_none": "チップなし",
+  "pay.tip_percent": "{percent}%",
   "pay.unreachable": "ストアサーバーに接続できません。この支払いは確定していません — もう一度受け取らないでください。",
   "pay.void": "この伝票を取消",
   "pay.why_discount_taken": "この伝票はすでに一部支払われているため、現在は割引できません。",

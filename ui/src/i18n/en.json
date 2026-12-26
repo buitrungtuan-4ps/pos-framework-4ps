@@ -606,6 +606,7 @@
   "pay.tendered": "Handed over",
   "pay.tip": "Tip",
   "pay.tip_none": "No tip",
+  "pay.tip_percent": "{percent}%",
   "pay.unreachable": "The store server cannot be reached. This payment is not confirmed — do not take it again.",
   "pay.void": "Void this bill",
   "pay.why_discount_taken": "Part of this bill is already paid, so it cannot be discounted now.",

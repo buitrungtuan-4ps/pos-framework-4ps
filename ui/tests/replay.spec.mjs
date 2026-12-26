@@ -284,6 +284,17 @@ async function addStarter(page) {
 }
 
 /**
+ * The pay screen's figure, the edge's `total_due`, is `amount` and on screen. Found by its mark
+ * rather than by its text: the Exact key carries the same amount as its second line (`TenderKey`),
+ * so the text alone names two elements, and the mark names the one that is the bill's figure.
+ */
+async function expectAmountDue(page, amount) {
+  const due = page.locator('[data-outcome="amount-due"]');
+  await expect(due).toHaveText(amount);
+  await expect(due).toBeVisible();
+}
+
+/**
  * A table with a salad (97,900₫ with its tax) and an iced tea (43,450₫), on the pay screen with the
  * iced tea split off into a bill of its own — the guest who only had a drink.
  */
@@ -292,13 +303,13 @@ async function aTableWithTheDrinkSplitOff(page) {
   await addByName(page, "salad");
   await addByName(page, "iced");
   await sendThenTakePayment(page);
-  await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
+  await expectAmountDue(page, "VND 141,350");
   await page.locator('[data-step="splitByItem"]').click();
   await expect(page.locator('[data-step="splitOff"]')).toBeDisabled();
   await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
   await page.locator('[data-step="splitOff"]').click();
   await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Iced tea");
-  await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
+  await expectAmountDue(page, "VND 43,450");
 }
 
 /**
@@ -3416,7 +3427,7 @@ for (const device of [
       const settle = await holdPost(page, "**/api/bills/*/settle");
       const exact = page.locator('[data-step="payExact"]');
       await expect(exact).toBeEnabled();
-      await expect(exact).toHaveText("Exact");
+      await expect(exact.locator("[data-tender-label]")).toHaveText("Exact");
       await exact.dblclick();
       await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
       await expect(exact).toHaveCount(0);
@@ -3652,7 +3663,7 @@ test("a tip on a bill that is not a round number still settles", async ({ page }
     await sendThenTakePayment(page);
     // Asserted, not merely awaited: the tip keys are a share of this figure, so a test that tapped
     // before the check landed would take five percent of nothing and prove the opposite of the point.
-    await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 43,450");
 
     await page.locator('[data-step="setTip"]').first().click();
     await page.locator('[data-step="setTender"]').first().click();
@@ -3695,10 +3706,10 @@ test("a store whose country rounds its cash offers tips a guest can hand over", 
     await sendThenTakePayment(page);
     // The rounded total, so the keys below are a share of a figure that has already been rounded
     // once — and so a check that has not landed cannot pass this test with three zeroes.
-    await expect(page.getByText("98.000₫", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "98.000₫");
 
     const keys = page.locator('[data-step="setTip"]');
-    await expect(keys).toHaveText(["5.000₫", "10.000₫", "15.000₫"]);
+    await expect(keys.locator("[data-tender-amount]")).toHaveText(["5.000₫", "10.000₫", "15.000₫"]);
 
     await keys.first().click();
     await page.locator('[data-step="setTender"]').first().click();
@@ -3732,9 +3743,9 @@ test("a tiny bill keeps its exact tip keys rather than collapsing them", async (
     await expect(page.locator('[data-outcome="line-added"]').first()).toBeVisible();
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("10.000₫", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "10.000₫");
 
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["500₫", "1.000₫", "1.500₫"]);
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(["500₫", "1.000₫", "1.500₫"]);
   } finally {
     await edge.stop();
   }
@@ -3758,8 +3769,10 @@ test("a store's own tip keys are offered in its order, and a store that hides th
     const table = new URL(page.url()).pathname.split("/")[2];
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    await expectAmountDue(page, "VND 97,900");
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(["VND 9,790", "VND 19,580"]);
+    // Each key names the store's percentage it stands for, the amount under it.
+    await expect(page.locator('[data-step="setTip"] [data-tender-label]')).toHaveText(["10%", "20%"]);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toBeVisible();
 
     let hidden = 0;
@@ -3771,7 +3784,7 @@ test("a store's own tip keys are offered in its order, and a store that hides th
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
     await expect(page.locator('[data-step="payExact"]')).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toHaveCount(0);
@@ -3806,8 +3819,8 @@ test("a store that sets nothing, and an edge too old to send the settings, offer
     const twoToSix = ["2", "3", "4", "5", "6"];
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expectAmountDue(page, "VND 97,900");
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
     await expect(page.locator('[data-step="splitEvenly"]')).toHaveText(twoToSix);
 
     let older = 0;
@@ -3820,8 +3833,8 @@ test("a store that sets nothing, and an edge too old to send the settings, offer
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="setTip"]')).toHaveText(today);
+    await expectAmountDue(page, "VND 97,900");
+    await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(today);
     await expect(page.locator('[data-step="splitEvenly"]')).toHaveText(twoToSix);
     expect(older, "the price book the till read came from the older edge").toBeGreaterThan(0);
   } finally {
@@ -3903,7 +3916,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
     await addStarter(page);
     const table = new URL(page.url()).pathname.split("/")[2];
     await sendThenTakePayment(page);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
 
     const ways = page.locator('[data-step="splitEvenly"]');
     const offersInOneRow = async (most) => {
@@ -3933,7 +3946,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
       await route.fulfill({ response, json: book });
     });
     await page.goto(`${edge.baseURL}/table/${table}/pay`);
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
     await offersInOneRow(8);
     expect(rewritten, "the price book the till read said eight").toBeGreaterThan(0);
   } finally {
@@ -3979,8 +3992,8 @@ test("a bill larger than the largest note takes any amount handed over", async (
     }
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("VND 655,600", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-step="payExact"]')).toHaveText("Exact");
+    await expectAmountDue(page, "VND 655,600");
+    await expect(page.locator('[data-step="payExact"] [data-tender-label]')).toHaveText("Exact");
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
       "VND 660,000",
       "VND 700,000",
@@ -4109,7 +4122,7 @@ test("a bill split three ways settles with each guest's own tender, and the cash
     }
 
     await sendThenTakePayment(page);
-    await expect(page.getByText("VND 655,600", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 655,600");
     await page.getByRole("button", { name: "Split between 3 guests" }).click();
     const share = page.locator('[data-outcome="share-due"]');
     await expect(share).toHaveText("VND 218,534");
@@ -4121,7 +4134,7 @@ test("a bill split three ways settles with each guest's own tender, and the cash
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="share-taken"]')).toHaveCount(2);
     await expect(share).toHaveText("VND 218,533");
-    await expect(page.locator('[data-step="payExact"]')).toHaveText("Exact");
+    await expect(page.locator('[data-step="payExact"] [data-tender-label]')).toHaveText("Exact");
     await expect(page.locator('[data-step="setTender"]')).toHaveText([
       "VND 250,000",
       "VND 300,000",
@@ -4448,7 +4461,7 @@ test("a table split by item charges each guest their own part, and waits for the
     await page.locator('[data-step="onCard"]').first().click();
     await sendThenTakePayment(page);
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Garden salad");
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
     await page.locator('[data-step="payCard"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4529,18 +4542,18 @@ test("a table split by seat pays seat by seat, with the table's own dishes as a 
 
     const part = page.locator('[data-outcome="bill-part"]');
     await expect(part).toHaveText("Seat 1 · For: 1 × Garden salad");
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-step="nextBill"]')).toHaveText("Pay the next bill (2 left)");
     await page.locator('[data-step="nextBill"]').click();
 
     await expect(part).toHaveText("Seat 2 · For: 1 × Iced tea");
-    await expect(page.getByText("VND 43,450", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 43,450");
     await page.locator('[data-step="payQr"]').click();
     await page.locator('[data-step="nextBill"]').click();
 
     await expect(part).toHaveText("For: 1 × Bottled water");
-    await expect(page.getByText("VND 9,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 9,900");
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4559,7 +4572,7 @@ test("a split made by mistake is put back together", async ({ page }) => {
     await aTableWithTheDrinkSplitOff(page);
     await page.getByRole("button", { name: "Put the 2 bills back together" }).click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
-    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 141,350");
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -4616,7 +4629,7 @@ test("a split that never reached the store server is found not made, and the bil
     await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The bill was not split");
     await page.locator('[data-step="dismissRefusal"]').click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
-    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 141,350");
   } finally {
     await edge.stop();
   }
@@ -4662,7 +4675,7 @@ test("a merge whose answer is lost is checked, and the bill is whole again", asy
     });
     await page.getByRole("button", { name: "Put the 2 bills back together" }).click();
     await expect(page.locator('[data-outcome="merge-pending"]')).toBeVisible();
-    await expect(page.getByText("VND 141,350", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 141,350");
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
@@ -4710,7 +4723,7 @@ test("a till that reloads mid-split still has every part to settle", async ({ pa
     await expect(page.locator('[data-step="nextBill"]')).toHaveText("Pay the next bill (1 left)");
     await page.locator('[data-step="nextBill"]').click();
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Garden salad");
-    await expect(page.getByText("VND 97,900", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 97,900");
     await page.locator('[data-step="payQr"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
@@ -6148,7 +6161,7 @@ test("the till draws money with the exponent the store published", async ({ page
     // store's published exponent of two that is 979.00; read with the old table's guess for the
     // đồng it is 97,900. The demo store publishes no symbol, so the ISO code leads (ADR-0322
     // decision 3), which this does not touch.
-    await expect(page.getByText("VND 979.00", { exact: true })).toBeVisible();
+    await expectAmountDue(page, "VND 979.00");
     await expect(page.getByText("VND 97,900", { exact: true })).toHaveCount(0);
   } finally {
     await edge.stop();
