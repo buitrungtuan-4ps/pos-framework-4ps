@@ -70,7 +70,8 @@ export function TableScreens(): JSX.Element {
         <Floor />
       </div>
       <Show when={idle() || held() !== ""}>
-        <div hidden={!onOrder()}>
+        {/* As tall as the frame's screen row: the order screen is a kit `Screen` that fills it. */}
+        <div class="h-full" hidden={!onOrder()}>
           <KeptTableContext.Provider value={kept}>
             <Order />
           </KeptTableContext.Provider>

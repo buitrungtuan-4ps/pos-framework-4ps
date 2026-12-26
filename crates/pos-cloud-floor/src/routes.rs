@@ -39,7 +39,7 @@ mod tables;
 pub use publish::floor_publish_router;
 // What the batch fan-out uses.
 pub use publish::floor_nodes;
-pub use table_qr::table_qr_router;
+pub use table_qr::{table_qr_router, table_qr_router_seeing};
 // The handlers the console's OpenAPI document names.
 pub use areas::{
     __path_admin_create_area, __path_admin_get_area, __path_admin_list_areas,
