@@ -12,7 +12,7 @@ import { confirmGuestOrder, rejectGuestOrder } from "../state/kitchen-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 
 // The staff-confirmation queue: the guest orders waiting, and the two ways one leaves this screen
 // (ADR-0116).

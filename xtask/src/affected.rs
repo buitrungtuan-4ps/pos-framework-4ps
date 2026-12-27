@@ -13,7 +13,7 @@
 //! |---|---|
 //! | `rust_all` | `crates/pos-proto`, `pos-core`, `pos-ports`, `Cargo.lock`, the root `Cargo.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`, `.cargo/`, `.config/` (nextest), `.github/`, `xtask/`, `tools/` |
 //! | `rust` | any other file under `crates/`, `countries/`, `examples/`, `apps/` or `business-types/`, any `*.rs` or `Cargo.toml`, the `justfile`; and `rust_all` |
-//! | `ui`, `dashboard`, `shared` | `ui/`, `dashboard/`, and `packages/shared/` or `packages/package-renderer/` (both front ends build from each) |
+//! | `ui`, `dashboard`, `shared` | `ui/`, `dashboard/`, and `packages/shared/`, `packages/package-renderer/` or `packages/ui-kit/` (both front ends build from each) |
 //! | `deploy` | `deploy/`, `k8s/`, `.dockerignore` |
 //! | `workflows` | `.github/` |
 //! | `docs_only` | true when every file is documentation: `docs/`, `changes/`, `.jules/`, any `*.md` outside `.github/`, `LICENSE`, `CODEOWNERS`, `.gitignore`, `.gitattributes`, `.editorconfig`, `.git-blame-ignore-revs` |
@@ -184,6 +184,7 @@ pub fn classify<S: AsRef<str>>(paths: &[S]) -> BTreeSet<&'static str> {
             add("dashboard");
         } else if path.starts_with("packages/shared/")
             || path.starts_with("packages/package-renderer/")
+            || path.starts_with("packages/ui-kit/")
         {
             add("shared");
         } else if path.starts_with("deploy/") || path.starts_with("k8s/") || path == ".dockerignore"
@@ -450,6 +451,11 @@ mod tests {
             classes(&["packages/package-renderer/src/render.tsx"]),
             ["shared"],
             "both front ends build the package renderer (ADR-0209)"
+        );
+        assert_eq!(
+            classes(&["packages/ui-kit/src/Button.tsx"]),
+            ["shared"],
+            "both front ends build the kit package (ADR-0334)"
         );
         assert_eq!(
             classes(&["packages/package-renderer/src/components.ts"]),
