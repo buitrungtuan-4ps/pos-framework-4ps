@@ -95,10 +95,37 @@ describe("the package renderer", () => {
         }
     });
 
-    it("draws a slot for a component from a newer release, and the rest of the screen", () => {
+    it("draws a slot for a component from a newer release without children, and the rest of the screen", () => {
         const target = draw({ component_id: "stack", children: [{ component_id: "hologram" }, SEND] }, host([]));
         expect(target.querySelectorAll("[data-package-fallback]")).toHaveLength(1);
         expect(target.querySelector("button")).not.toBeNull();
+    });
+
+    it("draws the children of a component from a newer release in order, in place, with no slot (ADR-0340)", () => {
+        const title: ScreenNode = { component_id: "text", properties: { text_key: "order.send", variant: "title" } };
+        const target = draw(
+            { component_id: "stack", children: [{ component_id: "pay_panes_v9", properties: { panes: "side" }, children: [title, SEND] }] },
+            host(["sales.order.fire"]),
+        );
+        expect(target.querySelectorAll("[data-package-fallback]")).toHaveLength(0);
+        const stack = target.firstElementChild;
+        expect(Array.from(stack?.children ?? []).map((element) => element.tagName)).toEqual(["P", "BUTTON"]);
+        expect(target.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
+    });
+
+    it("stays bounded through nested components from a newer release", () => {
+        const leaf: ScreenNode = { component_id: "text", properties: { text_key: "order.send" } };
+        const nest = (levels: number): ScreenNode => {
+            let node = leaf;
+            for (let level = 1; level < levels; level += 1) node = { component_id: "hologram", children: [node] };
+            return node;
+        };
+        const atLimit = draw({ component_id: "stack", children: [nest(DEPTH_MAX - 1)] }, host([]));
+        expect(atLimit.querySelectorAll("p")).toHaveLength(1);
+        expect(atLimit.querySelectorAll("[data-package-fallback]")).toHaveLength(0);
+        dispose?.();
+        document.body.innerHTML = "";
+        expect(draw({ component_id: "stack", children: [nest(DEPTH_MAX)] }, host([])).textContent).toBe("own screen");
     });
 
     it("leaves a tree over the limits to the screen's own", () => {
