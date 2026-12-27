@@ -17,7 +17,10 @@
 //! The package renderer's core lives the same way in `packages/package-renderer/`
 //! ([ADR-0209](../../../docs/adr/0209-the-console-previews-a-screen-with-the-tills-renderer.md)
 //! decision 1): the tree walk, the contexts, variant resolution, the components that draw from the
-//! package alone and the two catalogues `pos-proto` writes. Neither front end keeps a copy.
+//! package alone and the two catalogues `pos-proto` writes. Neither front end keeps a copy. A kit
+//! component a user outside `ui/` draws lives once in `packages/ui-kit/`
+//! ([ADR-0334](../../../docs/adr/0334-the-kits-promoted-components-live-in-packages-ui-kit-which-the-package-renderer-may-import.md)
+//! decision 1), and its old file in `ui/src/kit/` must not come back.
 //!
 //! So the check is now the other way round. It fails if a shared file is missing from
 //! `packages/shared/`, or if a copy reappears in a front end, which is how the drift started. The
@@ -125,6 +128,10 @@ const SHARED: &[(&str, &[&str])] = &[
             "dashboard/src/package/variant.ts",
         ],
     ),
+    // The kit's promoted components (ADR-0334): `Button`, which the renderer's `action_button`
+    // draws, and the press it paints, which moved with it.
+    ("packages/ui-kit/src/Button.tsx", &["ui/src/kit/Button.tsx"]),
+    ("packages/ui-kit/src/press.ts", &["ui/src/kit/press.ts"]),
 ];
 
 /// The one pair still held identical: each front end's thin ESLint entry point.

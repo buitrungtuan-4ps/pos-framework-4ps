@@ -16,7 +16,7 @@ import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
 import { ApiError, api } from "../api/client";
 import type { CustomDataResponse, CustomField, ObjectType, ValueRequest } from "../api/schemas";
 import { ReadFailed } from "../components/StoreData";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t, type MessageKey } from "../i18n";
 import { drafted, wire, type Drafted } from "../lib/custom-values";
 import { printOutcomeKey } from "../lib/print";

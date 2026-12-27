@@ -34,7 +34,7 @@ import { OrderTypePicker } from "../components/OrderTypePicker";
 import { invoiceLine } from "../state/settle-act";
 import { createPrint } from "../state/print-writes";
 import { Children } from "../../../packages/package-renderer/src/render";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { TenderKey } from "../kit/TenderKey";

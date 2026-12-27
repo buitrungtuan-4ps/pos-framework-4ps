@@ -32,8 +32,9 @@ const RULE: &str = "token-lint";
 /// The baseline file, from the repository root.
 pub const BASELINE: &str = "tools/token-lint-baseline.toml";
 
-/// The trees measured, one per front end.
-pub const ROOTS: &[&str] = &["dashboard/src", "ui/src"];
+/// The trees measured: one per front end, and the kit components promoted out of the till's
+/// (ADR-0334), which stay under the kit's rules.
+pub const ROOTS: &[&str] = &["dashboard/src", "ui/src", "packages/ui-kit/src"];
 
 /// Counts by kind, for one file.
 pub type Counts = BTreeMap<Kind, usize>;

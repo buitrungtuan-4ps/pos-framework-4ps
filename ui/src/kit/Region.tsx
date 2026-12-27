@@ -11,7 +11,7 @@
 
 import { ErrorBoundary, type JSX } from "solid-js";
 
-import { Button } from "./Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 
 export function Region(props: {
   /** Which region this is, as `data-region` names it for a test and a reader of the DOM. */

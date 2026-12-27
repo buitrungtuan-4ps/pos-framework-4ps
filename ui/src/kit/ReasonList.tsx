@@ -9,11 +9,11 @@
 // reason that could only bring back a refusal teaches the operator the till is unreliable.
 //
 // Pure: the reasons' names and the group's label come from the caller; the press is painted from
-// `data-pressed` (`./press.ts`), as the kit's `Button` paints it.
+// `data-pressed` (`packages/ui-kit/src/press.ts`), as the kit's `Button` paints it.
 
 import { For, type JSX } from "solid-js";
 
-import { createPress } from "./press";
+import { createPress } from "../../../packages/ui-kit/src/press";
 
 /** One reason as the list draws it: the id the act cites, the name the store gave it. */
 export interface ReasonChoice {

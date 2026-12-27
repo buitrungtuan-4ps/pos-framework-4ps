@@ -114,9 +114,9 @@
   <div class="flex gap-2 flex-wrap items-center">
     <p class="text-sm text-ink-muted">
       "«data.preview.note»"
-    <button class="min-h-touch rounded-token px-4 font-semibold disabled:opacity-50 bg-primary text-primary-ink" type="button" data-action-id="ui.screen.open">
+    <button class="inline-flex items-center justify-center gap-2 rounded-token px-3 touch-manipulation disabled:opacity-50 whitespace-normal py-2 text-center bg-primary font-semibold text-primary-ink data-pressed:opacity-80 min-h-touch" type="button" data-action-id="ui.screen.open">
       "«data.preview.open_floor»"
-    <button class="min-h-touch rounded-token px-4 font-semibold disabled:opacity-50 border border-line bg-surface text-ink" type="button" disabled data-action-id="billing.check.print">
+    <button class="inline-flex items-center justify-center gap-2 rounded-token px-3 touch-manipulation disabled:opacity-50 whitespace-normal py-2 text-center border border-line bg-surface text-ink data-pressed:bg-surface-raised min-h-touch" type="button" disabled data-action-id="billing.check.print">
       "«data.preview.print»"
   [region order_column]
     [region order_bill]
