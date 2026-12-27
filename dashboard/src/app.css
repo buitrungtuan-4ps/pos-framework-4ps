@@ -3,12 +3,15 @@
 @source "../../packages/package-renderer/src";
 @source "../../packages/ui-kit/src";
 
-/* The console's `md` breakpoint, declared `static` so the built CSS carries it: the `md:` variant and
-   the code that has to know the width (`DataTable`'s table-or-cards switch, `components/kit.tsx`)
-   read this one value. The console's own, not the till's `--breakpoint-tablet`, which names a device
-   class (ADR-0320 decision 3). 48rem is Tailwind's stock `md`, so no `md:` rule moves. */
+/* The console's `md` and `lg` breakpoints, declared `static` so the built CSS carries them: the `md:`
+   and `lg:` variants and the code that has to know the width read these values (`md`: `DataTable`'s
+   table-or-cards switch, `components/kit.tsx`; `lg`: the Settings area's list beside its detail,
+   `screens/SettingsArea.tsx`). The console's own, not the till's `--breakpoint-tablet` or
+   `--breakpoint-terminal`, which name device classes (ADR-0320 decision 3). 48rem and 64rem are
+   Tailwind's stock `md` and `lg`, so no `md:` or `lg:` rule moves. */
 @theme static {
   --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
 }
 
 /*
