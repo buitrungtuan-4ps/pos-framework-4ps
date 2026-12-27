@@ -416,9 +416,9 @@ export function Pay() {
 
   // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
   // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
-  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. The
-  // key is drawn only while the amount owed is the sale alone; with a tip added the first key reads
-  // the amount and chooses it like a note, as it did before.
+  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. With a
+  // tip chosen the key reads the sale plus the tip and takes that, tip and all, in the same one tap
+  // (ADR-0336): one rule for the key, whatever was added before it.
   const payExact = (amount: number) => {
     setTyping(false);
     setTender(amount);
@@ -826,7 +826,7 @@ export function Pay() {
           <CashTender currency={currency()} typing={typing()} typedText={typedText()} typed={typedTender()} shortBy={shortBy()} change={change()} setTypedText={setTypedText}>
             <CashKeys
               amounts={quickCash()}
-              due={due()}
+              due={due() + tip()}
               currency={currency()}
               tender={tender()}
               typing={typing()}
