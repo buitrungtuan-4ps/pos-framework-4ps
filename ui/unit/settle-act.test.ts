@@ -1,10 +1,11 @@
-// `state/settle-act.ts`: the receipt line never makes up a receipt number (a fiscal fact), and a
-// store that takes payment only against a fresh check refuses one before it is sent (ADR-0218).
+// `state/settle-act.ts`: the receipt line never makes up a receipt number (a fiscal fact), a store
+// that takes payment only against a fresh check refuses one before it is sent (ADR-0218), and a
+// settle goes back to the floor only when the pay screen has nothing left to say (ADR-0339).
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { MenuResponse } from "../src/api/schemas";
-import { receiptLine, settleRefusal } from "../src/state/settle-act";
+import type { BillResponse, MenuResponse } from "../src/api/schemas";
+import { receiptLine, settleRefusal, settledQuietly } from "../src/state/settle-act";
 import { applyMenu } from "../src/state/store";
 
 /** The menu read of a store with nothing on it, saying whether a check comes before payment. */
@@ -59,5 +60,43 @@ describe("the settled panel's receipt line", () => {
     const line = receiptLine({ bill_id: "b", state: "BILL_STATE_SETTLED", print_receipt: false });
     expect(line).toContain("could not be read");
     expect(line).not.toMatch(/#\s*0\b/);
+  });
+});
+
+/** A bill as a settle answers with it: numbered, its receipt printed, no cash taken. */
+function bill(over: Partial<BillResponse> = {}): BillResponse {
+  return { bill_id: "b1", state: "BILL_STATE_SETTLED", print_receipt: true, receipt_number: 42, receipt_print: "PRINTED", ...over } as BillResponse;
+}
+
+describe("a settle with nothing left to say (ADR-0339)", () => {
+  it("is exact cash, a card or a transfer on a table with no other bill", () => {
+    expect(settledQuietly(bill(), 0, false)).toBe(true);
+    expect(settledQuietly(bill({ drawer_open: "OPENED" }), 0, false)).toBe(true);
+    expect(settledQuietly(bill({ drawer_open: "NO_DRAWER" }), 0, false)).toBe(true);
+  });
+
+  it("is not one with change to hand back, however little", () => {
+    expect(settledQuietly(bill(), 1, false)).toBe(false);
+  });
+
+  it("is not one that leaves another bill open on the table", () => {
+    expect(settledQuietly(bill(), 0, true)).toBe(false);
+  });
+
+  it("takes a store that asks for no receipt, has no printer, or prints through another device as ordinary", () => {
+    expect(settledQuietly(bill({ print_receipt: false, receipt_print: undefined }), 0, false)).toBe(true);
+    expect(settledQuietly(bill({ receipt_print: "NO_PRINTER" }), 0, false)).toBe(true);
+    expect(settledQuietly(bill({ receipt_print: "QUEUED_TO_AGENT" }), 0, false)).toBe(true);
+  });
+
+  it("is not one whose receipt should have printed and did not, a failure newer than this app included", () => {
+    for (const outcome of ["PRINTER_UNAVAILABLE", "UNPRINTABLE_TEXT", "PRINT_AGENT_UNAVAILABLE", "PRINT_QUEUE_FULL", "SOMETHING_NEWER"]) {
+      expect(settledQuietly(bill({ receipt_print: outcome }), 0, false)).toBe(false);
+    }
+  });
+
+  it("is not one whose drawer did not open, or whose receipt number could not be read", () => {
+    expect(settledQuietly(bill({ drawer_open: "DRAWER_UNAVAILABLE" }), 0, false)).toBe(false);
+    expect(settledQuietly(bill({ receipt_number: undefined }), 0, false)).toBe(false);
   });
 });

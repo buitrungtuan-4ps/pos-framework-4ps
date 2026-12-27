@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onMount } from "solid-js";
+import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 
 import { ApiError, api } from "../api/client";
@@ -13,6 +13,7 @@ import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
 import { usePayActs } from "../state/pay-acts";
+import { announcePaid } from "../state/paid-toast";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
 import { BuyerFields } from "../components/BuyerFields";
@@ -351,14 +352,19 @@ export function Pay() {
     };
   };
 
+  // A bill settled here. With nothing left to say (ADR-0339) the till is back on the floor at once,
+  // under its "Paid" toast; change to hand back, a split table's next part or a failed print or
+  // drawer keep the settled panel, which says them. An answer that lands after the cashier has left
+  // this screen moves nothing: they are somewhere else by then, and the bill is on Today's list.
+  let onScreen = true;
+  onCleanup(() => (onScreen = false));
+  const settled = (bill: BillResponse, change = 0) => (onScreen && announcePaid(bill, change, params.id) ? navigate("/") : setDone(bill));
+
   // Taking payment and voiding the bill (ADR-0196, ADR-0204, `../state/pay-acts`): refused at once
   // where the till can tell, pending until the edge answers, never re-sent.
   const acts = usePayActs({
     billId,
-    onSettled: (bill, change) => {
-      setGivenChange(change);
-      setDone(bill);
-    },
+    onSettled: (bill, change) => (setGivenChange(change), settled(bill, change)),
     onVoided: (voided) => {
       voiding.closeVoid();
       setGivenBack(givenBackLine(voided));
@@ -432,7 +438,7 @@ export function Pay() {
 
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
   const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
-    onCaptured: (answer) => (answer.settled ? setDone(answer.settled) : void showBill(answer.bill_id)),
+    onCaptured: (answer) => (answer.settled ? settled(answer.settled) : void showBill(answer.bill_id)),
     onByHand: () => cardByHand() });
   const payCard = () => void card.take();
   const cardByHand = () =>
