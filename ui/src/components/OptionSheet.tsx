@@ -28,7 +28,7 @@ import { createSignal, For, Show } from "solid-js";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { t } from "../i18n";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { Sheet } from "../kit/Sheet";
 import { isCombo } from "../state/combo";
 import { formatAmount } from "../state/store";

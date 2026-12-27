@@ -4142,6 +4142,43 @@
         "x-any-signed-in-person": "the published reason codes a refusal or void offers"
       }
     },
+    "/api/region_errors": {
+      "post": {
+        "tags": [
+          "status"
+        ],
+        "summary": "A till reports how many times each region showed its error state in the last minute.",
+        "operationId": "report_region_errors",
+        "requestBody": {
+          "description": "The minute's error counts, at most 2 KiB; unknown fields are refused",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionErrorReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Counted; the edge writes it to its log within the minute"
+          },
+          "400": {
+            "description": "The body breaks a rule: over 2 KiB, an unknown field, a ui_version, device_class, component_id or count out of bounds, or more than 16 regions"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-any-signed-in-person": "a paired device reports its own regions' error counts, before or after sign-in (ADR-0335)"
+      }
+    },
     "/api/reports/takings": {
       "get": {
         "tags": [
@@ -10333,6 +10370,60 @@
             "description": "`PACKAGE_MALFORMED`, `PACKAGE_INVALID` or `EDGE_TOO_OLD`."
           }
         }
+      },
+      "RegionErrorCount": {
+        "type": "object",
+        "description": "One region's count in a [`RegionErrorReport`].",
+        "required": [
+          "component_id",
+          "count"
+        ],
+        "properties": {
+          "component_id": {
+            "type": "string",
+            "description": "The region's component id, from this release's component catalogue."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many times it showed its error state in the minute, 1 to 10,000.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionErrorReport": {
+        "type": "object",
+        "description": "What a till sends: the minute's error counts for its regions.",
+        "required": [
+          "ui_version",
+          "device_class",
+          "window_start_time",
+          "reports"
+        ],
+        "properties": {
+          "device_class": {
+            "type": "string",
+            "description": "The class of device the till draws for, a `DEVICE_CLASS_*` value."
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegionErrorCount"
+            },
+            "description": "At most 16 regions and how many times each showed its error state."
+          },
+          "ui_version": {
+            "type": "string",
+            "description": "The till's release, at most 32 characters of `[0-9A-Za-z.+-]`."
+          },
+          "window_start_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the till's minute began, by the till's own clock. The edge's line time is the one to\ntrust."
+          }
+        },
+        "additionalProperties": false
       },
       "RejectReasonResponse": {
         "type": "object",

@@ -52,6 +52,7 @@ mod printers;
 pub mod qr;
 pub mod reason_codes;
 mod recipient;
+mod region_errors;
 mod reports;
 mod reprice;
 mod revalidate;
@@ -467,6 +468,8 @@ where
         .merge(binding)
         .merge(codes)
         .merge(jobs)
+        // Paired gate only: a region can fail on the sign-in screen (ADR-0335).
+        .merge(region_errors::router())
         .layer(axum::middleware::from_fn_with_state(
             pairing,
             auth::require_paired_device,

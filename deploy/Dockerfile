@@ -20,14 +20,15 @@ COPY dashboard/ ./
 # The files both front ends share (design tokens and the i18n, contrast and ESLint scripts) sit in
 # `packages/shared/`, which `dashboard/` reaches as `../packages/shared`, so they go beside it. The
 # package renderer the designer previews with (ADR-0209) sits in `packages/package-renderer/`, reached
-# the same way.
+# the same way, and so does the kit's `Button` it draws with, in `packages/ui-kit/` (ADR-0334).
 COPY packages/shared/ /packages/shared/
 COPY packages/package-renderer/ /packages/package-renderer/
+COPY packages/ui-kit/ /packages/ui-kit/
 # `pnpm build` = tsc --noEmit, the no-hardcoded-strings lint, i18n parity, the WCAG contrast
 # audit, the installer check, the step budget, the unit tests, then vite build.
 #
-# THE CONSTRAINT: this stage copies `dashboard/`, `packages/shared/` and `packages/package-renderer/`
-# and nothing else, so anything chained into that script may read only those three. That has been violated twice by the same check — the
+# THE CONSTRAINT: this stage copies `dashboard/`, `packages/shared/`, `packages/package-renderer/` and
+# `packages/ui-kit/` and nothing else, so anything chained into that script may read only those four. That has been violated twice by the same check — the
 # installer-template gate reads `deploy/edge/*.ps1`, two directories up. Each time the image died
 # on `ENOENT` while every PR gate stayed green, because CI runs the same script against a full
 # checkout where the path resolves. #228 unchained it; #269 chained it back to give the drift gate

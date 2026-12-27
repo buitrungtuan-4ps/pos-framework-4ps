@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
 import { formatQuantity } from "../lib/money";
+import { moreCue } from "../lib/more-cue";
 import { useDarkTakeover } from "../lib/screen";
 import { fold, matches } from "../lib/search";
 import { can } from "../state/permissions";
@@ -455,8 +456,10 @@ export function Kds() {
       <p class="mb-3 text-sm text-ink-muted">{t("kds.sound_tap")}</p>
     </Show>
     </>,
+    // One line that scrolls sideways; the edge with stations past it fades, and the shown one is
+    // kept in view (`../lib/more-cue.ts`).
     kds_stations: () => <Show when={state.stations.length > 1}>
-      <div class="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t("kds.stations")}>
+      <div ref={moreCue} class="-mx-1 mb-3 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t("kds.stations")}><div class="flex w-max gap-2">
         <button
           type="button"
           role="tab"
@@ -487,7 +490,7 @@ export function Kds() {
             </button>
           )}
         </For>
-      </div>
+      </div></div>
     </Show>,
     kds_tickets: () => <>
     <BumpNotAllowed tickets={shownKeys().length} />
