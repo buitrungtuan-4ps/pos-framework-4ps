@@ -1,11 +1,12 @@
-// The kit's button and its pressed state (`src/kit/Button.tsx`, `src/kit/press.ts`, ADR-0320
-// decision 5): the press painted from `data-pressed` set on `pointerdown`, cleared on release or a
-// cancelled gesture, never on a disabled button; `busy` taking no tap.
+// The kit's button and its pressed state (`packages/ui-kit/src/Button.tsx`,
+// `packages/ui-kit/src/press.ts`, ADR-0320 decision 5, ADR-0334): the press painted from
+// `data-pressed` set on `pointerdown`, cleared on release or a cancelled gesture, never on a
+// disabled button; `busy` taking no tap; `wrap` off by default; `data-action-id` written as given.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 
-import { Button } from "../src/kit/Button";
+import { Button } from "../../packages/ui-kit/src/Button";
 
 let dispose: (() => void) | undefined;
 
@@ -73,6 +74,18 @@ describe("the button", () => {
     expect(button.className).toContain("touch-manipulation");
     button.click();
     expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its label on one line unless asked to wrap, and carries the act it runs when given", () => {
+    const one = draw({ onClick: () => undefined });
+    expect(one.className).toContain("whitespace-nowrap");
+    expect(one.hasAttribute("data-action-id")).toBe(false);
+    dispose?.();
+    document.body.replaceChildren();
+    const wrapped = draw({ onClick: () => undefined, wrap: true, "data-action-id": "ui.screen.open" });
+    expect(wrapped.className).toContain("whitespace-normal");
+    expect(wrapped.className).not.toContain("whitespace-nowrap");
+    expect(wrapped.dataset["actionId"]).toBe("ui.screen.open");
   });
 
   it("takes no tap while its act is out, and says so", () => {

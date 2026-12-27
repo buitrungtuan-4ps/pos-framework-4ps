@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../../packages/shared/styles/tokens.css";
 @source "../../packages/package-renderer/src";
+@source "../../packages/ui-kit/src";
 
 /* The console's `md` and `lg` breakpoints, declared `static` so the built CSS carries them: the `md:`
    and `lg:` variants and the code that has to know the width read these values (`md`: `DataTable`'s

@@ -13,7 +13,7 @@ import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { useVoidSettledAct } from "../state/void-settled-act";
 import { ReadFailed } from "../components/StoreData";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { type MessageKey, t } from "../i18n";
 import { tableStateKey } from "../i18n/labels";
 import { printOutcomeKey } from "../lib/print";

@@ -321,6 +321,12 @@ remaining steps sends you back here when it does not behave.
 
 The line to look for is `pos_edge listening`. If it is not there, nothing after it happened either.
 
+A part of a till's screen that failed to draw shows as `a till region showed its error state`, with
+the region's `component_id`, the till's `ui_version` and `device_class`, and an `error_count`: at
+most one line a minute for each, and never which device or person
+([ADR-0335](../adr/0335-the-till-reports-a-regions-error-state-to-its-edge-log-in-closed-fields.md)).
+A minute with more than 32 of them adds one `till region errors past the key limit` line.
+
 ## Step 3 — Activate the store
 
 Activation is what gives the box its cloud identity, and it is **ahead of pairing and ahead of
