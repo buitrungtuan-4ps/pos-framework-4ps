@@ -135,14 +135,22 @@ function createAreaDrafts() {
   return { drafts, draftsChanged };
 }
 
-/** A wide screen with a fine pointer: the list beside the detail. Wide where nothing can be asked. */
-const LIST_DETAIL_QUERY = "(min-width: 1024px) and (pointer: fine)";
-
+/**
+ * A screen at least `lg` wide (`--breakpoint-lg`, `app.css`) with a fine pointer: the list beside the
+ * detail. Wide where nothing can be asked: no `matchMedia`, or the token reading empty (the
+ * stylesheet not applied, a test DOM without it), where "(min-width: )" would never match and the
+ * area would be the list alone on a desktop. Restating 64rem here instead is the copy the token
+ * removed.
+ */
 function createListDetail() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return () => true;
   }
-  const query = window.matchMedia(LIST_DETAIL_QUERY);
+  const lg = getComputedStyle(document.documentElement).getPropertyValue("--breakpoint-lg").trim();
+  if (!lg) {
+    return () => true;
+  }
+  const query = window.matchMedia(`(min-width: ${lg}) and (pointer: fine)`);
   const [wide, setWide] = createSignal(query.matches);
   const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
   query.addEventListener("change", onChange);
