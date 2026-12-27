@@ -23,7 +23,7 @@ import { guestStep } from "../state/flows";
 import { Takeaway } from "./Takeaway";
 import { GUEST_COUNTS } from "../components/GuestCountPrompt";
 import { errorMessage } from "../lib/errors";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { Sheet } from "../kit/Sheet";
 import { KitFrame } from "../package/screen-frame";
 import { NO_ACTS, PackageScreen } from "../package/screen";

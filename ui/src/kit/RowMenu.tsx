@@ -10,7 +10,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { reveal } from "../lib/reveal";
-import { createPress } from "./press";
+import { createPress } from "../../../packages/ui-kit/src/press";
 
 export function RowMenu(props: {
   /** The menu's name, for the `⋯` and the strip: "Options for Margherita". */

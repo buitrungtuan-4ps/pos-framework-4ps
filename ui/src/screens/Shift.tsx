@@ -11,7 +11,7 @@ import { AssigneeField, DrawerOwner } from "../components/DrawerOwner";
 import { Keypad } from "../components/Keypad";
 import { PageHeader } from "../components/ui";
 import { ActionBar } from "../kit/ActionBar";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { SegmentedControl } from "../kit/SegmentedControl";

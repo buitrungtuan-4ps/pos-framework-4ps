@@ -13,13 +13,13 @@
 // - `pressed`: the tile is a toggle (marking dishes sold out), said as `aria-pressed`; on, it wears
 //   the danger border, so a dish marked out reads at arm's length. Absent where the tile sells.
 //
-// The press is painted from `data-pressed` (`./press.ts`), as the kit's `Button` is. Pure: no store
-// and no words of its own. The package's tile size (`../components/MenuGrid.tsx`) styles the button
-// from the grid around it.
+// The press is painted from `data-pressed` (`packages/ui-kit/src/press.ts`), as the kit's `Button`
+// is. Pure: no store and no words of its own. The package's tile size (`../components/MenuGrid.tsx`)
+// styles the button from the grid around it.
 
 import { Show, type JSX } from "solid-js";
 
-import { createPress } from "./press";
+import { createPress } from "../../../packages/ui-kit/src/press";
 
 export function MenuTile(props: {
   /** The dish's caption, in the operator's language. */

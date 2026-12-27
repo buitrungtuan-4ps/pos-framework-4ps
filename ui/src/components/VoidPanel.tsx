@@ -13,7 +13,7 @@ import { Show } from "solid-js";
 
 import type { ReasonCodeEntry } from "../api/schemas";
 import { t } from "../i18n";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { Sheet } from "../kit/Sheet";
 import { ApproverFields } from "./ApproverFields";

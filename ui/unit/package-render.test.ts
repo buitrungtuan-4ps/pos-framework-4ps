@@ -81,6 +81,20 @@ describe("the package renderer", () => {
         expect(target.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
     });
 
+    it("draws a button as the kit's Button: its kind from the variant, an unknown one secondary, its label wrapping", () => {
+        const button = (variant: string) => ({ ...SEND, properties: { ...SEND.properties, variant } });
+        const target = draw({ component_id: "stack", children: [button("primary"), button("danger"), button("holographic")] }, host(["sales.order.fire"]));
+        const [primary, danger, unknown] = Array.from(target.querySelectorAll<HTMLButtonElement>("button"));
+        expect(primary?.className).toContain("bg-primary");
+        expect(danger?.className).toContain("bg-danger");
+        expect(unknown?.className).toContain("border-line");
+        for (const drawn of [primary, danger, unknown]) {
+            expect(drawn?.className).toContain("whitespace-normal");
+            expect(drawn?.className).not.toContain("whitespace-nowrap");
+            expect(drawn?.className).toContain("touch-manipulation");
+        }
+    });
+
     it("draws a slot for a component from a newer release, and the rest of the screen", () => {
         const target = draw({ component_id: "stack", children: [{ component_id: "hologram" }, SEND] }, host([]));
         expect(target.querySelectorAll("[data-package-fallback]")).toHaveLength(1);

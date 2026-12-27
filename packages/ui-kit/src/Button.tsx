@@ -5,8 +5,12 @@
 // accent, `scripts/token-roles.mjs`); `danger`, in `--danger`, only for the act inside a
 // confirmation that cannot be taken back (retire a device, release a till), never for the button
 // that opens the confirmation; and `secondary`, a bordered button for everything else. Every kind
-// takes the one focus ring in `--focus` (`../app.css`), never a ring in its own colour. Two heights: `touch` (48 px) for most, `money` for an act that takes
-// or moves money. The label stays on one line; a count beside it is a badge, never a wrapped label.
+// takes the one focus ring in `--focus` (`ui/src/app.css`), never a ring in its own colour. Two
+// heights: `touch` (48 px) for most, `money` for an act that takes or moves money. The label stays
+// on one line; a count beside it is a badge, never a wrapped label. `wrap` is the one exception, for
+// a label the till does not write: a package's button (`packages/package-renderer/src/base.tsx`)
+// says a package's words in any language, so its label wraps and the button grows from its minimum
+// height rather than cut a word (ADR-0334 decision 6).
 //
 // The press is painted from `data-pressed` (`./press.ts`), not `:active`, and `touch-action:
 // manipulation` takes the double-tap zoom's delay off the tap. `busy` keeps the button's width and
@@ -14,13 +18,18 @@
 //
 // Pure: no store, no words of its own. The caller passes the label as children and may pass
 // `class` for placement only (margins, width in its row, its place in a grid).
+//
+// It lives in `packages/ui-kit/` because a user outside `ui/` draws it: the package renderer, which
+// the till and the console's preview share (ADR-0334). It imports `solid-js` and nothing else.
 
 import type { JSX } from "solid-js";
 
 import { createPress } from "./press";
 
-const BASE =
-  "inline-flex items-center justify-center gap-2 rounded-token px-3 touch-manipulation whitespace-nowrap disabled:opacity-50";
+const BASE = "inline-flex items-center justify-center gap-2 rounded-token px-3 touch-manipulation disabled:opacity-50";
+
+/** One line, or a label that wraps onto as many lines as it needs, with room above and below. */
+const LINES = { one: "whitespace-nowrap", wrap: "whitespace-normal py-2 text-center" } as const;
 
 const KIND = {
   primary: "bg-primary font-semibold text-primary-ink data-pressed:opacity-80",
@@ -48,17 +57,24 @@ export function Button(props: {
   "aria-describedby"?: string;
   /** For a button that opens or closes something drawn beside it; absent where it does not. */
   "aria-expanded"?: boolean;
+  /**
+   * The label wraps rather than staying on one line: only for words the till does not write, as a
+   * package's are (ADR-0334 decision 6). Off unless given, so the till's own buttons keep one line.
+   */
+  wrap?: boolean;
   /** Placement only (ADR-0320 decision 5). */
   class?: string;
   "data-step"?: string;
   "data-outcome"?: string;
+  /** The package act the button runs, by which tests and the preview's shape find it (ADR-0334). */
+  "data-action-id"?: string;
 }): JSX.Element {
   return (
     <button
       ref={createPress()}
       type="button"
       id={props.id}
-      class={`${BASE} ${KIND[props.kind ?? "secondary"]} ${HEIGHT[props.height ?? "touch"]} ${props.class ?? ""}`}
+      class={`${BASE} ${LINES[props.wrap === true ? "wrap" : "one"]} ${KIND[props.kind ?? "secondary"]} ${HEIGHT[props.height ?? "touch"]} ${props.class ?? ""}`}
       disabled={props.disabled === true || props.busy === true}
       aria-busy={props.busy === true ? true : undefined}
       aria-label={props["aria-label"]}
@@ -66,6 +82,7 @@ export function Button(props: {
       aria-expanded={props["aria-expanded"]}
       data-step={props["data-step"]}
       data-outcome={props["data-outcome"]}
+      data-action-id={props["data-action-id"]}
       onClick={() => props.onClick()}
     >
       {props.children}

@@ -10,7 +10,7 @@ import type {
 } from "../api/schemas";
 import { QrCode } from "../components/QrCode";
 import { ReadFailed } from "../components/StoreData";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { type MessageKey, localeTag, t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { printOutcomeKey } from "../lib/print";

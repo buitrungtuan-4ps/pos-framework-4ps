@@ -5,7 +5,7 @@ import { ApiError, api } from "../api/client";
 import { CodePad } from "../components/CodePad";
 import { homeRoute } from "../components/ScreenReactions";
 import { PageHeader } from "../components/ui";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { PinField, pinDigits } from "../kit/PinField";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";

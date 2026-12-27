@@ -8,7 +8,7 @@ previews them with the same code, so the preview is the till's drawing and not a
 | File | What it is |
 |---|---|
 | `src/render.tsx` | The tree walk, the node and depth limits, the fallback for a component this release lacks, and the contexts: the host screen (`ScreenHost`) and the front end's words (`Words`) |
-| `src/base.tsx` | The components that draw from the package alone: `stack`, `text`, `action_button`, `screen_frame`, `page_header` (`BASE`) |
+| `src/base.tsx` | The components that draw from the package alone: `stack`, `text`, `action_button`, `screen_frame`, `page_header` (`BASE`); `action_button` is the kit's `Button` from `packages/ui-kit` (ADR-0334), its label wrapping and an unknown `variant` drawn as `secondary` |
 | `src/regions.tsx` | `RegionsContext` and `region(id)`: a region is drawn by the host, never here |
 | `src/variant.ts` | Which variant of a package part a device draws (ADR-0189 decision 4), tested against `pos-core`'s shared vectors |
 | `src/shape.tsx` | `marked` and `shape`: what a drawn tree's DOM is, region contents left out, for the test that the preview matches the till |
@@ -17,8 +17,9 @@ previews them with the same code, so the preview is the till's drawing and not a
 
 ## Rules
 
-- **It imports `solid-js` and nothing else** (and `packages/shared`, if it ever needs it). It has no
-  `node_modules`: each front end resolves `solid-js` from its own root (`resolve.dedupe` in its Vite
+- **It imports `solid-js` and `packages/ui-kit`, and nothing else** (and `packages/shared`, if it
+  ever needs it; [ADR-0334](../../docs/adr/0334-the-kits-promoted-components-live-in-packages-ui-kit-which-the-package-renderer-may-import.md)
+  decision 2). The kit never imports the renderer. It has no `node_modules`: each front end resolves `solid-js` from its own root (`resolve.dedupe` in its Vite
   and Vitest configs, a `paths` entry in its `tsconfig.json`), so there is one Solid in each build.
   `cargo xtask solid-parity` (in `just preflight` and CI's `rules` job) fails unless `ui/` and
   `dashboard/`, and any `packages/*` lockfile, resolve exactly one and the same `solid-js`, so the
@@ -32,8 +33,9 @@ previews them with the same code, so the preview is the till's drawing and not a
   preview are each `{ ...BASE, …regions }`, a `Record` over the catalogue, so a component catalogued
   without an implementation does not compile in either.
 - **Tailwind scans it** from each front end (`@source` in `src/app.css`).
-- **The cloud image copies it** beside `dashboard/` (`deploy/Dockerfile`), and the `dashboard` CI
-  job builds with only `dashboard/` and the two `packages/` directories on disk.
+- **The cloud image copies it** beside `dashboard/` (`deploy/Dockerfile`), with `packages/ui-kit/`,
+  and the `dashboard` CI job builds with only `dashboard/` and the three `packages/` directories on
+  disk.
 
 ## How to test
 

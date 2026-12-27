@@ -9,8 +9,8 @@
 //
 // - every property `scale.css` declares on `:root`,
 // - every theme variable an `@theme static` block declares, and
-// - every `--name` that till code, or the package renderer it draws with, passes to
-//   `getPropertyValue` as a literal
+// - every `--name` that till code, or the package renderer and the kit package it draws with,
+//   passes to `getPropertyValue` as a literal
 //
 // appears as a declaration in `dist/assets/*.css`. Run by `pnpm vars`, which `pnpm build` invokes
 // after `vite build`.
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 const UI = fileURLToPath(new URL("..", import.meta.url));
 const STYLES = `${UI}../packages/shared/styles`;
-const CODE = [`${UI}src`, `${UI}../packages/package-renderer/src`];
+const CODE = [`${UI}src`, `${UI}../packages/package-renderer/src`, `${UI}../packages/ui-kit/src`];
 const DIST = `${UI}dist/assets`;
 
 /** Every file under `dir` whose name passes `keep`, as `[path, text]`. */
