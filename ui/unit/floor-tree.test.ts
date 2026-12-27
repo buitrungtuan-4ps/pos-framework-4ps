@@ -9,6 +9,9 @@ import { AreaTabs } from "../src/components/AreaTabs";
 import { activeTop, chooseTop, floorIsNested, floorSections, topAreas } from "../src/state/floor-tree";
 import { applyFloor, floorAreas, floorTables } from "../src/state/store";
 
+// The tabs keep the chosen one in view (`lib/more-cue.ts`), by `scrollBy`, which jsdom lacks.
+Element.prototype.scrollBy = () => undefined;
+
 const table = (table_id: string, label: string) => ({ table_id, label, seats: 4 });
 
 /** A plan as the edge serves it, with `areas` in the order the cloud published them. */
