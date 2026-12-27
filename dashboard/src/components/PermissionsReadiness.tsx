@@ -58,6 +58,40 @@ function roleHref(tenant: string, role: RoleReadiness): string {
   return `${screenHref("people", tenant, "")}?role=${encodeURIComponent(role.role_template_id)}`;
 }
 
+/** One role: its name, how many people hold it, a link to its editor, and its gaps by risk. */
+function RoleRow(props: { tenant: string; role: RoleReadiness }) {
+  return (
+    <li class="flex flex-col gap-1 rounded-token border border-line bg-surface-raised px-3 py-2">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <p class="text-sm text-ink">
+          <span class="font-medium">{props.role.name}</span>
+          <span class="text-ink-muted">
+            {" · "}
+            {t("readiness.people", { count: props.role.people })}
+          </span>
+        </p>
+        <a class="text-sm text-accent underline" href={roleHref(props.tenant, props.role)}>
+          {t("readiness.editRole", { role: props.role.name })}
+        </a>
+      </div>
+      <Show
+        when={props.role.missing.length > 0}
+        fallback={<p class="text-sm text-ink-muted">{t("readiness.grantsEverything")}</p>}
+      >
+        <p class="text-sm text-ink-muted">{t("readiness.missing")}</p>
+        <For each={gapLines(props.role.missing)}>
+          {(line) => (
+            <p class="text-sm text-ink">
+              <span class="font-medium">{line.label}</span>
+              {`: ${line.names}`}
+            </p>
+          )}
+        </For>
+      </Show>
+    </li>
+  );
+}
+
 /** What each role at `store` does not grant, read whenever the store changes. */
 export function PermissionsReadinessPanel(props: { tenant: string; store: string }) {
   const [panel, setPanel] = createSignal<Panel<PermissionsReadiness> | null>(null);
@@ -128,38 +162,7 @@ export function PermissionsReadinessPanel(props: { tenant: string; store: string
               </Show>
               <ul class="flex flex-col gap-2">
                 <For each={readiness().roles}>
-                  {(role) => (
-                    <li class="flex flex-col gap-1 rounded-token border border-line bg-surface-raised px-3 py-2">
-                      <div class="flex flex-wrap items-baseline justify-between gap-2">
-                        <p class="text-sm text-ink">
-                          <span class="font-medium">{role.name}</span>
-                          <span class="text-ink-muted">
-                            {" · "}
-                            {t("readiness.people", { count: role.people })}
-                          </span>
-                        </p>
-                        <a class="text-sm text-accent underline" href={roleHref(props.tenant, role)}>
-                          {t("readiness.editRole", { role: role.name })}
-                        </a>
-                      </div>
-                      <Show
-                        when={role.missing.length > 0}
-                        fallback={
-                          <p class="text-sm text-ink-muted">{t("readiness.grantsEverything")}</p>
-                        }
-                      >
-                        <p class="text-sm text-ink-muted">{t("readiness.missing")}</p>
-                        <For each={gapLines(role.missing)}>
-                          {(line) => (
-                            <p class="text-sm text-ink">
-                              <span class="font-medium">{line.label}</span>
-                              {`: ${line.names}`}
-                            </p>
-                          )}
-                        </For>
-                      </Show>
-                    </li>
-                  )}
+                  {(role) => <RoleRow tenant={props.tenant} role={role} />}
                 </For>
               </ul>
             </div>

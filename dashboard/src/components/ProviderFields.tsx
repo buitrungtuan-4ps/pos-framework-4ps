@@ -33,6 +33,13 @@ function labelOf(field: ProviderField): string {
   return field.required ? t("integrations.requiredLabel", { label }) : label;
 }
 
+/** A number setting's hint: its range, when the schema gives both ends. */
+function numberHint(field: ProviderField): string | undefined {
+  return field.min !== undefined && field.max !== undefined
+    ? t("integrations.numberRange", { min: String(field.min), max: String(field.max) })
+    : undefined;
+}
+
 /** A text setting: one line, or a box that keeps line breaks when it may be longer than a line. */
 function TextSetting(props: { field: ProviderField; value: string; onInput: (value: string) => void }) {
   return (
@@ -97,14 +104,7 @@ export function ProviderFields(props: {
                 max={field.max}
                 step={1}
                 onChange={(value) => props.onValue(field.key, value ?? undefined)}
-                hint={
-                  field.min !== undefined && field.max !== undefined
-                    ? t("integrations.numberRange", {
-                        min: String(field.min),
-                        max: String(field.max),
-                      })
-                    : undefined
-                }
+                hint={numberHint(field)}
               />
             </Match>
             <Match when={field.kind === "SETTING_KIND_CHOICE"}>
