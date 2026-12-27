@@ -1,7 +1,10 @@
 # ADR-0321 — The till's frame is bounded, a tap's result stays in view, and the device class decides the layout
 
 **Status** Accepted 2026-12-25 under the owner's approval of the UI standard proposal (v2, in full;
-decisions 2 to 6) · **Owner** @maintainers-architecture · **Date** 2026-12-25 · Amends
+decisions 2 to 6); superseded in part by
+[ADR-0339](0339-a-settled-bill-returns-to-the-floor-when-the-pay-screen-has-nothing-left-to-say.md)
+(decision 8's return to the floor: only a settle with nothing left to say returns) · **Owner**
+@maintainers-architecture · **Date** 2026-12-25 · Amends
 [ADR-0201](0201-the-till-runs-on-every-device-class.md) decision 3 and
 [ADR-0312](0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)
 decision 2 · Builds on ADR-0320 (the UI standard)
