@@ -210,7 +210,12 @@
               "component_id": "pay_back"
             },
             {
-              "component_id": "pay_flow"
+              "component_id": "pay_layout",
+              "children": [
+                {
+                  "component_id": "pay_flow"
+                }
+              ]
             }
           ]
         }
@@ -232,7 +237,12 @@
               "component_id": "pay_back"
             },
             {
-              "component_id": "pay_flow"
+              "component_id": "pay_layout",
+              "children": [
+                {
+                  "component_id": "pay_flow"
+                }
+              ]
             }
           ]
         }

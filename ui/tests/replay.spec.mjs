@@ -12,9 +12,9 @@
 //
 // * **Each step's element is `[data-step="<action>"]`, first match.** `setTip` and `setTender` sit on
 //   repeated elements (a row of tip keys, a row of note keys), so "first" is a rule rather than a
-//   discovery: the first tip key is the smallest, and the first tender key is the smallest pile —
-//   with a tip added, the exact amount owed. On the pay screen **Exact** takes the cash in its one
-//   tap (ADR-0321 decision 8), so it is a step of its own, `payExact`, not a `setTender`.
+//   discovery: the first tip key is the smallest, and the first tender key is the smallest pile. On
+//   the pay screen **Exact**, the sale plus any tip, takes the cash in its one tap (ADR-0321
+//   decision 8, ADR-0336), so it is a step of its own, `payExact`, not a `setTender`.
 //   Both are legitimate operator choices, and picking by position keeps the harness from encoding a
 //   second opinion about what the operator would do.
 // * **Between taps the URL must match the step's declared `route`.** A flow that quietly navigates
@@ -3717,9 +3717,9 @@ test("on a tablet a refusal shows under the bill's bar, where the open bill does
 // until the settle, and what fails there is the generic store error, with the guest's money already
 // on the counter and no hint that the tip button was the cause.
 //
-// So this walks the whole tipped settle rather than reading the key: tap 5%, tender, pay, and the
-// bill must be settled at the end. The iced tea is priced at 39,500₫ for exactly this — see the
-// fixture note in `crates/pos-edge/src/demo.rs`.
+// So this walks the whole tipped settle rather than reading the key: tap 5%, then Exact, which takes
+// the sale plus the tip in one tap (ADR-0336), and the bill must be settled at the end. The iced tea
+// is priced at 39,500₫ for exactly this — see the fixture note in `crates/pos-edge/src/demo.rs`.
 test("a tip on a bill that is not a round number still settles", async ({ page }) => {
   const edge = await startEdge();
   try {
@@ -3740,8 +3740,7 @@ test("a tip on a bill that is not a round number still settles", async ({ page }
     await expectAmountDue(page, "VND 43,450");
 
     await page.locator('[data-step="setTip"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
   } finally {
@@ -3785,10 +3784,21 @@ test("a store whose country rounds its cash offers tips a guest can hand over", 
     const keys = page.locator('[data-step="setTip"]');
     await expect(keys.locator("[data-tender-amount]")).toHaveText(["5.000₫", "10.000₫", "15.000₫"]);
 
+    // The exact key follows the tip at once and takes the sale plus the tip in its one tap
+    // (ADR-0336): what it sends is that amount, in whole minor units, with the tip as its own figure.
     await keys.first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    const exact = page.locator('[data-step="payExact"]');
+    await expect(exact.locator("[data-tender-label]")).toHaveText("Exact");
+    await expect(exact.locator("[data-tender-amount]")).toHaveText("103.000₫");
+    const settle = page.waitForRequest((request) => request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url()));
+    await exact.click();
+    const [payment] = (await settle).postDataJSON().payments;
+    expect(payment.method).toBe("PAYMENT_METHOD_CASH");
+    expect(payment.tendered.amount_minor).toBe(103_000);
+    expect(payment.applied_to_bill.amount_minor).toBe(98_000);
+    expect(payment.tip.amount_minor).toBe(5_000);
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="change-due"]')).toHaveCount(0);
   } finally {
     await edge.stop();
   }

@@ -32,6 +32,10 @@ export function moreCue(row: HTMLElement): void {
   };
   const show = () =>
     void afterPaint().then(() => {
+      // The row may have gone before the paint: a screen left within the frame, or a test torn down.
+      if (!row.isConnected) {
+        return;
+      }
       const chosen = row.querySelector('[aria-pressed="true"],[aria-selected="true"]');
       if (chosen) {
         const fade = parseFloat(getComputedStyle(row).scrollPaddingInlineStart) || 0;

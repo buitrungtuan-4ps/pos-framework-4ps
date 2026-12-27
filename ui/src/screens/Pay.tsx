@@ -24,7 +24,7 @@ import { TipKeys } from "../components/TipKeys";
 import { PayAmount } from "../components/PayAmount";
 import { CashTender, TakeCash } from "../components/CashTender";
 import { ActionBar } from "../kit/ActionBar";
-import { SplitPane } from "../kit/SplitPane";
+import { PayPanes, PayScroll } from "../components/PayPanes";
 import { OtherTenders } from "../components/OtherTenders";
 import { PaySettled } from "../components/PaySettled";
 import { PayVoided } from "../components/PayVoided";
@@ -68,6 +68,7 @@ import { useSplitActs } from "../state/split-acts";
 import { printOutcomeKey } from "../lib/print";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
+import { KitFrame } from "../package/screen-frame";
 import { asksApprover, can } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
 import {
@@ -98,6 +99,10 @@ import {
 // Below a terminal the panes dissolve into one column in the order the blocks are numbered, which
 // keeps cash straight under the figure. **Take cash** is the screen's `ActionBar`, a sibling after
 // the panes, so it stays at the foot of the screen however long they run.
+//
+// Inside the package's `pay_layout` (ADR-0337) the screen is bounded to the frame (`KitFrame`): the
+// amount owed is pinned at the head on one line, each pane scrolls on its own, and Take cash is the
+// last row (`../components/PayPanes.tsx`). A package that does not name it keeps one scrolling body.
 //
 // Every tender waits for the edge's figure, and so do the cash keys, whose "Exact" is nothing until
 // the figure lands. Before it lands the amount owed reads as nothing, and a tap then would ask the
@@ -416,9 +421,9 @@ export function Pay() {
 
   // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
   // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
-  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. The
-  // key is drawn only while the amount owed is the sale alone; with a tip added the first key reads
-  // the amount and chooses it like a note, as it did before.
+  // the act waits for the edge (ADR-0196, ADR-0204) and a settled bill is voided with approval. With a
+  // tip chosen the key reads the sale plus the tip and takes that, tip and all, in the same one tap
+  // (ADR-0336): one rule for the key, whatever was added before it.
   const payExact = (amount: number) => {
     setTyping(false);
     setTender(amount);
@@ -656,9 +661,9 @@ export function Pay() {
     pay_flow: () => <Show
       when={done()}
       fallback={
-        <Show when={!voided() && ended() === null && acts.pending() === null} fallback={voided() ? <PayVoided givenBack={givenBack()} tableId={params.id} /> : acts.pending() !== null ? <PendingSettle phase={acts.pending()?.phase ?? "sending"} act={acts.pending()?.act} amount={formatAmount(money(currency(), total()))} onLeave={() => navigate("/")} /> : <BillEnded how={ended() ?? "settled"} tableId={params.id} />}>
+        <Show when={!voided() && ended() === null && acts.pending() === null} fallback={<PayScroll>{voided() ? <PayVoided givenBack={givenBack()} tableId={params.id} /> : acts.pending() !== null ? <PendingSettle phase={acts.pending()?.phase ?? "sending"} act={acts.pending()?.act} amount={formatAmount(money(currency(), total()))} onLeave={() => navigate("/")} /> : <BillEnded how={ended() ?? "settled"} tableId={params.id} />}</PayScroll>}>
           {/* Two panes on a terminal, one column below it, in the order the blocks are numbered. */}
-          <SplitPane start={<>
+          <PayPanes amount={<PayAmount part="figure" check={check()} canWaive={canWaive} waiving={waiving() !== null} askWaiveFee={askWaiveFee} />} start={<>
           <div class="order-1">
           <PayAmount check={check()} canWaive={canWaive} waiving={waiving() !== null} askWaiveFee={askWaiveFee} />
           {/* Waiving a fee (ADR-0159 decision 5), its own panel. */}
@@ -826,7 +831,7 @@ export function Pay() {
           <CashTender currency={currency()} typing={typing()} typedText={typedText()} typed={typedTender()} shortBy={shortBy()} change={change()} setTypedText={setTypedText}>
             <CashKeys
               amounts={quickCash()}
-              due={due()}
+              due={due() + tip()}
               currency={currency()}
               tender={tender()}
               typing={typing()}
@@ -843,17 +848,18 @@ export function Pay() {
           </Show>
           </div><div class="order-4">
           <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
-          </div></Show>} />
-          <Show when={can("billing.payment.take")}><Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
+          </div></Show>}
+            actions={<Show when={can("billing.payment.take")}><Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
             <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={typedTenderInvalid()} busy={paying.busy()} payCash={payCash} /></ActionBar>
-          </Show></Show>
+          </Show></Show>}
+          />
         </Show>
       }
     >
       {(bill) => (
         // The settled block: what a pay flow has to reach, and what an undeclared extra tap would
         // stop it reaching (ADR-0109).
-        <PaySettled
+        <PayScroll><PaySettled
           bill={bill()}
           change={givenChange()}
           currency={currency()}
@@ -863,13 +869,9 @@ export function Pay() {
           error={error()}
           printAgain={printAgain}
           nextBill={nextBill}
-        />
+        /></PayScroll>
       )}
     </Show>,
   };
-  return (
-    <RegionsContext.Provider value={regions}>
-      <PackageScreen screenId="pay" host={NO_ACTS} />
-    </RegionsContext.Provider>
-  );
+  return <KitFrame.Provider value={true}><RegionsContext.Provider value={regions}><PackageScreen screenId="pay" host={NO_ACTS} /></RegionsContext.Provider></KitFrame.Provider>;
 }

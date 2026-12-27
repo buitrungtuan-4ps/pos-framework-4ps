@@ -228,13 +228,12 @@ export const TASKS = [
   },
   {
     task: "Settle a dine-in table in cash, taking a tip",
-    budget: 4,
-    note: "Four, and §6's ceiling for a rare action is three — declared anyway because the alternative is the blind spot this script warns about. The tip is *optional*: the flow above is what a settle costs, and this is what it costs when a guest leaves something. Shortening it would mean choosing the note for the cashier, which is the one thing on this screen nobody should guess.",
+    budget: 3,
+    note: "Three, from four: pay, the tip, then **Exact**, whose amount follows the tip and which takes the sale plus the tip in that one tap (ADR-0336). The tip is *optional* and stays its own tap before Exact: the flow above is what a settle costs, and this is what it costs when a guest leaves something. A guest who hands over a note is the note key then Take cash, four with the tip — the note is the cashier's to choose, never the till's to guess.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
-      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "setTender" },
-      { route: "/table/:id/pay", part: "components/CashTender.tsx", action: "payCash" },
+      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
     ],
     outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
   },

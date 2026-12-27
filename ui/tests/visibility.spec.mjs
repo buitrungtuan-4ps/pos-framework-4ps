@@ -1,5 +1,7 @@
 // The visibility invariant over the order screen (`./visibility.mjs`): add lines, send, take
-// payment, on each device class the till ships for, with a short bill and a long one.
+// payment, on each device class the till ships for, with a short bill and a long one. On the pay
+// screen the amount owed and Take cash stay on screen with the bill's every line open for a split
+// by item (ADR-0337), and on a terminal the cash keys do too.
 //
 // The size decides the class here, as on a device the store has published no class for
 // (`src/lib/device-class.ts`): 390 px is a phone, 820 px a tablet, 1366 px a terminal, and the
@@ -35,6 +37,19 @@ const dish = (index) => `${CATEGORIES[index % CATEGORIES.length]} ${Math.floor(i
 
 /** What shows a line was added or changed: the line, or the bar that counts the bill (ADR-0312). */
 const LINE_SHOWN = ['[data-outcome="line-added"]', '[data-outcome="bill-bar"]'];
+
+/**
+ * What the pay screen keeps on screen however far its panes scroll (ADR-0337 decision 2): the amount
+ * owed, pinned at the head, and Take cash at the foot; on a terminal, where the tenders are a pane of
+ * their own, the cash keys too.
+ */
+async function expectPayPinned(page, device, when) {
+  await expectReachable(page.locator('[data-outcome="amount-due"]'), `the amount owed ${when}`);
+  await expectReachable(page.locator('[data-step="payCash"]'), `Take cash ${when}`);
+  if (device.name === "terminal") {
+    await expectReachable(page.locator('[data-step="payExact"]'), `Exact ${when}`);
+  }
+}
 
 for (const device of DEVICES) {
   for (const lines of LINES) {
@@ -77,6 +92,11 @@ for (const device of DEVICES) {
         await tapInView(page, "fireOrder", ['[data-outcome="line-fired"]', '[data-outcome="bill-bar"]']);
         await tapInView(page, "takePayment", ['[data-step="payExact"]'], "first");
         await expectDialogsInView(page);
+        await expectPayPinned(page, device, "on the pay screen");
+        // Every line open for picking, scrolled to the last: only the panes move.
+        await tapInView(page, "splitByItem", ['[data-step="pickLine"]'], "first");
+        await page.locator('[data-step="pickLine"]').last().scrollIntoViewIfNeeded();
+        await expectPayPinned(page, device, "with the bill's last line in view for a split");
       } finally {
         await context.close();
         await edge.stop();

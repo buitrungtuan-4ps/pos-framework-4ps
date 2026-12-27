@@ -1,8 +1,9 @@
 // The pay screen's cash keys (`../screens/Pay.tsx`): **Exact**, a key for the smallest pile of each
-// published note that covers what is owed, and **Other amount**. Exact takes the cash in its one tap
-// (ADR-0321 decision 8); a note key chooses the tender and **Take cash**, which stays on the screen,
-// takes it. Every key waits for the edge's figure, and Exact also for any act already out. Each is the
-// kit's `TenderKey`: Exact carries the amount it takes as its second line.
+// published note that covers what is owed, and **Other amount**. Exact takes the cash for exactly what
+// is owed, the sale plus any tip, in its one tap (ADR-0321 decision 8, ADR-0336); a note key chooses
+// the tender and **Take cash**, which stays on the screen, takes it. Every key waits for the edge's
+// figure, and Exact also for any act already out. Each is the kit's `TenderKey`: Exact carries the
+// amount it takes as its second line, so its label always says what it takes.
 
 import { For, Show } from "solid-js";
 
