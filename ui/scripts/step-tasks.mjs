@@ -240,13 +240,12 @@ export const TASKS = [
   },
   {
     task: "Charge a counter order in cash, taking a tip",
-    budget: 4,
-    note: "The counter's twin of the case above, for the same reason.",
+    budget: 3,
+    note: "The counter's twin of the table's tipped settle. Three, from four: charge, the tip, then **Exact**, whose amount follows the tip and which takes the sale plus the tip in that one tap, as the table's does (ADR-0336). A guest who hands over a note is the note key then Take cash.",
     steps: [
       { route: "/counter", action: "charge" },
       { route: "/counter", part: "components/TipKeys.tsx", action: "setTip" },
-      { route: "/counter", action: "setTender" },
-      { route: "/counter", action: "payCash" },
+      { route: "/counter", part: "components/CashKeys.tsx", action: "payExact" },
     ],
     outcome: { route: "/counter", mark: "settled" },
   },
@@ -399,12 +398,11 @@ export const TASKS = [
   },
   {
     task: "Charge a counter (takeaway) order in cash",
-    budget: 3,
-    note: "The counter list is home for that role, so a relayed order is charged without navigating to a table it does not have (ADR-0093).",
+    budget: 2,
+    note: "The counter list is home for that role, so a relayed order is charged without navigating to a table it does not have (ADR-0093). Two taps, from three: charge, then **Exact**, which takes the cash in that one tap as the table's does (ADR-0336). A guest who hands over a note is the note key then Take cash, still three — the money-path ceiling (ADR-0321 decision 9).",
     steps: [
       { route: "/counter", action: "charge" },
-      { route: "/counter", action: "setTender" },
-      { route: "/counter", action: "payCash" },
+      { route: "/counter", part: "components/CashKeys.tsx", action: "payExact" },
     ],
     outcome: { route: "/counter", mark: "settled" },
   },

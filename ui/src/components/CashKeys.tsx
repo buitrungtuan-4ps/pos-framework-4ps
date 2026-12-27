@@ -11,10 +11,12 @@ import { money } from "../lib/money";
 import { formatAmount } from "../state/store";
 import { TenderKey } from "../kit/TenderKey";
 
+// The counter (`../screens/Takeaway.tsx`) draws the same keys, so the key behaves alike on both
+// screens: it waits there until the order's bill is open on the edge (ADR-0336 decision 2).
 export function CashKeys(props: {
   /** What is owed, then the note piles that cover it, in minor units. */
   readonly amounts: readonly number[];
-  /** The sale alone; the first key reads Exact and pays only while nothing is added to it. */
+  /** Exactly what is owed, the sale plus any tip chosen: the key for it reads Exact and pays. */
   readonly due: number;
   readonly currency: string;
   /** The key chosen, or null. */

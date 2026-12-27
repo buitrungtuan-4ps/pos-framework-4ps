@@ -4242,9 +4242,9 @@ test("the change to hand back is the largest figure once cash settles", async ({
       const response = await fetchWhole(route);
       const body = await response.json();
       // One note, larger than either sale: the key after "Exact" is that note whether or not the
-      // amount has landed when it is tapped, so the change is never nothing. On the pay screen Exact
-      // takes the cash itself (ADR-0321 decision 8), so its note is the first `setTender`; the
-      // counter's Exact is still a `setTender`, so its note is the second.
+      // amount has landed when it is tapped, so the change is never nothing. On the pay screen and
+      // at the counter Exact takes the cash itself (ADR-0321 decision 8, ADR-0336), so the note is
+      // the first `setTender` on both.
       const notes = [500_000]; await route.fulfill({ response, json: { ...body, cash_denominations: notes } });
     });
     await pair(page, edge);
@@ -4263,7 +4263,7 @@ test("the change to hand back is the largest figure once cash settles", async ({
           await aWalkInToCharge(page);
           await page.locator('[data-step="charge"]').first().click();
         },
-        1,
+        0,
       ],
     ]) {
       await reach();
@@ -5833,8 +5833,7 @@ test("a counter order paid before the kitchen made it stays on the board until i
     await page.locator('a[href="/counter"]').first().click();
     await page.waitForURL((url) => url.pathname === "/counter");
     await page.locator('[data-step="charge"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
 
     await navigateTo(page, "/kds");
@@ -5874,10 +5873,56 @@ test("a counter tip on a bill that is not a round number still settles", async (
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 43,450", { exact: true }).first()).toBeVisible();
     await page.locator('[data-step="setTip"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
 
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The counter's Exact behaves as the table's (ADR-0336 decision 2). It waits until the order's bill
+// is open on the edge, since before that there is nothing to settle and a tap would be lost; with a
+// tip chosen it reads the sale plus the tip and takes exactly that, the tip as its own figure, in its
+// one tap; and a second tap sends nothing, because the key waits for the settle's answer too. The
+// tender-keys store's salad is 97,900₫ and its first tip key ten percent, 9,790₫.
+test("the counter's Exact waits for the bill, takes the sale plus the tip in one tap, and a second tap sends nothing", async ({
+  page,
+}) => {
+  const edge = await startEdge("tender-keys");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    const opening = await holdPost(page, "**/api/orders/*/bill");
+    await page.locator('[data-step="charge"]').first().click();
+    const exact = page.locator('[data-step="payExact"]');
+    await opening.sent;
+    await expect(exact).toBeDisabled();
+    opening.release();
+    await expect(exact).toBeEnabled();
+
+    await page.locator('[data-step="setTip"]').first().click();
+    await expect(exact.locator("[data-tender-label]")).toHaveText("Exact");
+    await expect(exact.locator("[data-tender-amount]")).toHaveText("VND 107,690");
+    const bodies = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const settle = await holdPost(page, "**/api/bills/*/settle");
+    await exact.dblclick();
+    await settle.sent;
+    settle.release();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="change-due"]')).toHaveCount(0);
+    expect(bodies).toHaveLength(1);
+    const [payment] = bodies[0].payments;
+    expect(payment.method).toBe("PAYMENT_METHOD_CASH");
+    expect(payment.tendered.amount_minor).toBe(107_690);
+    expect(payment.applied_to_bill.amount_minor).toBe(97_900);
+    expect(payment.tip.amount_minor).toBe(9_790);
   } finally {
     await edge.stop();
   }
@@ -5898,8 +5943,7 @@ test("the counter's paid panel shows the e-invoice number and lookup code", asyn
     await signIn(page, edge);
     await aWalkInToCharge(page);
     await page.locator('[data-step="charge"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-outcome="einvoice"]')).toContainText("1C26MAA/00000042");
     await expect(page.locator('[data-outcome="einvoice"]')).toContainText("FAKECODE01");
@@ -5932,8 +5976,7 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await expect(page.locator('[data-step="setTip"] [data-tender-amount]')).toHaveText(["VND 9,790", "VND 19,580"]);
     await expect(page.locator('[data-step="setTip"] [data-tender-label]')).toHaveText(["10%", "20%"]);
     await page.locator('[data-step="setTip"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
 
     let hidden = 0;
@@ -5948,12 +5991,11 @@ test("the counter's pay pad offers the store's own tip keys, and no tip row wher
     await aWalkInToCharge(page);
     await page.locator('[data-step="charge"]').first().click();
     await expect(page.getByText("VND 97,900", { exact: true }).first()).toBeVisible();
-    await expect(page.locator('[data-step="setTender"]').first()).toBeVisible();
+    await expect(page.locator('[data-step="payExact"]')).toBeVisible();
     await expect(page.locator('[data-step="setTip"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Tip", exact: true })).toHaveCount(0);
     expect(hidden, "the price book the till read hid every key").toBeGreaterThan(0);
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
   } finally {
     await edge.stop();
@@ -10124,8 +10166,7 @@ test("a bar opens a tab, lists it by its number, pays it, labels another and clo
 
     await navigateTo(page, "/counter");
     await page.locator('[data-step="charge"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
-    await page.locator('[data-step="payCash"]').click();
+    await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
 
     await navigateTo(page, "/tabs");
