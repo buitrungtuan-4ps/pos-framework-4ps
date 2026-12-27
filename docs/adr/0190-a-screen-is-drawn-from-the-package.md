@@ -1,6 +1,9 @@
 # ADR-0190 — A screen is drawn from the package
 
-**Status** Accepted · **Owner** @maintainers-architecture · **Date** 2026-11-03 · Amends
+**Status** Accepted; decision 4 superseded in part by
+[ADR-0340](0340-a-component-the-till-does-not-know-draws-its-children-in-place.md) (an unknown
+component with children draws them in place) · **Owner** @maintainers-architecture · **Date**
+2026-11-03 · Amends
 [ADR-0109](0109-counting-the-taps-an-operator-makes.md) (where the tap budget is checked) · Relates
 to [ADR-0020](0020-i18n-runtime.md), [ADR-0043](0043-translation-grid.md),
 [ADR-0066](0066-cloud-catalog.md), [ADR-0177](0177-openapi-is-the-route-map.md),
