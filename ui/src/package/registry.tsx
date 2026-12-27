@@ -23,6 +23,7 @@ import { ScanField } from "../components/ScanField";
 import { KioskCart, KioskDone, KioskMenu } from "../components/Kiosk";
 import { WeightDisplay } from "../components/WeightDisplay";
 import { OrderColumn, OrderLayout, OrderMenu } from "./order-regions";
+import { PayLayout } from "./pay-regions";
 import { TillScreenFrame } from "./screen-frame";
 
 /** Every catalogued component's implementation. */
@@ -41,6 +42,7 @@ export const IMPLEMENTATIONS: Implementations = {
   menu_toolbar: region("menu_toolbar"),
   menu_fields: region("menu_fields"),
   menu_buttons: region("menu_buttons"),
+  pay_layout: PayLayout,
   pay_back: region("pay_back"),
   pay_flow: region("pay_flow"),
   kds_frame: region("kds_frame"),
