@@ -182,10 +182,20 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../src/api/client", () => ({ api, ApiError: class ApiError extends Error {} }));
 
-/** Answers `matchMedia` as a screen whose list-and-detail query is `wide`. */
-function viewport(wide: boolean) {
+/** The media queries the area asked, newest last. */
+let asked: string[] = [];
+
+/**
+ * Answers `matchMedia` as a screen whose list-and-detail query is `wide`, with the console's `lg`
+ * token on the root as `app.css` puts it there (`token: false` leaves it off, as before the
+ * stylesheet applies).
+ */
+function viewport(wide: boolean, token = true) {
+  if (token) {
+    document.documentElement.style.setProperty("--breakpoint-lg", "64rem");
+  }
   window.matchMedia = ((query: string) => ({
-    matches: wide,
+    matches: (asked.push(query), wide),
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -220,6 +230,8 @@ describe("the index", () => {
   afterEach(() => {
     cleanup();
     window.matchMedia = original;
+    document.documentElement.style.removeProperty("--breakpoint-lg");
+    asked = [];
   });
 
   it("lists each group with what is not at its default and what is not applied", async () => {
@@ -254,6 +266,21 @@ describe("the index", () => {
     expect(document.querySelector("[data-settings-groups]")).not.toBeNull();
     expect(document.querySelector('[data-settings-group="session"]')?.getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("[data-settings-back]")).toBeNull();
+  });
+
+  it("asks for the console's lg token and a fine pointer, not a width of its own", async () => {
+    viewport(true);
+    open(`/t/${TENANT}/settings`);
+    await waitFor(() => expect(document.querySelector("[data-settings-detail]")).not.toBeNull());
+    expect(asked).toContain("(min-width: 64rem) and (pointer: fine)");
+  });
+
+  it("puts the list beside a group when the lg token reads empty, asking no query", async () => {
+    viewport(false, false);
+    open(`/t/${TENANT}/settings?group=session`);
+    await waitFor(() => expect(document.querySelector('[data-settings-detail="session"]')).not.toBeNull());
+    expect(document.querySelector("[data-settings-groups]")).not.toBeNull();
+    expect(asked).toEqual([]);
   });
 
   it("searches keys and labels, keeping only the groups that match", async () => {
