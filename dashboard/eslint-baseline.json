@@ -1,9 +1,6 @@
 {
-  "scripts/installer-syntax.mjs": {
-    "max-depth": 5
-  },
   "src/api/client.ts": {
-    "max-lines": 2051
+    "max-lines": 2049
   },
   "src/components/AccountMenu.tsx": {
     "max-lines-per-function": 125
@@ -20,17 +17,8 @@
   "src/components/ImagePicker.tsx": {
     "max-lines-per-function": 115
   },
-  "src/components/PermissionsReadiness.tsx": {
-    "max-lines-per-function": 104
-  },
-  "src/components/ProviderFields.tsx": {
-    "max-lines-per-function": 104
-  },
   "src/components/Shell.tsx": {
     "max-lines-per-function": 182
-  },
-  "src/components/Toast.tsx": {
-    "max-lines-per-function": 101
   },
   "src/components/kit.tsx": {
     "max-lines-per-function": 190
@@ -55,7 +43,7 @@
     "max-lines-per-function": 220
   },
   "src/screens/Audit.tsx": {
-    "max-lines-per-function": 171
+    "max-lines-per-function": 153
   },
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 743
@@ -73,7 +61,7 @@
     "max-lines-per-function": 810
   },
   "src/screens/Fees.tsx": {
-    "max-lines": 1643,
+    "max-lines": 1635,
     "max-lines-per-function": 1436
   },
   "src/screens/Fleet.tsx": {
@@ -89,7 +77,7 @@
     "max-lines-per-function": 656
   },
   "src/screens/Layout.tsx": {
-    "max-lines-per-function": 895
+    "max-lines-per-function": 893
   },
   "src/screens/Media.tsx": {
     "max-lines-per-function": 152
@@ -107,7 +95,7 @@
     "max-lines-per-function": 553
   },
   "src/screens/People.tsx": {
-    "max-lines-per-function": 928
+    "max-lines-per-function": 927
   },
   "src/screens/ReasonCodes.tsx": {
     "max-lines-per-function": 337
@@ -122,7 +110,7 @@
     "max-lines-per-function": 164
   },
   "src/screens/Settings.tsx": {
-    "max-lines-per-function": 804
+    "max-lines-per-function": 782
   },
   "src/screens/Stations.tsx": {
     "max-lines-per-function": 551
