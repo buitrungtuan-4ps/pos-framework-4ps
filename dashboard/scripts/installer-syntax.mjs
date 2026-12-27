@@ -529,23 +529,23 @@ if (emitFlag === -1 && !existsSync(APPLIANCE)) {
     }
 
     // The vault helper and its drop-in (ADR-0151), carried by both installers.
-    for (const [marker, file] of VAULT_FILES) {
+    const vaultCopies = VAULT_FILES.flatMap(([marker, file]) => {
       const source = lf(readFileSync(new URL(`../../deploy/edge/${file}`, import.meta.url), "utf8"));
-      const copies = [
+      return [
         ["deploy/appliance/provision.sh", heredoc(provision, marker)],
         ["the console's Linux installer", heredoc(linuxInstaller(PLAIN), marker)],
-      ];
-      for (const [where, copy] of copies) {
-        if (copy === source) {
-          console.log(`✓ ${where} carries deploy/edge/${file} unchanged`);
-        } else {
-          console.error(
-            `✗ the ${marker} heredoc in ${where} no longer matches deploy/edge/${file}.\n` +
-              "  That file is the source of truth: paste it into provision.sh, and into VAULT_HELPER or\n" +
-              "  VAULT_DROPIN in dashboard/src/installers.mjs.",
-          );
-          failures += 1;
-        }
+      ].map(([where, copy]) => ({ marker, file, source, where, copy }));
+    });
+    for (const { marker, file, source, where, copy } of vaultCopies) {
+      if (copy === source) {
+        console.log(`✓ ${where} carries deploy/edge/${file} unchanged`);
+      } else {
+        console.error(
+          `✗ the ${marker} heredoc in ${where} no longer matches deploy/edge/${file}.\n` +
+            "  That file is the source of truth: paste it into provision.sh, and into VAULT_HELPER or\n" +
+            "  VAULT_DROPIN in dashboard/src/installers.mjs.",
+        );
+        failures += 1;
       }
     }
 

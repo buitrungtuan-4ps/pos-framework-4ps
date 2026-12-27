@@ -25,6 +25,19 @@
 // first to ADR-0208's budget on every pull request and records the second. The tap is a plain mouse press at the element's
 // centre: `locator.click()` checks its hit target from a `pointerdown` listener inside the sample.
 //
+// # The pay screen (ADR-0337 decision 4)
+//
+// The pay screen's two hot taps are measured on a bill of `PAY_LINES` lines, long enough that its
+// panes scroll on their own (ADR-0337): a cash note key, which picks the pile the guest handed over
+// and shows the change, and a tip key, which moves the Exact key's figure. Both are answered by the
+// till alone. Each is measured on a terminal (1366x768) and on a phone (390x844), the two layouts
+// `pay_layout` draws (`side` and `stack`), against the large-menu demo store, whose dishes are all
+// different so the bill really has that many lines, every one of them open for a split by item so
+// the start pane is long and scrolls. Exact itself settles the bill, an act that ends
+// the screen, so the note key stands for the cash keys; Exact's figure is what the tip key's sample
+// waits for. A bill is set up once per round per device, untimed, and tapped `PAY_TAPS_PER_ROUND`
+// times per act, alternating between two keys so every tap changes something.
+//
 // # Budgets
 //
 // ADR-0173 decision 6 gives each act a 95th-percentile budget: 50 ms for an act the till answers
@@ -62,6 +75,16 @@ const LINES_PER_ROUND = 10;
 const QUANTITY_TAPS_PER_ROUND = 10;
 const SWITCHES_PER_ROUND = 10;
 const RELOADS_PER_ROUND = 5;
+/** The pay screen's bill: long enough that its panes scroll on their own (ADR-0337). */
+const PAY_LINES = 30;
+const PAY_TAPS_PER_ROUND = 6;
+/** The notes the pay rounds' store publishes, in minor units: fake, any currency's would do. */
+const PAY_NOTES = [10_000, 20_000, 50_000, 100_000, 200_000, 500_000];
+/** The two layouts `pay_layout` draws: `side` on a terminal, `stack` on a phone (ADR-0337 decision 1). */
+const PAY_DEVICES = [
+  { name: "terminal", width: 1366, height: 768 },
+  { name: "phone", width: 390, height: 844 },
+];
 /** Seats per round: the table is given back between two, so a round never runs out of free ones. */
 const SEATS_PER_ROUND = Number(process.env["POS_PERF_SEATS"] ?? 1);
 
@@ -84,6 +107,10 @@ const BUDGETS = {
   "reload to a drawn order screen": RELOAD_MS,
   "open the move list": ALONE_MS,
   "move a table": ALONE_MS,
+  "pay note key, terminal": ALONE_MS,
+  "pay tip key, terminal": ALONE_MS,
+  "pay note key, phone": ALONE_MS,
+  "pay tip key, phone": ALONE_MS,
 };
 
 /** Waits, outside any sample, until the edge has confirmed whatever the till painted. */
@@ -411,6 +438,107 @@ async function round(page, acts, requests) {
   }
 }
 
+/**
+ * The `index`th dish of the large menu (`POS_DEMO_PROFILE=large-menu`), each one different, as the
+ * visibility invariant names them (`../tests/visibility.spec.mjs`): a repeat tap would raise a line.
+ */
+const DISH_CATEGORIES = ["Pizza", "Pasta", "Salad", "Starters", "Mains", "Desserts", "Drinks", "Wine"];
+const dish = (index) => `${DISH_CATEGORIES[index % DISH_CATEGORIES.length]} ${Math.floor(index / DISH_CATEGORIES.length) + 1}`;
+
+/**
+ * Untimed: a table on `edge` with `PAY_LINES` lines, sent to the kitchen and opened on the pay
+ * screen with every line open for a split by item.
+ */
+async function openLongBill(page, edge, device) {
+  // The large-menu store publishes no notes of its own, so the cash pad would offer Exact and
+  // Other amount only. This store publishes six, as a store that sets its notes does (ADR-0105).
+  // Its locale answer is the only one touched, at boot, outside every sample.
+  await page.route("**/api/locale", async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers["if-none-match"];
+    const response = await route.fetch({ headers });
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, cash_denominations: PAY_NOTES } });
+  });
+  await pairAndSignIn(page, edge);
+  await expect(page.locator("html")).toHaveAttribute("data-device-class", device.name);
+  await page.locator('[data-step="onCard"]').first().click();
+  await page.locator('[data-outcome="guest-pad"] [data-step="seatWithGuests"]').nth(1).click();
+  await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+  // Found by name, which is typing, not a tap; no dish on the large menu asks a question.
+  for (let line = 0; line < PAY_LINES; line += 1) {
+    await page.locator("#menu-search").fill(dish(line));
+    // "Pizza 1" also finds Pizza 10 to 12, after it: the first is the dish named.
+    await page.locator('[data-step="onItem"]').first().click();
+    await confirmed(page);
+  }
+  await page.locator("#menu-search").fill("");
+  await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(PAY_LINES);
+  // Where the bill is a bar (a phone), Send and Take payment are in its sheet.
+  const bar = page.locator('[data-outcome="bill-bar"]');
+  if (await bar.isVisible()) {
+    await bar.click();
+  }
+  await page.locator('[data-step="fireOrder"]').click();
+  await confirmed(page);
+  await page.locator('[data-step="takePayment"]').click();
+  // Every key waits for the edge's figure.
+  await expect(page.locator('[data-outcome="amount-due"]')).toBeVisible();
+  await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
+  // Every line open for a split by item, as the visibility invariant leaves it: the start pane
+  // then holds all of them and scrolls on its own, the long pane ADR-0337 bounds.
+  await page.locator('[data-step="splitByItem"]').click();
+  await expect(page.locator('[data-step="pickLine"]')).toHaveCount(PAY_LINES);
+}
+
+/**
+ * One pay round on `device`, against a fresh large-menu edge: the long bill opened on the pay
+ * screen, then the note key and the tip key, each tapped `PAY_TAPS_PER_ROUND` times between two of
+ * its keys.
+ */
+async function payRound(page, acts, device) {
+  const edge = await startEdge("large-menu");
+  try {
+    await openLongBill(page, edge, device);
+    const where = `, ${device.name}`;
+    // A note key: the pile chosen, and with it the change to hand back. Before any tip, so the
+    // piles stay the same between taps.
+    const notes = page.locator('[data-step="setTender"]');
+    if ((await notes.count()) < 2) {
+      throw new Error(`pay note key${where}: fewer than two note keys to alternate between`);
+    }
+    for (let i = 0; i < PAY_TAPS_PER_ROUND; i += 1) {
+      await measure(page, acts, `pay note key${where}`, notes.nth(i % 2), {
+        text: '[data-step="setTender"][aria-pressed="true"] [data-tender-label]',
+      });
+    }
+    // A tip key: the tip chosen, and with it Exact's figure, the sale plus the tip.
+    const tips = page.locator('[data-step="setTip"]');
+    if ((await tips.count()) < 2) {
+      throw new Error(`pay tip key${where}: fewer than two tip keys to alternate between`);
+    }
+    for (let i = 0; i < PAY_TAPS_PER_ROUND; i += 1) {
+      await measure(page, acts, `pay tip key${where}`, tips.nth(i % 2), {
+        text: '[data-step="payExact"] [data-tender-amount]',
+      });
+    }
+  } finally {
+    await edge.stop();
+  }
+}
+
+/** A pay round on each layout `pay_layout` draws, each in a page of that device's size. */
+async function payRounds(browser, acts) {
+  for (const device of PAY_DEVICES) {
+    const context = await browser.newContext({ viewport: { width: device.width, height: device.height } });
+    await context.addInitScript(installProbe);
+    const page = await context.newPage();
+    await instrument(browser, context, page, false);
+    await payRound(page, acts, device);
+    await context.close();
+  }
+}
+
 /** Slows the page's CPU and starts the trace, where the run asks for them; resolves to what ends the trace. */
 async function instrument(browser, context, page, first) {
   if (CPU_THROTTLE !== 1) {
@@ -436,6 +564,10 @@ test("tap-to-paint and the edge round trip, recorded", async ({ browser }) => {
     "reload to a drawn order screen": [],
     "open the move list": [],
     "move a table": [],
+    "pay note key, terminal": [],
+    "pay tip key, terminal": [],
+    "pay note key, phone": [],
+    "pay tip key, phone": [],
   };
   const requests = {};
   for (let i = 0; i < ROUNDS; i += 1) {
@@ -446,6 +578,7 @@ test("tap-to-paint and the edge round trip, recorded", async ({ browser }) => {
     await round(page, acts, requests);
     await stopTracing();
     await context.close();
+    await payRounds(browser, acts);
   }
 
   const tapToPaint = Object.fromEntries(

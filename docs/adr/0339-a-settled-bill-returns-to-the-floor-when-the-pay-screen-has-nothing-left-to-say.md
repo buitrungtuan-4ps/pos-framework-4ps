@@ -1,6 +1,6 @@
 # ADR-0339 — A settled bill returns to the floor when the pay screen has nothing left to say
 
-**Status** Proposed 2026-12-27; waits on the owner's decision between options A and B below ·
+**Status** Accepted 2026-12-27 (the owner chose option A) ·
 **Owner** @maintainers-architecture · **Date** 2026-12-27 · Supersedes in part
 [ADR-0321](0321-the-tills-frame-is-bounded-and-what-the-operator-sees-follows-the-device-class.md)
 decision 8 (the return to the floor after **every** settle) · Relates to
