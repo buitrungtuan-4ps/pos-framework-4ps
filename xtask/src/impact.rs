@@ -71,7 +71,11 @@ pub struct Job {
 const FRONT_ENDS: [(&str, &str); 2] = [("till", "ui/"), ("console", "dashboard/")];
 
 /// The directories both front ends build from: a change to one is code every screen of each can use.
-const SHARED_ROOTS: [&str; 2] = ["packages/shared/", "packages/package-renderer/"];
+const SHARED_ROOTS: [&str; 3] = [
+    "packages/shared/",
+    "packages/package-renderer/",
+    "packages/ui-kit/",
+];
 
 const RUST: &[&str] = &["rust"];
 const UI: &[&str] = &["ui", "shared", "rust"];
@@ -285,7 +289,7 @@ impl Impact<'_> {
             });
             if common {
                 parts.push(format!(
-                    "{app}: code every screen can use (`{root}src/` outside `screens/`, `packages/shared/` or `packages/package-renderer/`)"
+                    "{app}: code every screen can use (`{root}src/` outside `screens/`, `packages/shared/`, `packages/package-renderer/` or `packages/ui-kit/`)"
                 ));
             }
         }
@@ -567,6 +571,9 @@ mod tests {
         assert!(text.contains("till: code every screen can use"));
         assert!(text.contains("console: code every screen can use"));
         let text = report(&["packages/package-renderer/src/base.tsx"], &up_to_date());
+        assert!(text.contains("till: code every screen can use"));
+        assert!(text.contains("console: code every screen can use"));
+        let text = report(&["packages/ui-kit/src/Button.tsx"], &up_to_date());
         assert!(text.contains("till: code every screen can use"));
         assert!(text.contains("console: code every screen can use"));
         assert!(report(&["docs/x.md"], &up_to_date()).contains("**Screens:** none\n"));

@@ -4,6 +4,9 @@
 // Vietnamese strings are there on purpose, to show a component with text 30% longer than English
 // (`docs/ui-ux.md` §1 principle 10).
 
+import en from "../../i18n/en.json";
+import ja from "../../i18n/ja.json";
+import vi from "../../i18n/vi.json";
 import type { ChoiceRow } from "../../state/line-choices";
 import type { NavItem } from "../Nav";
 
@@ -143,3 +146,16 @@ export const ROW_MENU = { label: "Tùy chọn cho Pizza phô mai burrata cà chu
 
 /** The bill bar's summary, its total inside the one string as the order screen words it. */
 export const BILL_SUMMARY = "12 món · 2.940.000₫";
+
+/**
+ * The longest string in each of the till's catalogues, by key: a package's button draws any of them
+ * as its label, so the specimen draws the longest of every language at the narrowest device class,
+ * where it must wrap and never be cut (ADR-0334 decision 6). Computed, so a longer string added to a
+ * catalogue is the one drawn. `tests/kit.spec.mjs` computes the same and checks the specimen's.
+ */
+export const LONGEST_LABELS: readonly { key: string; text: string }[] = [en, vi, ja].map((catalogue) =>
+  Object.entries(catalogue as Record<string, string>).reduce(
+    (longest, [key, text]) => (text.length > longest.text.length ? { key, text } : longest),
+    { key: "", text: "" },
+  ),
+);

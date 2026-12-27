@@ -9,8 +9,8 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [solid(), tailwindcss()],
   base: "/",
-  // `packages/package-renderer` sits outside this root and imports `solid-js`: resolve it from
-  // here, so the renderer and this front end share one Solid (ADR-0209).
+  // `packages/package-renderer` and `packages/ui-kit` sit outside this root and import `solid-js`:
+  // resolve it from here, so they and this front end share one Solid (ADR-0209, ADR-0334).
   resolve: { dedupe: ["solid-js"] },
   build: {
     outDir: "dist",

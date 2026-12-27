@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../../packages/shared/styles/tokens.css";
 @source "../../packages/package-renderer/src";
+@source "../../packages/ui-kit/src";
 
 /*
  * The device classes, as variants on the root's `data-device-class` (ADR-0321 decision 4,

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../../packages/shared/styles/tokens.css";
 @source "../../packages/package-renderer/src";
+@source "../../packages/ui-kit/src";
 
 /* The console's `md` breakpoint, declared `static` so the built CSS carries it: the `md:` variant and
    the code that has to know the width (`DataTable`'s table-or-cards switch, `components/kit.tsx`)

@@ -3,13 +3,13 @@
 // change, and `−` at one takes the line off (ADR-0263), so the caller says what `−` does and what it
 // is called at each count rather than the stepper deciding it.
 //
-// Each key is a 48 px target that paints its press from `data-pressed` (`./press.ts`), as the kit's
-// `Button` does. Pure: the caller passes the count already formatted, the keys' accessible names and
-// the replay marks.
+// Each key is a 48 px target that paints its press from `data-pressed`
+// (`packages/ui-kit/src/press.ts`), as the kit's `Button` does. Pure: the caller passes the count
+// already formatted, the keys' accessible names and the replay marks.
 
 import type { JSX } from "solid-js";
 
-import { createPress } from "./press";
+import { createPress } from "../../../packages/ui-kit/src/press";
 
 const KEY =
   "min-h-touch w-11 rounded-token border border-line text-lg text-ink touch-manipulation data-pressed:bg-surface-raised";
