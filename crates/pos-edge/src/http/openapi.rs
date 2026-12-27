@@ -61,6 +61,7 @@ use utoipa::{Modify, OpenApi};
         super::integrations::list_integrations,
         super::printers::list_printers,
         super::sync::sync_status,
+        super::region_errors::report_region_errors,
         super::reports::takings,
         super::gateway::gateway_call,
         super::live::live_orders,
