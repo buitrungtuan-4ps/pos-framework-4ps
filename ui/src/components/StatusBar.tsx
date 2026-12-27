@@ -5,6 +5,7 @@ import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
 import { type MessageKey, t } from "../i18n";
 import { afterPaint } from "../lib/after-paint";
+import { moreCue } from "../lib/more-cue";
 import { can, canAny } from "../state/permissions";
 import { signedOut } from "../state/session";
 import { tabsEnabled } from "../state/tabs";
@@ -137,7 +138,9 @@ const NAV: { href: string; key: MessageKey; allowed?: () => boolean }[] = [
 //
 // The bar's other items (the link and cloud notices, the shift) change width as their reads come
 // in, which narrows or widens the destinations; the shown one is scrolled into view again then too,
-// or a notice arriving after the screen was shown left it part hidden.
+// or a notice arriving after the screen was shown left it part hidden. The edge with destinations
+// past it fades (`../lib/more-cue.ts`), and the fade is the row's scroll padding, so the shown one
+// lands clear of it.
 function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   let held: HTMLElement | undefined;
   // After the new screen is painted: scrolling reads the layout, and inside the tap it made the
@@ -155,6 +158,7 @@ function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   return (nav) => {
     held = nav;
     resized?.observe(nav);
+    moreCue(nav);
   };
 }
 
