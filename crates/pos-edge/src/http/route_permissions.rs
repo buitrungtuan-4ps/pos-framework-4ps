@@ -284,6 +284,12 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::ManageDevices]),
     ),
     (
+        "POST /api/region_errors",
+        RouteGate::NoPerson(
+            "a paired device reports its own regions' error counts, in closed fields (ADR-0335)",
+        ),
+    ),
+    (
         "POST /api/session/kiosk",
         RouteGate::NoPerson(
             "a kiosk's own device signs in as its kiosk's staff record; the binding is the credential (ADR-0224)",
