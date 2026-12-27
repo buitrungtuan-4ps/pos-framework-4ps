@@ -48,6 +48,22 @@ describe("edgeIsBehind", () => {
   });
 });
 
+describe("edgeIsAhead", () => {
+  it("is true for a release edge newer than the release the app was built for", async () => {
+    expect((await seen("1.4.0", "1.4.1")).edgeIsAhead()).toBe(true);
+    expect((await seen("1.4.0", "1.10.0")).edgeIsAhead()).toBe(true);
+  });
+
+  it("is false for the same release, an older one, none yet, one it cannot parse, or 0.0.0", async () => {
+    expect((await seen("1.4.0", "1.4.0")).edgeIsAhead()).toBe(false);
+    expect((await seen("1.4.0", "1.3.9")).edgeIsAhead()).toBe(false);
+    expect((await seen("1.4.0", null)).edgeIsAhead()).toBe(false);
+    expect((await seen("1.4.0", "1.5.0-rc.1")).edgeIsAhead()).toBe(false);
+    expect((await seen("0.0.0", "1.5.0")).edgeIsAhead()).toBe(false);
+    expect((await seen(undefined, "1.5.0")).edgeIsAhead()).toBe(false);
+  });
+});
+
 describe("observeEdgeVersion", () => {
   it("keeps the last version named and ignores a response that names none", async () => {
     const module = await seen("1.4.0", "1.3.0");
