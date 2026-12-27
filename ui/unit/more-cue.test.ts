@@ -81,4 +81,23 @@ describe("a row's chosen item", () => {
     await afterPaint();
     expect(scrolled).toHaveBeenLastCalledWith({ left: 0 });
   });
+
+  it("is left alone when the row is gone before the paint, so nothing reads a removed row's layout", async () => {
+    const element = row(400, 900);
+    const chosen = document.createElement("button");
+    chosen.setAttribute("aria-pressed", "true");
+    (element.firstElementChild as HTMLElement).append(chosen);
+    const scrolled = vi.fn();
+    element.scrollBy = scrolled as typeof element.scrollBy;
+    const styled = vi.spyOn(window, "getComputedStyle");
+    document.body.append(element);
+
+    cue(element);
+    element.remove();
+    await afterPaint();
+    await afterPaint();
+    expect(styled).not.toHaveBeenCalled();
+    expect(scrolled).not.toHaveBeenCalled();
+    styled.mockRestore();
+  });
 });
