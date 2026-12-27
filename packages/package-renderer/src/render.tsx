@@ -8,9 +8,10 @@
 // - **Every catalogued component has an implementation.** `Implementations` is a
 //   `Record<ComponentId, …>`, so a component added to `pos-proto`'s catalogue without one here does
 //   not compile (each front end's table, completing `BASE` in `./base.tsx`).
-// - **An unknown component never fails the screen** (decision 4). A node naming a component this
-//   release does not have draws a slot that says the till needs an update, and the rest of the
-//   screen draws.
+// - **An unknown component never fails the screen** (ADR-0190 decision 4, ADR-0340). A node naming
+//   a component this release does not have draws its children in order, in place, in the plain
+//   flow; one without children draws a slot that says the till needs an update. The rest of the
+//   screen draws. Its `fallback_component` is the newer release's catalogue data, never on the wire.
 // - **The tree is bounded.** The cloud and the edge refuse a screen over `NODES_MAX` nodes or
 //   `DEPTH_MAX` levels; a tree that arrives anyway is not drawn, and the host draws its own screen.
 //
@@ -120,7 +121,10 @@ export function NeedsUpdateSlot(props: { text: string }): JSX.Element {
   );
 }
 
-/** One node: its component's implementation, or the slot that says the till needs an update. */
+/**
+ * One node: its component's implementation; for a component this release lacks, its children in
+ * place, or the slot that says the till needs an update when it has none (ADR-0340).
+ */
 export function RenderNode(props: NodeProps): JSX.Element {
   const implementations = useContext(ImplementationsContext);
   const id = props.node.component_id;
@@ -128,7 +132,7 @@ export function RenderNode(props: NodeProps): JSX.Element {
     return null;
   }
   if (!isComponentId(id)) {
-    return <NeedsUpdateSlot text={useWords().needsUpdate()} />;
+    return (props.node.children?.length ?? 0) > 0 ? <Children {...props} /> : <NeedsUpdateSlot text={useWords().needsUpdate()} />;
   }
   return implementations[id](props);
 }
