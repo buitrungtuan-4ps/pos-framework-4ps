@@ -1,5 +1,5 @@
 import { Show, onCleanup, onMount, type Component, type ParentProps } from "solid-js";
-import { Route, Router } from "@solidjs/router";
+import { Route, Router, useLocation } from "@solidjs/router";
 
 import { ApiError, api, deviceToken } from "./api/client";
 import { MINIMUM_EDGE_VERSION, edgeIsBehind, edgeVersion } from "./api/edgeVersion";
@@ -7,6 +7,7 @@ import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
 import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
+import { ReloadOffer } from "./components/ReloadOffer";
 import { AppFrame } from "./kit/AppFrame";
 import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
@@ -112,6 +113,7 @@ function LeaseAhead() {
 // mounted under the lock, with what it holds, and `inert`: nothing on it can be reached by a tap or a
 // key until a PIN opens the lock (`components/IdleLock.tsx`).
 function Shell(props: ParentProps) {
+  const location = useLocation();
   return (
     <>
       <AppFrame
@@ -123,6 +125,7 @@ function Shell(props: ParentProps) {
             <Superseded />
             <LeaseAhead />
             <VersionDrift />
+            <ReloadOffer path={() => location.pathname} />
             <StoreDataBanner />
           </>
         }
