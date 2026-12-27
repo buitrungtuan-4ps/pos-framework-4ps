@@ -28,9 +28,9 @@ export function PayAmount(props: {
   readonly askWaiveFee: (fee: FeeLine) => void;
 }) {
   const loading = () => <p class="h-8 w-40 animate-pulse rounded-token bg-surface-raised" role="status" aria-label={t("pay.amount_loading")} data-outcome="amount-loading" />;
-  const figure = (totals: CheckResponse) => (
+  const figure = (totals: () => CheckResponse) => (
     <p class="text-2xl font-semibold tabular-nums" data-outcome="amount-due">
-      {formatAmount(totals.total_due)}
+      {formatAmount(totals().total_due)}
     </p>
   );
   if (props.part === "figure") {
@@ -39,7 +39,7 @@ export function PayAmount(props: {
         <p class="min-w-0 text-sm text-ink-muted">{t("pay.amount_due")}</p>
         <div class="shrink-0 whitespace-nowrap">
           <Show when={props.check} fallback={loading()}>
-            {(totals) => figure(totals())}
+            {(totals) => figure(totals)}
           </Show>
         </div>
       </div>
@@ -104,7 +104,7 @@ export function PayAmount(props: {
             <Show when={reduced(totals())}>
               <CheckRow label={t("order.tax")} amount={formatAmount(totals().tax_total)} outcome="bill-tax" />
             </Show>
-            <Show when={whole}>{figure(totals())}</Show>
+            <Show when={whole}>{figure(totals)}</Show>
           </>
         )}
       </Show>
