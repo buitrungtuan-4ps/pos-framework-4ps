@@ -3,7 +3,7 @@
 // default package's order screen, a region that throws shows its own error state with Try again,
 // while the regions beside it stay on screen and keep updating; Try again draws it afresh.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 
@@ -13,6 +13,10 @@ import { bounded } from "../src/package/bounded-regions";
 import { IMPLEMENTATIONS } from "../src/package/registry";
 import { defaultScreen, NO_ACTS } from "../src/package/screen";
 import { TILL_WORDS } from "../src/package/words";
+
+// What the boundary counted, in place of the request a minute (`unit/region-errors.test.ts`).
+const counted = vi.hoisted((): string[] => []);
+vi.mock("../src/lib/region-errors", () => ({ countRegionError: (id: string) => void counted.push(id) }));
 
 let dispose: (() => void) | undefined;
 
@@ -95,5 +99,18 @@ describe("a region's error boundary on the order screen", () => {
     expect(target.querySelector('[data-region-error="menu_buttons"]')).not.toBeNull();
     setTotal("3 dishes");
     expect(target.querySelector('[data-drawn="order_bill"]')?.textContent).toBe("3 dishes");
+  });
+});
+
+describe("a region's error state, counted", () => {
+  it("counts each showing of the error state under the region's component id (ADR-0335)", () => {
+    counted.length = 0;
+    draw({
+      order_bill: () => marked("order_bill", () => "2 dishes"),
+      menu_buttons: () => {
+        throw new Error("the menu could not be drawn");
+      },
+    });
+    expect(counted).toEqual(["menu_buttons"]);
   });
 });
