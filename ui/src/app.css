@@ -74,9 +74,9 @@
 
 /*
  * A row that scrolls sideways fades out at an edge with more past it (`lib/more-cue.ts` names the
- * edges in `data-more`), so a cut-off seat or course reads as "more this way" without a tap. A mask,
+ * edges in `data-more`), so a cut-off item reads as "more this way" without a tap. A mask,
  * so it fades whatever the row sits on; only its alpha counts, so the opaque ink stands for "shown".
- * The fade is the scroll padding too, so a seat scrolled into view lands clear of it.
+ * The fade is the scroll padding too, so an item scrolled into view lands clear of it.
  */
 [data-more] {
   --more-fade: calc(var(--spacing) * 6);
