@@ -107,6 +107,23 @@ fn every_component_names_its_classes_and_a_fallback_it_can_reach() {
     }
 }
 
+/// A component that holds children falls back to one that holds them too, or to none: a till older
+/// than it draws its children in place (ADR-0340), so a till that knows the fallback draws them as
+/// well, and the two agree.
+#[test]
+fn a_child_holding_components_fallback_holds_children() {
+    for component in CATALOGUE {
+        let id = component.component_id;
+        let Some(fallback) = component.fallback_component else {
+            continue;
+        };
+        if component.holds_children {
+            let holds = Component::find(fallback).is_some_and(|found| found.holds_children);
+            assert!(holds, "{id}: its fallback {fallback} holds children");
+        }
+    }
+}
+
 /// A screen reads from its JSON and writes the same JSON back: literals untagged, empty parts left
 /// off, an act's fixed parameters by name.
 #[test]

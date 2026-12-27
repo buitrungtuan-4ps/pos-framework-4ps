@@ -7,7 +7,7 @@ previews them with the same code, so the preview is the till's drawing and not a
 
 | File | What it is |
 |---|---|
-| `src/render.tsx` | The tree walk, the node and depth limits, the fallback for a component this release lacks, and the contexts: the host screen (`ScreenHost`) and the front end's words (`Words`) |
+| `src/render.tsx` | The tree walk, the node and depth limits, what a component this release lacks draws (its children in place, or with none the needs-update slot; [ADR-0340](../../docs/adr/0340-a-component-the-till-does-not-know-draws-its-children-in-place.md)), and the contexts: the host screen (`ScreenHost`) and the front end's words (`Words`) |
 | `src/base.tsx` | The components that draw from the package alone: `stack`, `text`, `action_button`, `screen_frame`, `page_header` (`BASE`); `action_button` is the kit's `Button` from `packages/ui-kit` (ADR-0334), its label wrapping and an unknown `variant` drawn as `secondary` |
 | `src/regions.tsx` | `RegionsContext` and `region(id)`: a region is drawn by the host, never here |
 | `src/variant.ts` | Which variant of a package part a device draws (ADR-0189 decision 4), tested against `pos-core`'s shared vectors |
