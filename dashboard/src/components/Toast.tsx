@@ -69,6 +69,17 @@ export function ToastHost() {
   );
 }
 
+/**
+ * The history item an arrow key moves to from `active` (-1 for none) in a list of `len`, wrapping at
+ * both ends; `undefined` for any other key or an empty list.
+ */
+function arrowTarget(key: string, active: number, len: number): number | undefined {
+  if (len === 0) return undefined;
+  if (key === "ArrowDown") return (active + 1) % len;
+  if (key === "ArrowUp") return active <= 0 ? len - 1 : active - 1;
+  return undefined;
+}
+
 /** The top-bar bell: a count of recent notifications and a dropdown of their history. */
 export function NotificationBell() {
   const [open, setOpen] = createSignal(false);
@@ -94,17 +105,8 @@ export function NotificationBell() {
   const items: HTMLLIElement[] = [];
   const onKeyDown = (event: KeyboardEvent) => {
     if (!open()) return;
-    const len = history().length;
-    if (len === 0) return;
-
-    let next: number;
-    if (event.key === "ArrowDown") {
-      next = (active() + 1) % len;
-    } else if (event.key === "ArrowUp") {
-      next = active() <= 0 ? len - 1 : active() - 1;
-    } else {
-      return;
-    }
+    const next = arrowTarget(event.key, active(), history().length);
+    if (next === undefined) return;
     event.preventDefault();
     items[next]?.focus();
   };
