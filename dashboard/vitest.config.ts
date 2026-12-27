@@ -28,8 +28,8 @@ export default defineConfig({
   // The filled catalogues (step 4.6), so a test reads what the build ships.
   plugins: [solid({ hot: false }), filledCatalogues()],
   resolve: {
-    // `packages/package-renderer` sits outside this root and imports `solid-js`: resolve it from
-    // here, so the renderer and this front end share one Solid (ADR-0209).
+    // `packages/package-renderer` and `packages/ui-kit` sit outside this root and import `solid-js`:
+    // resolve it from here, so they and this front end share one Solid (ADR-0209, ADR-0334).
     dedupe: ["solid-js"],
     conditions: ["development", "browser"],
   },

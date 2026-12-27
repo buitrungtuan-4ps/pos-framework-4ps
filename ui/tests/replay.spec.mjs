@@ -4015,7 +4015,7 @@ test("a store that splits up to twelve ways keeps one row that scrolls, and the 
     await offersInOneRow(12);
     const row = await ways
       .first()
-      .evaluate((key) => ({ content: key.parentElement.scrollWidth, box: key.parentElement.clientWidth }));
+      .evaluate((key) => ({ content: key.closest("[data-more]").scrollWidth, box: key.closest("[data-more]").clientWidth }));
     expect(row.content, "the row scrolls sideways rather than wrapping").toBeGreaterThan(row.box);
     await ways.last().click();
     await expect(ways.last()).toHaveAttribute("aria-pressed", "true");

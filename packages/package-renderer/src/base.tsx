@@ -1,8 +1,9 @@
 // The components that draw from the package alone (ADR-0209 decision 1): `stack`, `text`,
 // `action_button`, `screen_frame` and `page_header`. The till and the console's preview draw these
-// with the same code; every other component in the catalogue is a region, which the front end
-// drawing the screen supplies (the till its screens' regions, the preview an outline). Each front
-// end's table is `{ ...BASE, …its regions }`, a `Record<ComponentId, Implementation>`, so a
+// with the same code, and `action_button` is the kit's `Button` (`packages/ui-kit`, ADR-0334), the
+// button the till's own screens draw; every other component in the catalogue is a region, which the
+// front end drawing the screen supplies (the till its screens' regions, the preview an outline). Each
+// front end's table is `{ ...BASE, …its regions }`, a `Record<ComponentId, Implementation>`, so a
 // component catalogued without an implementation still does not compile.
 //
 // Every implementation is a function declaration, never a `const`: the till's table is part of an
@@ -11,6 +12,7 @@
 
 import { createSignal, Show, type JSX } from "solid-js";
 
+import { Button } from "../../ui-kit/src/Button";
 import type { ActionBinding, ComponentId } from "./components";
 import { actionProperty, Children, textProperty, useHost, useWords, type Implementation, type NodeProps } from "./render";
 
@@ -43,22 +45,21 @@ function Text(props: NodeProps): JSX.Element {
   return <p class={TEXT_CLASS[variant()] ?? TEXT_CLASS["body"]}>{label(words, props.node, "text_key")}</p>;
 }
 
-const BUTTON_CLASS: Readonly<Record<string, string>> = {
-  primary: "bg-primary text-primary-ink",
-  secondary: "border border-line bg-surface text-ink",
-  danger: "bg-danger text-danger-ink",
-};
+/** The kit `Button`'s kind for a package's `variant`; one this release does not know is `secondary`. */
+function buttonKind(variant: string | undefined): "primary" | "secondary" | "danger" {
+  return variant === "primary" || variant === "danger" ? variant : "secondary";
+}
 
 /**
- * A button that does one act on the order or table the screen is for. An act the host sends to the
- * edge takes no second tap until it is answered, and a failure is said under the button, in the
- * front end's words for it.
+ * A button that does one act on the order or table the screen is for, drawn by the kit's `Button`
+ * (ADR-0334). An act the host sends to the edge takes no second tap until it is answered, and a
+ * failure is said under the button, in the front end's words for it. The label is a package's words,
+ * in any language, so it wraps rather than being cut (ADR-0334 decision 6).
  */
 function ActionButton(props: NodeProps): JSX.Element {
   const host = useHost();
   const words = useWords();
   const binding = () => actionProperty(props.node, "action");
-  const variant = () => textProperty(props.node, "variant") ?? "secondary";
   const [sending, setSending] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   const offered = () => {
@@ -80,16 +81,16 @@ function ActionButton(props: NodeProps): JSX.Element {
     <Show when={binding()}>
       {(act) => (
         <>
-          <button
-            type="button"
-            class={`min-h-touch rounded-token px-4 font-semibold disabled:opacity-50 ${BUTTON_CLASS[variant()] ?? BUTTON_CLASS["secondary"]}`}
-            disabled={!offered() || sending()}
-            aria-busy={sending() ? true : undefined}
+          <Button
+            kind={buttonKind(textProperty(props.node, "variant"))}
+            wrap
+            disabled={!offered()}
+            busy={sending()}
             data-action-id={act().action_id}
             onClick={() => tap(act())}
           >
             {label(words, props.node, "label_key")}
-          </button>
+          </Button>
           <Show when={failure()}>{(message) => <p role="alert" class="text-sm text-danger">{message()}</p>}</Show>
         </>
       )}

@@ -86,6 +86,7 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | GET | `/api/printers` | `list_printers` | `till_session` | — | [`crates/pos-edge/src/http/printers.rs`](../../crates/pos-edge/src/http/printers.rs) |
 | POST | `/api/printers/{id}/test` | `test_printer` | `till_session` | `admin.device.manage` | [`crates/pos-edge/src/http/printers.rs`](../../crates/pos-edge/src/http/printers.rs) |
 | GET | `/api/reason-codes` | `list_reason_codes` | `till_session` | — | [`crates/pos-edge/src/http/reason_codes.rs`](../../crates/pos-edge/src/http/reason_codes.rs) |
+| POST | `/api/region_errors` | `report_region_errors` | `till_session` | — | [`crates/pos-edge/src/http/region_errors.rs`](../../crates/pos-edge/src/http/region_errors.rs) |
 | GET | `/api/reports/takings` | `takings` | `till_session` | `reports.takings.view` | [`crates/pos-edge/src/http/reports.rs`](../../crates/pos-edge/src/http/reports.rs) |
 | GET | `/api/scale` | `read_scale` | `till_session` | — | [`crates/pos-edge/src/http/weigh.rs`](../../crates/pos-edge/src/http/weigh.rs) |
 | GET | `/api/session` | `current_session` | `till_session` | — | [`crates/pos-edge/src/http/auth.rs`](../../crates/pos-edge/src/http/auth.rs) |

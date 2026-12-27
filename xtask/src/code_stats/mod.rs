@@ -37,12 +37,13 @@ const SKIPPED_DIRS: [&str; 7] = [
 ];
 
 /// The front-end build roots, each measured on its own.
-const FRONTEND_ROOTS: [&str; 5] = [
+const FRONTEND_ROOTS: [&str; 6] = [
     "ui",
     "dashboard",
     "apps/pos-station/ui",
     "packages/shared",
     "packages/package-renderer",
+    "packages/ui-kit",
 ];
 
 /// The source extensions a front-end root is measured by.

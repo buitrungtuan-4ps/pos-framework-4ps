@@ -31,7 +31,9 @@ import { ListRow } from "../ListRow";
 import { Money } from "../Money";
 import { Stepper } from "../Stepper";
 import { Board } from "../Board";
-import { Button } from "../Button";
+import { Button } from "../../../../packages/ui-kit/src/Button";
+import { BASE } from "../../../../packages/package-renderer/src/base";
+import { PackageTree, type Implementations } from "../../../../packages/package-renderer/src/render";
 import { Nav, type NavItem } from "../Nav";
 import { PinField } from "../PinField";
 import { ReasonList } from "../ReasonList";
@@ -53,6 +55,7 @@ import {
   CHOICE_ROWS,
   CLASSES,
   DISHES,
+  LONGEST_LABELS,
   KEYPAD,
   MENU_TILES,
   NAV_ITEMS,
@@ -672,6 +675,38 @@ export function Gallery(): JSX.Element {
       <FailedRegion />
       <BillParts />
       <BoundedPanes />
+      <PackageButtons />
     </main>
+  );
+}
+
+/**
+ * A package's `action_button`, drawn by the renderer as the till draws it (ADR-0334): the longest
+ * label of each catalogue, which wraps and is never cut, and a `variant` this release does not know,
+ * which draws as `secondary`. The host offers every act and runs none.
+ */
+function PackageButtons(): JSX.Element {
+  const button = (labelKey: string, variant: string) => ({
+    component_id: "action_button",
+    properties: { label_key: labelKey, variant, action: { action_id: "ui.screen.open", params: {} } },
+  });
+  const root = {
+    component_id: "stack",
+    properties: { direction: "horizontal" },
+    children: [...LONGEST_LABELS.map((_, index) => button(`longest.${index}`, "primary")), button("unknown", "future_variant")],
+  };
+  // By the catalogue's place, not its key: two catalogues' longest strings can share a key.
+  const texts = new Map(LONGEST_LABELS.map((label, index) => [`longest.${index}`, label.text]));
+  return (
+    <Specimen name="PackageButton/longest-labels">
+      {PackageTree({
+        root: root as never,
+        host: { subject: () => ({}), offers: () => true, run: () => undefined },
+        // The tree draws only the components that draw from the package alone.
+        implementations: BASE as unknown as Implementations,
+        words: { label: (key) => texts.get(key) ?? REGION_TEXT.retry, needsUpdate: () => "", failure: () => "" },
+        fallback: null,
+      })}
+    </Specimen>
   );
 }
