@@ -7,6 +7,7 @@ import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
+import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { t } from "../i18n";
@@ -37,7 +38,6 @@ import { Children } from "../../../packages/package-renderer/src/render";
 import { Button } from "../../../packages/ui-kit/src/Button";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
-import { TenderKey } from "../kit/TenderKey";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 
@@ -104,6 +104,8 @@ export function Takeaway() {
   const [typedText, setTypedText] = createSignal("");
   const [tip, setTip] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
+  // A settle is out: Exact, which takes the cash in its one tap, waits for its answer.
+  const [paying, setPaying] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A copy of the receipt just settled, as on the table pay screen (ADR-0164): what came of the last
   // press, or null before the first.
@@ -239,11 +241,13 @@ export function Takeaway() {
       return;
     }
     setError(null);
+    setPaying(true);
     try {
       setDone(await settle(order.bill_id, payments));
     } catch (caught) {
       explain(caught);
     }
+    setPaying(false);
   };
 
   const payCash = () => {
@@ -256,6 +260,18 @@ export function Takeaway() {
         tip: money(currency(), tip()),
       },
     ]);
+  };
+
+  // Exact cash in one tap, as on the table pay screen (ADR-0321 decision 8, ADR-0336): the key for
+  // exactly what is owed, the sale plus any tip, is the cash tender itself, not a choice that Take
+  // cash then confirms.
+  const chooseTender = (amount: number) => {
+    setTyping(false);
+    setTender(amount);
+  };
+  const payExactCash = (amount: number) => {
+    chooseTender(amount);
+    payCash();
   };
 
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
@@ -407,25 +423,11 @@ export function Takeaway() {
 
                 <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
                 <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
-                {/* The kit's `TenderKey`, as on the table pay screen. Exact here is still a choice
-                    that Take cash takes, not the one-tap settle the table's Exact is (step 3.4). */}
-                <div class="grid grid-cols-2 gap-2">
-                  <For each={quickCash()}>
-                    {(amount) => (
-                      <TenderKey
-                        label={amount === total() ? t("pay.exact") : formatAmount(money(currency(), amount))}
-                        amount={amount === total() ? formatAmount(money(currency(), amount)) : undefined}
-                        selected={!typing() && tender() === amount}
-                        data-step="setTender"
-                        onClick={() => {
-                          setTyping(false);
-                          setTender(amount);
-                        }}
-                      />
-                    )}
-                  </For>
-                  <TenderKey label={t("pay.other_amount")} selected={typing()} expanded={typing()} data-step="typeTender" onClick={() => typeTender()} />
-                </div>
+                {/* The table pay screen's own cash keys: Exact takes the sale plus any tip in one
+                    tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
+                    order's bill to be open on the edge. */}
+                <CashKeys amounts={quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
+                  waiting={order().bill_id === undefined} busy={paying()} setTender={chooseTender} payExact={payExactCash} typeTender={typeTender} />
                 <Show when={typing()}>
                   <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
                   <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
