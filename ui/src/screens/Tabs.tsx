@@ -7,7 +7,7 @@ import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
 import { clockTime } from "../lib/clock-time";
 import { errorMessage } from "../lib/errors";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { formatAmount, reasonsFor, walkInAsks } from "../state/store";
 import { createScreenRead } from "../state/screen-read";
 import { closeEmptyTab, labelTab, openTab, tabLabelsEnabled } from "../state/tabs";

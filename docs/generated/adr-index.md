@@ -25,7 +25,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0334](../adr/0334-the-kits-promoted-components-live-in-packages-ui-kit-which-the-package-renderer-may-import.md) The kit's promoted components live in `packages/ui-kit`, which the package renderer may import
 - [ADR-0336](../adr/0336-the-exact-cash-key-always-commits-in-one-tap-tip-or-not-on-the-table-and-the-counter.md) The exact-cash key always commits in one tap, tip or not, on the table and the counter
 - [ADR-0337](../adr/0337-the-pay-screens-panes-scroll-on-their-own-under-a-pinned-amount-drawn-by-a-pay-layout-component.md) The pay screen's panes scroll on their own under a pinned amount, drawn by a `pay_layout` component
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review

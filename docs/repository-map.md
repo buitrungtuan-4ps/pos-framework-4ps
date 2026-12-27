@@ -140,6 +140,20 @@ and its properties are literals.
 | The entry | `CATALOGUE` in `crates/pos-proto/src/screen/catalogue.rs`: id, what it reads, typed properties, whether it holds children, the action parameters it supplies, device classes, fallback, release | `pos-proto` tests (`screen::tests`) |
 | Snapshot | [`snapshots/components.txt`](snapshots/components.txt), via `just snapshot` | `the_committed_snapshot_matches_the_catalogue`; `xtask snapshot` refuses a removed component, property, token, supplied parameter or device class |
 | The front ends' view | `packages/package-renderer/src/components.ts`, rendered from the catalogue via `just snapshot`; never edited by hand | `the_tills_snapshot_of_the_components_matches_it` |
+| A component that draws from the package alone | `BASE` in `packages/package-renderer/src/base.tsx`, drawing with a kit component from `packages/ui-kit/` where one fits (`action_button` is the kit's `Button`); the preview's shape in `packages/package-renderer/fixtures/preview-shape.txt`, rewritten by `pnpm exec vitest run -u unit/preview-matches.test.ts` in `ui/` | both front ends' `preview-matches` tests; `xtask mirrored-files` |
+
+## Kit component
+
+A shared component of the till's screens ([ADR-0320](adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md)
+decision 5, [`ui-ux.md`](ui-ux.md) §2). It moves to `packages/ui-kit/` in the pull request where a
+user outside `ui/` (the package renderer, the console) adopts it
+([ADR-0334](adr/0334-the-kits-promoted-components-live-in-packages-ui-kit-which-the-package-renderer-may-import.md)).
+
+| Step | Files | Checked by |
+|---|---|---|
+| Component | `ui/src/kit/<Component>.tsx`, or `packages/ui-kit/src/<Component>.tsx` once promoted (its `ui/src/kit` file deleted in the same pull request, with the files it imports, as `press.ts` went with `Button`) | `ui build`, `pnpm lint`, `xtask token-lint`; `xtask mirrored-files` refuses a promoted file's copy in `ui/src/kit` |
+| Promoted | its entry in `SHARED` (`xtask/src/checks/mirrored_files.rs`); `packages/ui-kit/` is already in `deploy/Dockerfile`, the `dashboard` job's isolated build, each front end's Tailwind `@source`, `ui/scripts/css-vars.mjs` and `xtask impact`, `affected` and `code-stats` | `xtask mirrored-files`; the `dashboard` job's image condition |
+| Specimen | the end of `<main>` in `ui/src/kit/gallery/Gallery.tsx`, which photographs a promoted component from its new place | `pnpm kit` (`kit-visual`) |
 
 ## Event
 

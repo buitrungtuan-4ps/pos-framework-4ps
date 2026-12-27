@@ -26,7 +26,7 @@ import { useBillHeadroom } from "../state/bill-headroom";
 import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
 import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { SegmentedControl } from "../kit/SegmentedControl";
 import { Sheet } from "../kit/Sheet";

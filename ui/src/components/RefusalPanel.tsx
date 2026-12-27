@@ -6,7 +6,7 @@
 import { Show } from "solid-js";
 
 import { t } from "../i18n";
-import { Button } from "../kit/Button";
+import { Button } from "../../../packages/ui-kit/src/Button";
 
 export function RefusalPanel(props: { readonly message: string | null; readonly onDismiss: () => void }) {
   return (
