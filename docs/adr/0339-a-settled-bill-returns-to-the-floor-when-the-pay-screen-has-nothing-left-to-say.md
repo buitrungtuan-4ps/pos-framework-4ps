@@ -37,9 +37,10 @@ decision 8 (the return to the floor after **every** settle) · Relates to
 ## Decision
 
 1. **A settle with nothing left to say returns to the floor at once**, with the toast. That is: no
-   change to hand back, no other bill open on the table, the receipt printed or sent to its printer
-   (or the store prints none on a settle), the drawer did not fail to open, and the receipt number
-   was read. Exact cash, a card and a QR transfer on an unsplit table are this case.
+   change to hand back, no other bill open on the table, no receipt that should have printed and
+   did not (it printed, went to its printer's queue, or the store asks for none or has no printer
+   set up, which is its ordinary state), the drawer did not fail to open, and the receipt number was
+   read. Exact cash, a card and a QR transfer on an unsplit table are this case.
 2. **Anything else keeps the settled panel**, unchanged, until the cashier leaves it: the change as
    the largest figure, Pay the next bill, the failure in its own words, Print again, Back to floor.
    ADR-0321 decision 8's "after a bill settles the till returns to the floor" is superseded for
