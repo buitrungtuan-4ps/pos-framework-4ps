@@ -371,8 +371,8 @@ async function sendThenTakePayment(page) {
 }
 
 /**
- * A table paid in cash, with the pay screen still showing what it settled for: the bill a guest
- * asks for a copy of.
+ * A table paid in exact cash, which leaves nothing to say, so the till is back on the floor under
+ * its *Paid* toast (ADR-0339): the bill a guest asks for a copy of.
  */
 async function aSettledTable(page) {
   await seatTable(page);
@@ -3060,7 +3060,7 @@ test("a table seated by mistake is released, and every till follows", async ({ c
 
 // Not a flow: what the two declared reprints cannot say. Those prove the taps reach a copy; this
 // proves each copy is **counted**, and by the edge rather than by the screen (ADR-0164). Two presses
-// on the pay screen and one from Today are three copies of the one receipt, Today names the bill by
+// on the floor's *Paid* toast and one from Today are three copies of the one receipt, Today names the bill by
 // its receipt number and its table, and a reload still says three, because the count comes back
 // from the log. The demo store has no printer, which is the point too: a copy is counted when it is
 // asked for, whatever the paper does.
@@ -3166,6 +3166,44 @@ test("a printed check shows on the order screen and turns out of date when a lin
   }
 });
 
+// A settle whose answer lands after the cashier has left the pay screen moves nothing (ADR-0339). The
+// return to the floor is the pay screen's, for the person looking at it: one who walked away while
+// the edge was slow and is taking the next table's order is not pulled off it, and is shown no toast
+// for a bill they are no longer on. The bill is settled all the same, and on Today's list.
+test("a settle answered after the cashier left the pay screen does not pull them off the next table", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    const settle = await holdPost(page, "**/api/bills/*/settle");
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+    await navigateTo(page, "/");
+    await page.locator('[data-step="onCard"]').nth(1).click();
+    await answerGuests(page);
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    const order = new URL(page.url()).pathname;
+
+    const answered = page.waitForResponse(
+      (response) => /\/api\/bills\/[^/]+\/settle$/.test(response.url()) && response.request().method() === "POST",
+    );
+    settle.release();
+    expect((await answered).status()).toBe(200);
+    // Today lists the bill, so the edge settled it. A return to the floor on that answer would have
+    // put the floor between the order and Today, and Back would land there instead of on the order.
+    await navigateTo(page, "/today");
+    await expect(page.locator('[data-step="chooseBill"]')).toHaveCount(1);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${order}$`));
+    await expect(page.locator('[data-outcome="settled"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A copy of a receipt whose answer is lost is said not confirmed and not sent again; the edge, which
 // made it, counts it, and Today shows the edge's count.
 test("a receipt copy whose answer is lost is said not confirmed, and the edge's count shows it made once", async ({
@@ -3183,7 +3221,7 @@ test("a receipt copy whose answer is lost is said not confirmed, and the edge's 
       await route.abort("connectionreset");
     });
     await page.locator('[data-step="printAgain"]').click();
-    await expect(page.getByRole("alert").first()).toContainText("The print is not confirmed");
+    await expect(page.locator('[data-outcome="settled"]').getByRole("alert")).toContainText("The print is not confirmed");
     await expect.poll(() => reprints).toBe(1);
     await page.unroute("**/receipt/reprint");
 
@@ -3408,8 +3446,9 @@ for (const device of [
   // the amount and **Take cash** took it; now Exact is the cash tender. A mis-tap is bounded the way
   // every settle is: the act waits for the edge, its pending screen replaces the keys at once, so a
   // second tap finds nothing to press and one settle goes out (ADR-0196, ADR-0204). An exact payment
-  // owes no change, so none is shown.
-  test(`on ${device.name}, Exact takes the cash in one tap and a second tap sends nothing`, async ({ page }) => {
+  // owes no change, so none is shown, and with nothing left to say the till is back on the floor,
+  // its *Paid* toast whole in view at the foot of the frame and no settled panel to leave (ADR-0339).
+  test(`on ${device.name}, Exact takes the cash in one tap, a second tap sends nothing, and the till is back on the floor`, async ({ page }) => {
     const edge = await startEdge();
     try {
       await page.setViewportSize({ width: device.width, height: device.height });
@@ -3432,7 +3471,12 @@ for (const device of [
       await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
       await expect(exact).toHaveCount(0);
       settle.release();
-      await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+      await expectRoute(page, "/", "an exact cash settle");
+      await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+      const toast = page.locator('[data-outcome="settled"]');
+      await expect(toast).toHaveText(/Settled/);
+      await expect(toast).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-step="printAgain"]')).toBeInViewport({ ratio: 1 });
       await expect(page.locator('[data-outcome="change-due"]')).toHaveCount(0);
       await expect.poll(() => settles).toBe(1);
     } finally {
@@ -3440,6 +3484,44 @@ for (const device of [
     }
   });
 }
+
+// Which settles go back to the floor, and which keep the settled panel (ADR-0339). Exact cash leaves
+// nothing to say: the till is on the floor, the toast says so and its OK takes it away. A note that
+// owes change keeps the pay screen, with the change on it and no timer, until the cashier leaves by
+// Back to floor; the floor they reach then has no toast, because the panel already said it.
+test("a settle with nothing left to say is back on the floor, and one with change waits on the pay screen", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    // One note, larger than the sale, so the key after Exact owes change (the demo store publishes none).
+    await page.route("**/api/locale", async (route) => {
+      const response = await fetchWhole(route);
+      await route.fulfill({ response, json: { ...(await response.json()), cash_denominations: [500_000] } });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aSettledTable(page);
+    await expectRoute(page, "/", "an exact cash settle");
+    const toast = page.locator('[data-outcome="settled"]');
+    await expect(toast.getByRole("status")).toHaveText("Settled");
+    await toast.getByRole("button", { name: "OK" }).click();
+    await expect(toast).toHaveCount(0);
+
+    await page.locator('[data-step="onCard"]').nth(1).click();
+    await answerGuests(page);
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="change-due"]')).toBeVisible();
+    await expectRoute(page, "/table/:id/pay", "a cash settle that owes change");
+    await page.getByRole("button", { name: "Back to floor" }).click();
+    await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="settled"]')).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
 
 // On a phone, the panel a rare act opens is on screen the moment it opens (ADR-0304 decision 3).
 //
@@ -4528,7 +4610,8 @@ test("a live read that lands while a price is typed keeps the keypad open", asyn
 // is still awaiting payment on the floor — it used to go to cleaning when the first guest paid, with
 // half the bill never collected. The way back to the rest is the ordinary one, the table and then
 // Take payment, which lands on the salad's part and its 97,900₫. Only once that settles does the
-// table want cleaning.
+// table want cleaning, and that last settle, with no part left, is back on the floor by itself
+// (ADR-0339), where the first, with a part still open, kept the settled panel.
 test("a table split by item charges each guest their own part, and waits for the last", async ({
   page,
 }) => {
@@ -4550,10 +4633,9 @@ test("a table split by item charges each guest their own part, and waits for the
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Garden salad");
     await expectAmountDue(page, "VND 97,900");
     await page.locator('[data-step="payCard"]').click();
+    await expectRoute(page, "/", "the last part's settle");
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-step="nextBill"]')).toHaveCount(0);
-
-    await page.getByRole("button", { name: "Back to floor" }).click();
     await expect(firstDot).toHaveClass(/bg-cleaning/);
   } finally {
     await edge.stop();
