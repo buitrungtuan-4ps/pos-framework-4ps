@@ -8,8 +8,12 @@
 // migration). A screen that has not yet keeps the renderer's frame, inside the till's default
 // scrolling body (`../App.tsx`), and scrolls as it always has. The console's preview draws the
 // renderer's frame alone.
+//
+// A body holding a layout that bounds itself (`pay_layout`, `./pay-regions.tsx`, ADR-0337) is not a
+// `ScrollRegion`: it is a column as tall as the screen's body, the layout taking what its siblings
+// leave and scrolling only its own regions. On a frame too short to bound the page scrolls instead.
 
-import { createContext, For, useContext, type JSX } from "solid-js";
+import { createContext, For, Show, useContext, type JSX } from "solid-js";
 
 import { BASE } from "../../../packages/package-renderer/src/base";
 import { RenderNode, textProperty, type NodeProps } from "../../../packages/package-renderer/src/render";
@@ -27,6 +31,9 @@ const WIDTH: Readonly<Record<string, string>> = {
   small: "mx-auto max-w-sm",
 };
 
+/** The components that bound themselves to the screen's body and scroll only their own regions. */
+const BOUNDS_ITSELF: ReadonlySet<string> = new Set(["pay_layout"]);
+
 /** `screen_frame` in the till: the kit's `Screen` for a screen on the kit, else the renderer's frame. */
 export function TillScreenFrame(props: NodeProps): JSX.Element {
   if (!useContext(KitFrame)) {
@@ -39,11 +46,19 @@ export function TillScreenFrame(props: NodeProps): JSX.Element {
       {(child) => <RenderNode node={child} depth={props.depth + 1} />}
     </For>
   );
+  const bounded = () => children().some((child) => BOUNDS_ITSELF.has(child.component_id));
   return (
     <Screen header={<div class={`${width()} px-4 pt-4`}>{drawn(true)}</div>}>
-      <ScrollRegion body>
-        <section class={`${width()} px-4 pb-4`}>{drawn(false)}</section>
-      </ScrollRegion>
+      <Show
+        when={bounded()}
+        fallback={
+          <ScrollRegion body>
+            <section class={`${width()} px-4 pb-4`}>{drawn(false)}</section>
+          </ScrollRegion>
+        }
+      >
+        <section class={`${width()} flex min-h-0 w-full flex-1 flex-col px-4 pb-4 frame-short:flex-none`}>{drawn(false)}</section>
+      </Show>
     </Screen>
   );
 }

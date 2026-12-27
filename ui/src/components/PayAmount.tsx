@@ -2,16 +2,23 @@
 // reduced bill the arithmetic around it. Nothing here is the till's own sum: every row is a field of
 // the edge's check (ADR-0028). Until the check lands, a placeholder stands where the figure will be,
 // rather than a guess the till has no means to make.
+//
+// Inside a `pay_layout` (ADR-0337) it is drawn in two parts: the amount owed on one line (`figure`),
+// pinned at the head of the screen, and the arithmetic around it (`arithmetic`), which scrolls with
+// its pane. Outside one it is drawn whole, the label, the arithmetic and the figure under it.
 
-import { For, Show } from "solid-js";
+import { For, Show, useContext } from "solid-js";
 
 import type { CheckResponse, FeeLine } from "../api/schemas";
 import { t } from "../i18n";
+import { PayLayoutContext } from "../package/pay-regions";
 import { reduced } from "../state/pay-figures";
 import { formatAmount } from "../state/store";
 import { CheckRow } from "./ui";
 
 export function PayAmount(props: {
+  /** The pinned one-line `figure`; left out, the whole inside no `pay_layout` and the arithmetic inside one. */
+  readonly part?: "figure";
   /** The edge's check for the bill on screen, or null until it lands. */
   readonly check: CheckResponse | null;
   /** Whether this fee may be waived here, now (ADR-0159 decision 5). */
@@ -20,10 +27,31 @@ export function PayAmount(props: {
   readonly waiving: boolean;
   readonly askWaiveFee: (fee: FeeLine) => void;
 }) {
+  const loading = () => <p class="h-8 w-40 animate-pulse rounded-token bg-surface-raised" role="status" aria-label={t("pay.amount_loading")} data-outcome="amount-loading" />;
+  const figure = (totals: () => CheckResponse) => (
+    <p class="text-2xl font-semibold tabular-nums" data-outcome="amount-due">
+      {formatAmount(totals().total_due)}
+    </p>
+  );
+  if (props.part === "figure") {
+    return (
+      <div class="flex items-center justify-between gap-2 py-2">
+        <p class="min-w-0 text-sm text-ink-muted">{t("pay.amount_due")}</p>
+        <div class="shrink-0 whitespace-nowrap">
+          <Show when={props.check} fallback={loading()}>
+            {(totals) => figure(totals)}
+          </Show>
+        </div>
+      </div>
+    );
+  }
+  const whole = useContext(PayLayoutContext) === undefined;
   return (
     <>
-      <p class="mt-4 text-sm text-ink-muted">{t("pay.amount_due")}</p>
-      <Show when={props.check} fallback={<p class="h-8 w-40 animate-pulse rounded-token bg-surface-raised" role="status" aria-label={t("pay.amount_loading")} data-outcome="amount-loading" />}>
+      <Show when={whole}>
+        <p class="mt-4 text-sm text-ink-muted">{t("pay.amount_due")}</p>
+      </Show>
+      <Show when={props.check} fallback={whole ? loading() : null}>
         {(totals) => (
           <>
             {/* A reduced bill says so and by how much. A total that simply came out smaller
@@ -76,9 +104,7 @@ export function PayAmount(props: {
             <Show when={reduced(totals())}>
               <CheckRow label={t("order.tax")} amount={formatAmount(totals().tax_total)} outcome="bill-tax" />
             </Show>
-            <p class="text-2xl font-semibold tabular-nums" data-outcome="amount-due">
-              {formatAmount(totals().total_due)}
-            </p>
+            <Show when={whole}>{figure(totals)}</Show>
           </>
         )}
       </Show>
