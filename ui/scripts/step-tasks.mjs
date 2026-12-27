@@ -171,9 +171,9 @@ export const TASKS = [
   {
     task: "Print a guest's receipt again right after they pay",
     budget: 3,
-    note: "One tap under the settled figures, which is where the cashier is when the guest asks. The same act as the Today screen's reprint, counted the same way (ADR-0164). The counter's settled screen carries the same button, and it is not declared separately because it is the same act on the other pay screen.",
-    steps: [{ route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "printAgain" }],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "receipt-reprinted" },
+    note: "One tap on the floor's *Paid* toast, which is where a settle with nothing left to say leaves the cashier (ADR-0339), and where they are when the guest asks. The same act as the Today screen's reprint, counted the same way (ADR-0164). The settled panel, where a settle keeps it, and the counter's settled screen carry the same button, and they are not declared separately because it is the same act in another place.",
+    steps: [{ route: "/", part: "components/PaidToast.tsx", action: "printAgain" }],
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "receipt-reprinted" },
   },
   {
     task: "Mark a dish sold out from the kitchen board",
@@ -219,12 +219,28 @@ export const TASKS = [
   {
     task: "Settle a dine-in table in cash",
     budget: 2,
-    note: "Pay from the order screen, then **Exact**, which takes the cash in that one tap (ADR-0321 decision 8). Two taps, from three: the budget is lowered with the change so the gate holds the gain, and this is the flow to defend hardest. A guest who hands over a note is the note key then Take cash, still three — the money-path ceiling (ADR-0321 decision 9).",
+    note: "Pay from the order screen, then **Exact**, which takes the cash in that one tap (ADR-0321 decision 8). Two taps, from three: the budget is lowered with the change so the gate holds the gain, and this is the flow to defend hardest. The settle ends on the floor, under its *Paid* toast, with no tap of its own (ADR-0339): exact cash leaves no change to hand back. A guest who hands over a note is the note key then Take cash, still three — the money-path ceiling (ADR-0321 decision 9) — and where change is due the settled panel stays to say it, with its own way back to the floor.",
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
+  },
+  {
+    task: "Open a table, order three dishes, pay exact cash and be back on the floor",
+    budget: 8,
+    note: "ADR-0321 decision 9's task, end to end, at eight from ten: the table and its guests (two), three dishes (three), Take payment and its *Send and pay* for dishes the kitchen has not been sent (two), then **Exact** (one). The two taps saved are decision 8's: Exact takes the cash itself, and the settle ends on the floor with no Back to floor (ADR-0339). Declared whole, beside the tasks it is made of, so a tap added anywhere between the floor and the floor fails here whichever screen it lands on. Eight is a ceiling that only falls.",
+    steps: [
+      { route: "/", action: "onCard" },
+      { route: "/", action: "seatWithGuests" },
+      { route: "/table/:id", action: "onItem" },
+      { route: "/table/:id", action: "onItem" },
+      { route: "/table/:id", action: "onItem" },
+      { route: "/table/:id", action: "takePayment" },
+      { route: "/table/:id", part: "components/SendFirst.tsx", action: "sendAndPay" },
+      { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
+    ],
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table in cash, taking a tip",
@@ -235,7 +251,7 @@ export const TASKS = [
       { route: "/table/:id/pay", part: "components/TipKeys.tsx", action: "setTip" },
       { route: "/table/:id/pay", part: "components/CashKeys.tsx", action: "payExact" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Charge a counter order in cash, taking a tip",
@@ -251,12 +267,12 @@ export const TASKS = [
   {
     task: "Settle a dine-in table by card",
     budget: 3,
-    note: "One tap fewer than cash: a card takes the exact amount, so there is no note to choose.",
+    note: "One tap fewer than cash: a card takes the exact amount, so there is no note to choose, and no change, so the settle ends on the floor (ADR-0339).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payCard" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table by QR transfer",
@@ -266,24 +282,24 @@ export const TASKS = [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Split a dine-in bill evenly between two guests, each paying by QR",
     budget: 4,
-    note: "Four for two guests, and the count is the point: one tap to say how many, then one per guest. Each guest's tender is their own choice, so no shape of this is shorter than the guests plus the choice of how many. The guest counts are a row on the pay screen rather than behind a button, which keeps the split at one tap before the guests' own; the last guest's tender settles the bill, so there is no closing tap either.",
+    note: "Four for two guests, and the count is the point: one tap to say how many, then one per guest. Each guest's tender is their own choice, so no shape of this is shorter than the guests plus the choice of how many. The guest counts are a row on the pay screen rather than behind a button, which keeps the split at one tap before the guests' own; the last guest's tender settles the bill, so there is no closing tap either: the till is back on the floor (ADR-0339).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/SplitEvenly.tsx", action: "splitEvenly" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Split one guest's items off a dine-in bill, then settle each part by QR",
     budget: 7,
-    note: "Seven, and every one is the guests' or the split's own. Splitting takes three: open the list, pick what this guest is paying for, split it off. That is the rare-action ceiling, and picking is one tap per line the guest takes, so a guest with one dish is the shortest shape there is. Each guest then pays with their own tender, and the next bill is one tap from the receipt that closed the last, not a trip back through the order. The list sits behind a button rather than on every bill, because on a phone it would push the tenders below the fold for every settle that never splits. Splitting evenly is four for two guests because an even share needs no picking; a partition of lines cannot be shorter than naming the lines (ADR-0128).",
+    note: "Seven, and every one is the guests' or the split's own. Splitting takes three: open the list, pick what this guest is paying for, split it off. That is the rare-action ceiling, and picking is one tap per line the guest takes, so a guest with one dish is the shortest shape there is. Each guest then pays with their own tender, and the next bill is one tap from the receipt that closed the last, not a trip back through the order: a part paid with another still open keeps the settled panel (ADR-0339), and the last part ends on the floor. The list sits behind a button rather than on every bill, because on a phone it would push the tenders below the fold for every settle that never splits. Splitting evenly is four for two guests because an even share needs no picking; a partition of lines cannot be shorter than naming the lines (ADR-0128).",
     steps: [
       { route: "/table/:id", action: "takePayment" },
       { route: "/table/:id/pay", part: "components/SplitByItem.tsx", action: "splitByItem" },
@@ -293,7 +309,7 @@ export const TASKS = [
       { route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "nextBill" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Split a dine-in bill by seat, then settle each seat's part by QR",
@@ -306,7 +322,7 @@ export const TASKS = [
       { route: "/table/:id/pay", part: "components/PaySettled.tsx", action: "nextBill" },
       { route: "/table/:id/pay", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
-    outcome: { route: "/table/:id/pay", part: "components/PaySettled.tsx", mark: "settled" },
+    outcome: { route: "/", part: "components/PaidToast.tsx", mark: "settled" },
   },
   {
     task: "Settle a dine-in table in cash, typing the amount handed over",

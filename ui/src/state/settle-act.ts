@@ -64,6 +64,25 @@ export function invoiceLine(bill: BillResponse): string | null {
     : null;
 }
 
+/** What a settle's print may answer with nothing for the cashier to do: the paper is out, on its way, or was never the store's to print. */
+const RECEIPT_QUIET: readonly (string | undefined)[] = [undefined, "PRINTED", "QUEUED_TO_AGENT", "NO_PRINTER"];
+
+/**
+ * Whether a settle leaves the pay screen nothing to say, so the till goes back to the floor
+ * (ADR-0339 decision 1): no change to hand back, no other bill open on the table, no receipt that
+ * should have printed and did not, a drawer that did not fail to open, and a receipt number read.
+ * Anything else keeps the settled panel, which says it.
+ */
+export function settledQuietly(bill: BillResponse, change: number, otherBillOpen: boolean): boolean {
+  return (
+    change === 0 &&
+    !otherBillOpen &&
+    typeof bill.receipt_number === "number" &&
+    RECEIPT_QUIET.includes(bill.receipt_print) &&
+    bill.drawer_open !== "DRAWER_UNAVAILABLE"
+  );
+}
+
 /**
  * Whether a buyer's tax number has a shape some country writes (ADR-0242 decision 4): 10 to 15
  * letters, digits or `-`, which covers a Vietnamese MST (10 digits, or 10 and a 3-digit branch), a

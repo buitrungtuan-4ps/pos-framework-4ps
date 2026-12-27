@@ -19,6 +19,7 @@ import {
 import { clean } from "../state/floor-writes";
 import { floorSections } from "../state/floor-tree";
 import { AreaTabs } from "../components/AreaTabs";
+import { PaidToast } from "../components/PaidToast";
 import { guestStep } from "../state/flows";
 import { Takeaway } from "./Takeaway";
 import { GUEST_COUNTS } from "../components/GuestCountPrompt";
@@ -370,6 +371,9 @@ export function Floor() {
   return (
     <KitFrame.Provider value={true}>
       <FloorContext.Provider value={{ error, setError, seatedMinutes }}>
+        {/* A bill just paid with nothing left to say on the pay screen (ADR-0339). Before the room in
+            the document, though drawn at its foot, so a keyboard reaches it before every table. */}
+        <PaidToast />
         <PackageScreen screenId="floor" host={NO_ACTS} />
       </FloorContext.Provider>
     </KitFrame.Provider>
