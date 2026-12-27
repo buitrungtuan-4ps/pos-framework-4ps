@@ -92,6 +92,8 @@ export type ClaimStatus = Schemas["ClaimStatus"];
 export type IntegrationEntry = Schemas["IntegrationResponse"];
 export type PrinterEntry = Schemas["PrinterResponse"];
 export type TestPrintResponse = Schemas["TestPrintResponse"];
+/** A till's minute of region error counts (ADR-0335). */
+export type RegionErrorReport = Schemas["RegionErrorReport"];
 export type PrintResponse = Schemas["PrintResponse"];
 export type ReprintResponse = Schemas["ReprintResponse"];
 
