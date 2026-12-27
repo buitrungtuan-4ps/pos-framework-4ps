@@ -29,6 +29,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0335](../adr/0335-the-till-reports-a-regions-error-state-to-its-edge-log-in-closed-fields.md) The till reports a region's error state to its edge's log, in closed fields
 - [ADR-0336](../adr/0336-the-exact-cash-key-always-commits-in-one-tap-tip-or-not-on-the-table-and-the-counter.md) The exact-cash key always commits in one tap, tip or not, on the table and the counter
 - [ADR-0337](../adr/0337-the-pay-screens-panes-scroll-on-their-own-under-a-pinned-amount-drawn-by-a-pay-layout-component.md) The pay screen's panes scroll on their own under a pinned amount, drawn by a `pay_layout` component
+- [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 
 ## Citations of ADRs that do not exist
 
