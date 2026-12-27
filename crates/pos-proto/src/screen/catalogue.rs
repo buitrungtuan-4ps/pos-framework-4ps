@@ -260,6 +260,28 @@ pub static CATALOGUE: &[Component] = &[
         ..BASE
     },
     Component {
+        component_id: "pay_layout",
+        properties: &[
+            Property {
+                name: "panes",
+                tokens: &["side", "stack"],
+                ..PROPERTY
+            },
+            Property {
+                name: "start_width",
+                tokens: &["narrow", "medium", "wide"],
+                ..PROPERTY
+            },
+        ],
+        holds_children: true,
+        fallback_component: Some("stack"),
+        summary: "The pay screen bounded to the frame: the amount owed pinned at its head and Take \
+                  cash at its foot, the rest scrolling in two panes side by side on a terminal \
+                  (`side`, the start pane `start_width` wide) or in one column (`stack`); without \
+                  either, side by side on a terminal and one column below it (ADR-0337).",
+        ..BASE
+    },
+    Component {
         component_id: "pay_back",
         reads: "bill",
         summary: "The way back from taking payment to the order.",

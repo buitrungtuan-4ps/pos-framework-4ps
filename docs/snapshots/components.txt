@@ -318,6 +318,22 @@ pay_flow	device_class=DEVICE_CLASS_TABLET
 pay_flow	device_class=DEVICE_CLASS_TERMINAL
 pay_flow	reads=bill
 pay_flow	since=0.14.1
+pay_layout
+pay_layout	children=true
+pay_layout	device_class=DEVICE_CLASS_KIOSK
+pay_layout	device_class=DEVICE_CLASS_KITCHEN_DISPLAY
+pay_layout	device_class=DEVICE_CLASS_PHONE
+pay_layout	device_class=DEVICE_CLASS_TABLET
+pay_layout	device_class=DEVICE_CLASS_TERMINAL
+pay_layout	fallback=stack
+pay_layout	property=panes:PROPERTY_KIND_TOKEN:optional
+pay_layout	property=panes:token=side
+pay_layout	property=panes:token=stack
+pay_layout	property=start_width:PROPERTY_KIND_TOKEN:optional
+pay_layout	property=start_width:token=medium
+pay_layout	property=start_width:token=narrow
+pay_layout	property=start_width:token=wide
+pay_layout	since=0.14.1
 plu_keypad
 plu_keypad	children=false
 plu_keypad	device_class=DEVICE_CLASS_KIOSK
