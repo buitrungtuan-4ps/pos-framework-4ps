@@ -1,9 +1,11 @@
 // `lib/more-cue.ts`: a row that scrolls sideways names the edges with more past them in
-// `data-more`, which `app.css` fades, and reads them again as it scrolls.
+// `data-more`, which `app.css` fades, and reads them again as it scrolls; and keeps its chosen item
+// in view, clear of the fade.
 
 import { createRoot } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { afterPaint } from "../src/lib/after-paint";
 import { moreCue } from "../src/lib/more-cue";
 
 afterEach(() => {
@@ -44,5 +46,39 @@ describe("a row that scrolls sideways", () => {
 
   it("reads a right-to-left row's negative scroll the same way", () => {
     expect(cue(row(400, 900, -200))).toBe("start end");
+  });
+});
+
+/** A box from `left` to `right`, for `getBoundingClientRect`. */
+function box(left: number, right: number): () => DOMRect {
+  return () => ({ left, right }) as DOMRect;
+}
+
+describe("a row's chosen item", () => {
+  it("is scrolled into view by the least distance once painted, and again when another is chosen", async () => {
+    const element = row(400, 900);
+    const track = element.firstElementChild as HTMLElement;
+    const near = document.createElement("button");
+    const far = document.createElement("button");
+    track.append(near, far);
+    near.getBoundingClientRect = box(40, 80);
+    far.getBoundingClientRect = box(380, 420);
+    element.getBoundingClientRect = box(0, 400);
+    const scrolled = vi.fn();
+    element.scrollBy = scrolled as typeof element.scrollBy;
+    document.body.append(element);
+
+    far.setAttribute("aria-selected", "true");
+    cue(element);
+    await afterPaint();
+    await afterPaint();
+    expect(scrolled).toHaveBeenLastCalledWith({ left: 20 });
+
+    scrolled.mockClear();
+    far.setAttribute("aria-selected", "false");
+    near.setAttribute("aria-pressed", "true");
+    await afterPaint();
+    await afterPaint();
+    expect(scrolled).toHaveBeenLastCalledWith({ left: 0 });
   });
 });
