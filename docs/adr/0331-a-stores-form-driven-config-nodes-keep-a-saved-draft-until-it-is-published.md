@@ -2,7 +2,8 @@
 
 **Status** Accepted 2026-12-26 under the owner's decision of 2026-12-26 (write a record and change
 the server, so the remaining node editors save as authored before they move into the Settings
-area) · **Owner** @maintainers-architecture · **Date** 2026-12-26 · Implements
+area); amended in part by [ADR-0343](0343-origins-is-the-eighth-node-a-store-keeps-a-draft-of.md)
+(`origins` is the eighth node) · **Owner** @maintainers-architecture · **Date** 2026-12-26 · Implements
 [ADR-0323](0323-settings-are-authored-then-published.md) decision 7 · Amends
 [ADR-0262](0262-hq-applies-pending-changes-once-for-a-scope-and-opens-a-store-by-a-checklist.md)
 decision 1 (the memory-held class) · Relates to [ADR-0125](0125-a-release-is-one-decision-many-writes.md),
