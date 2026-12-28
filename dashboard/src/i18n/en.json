@@ -4347,5 +4347,6 @@
   "settings.nodes.group.vendors": "Delivery app policies",
   "settings.nodes.group.capabilities": "Features",
   "settings.nodes.advanced": "Advanced: the raw configuration",
-  "settings.nodes.advancedHint": "The store's whole config tree as JSON, its versions and a rollback. For technicians."
+  "settings.nodes.advancedHint": "The store's whole config tree as JSON, its versions and a rollback. For technicians.",
+  "settings.nodes.unread": "What this store runs could not be read, so this form cannot be edited. Reload the page to try again."
 }
