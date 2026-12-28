@@ -235,6 +235,35 @@ test.describe("guest page", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  test("an order sent again after a refusal is a new order, and after no answer from the store the same one", async ({ page }) => {
+    await serve(page, []);
+    const sent = [];
+    const answers = [
+      { status: 503, json: { error: { code: 503, status: "UNAVAILABLE", message: "the store has not yet confirmed the order" } } },
+      { status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } },
+    ];
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) => {
+      sent.push(route.request().postDataJSON().external_reference);
+      const answer = answers.shift();
+      return answer === undefined ? route.fallback() : route.fulfill(answer);
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    const send = page.getByRole("button", { name: "Send order" });
+    for (const count of [1, 2]) {
+      await send.click();
+      await expect.poll(() => sent.length).toBe(count);
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(send).toBeEnabled();
+    }
+    await send.click();
+    await expect(page.getByText("Your order is sent.")).toBeVisible();
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toBe(sent[0]);
+    expect(sent[2]).not.toBe(sent[1]);
+  });
+
   test("a browser without crypto.randomUUID still sends, and the pressed language looks pressed", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });

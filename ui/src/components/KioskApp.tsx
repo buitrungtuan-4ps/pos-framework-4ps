@@ -17,6 +17,10 @@ import { ReloadOffer } from "./ReloadOffer";
 
 /** How long the number stays up after an order is sent, before the next guest's screen. */
 const DONE_SECONDS = 20;
+/** How long the staff form waits, untouched, before the guest's screen comes back. */
+const EXIT_SECONDS = 30;
+/** The wait before a kiosk whose first read got no answer asks again. */
+const RETRY_SECONDS = 5;
 /** The permission that lets a person leave a kiosk. */
 const EXIT = "admin.kiosk.exit";
 
@@ -89,17 +93,19 @@ export function KioskApp() {
   const [exiting, setExiting] = createSignal(false);
   let abandonSeconds = 120;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   // Every touch, and every change of screen, starts the clock again: an order is given up only
   // once nobody has touched the kiosk for the store's whole wait.
   const expire = () => {
-    if (phase() === "ordering") void abandon();
+    if (exiting()) setExiting(false);
+    else if (phase() === "ordering") void abandon();
     else if (phase() === "done") startOver();
   };
   const touch = () => {
     clearTimeout(timer);
-    timer = setTimeout(expire, (phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
+    timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
   };
-  createEffect(on(phase, touch));
+  createEffect(on([phase, exiting], touch));
   const start = async () => {
     const session = await api.session();
     adoptStoreLanguage(session.display_language);
@@ -111,20 +117,31 @@ export function KioskApp() {
     setKioskMenu(menu);
     setReady("ready");
   };
-  onMount(() => {
-    // A kiosk locked to another network address is told so, apart from one that is not a kiosk at
-    // all (ADR-0283 decision 2): a manager binds it again where it now is.
-    start().catch((caught) => {
-      if (!(caught instanceof ApiError) || caught.status !== 403) return setReady("waiting");
-      setReady(caught.reason === "KIOSK_DEVICE_MOVED" ? "moved" : "not_a_kiosk");
+  // A kiosk locked to another network address is told so, apart from one that is not a kiosk at all
+  // (ADR-0283 decision 2): a manager binds it again where it now is. With no answer, as when the kiosk
+  // comes up before the store server after a power cut, it says it is starting and asks again.
+  const boot = () =>
+    void start().catch((caught) => {
+      if (caught instanceof ApiError && caught.status === 403) {
+        return setReady(caught.reason === "KIOSK_DEVICE_MOVED" ? "moved" : "not_a_kiosk");
+      }
+      retry = setTimeout(boot, RETRY_SECONDS * 1000);
     });
-    onCleanup(() => clearTimeout(timer));
+  onMount(() => {
+    boot();
+    onCleanup(() => {
+      clearTimeout(timer);
+      clearTimeout(retry);
+    });
   });
   return (
     <main class="min-h-full p-4" data-outcome="kiosk" onPointerDown={touch} onKeyDown={touch}>
       {/* A kiosk older than its edge is offered a reload only before a guest's first tap. */}
       <ReloadOffer quiet={() => ready() === "ready" && !exiting() && phase() === "start"} />
       <Switch>
+        <Match when={ready() === "waiting"}>
+          <p class="p-6 text-center text-lg" role="status" data-outcome="kiosk-starting">{t("kiosk.starting")}</p>
+        </Match>
         <Match when={ready() === "not_a_kiosk"}>
           <p class="p-6 text-center">{t("kiosk.not_a_kiosk")}</p>
         </Match>

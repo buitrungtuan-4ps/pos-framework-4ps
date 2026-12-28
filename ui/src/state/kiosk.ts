@@ -88,10 +88,33 @@ export function startOver(): void {
   setPhase("start");
 }
 
-async function run(act: () => Promise<void>): Promise<void> {
-  setRefusal(null);
+/**
+ * `act`, signed in again first if the edge says nobody is: a kiosk nobody touched for the store's idle
+ * window (ADR-0091) has lapsed like any till, and has no one to type a PIN. The edge refuses that at
+ * its gate, before the act, so trying once more repeats nothing.
+ */
+async function signedIn(act: () => Promise<void>): Promise<void> {
   try {
     await act();
+  } catch (caught) {
+    if (!(caught instanceof ApiError) || caught.status !== 403 || caught.reason !== null) throw caught;
+    await api.kioskSignIn();
+    await act();
+  }
+}
+
+/** The acts already asked for: each waits for the one before, so two quick taps share one order. */
+let queue: Promise<void> = Promise.resolve();
+
+function run(act: () => Promise<void>): Promise<void> {
+  queue = queue.then(() => attempt(act));
+  return queue;
+}
+
+async function attempt(act: () => Promise<void>): Promise<void> {
+  setRefusal(null);
+  try {
+    await signedIn(act);
   } catch (caught) {
     if (caught instanceof ApiError && caught.reason === "OPEN_SHIFT_REQUIRED") {
       setPhase("closed");
