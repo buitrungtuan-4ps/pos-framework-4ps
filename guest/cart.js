@@ -110,33 +110,29 @@ async function submit() {
   if (get("sending") || cart.length === 0) return;
   const reference = get("reference") || newReference();
   set({ sending: true, reference, notice: null });
-  try {
-    const response = await fetch("/v1/qr/orders", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        table_token: token,
-        external_reference: reference,
-        lines: cart.map((line) => ({
-          menu_item_id: line.menu_item_id,
-          quantity_milli: line.quantity * 1000,
-          modifier_menu_item_ids: line.modifier_menu_item_ids,
-        })),
-        placed_at_ms: Date.now(),
-      }),
-    });
-    if (!response.ok) {
-      const key = await refusalOf(response, SEND_REFUSALS);
-      // Most likely a dish the till just ran out of: read again to show which.
-      if (key === "guest.not_now") await refresh();
-      // The store answered: that reference is spent, and a repeat only repeats the refusal. A 5xx may
-      // still be queued, so it keeps its reference.
-      set({ sending: false, notice: noticeOf(key), reference: response.status < 500 ? null : reference });
-      return;
-    }
-    set({ sending: false, followed: reference, standing: null, cart: [], reference: null, view: "sent" });
-    follow();
-  } catch {
-    set({ sending: false, notice: { key: "guest.offline" } });
+  const response = await fetch("/v1/qr/orders", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      table_token: token,
+      external_reference: reference,
+      lines: cart.map((line) => ({
+        menu_item_id: line.menu_item_id,
+        quantity_milli: line.quantity * 1000,
+        modifier_menu_item_ids: line.modifier_menu_item_ids,
+      })),
+      placed_at_ms: Date.now(),
+    }),
+  }).catch(() => null);
+  if (response && !response.ok && response.status < 500) {
+    const key = await refusalOf(response, SEND_REFUSALS);
+    // Most likely a dish the till just ran out of: read again to show which.
+    if (key === "guest.not_now") await refresh();
+    // The store answered: that reference is spent, and a repeat only repeats the refusal.
+    return set({ sending: false, notice: noticeOf(key), reference: null });
   }
+  // With no answer, or a 5xx, the order may be queued: it is followed with the cart and its reference
+  // kept until its status says (`status.js`), so nobody sends it twice or edits what was sent.
+  set({ sending: false, followed: reference, standing: null, view: "sent", ...(response?.ok ? { cart: [], reference: null } : {}) });
+  follow();
 }
