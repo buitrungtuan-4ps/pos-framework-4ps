@@ -226,6 +226,7 @@
   "error.flow_prerequisite_unmet": "The store's way of working puts another step first ({step}). Do that step, then try again.",
   "error.split_not_a_partition": "Each item must be on exactly one part of the split.",
   "error.store_unavailable": "The store could not save that. Try again; if it keeps happening, restart the POS Store Server or call support.",
+  "error.store_busy": "The POS Store Server is busy. Nothing was changed: try again.",
   "error.superseded": "This machine has been replaced. Finish what is open here and take new orders on the new machine.",
   "error.tax_rate_not_configured": "This item has no tax rate set up. Ask a manager to check the menu.",
   "error.transition_refused": "That is not possible right now — the table or bill may have changed. Reload and try again.",

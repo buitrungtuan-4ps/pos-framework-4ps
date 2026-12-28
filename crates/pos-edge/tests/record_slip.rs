@@ -201,7 +201,7 @@ impl Store {
 
     /// Prints `record`'s slip for `actor`, and the text the printer received.
     async fn slip(&self, actor: Actor, record: CustomRecordId) -> Option<String> {
-        let slip = self.edge.record_slip(actor, record).await.expect("a slip");
+        let slip = self.edge.record_slip(actor, record).expect("a slip");
         let outcome = self
             .printers
             .print_record_slip(&self.edge, actor, record, &slip, "2026-11-07 12:00")

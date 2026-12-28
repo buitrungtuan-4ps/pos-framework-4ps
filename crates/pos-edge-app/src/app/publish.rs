@@ -111,7 +111,7 @@ impl<S: EventStore> Edge<S> {
         envelopes: Vec<EventEnvelope<RawPayload>>,
         messages: Vec<ServerMessage>,
     ) -> Result<(), AppError> {
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, &envelopes).await?;
         tx.commit().await?;
 

@@ -33,6 +33,7 @@ impl<S: EventStore> Edge<S> {
     /// [`AppError::NoOpenOrder`] if the table has no order, [`AppError::BillAlreadyOpen`] if its
     /// order already has a bill, or [`AppError`] if the store cannot be written.
     pub async fn open_bill(&self, actor: Actor, table_id: TableId) -> Result<BillView, AppError> {
+        let _turn = self.turn().await?;
         let open_order = self.lock_projection().order_for_table(table_id);
         if let Some(order_id) = open_order {
             return self.open_bill_for_order(actor, order_id).await;
@@ -74,6 +75,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         order_id: OrderId,
     ) -> Result<BillView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         self.open_bill_in(&ctx, order_id).await
     }

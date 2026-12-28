@@ -19,6 +19,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   STORE_UNAVAILABLE: "error.store_unavailable",
   INTERNAL: "error.internal",
   INVALID_ARGUMENT: "error.invalid_argument",
+  STORE_BUSY: "error.store_busy",
   SHIFT_ALREADY_OPEN: "error.shift_already_open",
   OPEN_SHIFT_REQUIRED: "error.open_shift_required",
   UNKNOWN_SHIFT: "error.unknown_shift",
