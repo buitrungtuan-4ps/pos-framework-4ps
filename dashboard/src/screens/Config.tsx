@@ -176,7 +176,7 @@ export function Config() {
         versionId,
         currentVersion(),
       );
-      toast.ok(t("config.rolledBack", { version: result.config_version_id }));
+      toast.ok(t(result.kept_nodes ? "config.rolledBackKept" : "config.rolledBack", { version: result.config_version_id }));
       await reload();
     } catch (caught) {
       await fail(caught);

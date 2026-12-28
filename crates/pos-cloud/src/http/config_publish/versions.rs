@@ -9,11 +9,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{ConfigTenantQuery, audit_action, require_permission};
 use pos_cloud_api::response::{parse_ulid_fields, service_unavailable};
+use pos_cloud_config::route::RolledBackConfig;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use serde::Deserialize;
 
 use super::if_match::if_match_config;
+use super::node_writes::{RestoredNodes, restore_choices};
 use super::redaction::config_redacted_for;
 use super::{load_tree_for_write, strip_tree_version};
 use crate::auth::admin::{AdminRole, AdminStore};
@@ -23,7 +25,7 @@ use crate::config_tree::{
 };
 use crate::http::setting_refusal::save_if_confirmed;
 use crate::http::{
-    CloudApp, HeldSettings, Json, PublishedConfig, config_store_error_response, mint_version_id,
+    CloudApp, HeldSettings, Json, config_store_error_response, mint_version_id,
     no_published_configuration, not_found,
 };
 
@@ -344,14 +346,17 @@ where
         content_type = "application/json",
     ),
     responses(
-        (status = 200, body = PublishedConfig, description = "Restored as a new current version: the history is never \
+        (status = 200, body = RolledBackConfig, description = "Restored as a new current version: the history is never \
                                       rewritten. The body carries `config_version_id`, which the \
-                                      store pulls on its next sync. Audited with both versions"),
+                                      store pulls on its next sync, and `kept_nodes`, the parts left \
+                                      as they were. Audited with both versions and the nodes"),
         (status = 400, description = "An id is absent or not a ULID; If-Match is absent or \
                                       malformed; or the restored version runs a value that needs a \
                                       recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission of a \
+                                      node the rollback changes: named in `missing_permission`, with \
+                                      the node's key in `details` (ADR-0344)", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The store has never published a configuration, or has no \
                                       such version", body = crate::openapi_admin::ErrorResponse),
         (status = 412, description = "The store's configuration changed since you read it, or \
@@ -366,7 +371,9 @@ where
 /// or removed and the store pulls the restored config on its next sync. The setting values the
 /// restored version runs differently from what the settings give the store are written back as the
 /// store's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting
-/// needing a console permission of its own the role lacks (ADR-0294 decision 3). The action is audited
+/// needing a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores
+/// choices: the nodes the cloud compiles from its own records and the software rollout keep their
+/// current value and are named in the answer (ADR-0344 decision 5). The action is audited
 /// as `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held
 /// and those not held. `404` if the store or the named version is unknown.
 pub(in crate::http) async fn admin_config_rollback<S, R, K, C, A, T, W>(
@@ -396,16 +403,9 @@ where
         Ok(context) => context,
         Err(denied) => return denied,
     };
-    let (tenant_id, store_id, version_id) = match parse_ulid_fields([
-        ("tenant_id", &query.tenant_id),
-        ("store_id", &store_id),
-        ("version_id", &request.version_id),
-    ]) {
-        Ok([tenant_id, store_id, version_id]) => (
-            TenantId::new(tenant_id),
-            StoreId::new(store_id),
-            ConfigVersionId::new(version_id),
-        ),
+    let ids = version_ids(&query.tenant_id, &store_id, &request.version_id);
+    let (tenant_id, store_id, version_id) = match ids {
+        Ok(ids) => ids,
         Err(refusal) => return refusal,
     };
     let loaded = match load_tree_for_write(&app.config_trees, tenant_id, store_id).await {
@@ -432,19 +432,27 @@ where
         Err(refusal) => return refusal,
     };
     let before = tree.effective();
-    let new_id = tree.restore_version(&restored, new_version_id, |_| {});
+    let role = context.admin.role;
+    let RestoredNodes {
+        new_id,
+        changed,
+        kept,
+    } = match restore_choices(role, &mut tree, &restored, new_version_id) {
+        Ok(restored) => restored,
+        Err(refusal) => return refusal,
+    };
     // A version that ran a value needing a recorded confirmation, which the store no longer runs,
     // comes back only once it is confirmed on Settings (ADR-0169 decision 3): `save_if_confirmed`.
     let saved = (tenant_id, store_id, loaded.version.as_ref());
     if let Err(refusal) = save_if_confirmed(&app.config_trees, saved, &before, &tree).await {
         return refusal;
     }
-    let role = context.admin.role;
     let restored = tree.current_effective();
     let held = match hold_settings(&app, tenant_id, store_id, role, restored).await {
         Ok(held) => held,
         Err(refusal) => return refusal,
     };
+    let detail = rollback_detail((version_id, new_id), (&changed, &kept), &held);
     audit_action(
         &app.audit,
         &app.clock,
@@ -454,16 +462,39 @@ where
         "config",
         &store_id.to_string(),
         None,
-        Some(rollback_detail(version_id, new_id, &held)),
+        Some(detail),
     )
     .await;
     (
         StatusCode::OK,
-        Json(PublishedConfig {
+        Json(RolledBackConfig {
             config_version_id: new_id.to_string(),
+            kept_nodes: kept,
         }),
     )
         .into_response()
+}
+
+/// The chain, the store and the version a rollback names, or the `400` for one that is not an id.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it *is* the refusal the caller returns"
+)]
+fn version_ids(
+    tenant_id: &str,
+    store_id: &str,
+    version_id: &str,
+) -> Result<(TenantId, StoreId, ConfigVersionId), Response> {
+    let [tenant_id, store_id, version_id] = parse_ulid_fields([
+        ("tenant_id", tenant_id),
+        ("store_id", store_id),
+        ("version_id", version_id),
+    ])?;
+    Ok((
+        TenantId::new(tenant_id),
+        StoreId::new(store_id),
+        ConfigVersionId::new(version_id),
+    ))
 }
 
 /// Writes the setting values a rollback restored as the store's own, where the application was
@@ -490,15 +521,18 @@ where
         })
 }
 
-/// The `config.rollback` audit detail: both versions, and the settings held and not held.
+/// The `config.rollback` audit detail: both versions, the nodes changed and kept, and the settings
+/// held and not held.
 fn rollback_detail(
-    restored_from: ConfigVersionId,
-    config_version_id: ConfigVersionId,
+    (restored_from, config_version_id): (ConfigVersionId, ConfigVersionId),
+    (nodes, nodes_kept): (&[String], &[String]),
     held: &HeldSettings,
 ) -> serde_json::Value {
     serde_json::json!({
         "restored_from": restored_from.to_string(),
         "config_version_id": config_version_id.to_string(),
+        "nodes": nodes,
+        "nodes_kept": nodes_kept,
         "settings_held": held.written,
         "settings_not_held": held.not_held,
     })

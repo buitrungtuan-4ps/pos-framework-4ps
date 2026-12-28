@@ -76,7 +76,7 @@ import type {
   PermissionsReadiness,
   ProviderCatalogue,
   PublishDevicesResponse,
-  PublishedConfig,
+  PublishedConfig, RolledBackConfig,
   ReconcileRun,
   RecoveryCodesResponse,
   RecoveryCodesStatus,
@@ -680,7 +680,7 @@ export const api = {
   // composes on what it read — it restores an *earlier* document over the current one — so a publish
   // that landed while the operator was choosing makes the rollback a clobber, and it is refused.
   rollbackConfig: (tenantId: string, storeId: string, versionId: string, version: string | null) =>
-    requestJsonIfMatchRaw<PublishedConfig>(
+    requestJsonIfMatchRaw<RolledBackConfig>(
       "POST",
       `/admin/stores/${encodeURIComponent(storeId)}/config/rollback?${tenantQuery(tenantId)}`,
       precondition(version),
