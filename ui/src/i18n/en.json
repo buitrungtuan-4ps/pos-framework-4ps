@@ -818,6 +818,7 @@
   "version.behind_title": "This till is newer than the POS Store Server",
   "version.later": "Later",
   "version.reload": "Reload",
+  "version.update_needed": "This version of POS App is older than the POS Store Server and needs an update. Ask your manager to update it.",
   "x.all_closed": "All tills closed for the day",
   "x.bills": "Bills",
   "x.card": "Card",

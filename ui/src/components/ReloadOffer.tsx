@@ -4,11 +4,11 @@
 // would throw away what the operator is doing.
 //
 // So it is offered only where the till holds no sale (the floor, sign-in, the two kitchen boards,
-// the counter with no order on its pad, and a kiosk's screen before a guest's first tap), and only
-// when the page is served by the edge it talks to, where a reload fetches the edge's own bundle; a
-// second origin's bundle is not the edge's to replace. While a sheet or the idle lock is open, the
-// banner is inert under it like the rest of the screen. Later hides it until the edge names another
-// release.
+// the counter with no order on its pad, and a kiosk's screen before a guest's first tap). A reload
+// fetches the edge's own bundle only when the page is served by the edge it talks to; a page from a
+// second origin (ADR-0111) is told instead that it needs an update, with no Reload, since its bundle
+// is not the edge's to replace. While a sheet or the idle lock is open, the banner is inert under it
+// like the rest of the screen. Later hides it until the edge names another release.
 
 import { Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 
@@ -38,26 +38,33 @@ export function quietAt(path: string): boolean {
   return QUIET.has(path) && !padHeld();
 }
 
-/** Whether a reload is offered where `quiet`, unless Later was chosen for the release the edge names. */
-export function reloadOffered(quiet: boolean, later: string | null): boolean {
+/**
+ * What is offered where `quiet` to a page older than its edge: a reload to a page the edge serves, an
+ * update notice to one from a second origin, or nothing once Later was chosen for that release.
+ */
+export function reloadOffered(quiet: boolean, later: string | null): "reload" | "update" | null {
+  if (!quiet || !edgeIsAhead() || later === edgeVersion()) return null;
   const base = edgeBase();
-  const served = base === "" || base === window.location.origin;
-  return served && quiet && edgeIsAhead() && later !== edgeVersion();
+  return base === "" || base === window.location.origin ? "reload" : "update";
 }
 
 export function ReloadOffer(props: { quiet: () => boolean; reload?: () => void }): JSX.Element {
   const [later, setLater] = createSignal<string | null>(null);
   return (
     <Show when={reloadOffered(props.quiet(), later())}>
-      <div
-        role="status"
-        class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-accent bg-surface-raised px-4 py-2"
-        data-outcome="reload-offer"
-      >
-        <p class="min-w-0 flex-1 text-sm font-semibold text-ink">{t("version.ahead_title")}</p>
-        <Button onClick={() => (props.reload ?? (() => window.location.reload()))()}>{t("version.reload")}</Button>
-        <Button onClick={() => setLater(edgeVersion())}>{t("version.later")}</Button>
-      </div>
+      {(offer) => (
+        <div
+          role="status"
+          class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-accent bg-surface-raised px-4 py-2"
+          data-outcome={offer() === "reload" ? "reload-offer" : "update-notice"}
+        >
+          <p class="min-w-0 flex-1 text-sm font-semibold text-ink">{t(offer() === "reload" ? "version.ahead_title" : "version.update_needed")}</p>
+          <Show when={offer() === "reload"}>
+            <Button onClick={() => (props.reload ?? (() => window.location.reload()))()}>{t("version.reload")}</Button>
+          </Show>
+          <Button onClick={() => setLater(edgeVersion())}>{t("version.later")}</Button>
+        </div>
+      )}
     </Show>
   );
 }

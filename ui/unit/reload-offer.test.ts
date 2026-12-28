@@ -38,8 +38,9 @@ async function drawn(reported: string) {
     return ReloadOffer({ quiet: () => quietAt(path()), reload });
   }, target);
   const offer = () => target.querySelector('[data-outcome="reload-offer"]');
+  const notice = () => target.querySelector('[data-outcome="update-notice"]');
   const button = (key: "version.reload" | "version.later") => [...target.querySelectorAll("button")].find((found) => found.textContent === t(key));
-  return { version, setPath, setHeld, reload, offer, button };
+  return { version, setPath, setHeld, reload, offer, notice, button, t };
 }
 
 describe("the reload offer", () => {
@@ -83,6 +84,28 @@ describe("the reload offer", () => {
   it("is not offered to a page from a second origin, whose bundle a reload would not replace", async () => {
     localStorage.setItem("pos-edge.base-url", "https://edge.store.example");
     expect((await drawn("1.5.0")).offer()).toBeNull();
+  });
+
+  it("tells a page from a second origin that it needs an update, with no Reload, by the same rules", async () => {
+    localStorage.setItem("pos-edge.base-url", "https://edge.store.example");
+    const { version, setPath, setHeld, notice, button, t } = await drawn("1.5.0");
+    expect(notice()?.textContent).toContain(t("version.update_needed"));
+    expect(button("version.reload")).toBeUndefined();
+    setPath("/table/01J0000000000000000000000T/pay");
+    expect(notice()).toBeNull();
+    setPath("/counter");
+    setHeld(true);
+    expect(notice()).toBeNull();
+    setHeld(false);
+    button("version.later")?.click();
+    expect(notice()).toBeNull();
+    version.observeEdgeVersion(new Response(null, { headers: { "pos-edge-version": "1.6.0" } }));
+    expect(notice()).not.toBeNull();
+  });
+
+  it("tells a page from a second origin nothing when it is not older than the edge", async () => {
+    localStorage.setItem("pos-edge.base-url", "https://edge.store.example");
+    expect((await drawn("1.4.0")).notice()).toBeNull();
   });
 
   it("hides on Later until the edge names another release", async () => {
