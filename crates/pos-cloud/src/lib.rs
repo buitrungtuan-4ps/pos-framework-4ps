@@ -78,6 +78,7 @@ pub mod api_key_networks;
 pub mod archive;
 pub mod archive_retention;
 pub mod assets;
+mod bounded;
 pub mod campaigns;
 pub mod cell;
 pub mod chain_audit;

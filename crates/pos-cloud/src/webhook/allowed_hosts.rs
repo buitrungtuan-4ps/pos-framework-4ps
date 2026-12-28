@@ -73,13 +73,7 @@ impl AllowedHosts {
         if self.is_open() {
             return true;
         }
-        let Some(host) = url::Url::parse(url).ok().and_then(|parsed| {
-            parsed.host().map(|host| match host {
-                url::Host::Domain(name) => name.trim_end_matches('.').to_ascii_lowercase(),
-                url::Host::Ipv4(address) => address.to_string(),
-                url::Host::Ipv6(address) => address.to_string(),
-            })
-        }) else {
+        let Some(host) = host_of(url) else {
             return false;
         };
         self.entries
@@ -91,6 +85,17 @@ impl AllowedHosts {
                 None => *entry == host,
             })
     }
+}
+
+/// `url`'s host in one spelling, so two addresses at one host compare equal; `None` if it does not parse.
+pub(super) fn host_of(url: &str) -> Option<String> {
+    url::Url::parse(url).ok().and_then(|parsed| {
+        parsed.host().map(|host| match host {
+            url::Host::Domain(name) => name.trim_end_matches('.').to_ascii_lowercase(),
+            url::Host::Ipv4(address) => address.to_string(),
+            url::Host::Ipv6(address) => address.to_string(),
+        })
+    })
 }
 
 #[cfg(test)]
