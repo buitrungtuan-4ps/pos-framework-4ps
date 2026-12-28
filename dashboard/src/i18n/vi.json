@@ -3021,6 +3021,7 @@
   "taxRates.publishNeedsStore": "Chọn cửa hàng ở thanh trên để áp dụng.",
   "taxRates.publishTo": "Áp dụng cho {store}.",
   "taxRates.published": "Đã áp dụng thuế suất cho {store}.",
+  "taxRates.rateUnreadable": "Nhập phần trăm từ 0 đến 100, ví dụ 8,5.",
   "taxRates.refused.componentName": "Có phần chi tiết được đặt tên không phải bằng mã gồm 2 đến 8 chữ in hoa hoặc chữ số, bắt đầu bằng chữ cái. Hãy đổi tên rồi lưu lại.",
   "taxRates.saved": "Đã lưu thuế suất.",
   "taxRates.stale": "Ai đó vừa lưu bảng thuế này trong lúc bạn đang chỉnh sửa. Bảng đã được tải lại — vui lòng kiểm tra thay đổi rồi thử lại.",
