@@ -23,6 +23,8 @@
   "common.store_error": "The store did not respond.",
   "common.table": "Table {label}",
   "common.try_again": "Try again",
+  "screen.load_failed": "This screen could not be loaded. Try again, or reload the till if it was just updated.",
+  "screen.loading": "Loading…",
   "confirm.accept": "Accept order",
   "confirm.accept_and_send": "Accept and send to kitchen",
   "confirm.empty": "No guest orders are waiting.",
