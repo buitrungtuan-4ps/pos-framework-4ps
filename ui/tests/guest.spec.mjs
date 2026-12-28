@@ -264,6 +264,56 @@ test.describe("guest page", () => {
     expect(sent[2]).not.toBe(sent[1]);
   });
 
+  test("an order the store has not answered is followed, not refused, and its cart is held until it is known", async ({ page }) => {
+    const sent = [];
+    await serve(page, []);
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) => {
+      sent.push(route.request().postDataJSON().external_reference);
+      return route.fulfill({ status: 503, json: { error: { code: 503, status: "UNAVAILABLE", message: "the store has not yet confirmed the order" } } });
+    });
+    let known = false;
+    await page.route(`${ORIGIN}/v1/qr/order_status/stream?*`, (route) => route.fulfill({ status: 429, json: {} }));
+    await page.route(`${ORIGIN}/v1/qr/order_status?*`, (route) =>
+      known ? route.fulfill({ json: { stage: "GUEST_ORDER_STAGE_RECEIVED", ended: false, poll_secs: 1 } }) : route.fulfill({ status: 503, json: {} }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    // Nothing to send twice and nothing to edit while nobody knows; a reload keeps it so.
+    await expect(page.getByText("Checking your order…")).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send order" })).toBeHidden();
+    await page.reload();
+    await expect(page.getByText("Checking your order…")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send order" })).toBeHidden();
+    known = true;
+    await expect(page.getByText("The restaurant has your order and will confirm it shortly.")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Order more" }).click();
+    await expect(page.getByRole("button", { name: "Your order (0)" })).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a first read that fails is asked again, and an order already sent is followed meanwhile", async ({ page }) => {
+    await serve(page, []);
+    await page.route(`${ORIGIN}/v1/qr/order_status/stream?*`, (route) => route.fulfill({ status: 429, json: {} }));
+    await page.route(`${ORIGIN}/v1/qr/order_status?*`, (route) =>
+      route.fulfill({ json: { stage: "GUEST_ORDER_STAGE_RECEIVED", ended: false, poll_secs: 1 } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByText("The restaurant has your order")).toBeVisible();
+    let failing = true;
+    await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => (failing ? route.abort() : route.fallback()));
+    await page.reload();
+    await expect(page.getByText("The restaurant has your order")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Menu" })).toHaveCount(0);
+    failing = false;
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible({ timeout: 15_000 });
+  });
+
   test("a browser without crypto.randomUUID still sends, and the pressed language looks pressed", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
