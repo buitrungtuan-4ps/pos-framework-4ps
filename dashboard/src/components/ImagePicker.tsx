@@ -52,6 +52,56 @@ export function MediaThumbnail(props: {
   );
 }
 
+/** The picker modal's library grid: a loading line, an empty line, or one button per asset. */
+function MediaGrid(props: {
+  tenantId: string;
+  media: MediaSummary[] | null;
+  onPick: (mediaId: string) => void;
+}) {
+  return (
+    <Show
+      when={props.media}
+      fallback={<p class="text-sm text-ink-muted">{t("media.loading")}</p>}
+    >
+      {(loaded) => (
+        <Show
+          when={loaded().length > 0}
+          fallback={<p class="text-sm text-ink-muted">{t("media.empty")}</p>}
+        >
+          <div class="grid grid-cols-4 gap-2">
+            <For each={loaded()}>
+              {(asset, index) => (
+                <button
+                  type="button"
+                  /* Twelve options that all announce "Select this image" are twelve options a
+                     screen-reader user cannot tell apart. The obvious unique string is the
+                     `media_id`, and it is the wrong one twice over: a ULID is read out
+                     character by character, and putting it in a `title` would hang it in a
+                     tooltip in front of every sighted operator — which is the habit V14 and
+                     `TechnicalDetails` exist to break. Position is short, unique, and matches
+                     the order the grid is actually in. */
+                  aria-label={t("media.selectImageAt", {
+                    n: index() + 1,
+                    total: loaded().length,
+                  })}
+                  class="rounded-token border border-line p-1 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  onClick={() => props.onPick(asset.media_id)}
+                >
+                  <img
+                    src={api.mediaThumbnailUrl(props.tenantId, asset.media_id)}
+                    alt=""
+                    class="h-16 w-full rounded-token object-cover"
+                  />
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      )}
+    </Show>
+  );
+}
+
 /** The image field for an item (and, later, a brand): a thumbnail plus Change / Remove, backed by a
  *  modal that lists the tenant's media and accepts a new upload. `onChange(null)` clears the ref. */
 export function ImagePicker(props: {
@@ -135,49 +185,14 @@ export function ImagePicker(props: {
             <span class="text-xs text-ink-muted">{t("media.uploadHint")}</span>
           </div>
 
-          <Show
-            when={media()}
-            fallback={<p class="text-sm text-ink-muted">{t("media.loading")}</p>}
-          >
-            {(loaded) => (
-              <Show
-                when={loaded().length > 0}
-                fallback={<p class="text-sm text-ink-muted">{t("media.empty")}</p>}
-              >
-                <div class="grid grid-cols-4 gap-2">
-                  <For each={loaded()}>
-                    {(asset, index) => (
-                      <button
-                        type="button"
-                        /* Twelve options that all announce "Select this image" are twelve options a
-                           screen-reader user cannot tell apart. The obvious unique string is the
-                           `media_id`, and it is the wrong one twice over: a ULID is read out
-                           character by character, and putting it in a `title` would hang it in a
-                           tooltip in front of every sighted operator — which is the habit V14 and
-                           `TechnicalDetails` exist to break. Position is short, unique, and matches
-                           the order the grid is actually in. */
-                        aria-label={t("media.selectImageAt", {
-                          n: index() + 1,
-                          total: loaded().length,
-                        })}
-                        class="rounded-token border border-line p-1 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                        onClick={() => {
-                          props.onChange(asset.media_id);
-                          setOpen(false);
-                        }}
-                      >
-                        <img
-                          src={api.mediaThumbnailUrl(props.tenantId, asset.media_id)}
-                          alt=""
-                          class="h-16 w-full rounded-token object-cover"
-                        />
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            )}
-          </Show>
+          <MediaGrid
+            tenantId={props.tenantId}
+            media={media()}
+            onPick={(mediaId) => {
+              props.onChange(mediaId);
+              setOpen(false);
+            }}
+          />
         </div>
       </Modal>
     </div>
