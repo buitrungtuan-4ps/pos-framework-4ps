@@ -29,8 +29,7 @@
   "src/screens/Today.tsx": {
     "max-lines-per-function": 133
   },
-  "src/state/store.ts": {
-    "max-lines": 1382,
+  "src/state/slices/fold.ts": {
     "max-lines-per-function": 284
   }
 }

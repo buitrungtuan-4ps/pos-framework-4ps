@@ -181,6 +181,7 @@ never writes a string nobody gave it.
 | Screen | `ui/src/screens/<Screen>.tsx` | `ui build`, `pnpm lint` |
 | Route | its entry in `SCREENS` (`ui/src/state/screens.ts`) and in `COMPONENTS` (`ui/src/App.tsx`) | `ui build` (the type check, and the step budget reads both); replay (every route opens its screen) |
 | Task budget | `TASKS` in `ui/scripts/step-tasks.mjs` | `ui build` |
+| Store data it reads or acts on | the slice for its domain in `ui/src/state/slices/` (`core` the shape and the one Solid store; `floor`, `order`, `counter`, `kitchen`, `pay`, `config`, `shift`, `link`; `fold` the fan-out), exported through `ui/src/state/store.ts`, which screens import from | `ui build` (the type check and unit tests), `pnpm lint` |
 | Strings | `ui/src/i18n/en.json`, `vi.json`, `ja.json` | `ui build` (i18n lint and parity) |
 | Flow | `ui/tests/replay.spec.mjs` | replay, which also requires every flow to be replayed or to say why not |
 
