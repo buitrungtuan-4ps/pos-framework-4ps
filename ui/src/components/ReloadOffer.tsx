@@ -3,13 +3,14 @@
 // children. The till offers a reload and never reloads by itself: a reload in the middle of a sale
 // would throw away what the operator is doing.
 //
-// So it is offered only where the till holds no sale (the floor, sign-in and the two kitchen
-// boards), and only when the page is served by the edge it talks to, where a reload fetches the
-// edge's own bundle; a second origin's bundle is not the edge's to replace. While a sheet or the
-// idle lock is open, the banner is inert under it like the rest of the screen. Later hides it until
-// the edge names another release.
+// So it is offered only where the till holds no sale (the floor, sign-in, the two kitchen boards,
+// the counter with no order on its pad, and a kiosk's screen before a guest's first tap), and only
+// when the page is served by the edge it talks to, where a reload fetches the edge's own bundle; a
+// second origin's bundle is not the edge's to replace. While a sheet or the idle lock is open, the
+// banner is inert under it like the rest of the screen. Later hides it until the edge names another
+// release.
 
-import { Show, createSignal, type JSX } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 
 import { Button } from "../../../packages/ui-kit/src/Button";
 import { edgeBase } from "../api/credentials";
@@ -17,20 +18,37 @@ import { edgeIsAhead, edgeVersion } from "../api/edgeVersion";
 import { t } from "../i18n";
 import { SCREENS } from "../state/screens";
 
-/** The screens a till holds no sale on. */
-const QUIET: ReadonlySet<string> = new Set([SCREENS.floor.path, SCREENS.signIn.path, SCREENS.kds.path, SCREENS.expo.path]);
+/** The screens a till holds no sale on, the counter while its pad holds none. */
+const QUIET: ReadonlySet<string> = new Set([SCREENS.floor.path, SCREENS.signIn.path, SCREENS.kds.path, SCREENS.expo.path, SCREENS.counter.path]);
 
-/** Whether a reload is offered at `path`, unless Later was chosen for the release the edge names. */
-export function reloadOffered(path: string, later: string | null): boolean {
-  const base = edgeBase();
-  const served = base === "" || base === window.location.origin;
-  return served && QUIET.has(path) && edgeIsAhead() && later !== edgeVersion();
+/**
+ * Whether the counter's pad holds an order, being charged or just paid (`screens/Takeaway.tsx`), at
+ * `/counter` or at `/`, which is the counter on a store with no tables.
+ */
+const [padHeld, holdPad] = createSignal(false);
+
+/** Holds the offer back while `held` says an order is on the counter's pad, and lets it go on unmount. */
+export function holdPadWhile(held: () => boolean): void {
+  createEffect(() => holdPad(held()));
+  onCleanup(() => holdPad(false));
 }
 
-export function ReloadOffer(props: { path: () => string; reload?: () => void }): JSX.Element {
+/** Whether the till holds no sale at `path`. */
+export function quietAt(path: string): boolean {
+  return QUIET.has(path) && !padHeld();
+}
+
+/** Whether a reload is offered where `quiet`, unless Later was chosen for the release the edge names. */
+export function reloadOffered(quiet: boolean, later: string | null): boolean {
+  const base = edgeBase();
+  const served = base === "" || base === window.location.origin;
+  return served && quiet && edgeIsAhead() && later !== edgeVersion();
+}
+
+export function ReloadOffer(props: { quiet: () => boolean; reload?: () => void }): JSX.Element {
   const [later, setLater] = createSignal<string | null>(null);
   return (
-    <Show when={reloadOffered(props.path(), later())}>
+    <Show when={reloadOffered(props.quiet(), later())}>
       <div
         role="status"
         class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-accent bg-surface-raised px-4 py-2"
