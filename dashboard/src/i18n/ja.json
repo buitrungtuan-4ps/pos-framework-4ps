@@ -4307,6 +4307,7 @@
   "settings.nodes.node.qr": "QR注文の上限",
   "settings.nodes.node.vendors": "デリバリーアプリの方針",
   "settings.nodes.node.capabilities": "機能",
+  "settings.nodes.node.origins": "許可するオリジン",
   "settings.nodes.needsStore": "構成を編集するには、上部バーで店舗を選んでください。",
   "settings.nodes.howItWorks": "保存するとこの店舗の下書きになります。ここか「確認して適用」で適用するまで、店舗には何も届きません。",
   "settings.nodes.noDraft": "{node}：下書きはありません。店舗は最後に適用した内容で動いています。",
@@ -4332,6 +4333,7 @@
   "settings.nodes.group.qr": "QR注文",
   "settings.nodes.group.vendors": "デリバリーアプリの方針",
   "settings.nodes.group.capabilities": "機能",
+  "settings.nodes.group.origins": "許可するオリジン",
   "settings.nodes.advanced": "詳細設定: 構成の原本",
   "settings.nodes.advancedHint": "店舗の構成ツリー全体（JSON）、バージョン、ロールバック。技術者向け。",
   "settings.nodes.unread": "この店舗が実行中の設定を読み取れなかったため、ここでは編集できません。再読み込みしてもう一度お試しください。"

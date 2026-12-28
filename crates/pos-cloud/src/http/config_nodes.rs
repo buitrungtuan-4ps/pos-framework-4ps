@@ -123,12 +123,16 @@ struct PublishTenderRequest {
 ///
 /// The serving origin is never listed here and never needs to be: the edge compares it against the
 /// request's own `Host`, so a store that publishes nothing keeps serving its own UI.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 struct PublishOriginsRequest {
     tenant_id: String,
     store_id: String,
     #[serde(default)]
     allowed: Vec<String>,
+    /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331,
+    /// ADR-0343).
+    #[serde(default = "publish_by_default")]
+    publish: bool,
 }
 
 /// Parses each `UPPER_SNAKE_CASE` token to a known wire-enum value, refusing an unrecognised or

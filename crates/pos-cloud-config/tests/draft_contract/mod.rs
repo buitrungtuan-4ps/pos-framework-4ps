@@ -49,11 +49,20 @@ pub(crate) async fn holds(drafts: &dyn ConfigDrafts, seed: u128) {
         .put(tenant, other_store, &draft("qr", "x", "a"))
         .await
         .expect("save elsewhere");
+    // The eighth node (ADR-0343) is kept like the other seven.
+    drafts
+        .put(
+            tenant,
+            store,
+            &draft("origins", "https://app.example.test", "a"),
+        )
+        .await
+        .expect("save origins");
 
     let listed = drafts.list(tenant, store).await.expect("list");
     assert_eq!(
         listed.iter().map(|d| d.node.as_str()).collect::<Vec<_>>(),
-        ["channels", "tender"],
+        ["channels", "origins", "tender"],
         "one draft per node, in node order, and only this store's"
     );
     assert_eq!(
@@ -90,11 +99,11 @@ pub(crate) async fn holds(drafts: &dyn ConfigDrafts, seed: u128) {
             .expect("delete again"),
         "deleting what is not there is no error"
     );
-    assert_eq!(drafts.list(tenant, store).await.expect("list").len(), 1);
+    assert_eq!(drafts.list(tenant, store).await.expect("list").len(), 2);
 
     assert_eq!(
         drafts.delete_store(tenant, store).await.expect("archive"),
-        1
+        2
     );
     assert!(drafts.list(tenant, store).await.expect("list").is_empty());
     assert_eq!(

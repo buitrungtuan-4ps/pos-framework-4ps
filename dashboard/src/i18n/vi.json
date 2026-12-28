@@ -4307,6 +4307,7 @@
   "settings.nodes.node.qr": "Giới hạn gọi món QR",
   "settings.nodes.node.vendors": "Chính sách ứng dụng giao hàng",
   "settings.nodes.node.capabilities": "Tính năng",
+  "settings.nodes.node.origins": "Origin được phép",
   "settings.nodes.needsStore": "Chọn một cửa hàng ở thanh trên cùng để sửa cấu hình của cửa hàng đó.",
   "settings.nodes.howItWorks": "Khi lưu, cửa hàng này có một bản nháp. Cửa hàng chưa nhận gì cho đến khi bạn áp dụng ở đây hoặc bằng Xem & áp dụng.",
   "settings.nodes.noDraft": "{node}: không có bản nháp. Cửa hàng đang chạy bản đã áp dụng gần nhất.",
@@ -4332,6 +4333,7 @@
   "settings.nodes.group.qr": "Đặt món qua QR",
   "settings.nodes.group.vendors": "Chính sách ứng dụng giao hàng",
   "settings.nodes.group.capabilities": "Tính năng",
+  "settings.nodes.group.origins": "Origin được phép",
   "settings.nodes.advanced": "Nâng cao: cấu hình gốc",
   "settings.nodes.advancedHint": "Toàn bộ cây cấu hình của cửa hàng dạng JSON, các phiên bản và khôi phục. Dành cho kỹ thuật viên.",
   "settings.nodes.unread": "Không đọc được thiết lập cửa hàng đang chạy, nên không sửa được ở đây. Hãy tải lại trang để thử lại."

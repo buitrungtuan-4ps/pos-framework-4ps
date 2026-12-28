@@ -48,13 +48,14 @@ describe("the Allowed origins screen (once Channels & payments)", () => {
 
   it("links each group its moved cards are edited in now", async () => {
     await mount();
-    const links = ["channels", "qr", "vendors"].map(
+    const links = ["channels", "qr", "vendors", "origins"].map(
       (group) => document.querySelector(`[data-moved-to-settings="${group}"] a`) as HTMLAnchorElement | null,
     );
     expect(links.map((link) => link?.textContent)).toEqual([
       "Sales channels and payment methods",
       "QR ordering",
       "Delivery app policies",
+      "Allowed origins",
     ]);
     expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?node=qr`);
     expect(screen.queryByRole("button", { name: "Publish channels" })).toBeNull();

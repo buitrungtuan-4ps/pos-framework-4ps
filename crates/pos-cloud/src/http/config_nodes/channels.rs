@@ -331,10 +331,11 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishOriginsRequest, description = "`tenant_id` and `store_id`, then `allowed`, the origins the store's edge answers besides the one serving it, each checked by the rule the edge applies (ADR-0111). An empty list withdraws every second origin; the store's own UI is never affected",
+        content = PublishOriginsRequest, description = "`tenant_id` and `store_id`, then `allowed`, the origins the store's edge answers besides the one serving it, each checked by the rule the edge applies (ADR-0111). An empty list withdraws every second origin; the store's own UI is never affected. Optionally `publish` (default true; false saves a draft, ADR-0343)",
         content_type = "application/json",
     ),
     responses(
+        (status = 202, body = pos_cloud_config::config_drafts::ConfigDraft, description = "With `publish: false`: every check the publish runs passed, and the body is saved as the store's draft of `origins`, replacing any earlier one. Nothing is published. Audited as `config.origins.save` (ADR-0343)"),
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `origins` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. Audited with the node's value"),
@@ -360,6 +361,9 @@ where
 /// An **empty** `allowed` is accepted and is not the same as never publishing: it is a person
 /// deliberately withdrawing every second origin. A store's own UI is unaffected either way — the edge
 /// decides same-origin against the request's `Host` and never against this list.
+///
+/// With `publish: false` the same checks run and the body is saved as the store's draft of
+/// `origins` instead ([ADR-0343](../../../docs/adr/0343-origins-is-the-eighth-node-a-store-keeps-a-draft-of.md)).
 pub(super) async fn admin_publish_origins<Cfg, A, C>(
     State(state): State<ConfigChannelsState<Cfg, A, C>>,
     headers: HeaderMap,
@@ -400,7 +404,7 @@ where
         "origins",
         "config.origins.publish",
         value,
-        None,
+        held_body(&request, request.publish),
     )
     .await
 }
