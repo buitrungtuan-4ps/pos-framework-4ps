@@ -10,6 +10,7 @@ import { BillReductions } from "../components/BillReductions";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
+import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
 import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
 import {
@@ -116,8 +117,7 @@ export function Takeaway() {
   // loads, and that order's pad opens as if its card had been tapped.
   const [search, setSearch] = useSearchParams<{ charge?: string }>();
 
-  const explain = (caught: unknown) =>
-    setError(errorMessage(caught));
+  const explain = (caught: unknown) => setError(errorMessage(caught));
 
   // The counter list, retried with the engine's backoff and shown in place when it fails.
   const listRead = createScreenRead(
@@ -152,6 +152,8 @@ export function Takeaway() {
   const newOrder = () => (walkInAsks() || listsBeyondBuiltIns() ? setAsking(!asking()) : void openWalkIn());
 
   onMount(() => void refresh());
+  // An order on the pad, being charged or just paid, is a sale held: no reload offer over it.
+  holdPadWhile(() => chosen() !== null);
 
   // The amount owed, from the edge's own figure — the same `billing::assemble` the settle proves
   // against, so the number read to the customer and the number charged are one calculation.

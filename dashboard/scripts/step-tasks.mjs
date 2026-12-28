@@ -97,14 +97,16 @@ export const TASKS = [
   },
   {
     task: "Turn a capability off for a store and publish it",
-    budget: 3,
-    note: "Three. Same shape as the price flow and the same risk: the change is authored and then published, and only the published half reaches the till.",
+    budget: 5,
+    note: "ADR-0342: five, from the Settings area's Features group: open the area, the Features group, a preset, Save draft, and Apply on the group's draft row, which shows what Apply changes as soon as the group opens. It was declared three on Configuration's capability card, which published on the press, and really cost four, because Configuration sits under the collapsed Kỹ thuật heading the replay opens without counting it. The extra click separates saving from applying, so a draft survives a reload and a second admin sees who saved it before it goes live. Five is the ceiling.",
     steps: [
-      { nav: "config" },
+      { nav: "settingsArea" },
+      { file: "screens/settings-area/NodeGroup.tsx", action: "openNodeGroup", value: "capabilities" },
       { file: "screens/config/CapabilityCard.tsx", action: "applyPreset" },
-      { file: "screens/config/CapabilityCard.tsx", action: "publishCapabilities" },
+      { file: "screens/config/CapabilityCard.tsx", action: "saveCapabilityDraft" },
+      { file: "screens/settings-area/DraftReview.tsx", action: "applyDraft" },
     ],
-    outcome: { file: "screens/config/CapabilityCard.tsx", mark: "capabilities-published" },
+    outcome: { file: "screens/settings-area/DraftReview.tsx", mark: "draft-applied" },
   },
   {
     task: "Add a fee, try it on a sample bill and publish it",

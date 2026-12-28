@@ -2,6 +2,7 @@ import { render } from "solid-js/web";
 
 import { App } from "./App";
 import "./app.css";
+import { prefetchLanguages, ready } from "./i18n";
 import { followFrameBlock } from "./lib/frame-block";
 // Writes the device's chosen text size onto the root when it loads, before the first render.
 import "./lib/text-scale";
@@ -31,5 +32,10 @@ if (import.meta.env.DEV && location.pathname === "/__kit") {
     render(() => <Gallery />, root);
   });
 } else {
-  render(() => <App />, root);
+  // The language this device starts in is loaded before the first render, so the till never draws
+  // in English first; the others are fetched when it is next idle (`./i18n/index.ts`).
+  void ready().then(() => {
+    render(() => <App />, root);
+    prefetchLanguages();
+  });
 }

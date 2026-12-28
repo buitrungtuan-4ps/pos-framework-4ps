@@ -934,7 +934,7 @@ test("a store profile saved as a draft in Settings applies from its group", asyn
   await expect(page.locator('[data-node-group="store"]')).toContainText(/1 draft|1 bản nháp/);
   const before = await cloud.call("GET", `/admin/stores/${store}/config?tenant_id=${tenant}`).catch(() => null);
   expect(before?.store_profile?.legal_name).not.toBe("Replay Pizza Co. (fake)");
-  await draft.locator('[data-step="reviewDraft"]').click();
+  // The change is read as the group opens (ADR-0342): nothing to press before it shows.
   await expect(draft.locator("[data-draft-diff]")).toContainText("Replay Pizza Co. (fake)");
   await draft.locator('[data-step="applyDraft"]').click();
   await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
@@ -987,7 +987,7 @@ test("a QR limit saved as a draft in Settings applies from its group", async ({ 
   await editor.locator('[data-step="saveDraft-qr"]').click();
   const draft = page.locator('[data-node-draft="qr"]');
   await expect(draft.locator("[data-draft-saved]")).toBeVisible();
-  await draft.locator('[data-step="reviewDraft"]').click();
+  // The change is read as the group opens (ADR-0342): nothing to press before it shows.
   await expect(draft.locator("[data-draft-diff]")).toContainText("per_table_limit: 7");
   await draft.locator('[data-step="applyDraft"]').click();
   await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
@@ -1035,7 +1035,7 @@ test("a capability switch saved as a draft in Settings applies from its group", 
   const wasOn = await tips.isChecked();
   const before = (await cloud.call("GET", configPath))?.tips_enabled;
   await tips.setChecked(!wasOn);
-  await page.locator('[data-step="saveDraft-capabilities"]').click();
+  await page.locator('[data-step="saveCapabilityDraft"]').click();
   const draft = page.locator('[data-node-draft="capabilities"]');
   await expect(draft.locator("[data-draft-saved]")).toBeVisible();
   expect((await cloud.call("GET", configPath))?.tips_enabled).toBe(before);

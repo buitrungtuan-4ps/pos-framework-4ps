@@ -13,12 +13,12 @@ describe("a package label", () => {
     setLocale("en");
   });
 
-  it("comes from the tenant's grid in the till's language, then English", () => {
+  it("comes from the tenant's grid in the till's language, then English", async () => {
     applyLabels({
       running: { labels: { "data.reservation": { en: "Reservation", vi: "Đặt bàn" }, "data.party": { en: "Party" } } },
     });
     expect(packageLabel("data.reservation")).toBe("Reservation");
-    setLocale("vi");
+    await setLocale("vi");
     expect(packageLabel("data.reservation")).toBe("Đặt bàn");
     expect(packageLabel("data.party")).toBe("Party");
   });
