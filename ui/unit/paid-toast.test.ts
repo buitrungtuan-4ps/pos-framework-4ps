@@ -83,6 +83,34 @@ describe("the paid toast's time", () => {
   });
 });
 
+describe("the paid toast's time as a design token", () => {
+  /** `showPaid` from a fresh module, which reads the token on its first toast, under `token`. */
+  async function freshUnder(token: string | null) {
+    document.documentElement.style.removeProperty("--duration-toast-paid");
+    if (token !== null) document.documentElement.style.setProperty("--duration-toast-paid", token);
+    vi.resetModules();
+    return import("../src/state/paid-toast");
+  }
+
+  afterEach(() => document.documentElement.style.removeProperty("--duration-toast-paid"));
+
+  it.each([["4s", 4000], ["2500ms", 2500], ["1.5s", 1500], [null, PAID_TOAST_MS], ["0s", PAID_TOAST_MS], ["soon", PAID_TOAST_MS]])(
+    "under %s stays %d ms, and reads it once",
+    async (token, ms) => {
+      const fresh = await freshUnder(token);
+      fresh.showPaid("b1");
+      document.documentElement.style.setProperty("--duration-toast-paid", "60s");
+      vi.advanceTimersByTime(ms - 1);
+      expect(fresh.paidBill()).toBe("b1");
+      vi.advanceTimersByTime(1);
+      expect(fresh.paidBill()).toBeNull();
+      fresh.showPaid("b2");
+      vi.advanceTimersByTime(ms);
+      expect(fresh.paidBill()).toBeNull();
+    },
+  );
+});
+
 describe("the paid toast on the floor", () => {
   it("draws nothing until a bill settles, then says so in a polite live region", () => {
     const root = draw();
