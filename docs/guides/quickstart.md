@@ -51,7 +51,7 @@ the places people get stuck. Use fake data until [Go live](../go-live.md) says o
 5. **Create the store**: **Open a store → Stores & brands → New store**. Choose the **country first**:
    it fills the currency, timezone, rounding and receipt rules. Name it, and start from the country's
    preset or copy another store.
-6. **Give it what it sells with**: **Store settings** (the legal entity), **Menu** (at least one priced
+6. **Give it what it sells with**: the **Store profile and language** group in **Settings** (the legal entity), **Menu** (at least one priced
    item), **People** (one person with a code, a PIN and a role at this store), **E-invoices** for a
    Vietnamese store, and **Devices & activation → one till**. Then **Review & apply → Apply** until
    **Open a store** reads 8/8.

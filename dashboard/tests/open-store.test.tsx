@@ -111,8 +111,8 @@ describe("the screen", () => {
     listDevices.mockResolvedValue([{ status: "active" }, { status: "archived" }]);
     render(() => <OpenStore />);
     expect(await screen.findByText("Sẵn sàng bán ở Cửa hàng mới (demo): 4/8 bước")).toBeTruthy();
-    const settings = screen.getByRole("link", { name: "1. Cài đặt cửa hàng và pháp nhân" });
-    expect(settings.getAttribute("href")).toBe(`/t/${TENANT}/store-settings?store=${STORE}`);
+    const settings = screen.getByRole("link", { name: "1. Hồ sơ cửa hàng và ngôn ngữ" });
+    expect(settings.getAttribute("href")).toBe(`/t/${TENANT}/settings?store=${STORE}&node=store`);
     expect(screen.getByRole("link", { name: "3. Thực đơn có giá" }).getAttribute("href")).toBe(`/t/${TENANT}/catalog`);
     expect(screen.getAllByLabelText("Đã xong")).toHaveLength(4);
     expect(screen.getAllByLabelText("Chưa xong")).toHaveLength(4);
@@ -134,6 +134,6 @@ describe("the screen", () => {
     listDevices.mockResolvedValue([]);
     render(() => <OpenStore />);
     await waitFor(() => expect(screen.getByText("Sẵn sàng bán ở Cửa hàng mới (demo): 0/8 bước")).toBeTruthy());
-    expect(screen.getByText("Cần làm trước: Cài đặt cửa hàng và pháp nhân, Thuế suất")).toBeTruthy();
+    expect(screen.getByText("Cần làm trước: Hồ sơ cửa hàng và ngôn ngữ, Thuế suất")).toBeTruthy();
   });
 });

@@ -13,6 +13,10 @@
 // /admin/config/drafts/publish` to apply. A draft the node was published since is refused, and the
 // refusal is the bar's to show; the Settings area is where a stale draft is reviewed.
 //
+// A locale applied either way fills its country's pack settings where the store sets none
+// (`applyLocale`, ADR-0183), as Store settings and a draft's Apply do: saved with `publish: false`,
+// then one settings publish for the store.
+//
 // Every other apply is the call the node's own screen makes, with the same body.
 
 import { ApiError } from "../api/client";
@@ -20,6 +24,7 @@ import type { EffectiveSetting, SettingPublishReport } from "../api/schemas";
 import type { Json, SettingScope } from "../api/types";
 import { t } from "../i18n";
 import type { KnownSalesChannel } from "./channels";
+import { applyLocale, type PackFillApi, type PackOutcome } from "./country-pack";
 import type { PendingNode } from "./pending";
 import { stagedFor } from "./staged";
 
@@ -27,10 +32,11 @@ import { stagedFor } from "./staged";
 export type StagedSetting = { readonly setting_key: string; readonly value: Json };
 
 /** The calls the bar makes, handed in so the rules are tested without a cloud. */
-export type PendingApi = {
+export type PendingApi = PackFillApi & {
   previewNode: (tenant: string, store: string, node: string, args?: unknown) => Promise<{ unchanged: boolean; diff: unknown }>;
   previewDraft: (tenant: string, store: string, node: string) => Promise<{ unchanged: boolean; diff: unknown }>;
   publishConfigDraft: (tenant: string, store: string, node: string) => Promise<unknown>;
+  listConfigDrafts: (tenant: string, store: string) => Promise<readonly { node: string; body: unknown }[]>;
   configNodes: (tenant: string, store: string) => Promise<{ nodes: readonly { node: string; menu_id?: string }[] }>;
   effectiveSettings: (tenant: string, store: string) => Promise<EffectiveSetting[]>;
   publishLocale: (tenant: string, store: string, body: never) => Promise<unknown>;
@@ -120,15 +126,33 @@ export async function previewPair(
   return api.previewNode(tenant, store, node);
 }
 
-/** Applies `node` at `store` through the call its own screen makes. */
-export async function publishPair(api: PendingApi, tenant: string, node: PendingNode, store: string): Promise<void> {
+/**
+ * Applies `node` at `store` through the call its own screen makes. A locale, from memory or from its
+ * draft, fills its country's pack settings as it applies (`applyLocale`); `onPack` hears what that did.
+ */
+export async function publishPair(
+  api: PendingApi,
+  tenant: string,
+  node: PendingNode,
+  store: string,
+  onPack: (outcome: PackOutcome) => void = () => undefined,
+): Promise<void> {
   const body = heldArgs(node, store) as never;
+  if (node === "locale") {
+    const drafted = async () => (await api.listConfigDrafts(tenant, store)).find((row) => row.node === "locale")?.body;
+    const publish = () => (body === undefined ? api.publishConfigDraft(tenant, store, node) : api.publishLocale(tenant, store, body));
+    const outcome = await applyLocale(api, tenant, store, body ?? (await drafted()), publish);
+    if (outcome !== null) {
+      onPack(outcome);
+    }
+    return;
+  }
   if (body === undefined && DRAFTED.includes(node)) {
     await api.publishConfigDraft(tenant, store, node);
     return;
   }
   const calls: Record<PendingNode, () => Promise<unknown>> = {
-    locale: () => api.publishLocale(tenant, store, body),
+    locale: () => Promise.resolve(), // applied above, with its pack
     store_profile: () => api.publishStoreProfile(tenant, store, body),
     capabilities: () => api.publishCapabilities(tenant, store, (body as { flags: Record<string, boolean> }).flags),
     tax: () => api.publishTax(tenant, store),

@@ -8,12 +8,13 @@
 // request accepts that (decision 5). The console accepts it only after the change it would make has
 // been shown, so Apply is held until then (`applyChoice`).
 //
-// Pure apart from the labels, so the rules are tested without a cloud. Nothing here is personal
+// Pure apart from the labels and the addresses, so the rules are tested without a cloud. Nothing here is personal
 // data except an admin's name, as the audit trail already shows it.
 
 import type { DraftNode } from "../api/config-drafts";
 import type { AdminIdentity, ConfigDraft } from "../api/schemas";
 import type { MessageKey } from "../i18n";
+import { screenHref, type ScreenId, STORE_PARAM } from "../state/screens";
 
 /** One group: its id, which rides in the URL as `?node=`, and its nodes, in the order shown. */
 export type NodeGroup = { readonly id: string; readonly nodes: readonly DraftNode[] };
@@ -52,6 +53,21 @@ export const NODE_LABEL: Record<DraftNode, MessageKey> = {
   capabilities: "settings.nodes.node.capabilities",
   origins: "settings.nodes.node.origins",
 };
+
+/**
+ * The address of node group `group` in the Settings area, for `store` of `tenant`. The area is
+ * tenant-scoped, so `screenHref` carries no store; a group is one store's, so this does, and a link
+ * from the new-store wizard opens on the store it just made rather than the one in context.
+ */
+export function nodeGroupHref(group: string, tenant: string, store: string): string {
+  const query = new URLSearchParams(store ? { [STORE_PARAM]: store, node: group } : { node: group });
+  return `${screenHref("settingsArea", tenant, "")}?${query.toString()}`;
+}
+
+/** Where a step is done: its Settings area group when it names one, else its screen. */
+export function placeHref(place: { readonly screen: ScreenId; readonly group?: string }, tenant: string, store: string): string {
+  return place.group === undefined ? screenHref(place.screen, tenant, store) : nodeGroupHref(place.group, tenant, store);
+}
 
 /** The group `id` names, or `null`. */
 export function nodeGroupOf(id: string | undefined): NodeGroup | null {

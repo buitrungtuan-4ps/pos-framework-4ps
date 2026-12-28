@@ -28,9 +28,5 @@
   },
   "src/screens/Today.tsx": {
     "max-lines-per-function": 133
-  },
-  "src/state/store.ts": {
-    "max-lines": 1382,
-    "max-lines-per-function": 284
   }
 }

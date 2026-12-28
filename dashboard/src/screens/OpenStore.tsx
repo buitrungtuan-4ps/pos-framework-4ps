@@ -12,7 +12,7 @@ import { t } from "../i18n";
 import { readiness, type StoreFacts, symbolNeeded } from "../lib/open-store";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { screenHref } from "../state/screens";
+import { placeHref } from "../lib/node-groups";
 import { storeId, storeName, tenantId } from "../state/session";
 import { readInvoicing } from "./EInvoices";
 
@@ -90,7 +90,7 @@ export function OpenStore() {
                       {state.done ? "✓" : "✗"}
                     </span>
                     <a
-                      href={screenHref(state.step.screen, tenantId(), storeId())}
+                      href={placeHref(state.step, tenantId(), storeId())}
                       class="font-medium text-accent underline"
                     >
                       {index() + 1}. {t(state.step.key)}
