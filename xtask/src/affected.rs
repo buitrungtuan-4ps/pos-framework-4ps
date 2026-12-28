@@ -77,7 +77,7 @@ const DOCS: [&str; 10] = [
 /// to one is a change to the crate: it sets `rust` beside its own class, and puts the crate in the
 /// affected set. A test in this module scans the crates for such reads and fails on one missing
 /// here.
-pub const READ_BY: [(&str, &str); 31] = [
+pub const READ_BY: [(&str, &str); 32] = [
     ("docs/snapshots/events.txt", "pos-proto"),
     ("docs/snapshots/actions.txt", "pos-proto"),
     ("packages/package-renderer/src/actions.ts", "pos-proto"),
@@ -89,6 +89,7 @@ pub const READ_BY: [(&str, &str); 31] = [
     ("docs/snapshots/permissions.txt", "pos-core"),
     ("docs/snapshots/capabilities.txt", "pos-core"),
     ("docs/permissions.md", "pos-core"),
+    ("docs/snapshots/config_nodes.txt", "pos-cloud-config"),
     ("docs/state-machines.md", "pos-core"),
     ("docs/snapshots/routes.txt", "pos-edge"),
     ("docs/openapi-edge.json", "pos-edge"),

@@ -21,8 +21,8 @@
 //! with the reason, and an exception that no longer matches an undeclared route fails too, so the
 //! list only shrinks.
 //!
-//! Settings and config nodes join this check when they carry a `permission` (ADR-0294 decision 3,
-//! a later slice).
+//! Every config node declares one too ([ADR-0344](../../../docs/adr/0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)
+//! decision 7), read from the committed [`NODES`] snapshot, which its own test holds to the register.
 
 use serde_json::Value;
 
@@ -38,6 +38,9 @@ const DOCUMENTS: &[&str] = &[
     "docs/openapi.json",
     "docs/openapi-device.json",
 ];
+
+/// The committed register of config nodes.
+const NODES: &str = "docs/snapshots/config_nodes.txt";
 
 /// Operations that cannot declare a permission yet, as `(document, "METHOD /path", reason)`.
 pub const EXCEPTIONS: &[(&str, &str, &str)] = &[(
@@ -135,7 +138,23 @@ pub fn findings_for(document_path: &str, undeclared: &[String]) -> Vec<Finding> 
     findings
 }
 
-/// Runs the check over every committed document.
+/// The config nodes of `snapshot` with no permission line.
+#[must_use]
+pub fn undeclared_nodes(snapshot: &str) -> Vec<&str> {
+    snapshot
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.contains('\t'))
+        .filter(|key| {
+            !snapshot.lines().any(|line| {
+                line.strip_prefix(key)
+                    .and_then(|rest| rest.strip_prefix("\tpermission="))
+                    .is_some_and(|id| !id.is_empty())
+            })
+        })
+        .collect()
+}
+
+/// Runs the check over every committed document and the config nodes.
 ///
 /// # Errors
 ///
@@ -148,6 +167,15 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         let document: Value = serde_json::from_str(&text)?;
         findings.extend(findings_for(document_path, &undeclared(&document)));
     }
+    let nodes = std::fs::read_to_string(root.join(NODES))?;
+    findings.extend(undeclared_nodes(&nodes).into_iter().map(|node| {
+        Finding::new(
+            NODES,
+            RULE,
+            format!("the `{node}` node declares no permission"),
+        )
+        .with_hint("give it one in crates/pos-cloud-config/src/node_register.rs")
+    }));
     Ok(findings)
 }
 
@@ -155,7 +183,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
 mod tests {
     use serde_json::json;
 
-    use super::{findings_for, undeclared};
+    use super::{findings_for, undeclared, undeclared_nodes};
 
     #[test]
     fn each_way_of_declaring_passes_and_a_bare_session_fails() {
@@ -170,6 +198,13 @@ mod tests {
             "/h": { "parameters": [] },
         }});
         assert_eq!(undeclared(&document), ["GET /f", "POST /g"]);
+    }
+
+    #[test]
+    fn a_node_without_a_permission_line_fails() {
+        let snapshot = "# head\nmenu\nmenu\torigin=authored\nmenu\tpermission=console.catalog.manage\n\
+                        menu_screen\nmenu_screen\torigin=authored\n";
+        assert_eq!(undeclared_nodes(snapshot), ["menu_screen"]);
     }
 
     #[test]

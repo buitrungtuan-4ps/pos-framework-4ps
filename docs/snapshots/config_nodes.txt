@@ -1,0 +1,167 @@
+# Generated from crates/pos-cloud-config/src/node_register.rs — do not edit.
+# One line per fact. A bare key is a contract; tabbed lines are mutable metadata.
+backup
+backup	origin=authored
+backup	permission=console.config.publish
+barcode_enabled
+barcode_enabled	origin=authored
+barcode_enabled	permission=console.config.publish
+billing
+billing	origin=authored
+billing	permission=console.config.publish
+campaigns
+campaigns	origin=authored
+campaigns	permission=console.campaigns.manage
+channels
+channels	origin=authored
+channels	permission=console.config.publish
+config_history
+config_history	origin=authored
+config_history	permission=console.config.publish
+counter
+counter	origin=authored
+counter	permission=console.config.publish
+courses_enabled
+courses_enabled	origin=authored
+courses_enabled	permission=console.config.publish
+device_ota
+device_ota	origin=rollout
+device_ota	permission=console.ota.publish
+devices
+devices	origin=authored
+devices	permission=console.devices.manage
+einvoice
+einvoice	origin=authored
+einvoice	permission=console.einvoices.correct
+erasures
+erasures	origin=compiled
+erasures	permission=console.subjects.manage
+fees
+fees	origin=authored
+fees	permission=console.config.publish
+fleet_update
+fleet_update	origin=rollout
+fleet_update	permission=console.ota.publish
+floor
+floor	origin=authored
+floor	permission=console.floor.manage
+integrations
+integrations	origin=authored
+integrations	permission=console.integrations.manage
+inventory
+inventory	origin=authored
+inventory	permission=console.inventory.manage
+kds_enabled
+kds_enabled	origin=authored
+kds_enabled	permission=console.config.publish
+kiosk
+kiosk	origin=authored
+kiosk	permission=console.config.publish
+layout
+layout	origin=authored
+layout	permission=console.catalog.manage
+lease
+lease	origin=compiled
+lease	permission=console.stores.manage
+locale
+locale	origin=authored
+locale	permission=console.config.publish
+menu
+menu	origin=authored
+menu	permission=console.catalog.manage
+menu_screen
+menu_screen	origin=authored
+menu_screen	permission=console.config.publish
+order_channels
+order_channels	origin=authored
+order_channels	permission=console.config.publish
+origins
+origins	origin=authored
+origins	permission=console.config.publish
+package
+package	origin=authored
+package	permission=console.packages.manage
+pay_first_enabled
+pay_first_enabled	origin=authored
+pay_first_enabled	permission=console.config.publish
+permissions
+permissions	origin=compiled
+permissions	permission=console.people.manage
+printing
+printing	origin=authored
+printing	permission=console.config.publish
+qr
+qr	origin=authored
+qr	permission=console.config.publish
+qr_ordering_enabled
+qr_ordering_enabled	origin=authored
+qr_ordering_enabled	permission=console.config.publish
+queue_number_enabled
+queue_number_enabled	origin=authored
+queue_number_enabled	permission=console.config.publish
+reason_codes
+reason_codes	origin=authored
+reason_codes	permission=console.reason_codes.manage
+receipt
+receipt	origin=authored
+receipt	permission=console.config.publish
+receipt_floor
+receipt_floor	origin=compiled
+receipt_floor	permission=console.stores.manage
+retention
+retention	origin=authored
+retention	permission=console.config.publish
+revoked_devices
+revoked_devices	origin=compiled
+revoked_devices	permission=console.stores.manage
+scan
+scan	origin=authored
+scan	permission=console.config.publish
+seats_enabled
+seats_enabled	origin=authored
+seats_enabled	permission=console.config.publish
+session
+session	origin=authored
+session	permission=console.config.publish
+shift
+shift	origin=authored
+shift	permission=console.config.publish
+stations
+stations	origin=authored
+stations	permission=console.floor.manage
+store_lan_tls
+store_lan_tls	origin=authored
+store_lan_tls	permission=console.config.publish
+store_profile
+store_profile	origin=authored
+store_profile	permission=console.config.publish
+tables_enabled
+tables_enabled	origin=authored
+tables_enabled	permission=console.config.publish
+tabs
+tabs	origin=authored
+tabs	permission=console.config.publish
+tabs_enabled
+tabs_enabled	origin=authored
+tabs_enabled	permission=console.config.publish
+tax
+tax	origin=authored
+tax	permission=console.catalog.manage
+tender
+tender	origin=authored
+tender	permission=console.config.publish
+tender_keys
+tender_keys	origin=authored
+tender_keys	permission=console.config.publish
+tips_enabled
+tips_enabled	origin=authored
+tips_enabled	permission=console.config.publish
+vendors
+vendors	origin=authored
+vendors	permission=console.integrations.manage
+weighing
+weighing	origin=authored
+weighing	permission=console.config.publish
+wording
+wording	origin=authored
+wording	permission=console.config.publish

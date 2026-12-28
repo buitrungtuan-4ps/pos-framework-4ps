@@ -78,6 +78,7 @@ const SNAPSHOTS: &[&str] = &[
     "docs/snapshots/settings.txt",
     "docs/snapshots/actions.txt",
     "docs/snapshots/components.txt",
+    "docs/snapshots/config_nodes.txt",
 ];
 
 /// Tab-prefixed metadata keys that may change or disappear without breaking a contract.
@@ -106,6 +107,8 @@ const MUTABLE_KEYS: &[&str] = &[
     "\troute=",
     "\tpermission=",
     "\trefusal=",
+    // How a config node comes to be (ADR-0344 decision 2); its key is the contract.
+    "\torigin=",
     // What a component reads, what it falls back to: the till's, not a package's (ADR-0190
     // decision 2).
     "\treads=",
@@ -135,6 +138,9 @@ fn hint_for(path: &str) -> &'static str {
         "a published setting is a contract: deprecate it, but do not rename or remove it, one of \
          its values or one of its scopes — a value stored in the cloud names it, and an edge on an \
          older release still reads it (ADR-0160)"
+    } else if path.ends_with("config_nodes.txt") {
+        "a published config node is a contract: deprecate it, but do not rename or remove it — a \
+         store's document carries it, and an edge on an older release still reads it (ADR-0344)"
     } else if path.ends_with("routes.txt") {
         "a published edge route is a contract: deprecate it in place, but do not rename or \
          remove it — a till that has not updated still calls it, and the asset fallback answers \
