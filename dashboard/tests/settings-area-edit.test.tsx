@@ -35,6 +35,7 @@ function entry(key: string, value: SettingDefinition["default"], extra: Partial<
 
 const BLIND = entry("shift.blind_close", false);
 const FLOAT = entry("shift.opening_float_minor", 0, { min: 0, max: 1_000_000 });
+const FLOOR = entry("shift.demo_count", 0, { min: 0, max: 9 });
 const LIST = entry("order_channels.order_types", [] as never, { kind: "SETTING_KIND_ORDER_TYPES" });
 
 describe("what the area edits", () => {
@@ -164,6 +165,26 @@ describe("the group page", () => {
     await waitFor(() =>
       expect(saves.saveSetting).toHaveBeenCalledWith(TENANT, FLOAT.setting_key, STORE_SCOPE, STORE, 150000),
     );
+  });
+
+  it("keeps a refused value and another row's typed one, and drops one typed for another place", async () => {
+    // A refusal, then every read lands again with new objects.
+    saves.saveSetting.mockRejectedValue(new Error("refused by the country's law"));
+    api.settingsCatalogue.mockImplementation(() => Promise.resolve([{ ...BLIND }, { ...FLOAT }, { ...FLOOR }]));
+    open();
+    const input = (key: string) => document.querySelector<HTMLInputElement>(`[data-setting="${key}"] input[data-step="setSettingValue"]`);
+    await waitFor(() => expect(input(FLOOR.setting_key)).not.toBeNull());
+    fireEvent.input(input(FLOAT.setting_key)!, { target: { value: "150000" } });
+    fireEvent.input(input(FLOOR.setting_key)!, { target: { value: "7" } });
+    const reads = api.settingsCatalogue.mock.calls.length;
+    fireEvent.click(document.querySelector(`[data-setting="${FLOAT.setting_key}"] [data-step="saveSetting"]`)!);
+    await waitFor(() => expect(api.settingsCatalogue.mock.calls.length).toBeGreaterThan(reads));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input(FLOAT.setting_key)?.value).toBe("150000");
+    expect(input(FLOOR.setting_key)?.value).toBe("7");
+    // Typed for this store, so not offered for every store.
+    setApplyScope({ level: "all" });
+    await waitFor(() => expect(input(FLOOR.setting_key)?.value).toBe("0"));
   });
 
   it("reads only, with a link to Shared settings, for a role without the bar", async () => {

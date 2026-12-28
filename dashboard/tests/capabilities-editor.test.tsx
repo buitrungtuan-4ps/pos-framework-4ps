@@ -96,4 +96,11 @@ describe("the features editor", () => {
     setDrafts([draft({ tables_enabled: true, tips_enabled: true })]);
     expect(tips().checked).toBe(true);
   });
+
+  it("says so and draws no switch when what the store runs could not be read", async () => {
+    effectiveConfig.mockRejectedValue(new Error("no answer"));
+    render(() => <CapabilitiesEditor drafts={[]} onSaved={() => undefined} />);
+    expect(await screen.findByText(/could not be read, so this form cannot be edited/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Tips" })).toBeNull();
+  });
 });

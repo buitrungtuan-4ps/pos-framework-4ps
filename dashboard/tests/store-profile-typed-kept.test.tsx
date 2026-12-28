@@ -115,6 +115,24 @@ describe("the store profile group", () => {
     expect(legalName().value).toBe("Replay Pizza Co. (fake)");
   });
 
+  it("keeps what is typed in one card when the other card is saved", async () => {
+    const [drafts, setDrafts] = createSignal<readonly ConfigDraft[] | null>([]);
+    render(() => <NodeGroupDetail group={STORE_GROUP} drafts={drafts()} onChanged={() => undefined} backHref={undefined} />);
+    await opened();
+    const cutoff = screen.getByLabelText(/^Business-date cutoff hour/) as HTMLInputElement;
+    fireEvent.input(cutoff, { target: { value: "6" } });
+    fireEvent.input(legalName(), { target: { value: "Replay Pizza Co. (fake)" } });
+    const saves = screen.getAllByRole("button", { name: /^Save draft$/ });
+    fireEvent.click(saves[saves.length - 1]!);
+    await waitFor(() => expect(saveNodeDraft).toHaveBeenCalled());
+    await settled();
+    // The save makes the area read its drafts again.
+    setDrafts([profileDraft("Replay Pizza Co. (fake)")]);
+    await settled();
+    expect(cutoff.value).toBe("6");
+    expect(legalName().value).toBe("Replay Pizza Co. (fake)");
+  });
+
   it("follows a draft that lands while nobody has touched the form", async () => {
     const [drafts, setDrafts] = createSignal<readonly ConfigDraft[] | null>(null);
     render(() => <NodeGroupDetail group={STORE_GROUP} drafts={drafts()} onChanged={() => undefined} backHref={undefined} />);

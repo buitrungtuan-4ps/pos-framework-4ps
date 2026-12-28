@@ -14,16 +14,17 @@ import { Show } from "solid-js";
 
 import { api } from "../../api/client";
 import type { ConfigDraft } from "../../api/schemas";
+import { Banner } from "../../components/ui";
 import { t } from "../../i18n";
 import { draftFlags, saveCapabilityFlags } from "../../lib/capability-draft";
 import { draftOf } from "../../lib/node-groups";
-import { createAdminResource } from "../../lib/resource";
+import { createAdminResource, failureOf } from "../../lib/resource";
 import { storeId, storeName, tenantId } from "../../state/session";
 import { CapabilityCard } from "../config/CapabilityCard";
 
 export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
   const read = createAdminResource(async (tenant, store) => {
-    const [catalogue, effective] = await Promise.all([api.capabilityCatalogue(), api.effectiveConfig(tenant, store).catch(() => null)]);
+    const [catalogue, effective] = await Promise.all([api.capabilityCatalogue(), api.effectiveConfig(tenant, store)]);
     return { catalogue, effective };
   }, { scope: "store" });
   const save = async (flags: Record<string, boolean>): Promise<string> => {
@@ -33,6 +34,10 @@ export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSa
   };
   return (
     <div data-node-editor="capabilities">
+      {/* Never the framework's defaults over a store that could not be read: a save sends every switch. */}
+      <Show when={failureOf(read)}>
+        <Banner tone="danger" message={t("settings.nodes.unread")} />
+      </Show>
       <Show when={read.loading() ? null : read.value()}>
         {(value) => (
           <CapabilityCard
