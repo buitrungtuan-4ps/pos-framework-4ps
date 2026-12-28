@@ -13,6 +13,7 @@ import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
+import { LanguageNotice } from "./components/DeviceMenu";
 import { t } from "./i18n";
 import { moveTo, storeTrustDecision, takeHandover } from "./lib/store-lan-tls";
 import { Devices } from "./screens/Devices";
@@ -125,6 +126,7 @@ function Shell(props: ParentProps) {
             <Superseded />
             <LeaseAhead />
             <VersionDrift />
+            <LanguageNotice />
             <ReloadOffer quiet={() => quietAt(location.pathname)} />
             <StoreDataBanner />
           </>

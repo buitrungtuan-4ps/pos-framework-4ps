@@ -3,14 +3,20 @@
 // caller), formats the message with intl-messageformat, and falls back to the English catalogue for
 // any key a translation is missing — never a blank, never a raw key on a merged build. `en.json` is
 // the canonical key list; `MessageKey` makes a typo a type error.
+//
+// Only `en`, the floor, is in the till's entry. Every other catalogue is its own chunk (step 6.1 of
+// the UI plan): the one this device starts in is loaded before the first render (`ready`), and the
+// rest are fetched when the till is next idle (`prefetchLanguages`), so a switch in the device menu
+// is instant once they are in. A switch to one not yet loaded shows a bounded loading state, and a
+// catalogue that cannot be loaded (an offline store, an OTA that replaced the files under a running
+// page) leaves the language shown and says so (`languageUnavailable`). Which catalogues exist is
+// the files in this directory, held to the register by `cargo xtask i18n`; nothing here names one.
 
 import { createSignal } from "solid-js";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import en from "./en.json";
-import ja from "./ja.json";
 import { type Texts, soundTexts } from "./overrides";
-import vi from "./vi.json";
 
 export type MessageKey = keyof typeof en;
 export type Locale = "en" | "vi" | "ja";
@@ -23,7 +29,64 @@ export const LOCALES: readonly Locale[] = ["en", "vi", "ja"];
  */
 export const AI_DRAFTED: readonly Locale[] = ["ja"];
 
-const CATALOGUES: Record<Locale, Record<string, string>> = { en, vi, ja };
+type Catalogue = Record<string, string>;
+
+// Every catalogue but the floor, as a chunk of its own: `import.meta.glob` makes one per file.
+const LAZY = import.meta.glob<{ default: Catalogue }>(["./*.json", "!./en.json"]);
+
+// The catalogues this page holds, by language. Bounded by `LOCALES`: one entry per language, ever.
+const CATALOGUES = new Map<Locale, Catalogue>([["en", en]]);
+
+// The loads under way, so two asks for one language share a fetch.
+const LOADING = new Map<Locale, Promise<boolean>>();
+
+/**
+ * How long a switch waits for a catalogue before it gives up and keeps the language shown. The
+ * edge answers from the store's own network in milliseconds; this only bounds a load that hangs.
+ */
+export const LANGUAGE_LOAD_WITHIN_MS = 5_000;
+
+/** Whether `code`'s catalogue is loaded, so showing it is immediate. */
+export function isLanguageLoaded(code: Locale): boolean {
+  return CATALOGUES.has(code);
+}
+
+/**
+ * Loads `code`'s catalogue, if it is not loaded already. True once it is; false when it cannot be
+ * (no such catalogue, the chunk failed, or it took longer than `within` ms). A failed load is
+ * forgotten, so the next ask tries again; one that only ran late still lands for the next switch.
+ */
+export function loadLanguage(code: Locale, within: number = LANGUAGE_LOAD_WITHIN_MS): Promise<boolean> {
+  if (CATALOGUES.has(code)) {
+    return Promise.resolve(true);
+  }
+  let load = LOADING.get(code);
+  if (load === undefined) {
+    const importer = LAZY[`./${code}.json`];
+    if (importer === undefined) {
+      return Promise.resolve(false);
+    }
+    load = importer().then(
+      (module) => {
+        CATALOGUES.set(code, module.default);
+        return true;
+      },
+      () => false,
+    );
+    const settled = load;
+    void settled.finally(() => {
+      if (LOADING.get(code) === settled) {
+        LOADING.delete(code);
+      }
+    });
+    LOADING.set(code, settled);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), within);
+  });
+  return Promise.race([load, late]).finally(() => clearTimeout(timer));
+}
 
 // A language's own name, on the language button. An endonym reads the same whatever the active
 // language, so it lives here, not in the catalogues.
@@ -84,8 +147,20 @@ function remembered(): Locale | null {
   }
 }
 
-const [locale, setLocaleSignal] = createSignal<Locale>(chosen() ?? remembered() ?? "en");
+// The floor until `ready` has loaded the language this device starts in.
+const [locale, setLocaleSignal] = createSignal<Locale>("en");
 export { locale };
+
+// The language being loaded for a switch, for the device menu's loading state, and the one that
+// could not be, for the notice that says the till kept the language it shows.
+const [languageLoading, setLanguageLoading] = createSignal<Locale | null>(null);
+const [languageUnavailable, setLanguageUnavailable] = createSignal<Locale | null>(null);
+export { languageLoading, languageUnavailable };
+
+/** Clears the notice that a language could not be loaded. */
+export function dismissLanguageUnavailable(): void {
+  setLanguageUnavailable(null);
+}
 
 // The languages written right to left, for a browser whose `Intl.Locale` cannot say (ADR-0271).
 const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["ar", "fa", "he", "ur"]);
@@ -119,13 +194,77 @@ function apply(next: Locale): void {
 }
 apply(locale());
 
-// The operator picked a language: show it, and remember it on this device.
-export function setLocale(next: Locale): void {
+// The latest switch asked for: a slower load an operator has since tapped past never lands.
+let latest = 0;
+
+/**
+ * Shows `next` once its catalogue is loaded: at once when it is, else after the load, with the
+ * device menu's loading state meanwhile. True when `next` is shown. When it cannot be loaded the
+ * language shown stays, and the notice names the one that failed.
+ */
+async function show(next: Locale): Promise<boolean> {
+  const ticket = ++latest;
+  if (!CATALOGUES.has(next)) {
+    setLanguageLoading(next);
+    const loaded = await loadLanguage(next);
+    if (ticket !== latest) {
+      return false;
+    }
+    setLanguageLoading(null);
+    if (!loaded) {
+      setLanguageUnavailable(next);
+      return false;
+    }
+  }
+  setLanguageLoading(null);
+  setLanguageUnavailable(null);
   apply(next);
-  try {
-    globalThis.localStorage?.setItem(CHOSEN, next);
-  } catch {
-    // Shown for this session; the next reload starts from the store's language again.
+  return true;
+}
+
+// The operator picked a language: show it, and remember it on this device once it is shown.
+export function setLocale(next: Locale): Promise<boolean> {
+  return show(next).then((shown) => {
+    if (shown) {
+      try {
+        globalThis.localStorage?.setItem(CHOSEN, next);
+      } catch {
+        // Shown for this session; the next reload starts from the store's language again.
+      }
+    }
+    return shown;
+  });
+}
+
+/**
+ * Loads and shows the language this device starts in — the operator's choice, else the store's as
+ * it was last heard — before the first render, so a Vietnamese till never draws in English first.
+ * Resolves once it is shown, or, when it cannot be loaded within the bound, in English with the
+ * notice. Never rejects: a language is not worth failing a boot over.
+ */
+export function ready(): Promise<void> {
+  const start = chosen() ?? remembered() ?? "en";
+  return show(start).then(() => undefined);
+}
+
+/** How long the till waits for an idle moment before it fetches the other catalogues anyway. */
+const PREFETCH_WITHIN_MS = 5_000;
+
+/**
+ * Fetches every catalogue not yet loaded when the till is next idle, one after another, so a switch
+ * in the device menu is immediate. A failure is left for the switch to meet and report.
+ */
+export function prefetchLanguages(): void {
+  const fetchAll = (): void => {
+    void LOCALES.filter((code) => !CATALOGUES.has(code)).reduce<Promise<unknown>>(
+      (previous, code) => previous.then(() => loadLanguage(code)),
+      Promise.resolve(),
+    );
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(fetchAll, { timeout: PREFETCH_WITHIN_MS });
+  } else {
+    setTimeout(fetchAll, 0);
   }
 }
 
@@ -147,8 +286,8 @@ export function adoptStoreLanguage(tag: string | undefined): void {
   } catch {
     // Applied for this session; the screens before the next sign-in start in English.
   }
-  if (chosen() === null) {
-    apply(match);
+  if (chosen() === null && match !== locale()) {
+    void show(match);
   }
 }
 
@@ -191,7 +330,7 @@ export function isReviewed(tag: string): boolean {
 
 /** The text a key shows in `active`: HQ's correction, else the catalogue's, else English. */
 function textOf(active: Locale, key: MessageKey): string {
-  return overrides()[active]?.[key] ?? messageIn(CATALOGUES[active], key);
+  return overrides()[active]?.[key] ?? messageIn(CATALOGUES.get(active) ?? en, key);
 }
 
 function formatter(active: Locale, key: MessageKey): IntlMessageFormat {

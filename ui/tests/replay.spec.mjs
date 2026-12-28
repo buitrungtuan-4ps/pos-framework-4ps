@@ -6020,6 +6020,36 @@ test("the counter's Exact waits for the bill, takes the sale plus the tip in one
   }
 });
 
+// The counter's Take cash waits for the settle already out, as its Exact does: a double tap used to
+// send a second settle behind the first, which the edge refused against a bill already paid.
+test("the counter's Take cash sends one settle for a double tap, and says it is working", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    await page.locator('[data-step="charge"]').first().click();
+    const take = page.locator('[data-step="payCash"]');
+    await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
+    let settles = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        settles += 1;
+      }
+    });
+    const settle = await holdPost(page, "**/api/bills/*/settle");
+    await take.dblclick();
+    await settle.sent;
+    await expect(take).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator('[data-step="payCard"]')).toBeDisabled();
+    settle.release();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(settles).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's paid panel shows the e-invoice the settle issued, as the table's does (ADR-0242
 // decision 1; found in the phase-10 demo). The demo store issues none, so the edge's answer is given
 // an invoice here: a fake number and lookup code.
