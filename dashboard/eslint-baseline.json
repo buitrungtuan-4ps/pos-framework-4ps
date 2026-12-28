@@ -2,20 +2,11 @@
   "src/api/client.ts": {
     "max-lines": 2049
   },
-  "src/components/AccountMenu.tsx": {
-    "max-lines-per-function": 125
-  },
   "src/components/CommandPalette.tsx": {
     "max-lines-per-function": 191
   },
   "src/components/ContextPicker.tsx": {
     "max-lines-per-function": 295
-  },
-  "src/components/GetStarted.tsx": {
-    "max-lines-per-function": 125
-  },
-  "src/components/ImagePicker.tsx": {
-    "max-lines-per-function": 115
   },
   "src/components/Shell.tsx": {
     "max-lines-per-function": 182
@@ -48,11 +39,8 @@
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 743
   },
-  "src/screens/ChainFindings.tsx": {
-    "max-lines-per-function": 113
-  },
   "src/screens/Channels.tsx": {
-    "max-lines-per-function": 490
+    "max-lines-per-function": 173
   },
   "src/screens/Config.tsx": {
     "max-lines-per-function": 294
