@@ -181,7 +181,7 @@ never writes a string nobody gave it.
 | Screen | `ui/src/screens/<Screen>.tsx` | `ui build`, `pnpm lint` |
 | Route | its entry in `SCREENS` (`ui/src/state/screens.ts`) and in `COMPONENTS` (`ui/src/App.tsx`) | `ui build` (the type check, and the step budget reads both); replay (every route opens its screen) |
 | Task budget | `TASKS` in `ui/scripts/step-tasks.mjs` | `ui build` |
-| Strings | `ui/src/i18n/en.json`, `vi.json`, `ja.json` | `ui build` (i18n lint and parity) |
+| Strings | `ui/src/i18n/en.json`, `vi.json`, `ja.json`; every catalogue but `en` is its own lazy chunk, found by file (`import.meta.glob` in `ui/src/i18n/index.ts`), so a new language needs no code there beyond `LOCALES` | `ui build` (i18n lint and parity), `pnpm budget`, `xtask i18n` |
 | Flow | `ui/tests/replay.spec.mjs` | replay, which also requires every flow to be replayed or to say why not |
 
 **Console** (`dashboard/`). Already one registry: `SCREENS` in `dashboard/src/state/screens.ts`
