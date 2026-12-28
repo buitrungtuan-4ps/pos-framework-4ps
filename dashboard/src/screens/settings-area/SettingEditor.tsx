@@ -3,7 +3,7 @@
 // shown, **Lưu**, which saves the value at the place the bar names without publishing it (ADR-0323 decisions 1 and 5). A value that needs a
 // recorded confirmation is confirmed here, at the save (decision 4, ADR-0169).
 
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, Match, on, Show, Switch } from "solid-js";
 
 import type { SettingDefinition } from "../../api/schemas";
 import { Button, NumberField, SelectField, SwitchField } from "../../components/ui";
@@ -19,21 +19,26 @@ export function SettingEditor(props: {
   start: SettingValue;
   /** Where the value is saved, in words: "every store", a brand, a store. */
   target: string;
+  /** The same place, by id: a value typed for one place is never aimed at another (ADR-0323 decision 6). */
+  place: string;
   busy: boolean;
-  save: (value: SettingValue, confirmed: readonly [] | readonly [true]) => void;
+  /** Whether the value was saved: a refused one stays as typed. */
+  save: (value: SettingValue, confirmed: readonly [] | readonly [true]) => Promise<boolean>;
 }) {
   const [draft, setDraft] = createSignal<SettingValue | undefined>(undefined);
+  createEffect(on(() => props.place, () => setDraft(undefined), { defer: true }));
   const [ticked, setTicked] = createTick(draft);
   const shown = () => (draft() === undefined ? props.start : draft());
   const changed = () => draft() !== undefined && takesValue(props.setting, draft()) && !sameValue(draft(), props.start);
   const setSettingValue = (value: SettingValue) => setDraft(() => value);
-  const saveSetting = () => {
+  const saveSetting = async () => {
     const value = draft();
     if (value === undefined || !changed()) {
       return;
     }
-    props.save(value, confirmation(props.setting, value, ticked()));
-    setDraft(undefined);
+    if (await props.save(value, confirmation(props.setting, value, ticked()))) {
+      setDraft(undefined);
+    }
   };
   const label = () => t("settings.valueFor", { target: props.target });
   const bounds = () => boundsOf(props.setting);
@@ -91,7 +96,7 @@ export function SettingEditor(props: {
           <Button
             data-step="saveSetting"
             disabled={props.busy || awaitingConfirmation(props.setting, draft() ?? undefined, ticked())}
-            onClick={() => saveSetting()}
+            onClick={() => void saveSetting()}
           >
             {t("settings.area.save")}
           </Button>

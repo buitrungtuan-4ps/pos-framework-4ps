@@ -1,15 +1,28 @@
 // The kiosk's three components (ADR-0224 decision 6): `kiosk_menu`, `kiosk_cart` and `kiosk_done`.
 // They read and change the kiosk's own order, and read its menu, through `state/kiosk.ts`. Function declarations, as every catalogued implementation is (`package/registry`).
 
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal, on } from "solid-js";
 
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../state/store";
-import { canRemove, card, check, fewer, lines, offered, payByCard, queueNumber, refusal, ring, sendToPay, startOver } from "../state/kiosk";
+import { OptionSheet } from "./OptionSheet";
+import { type Choice, preselected } from "../state/options";
+import { type KioskItem, type KioskLine, canRemove, card, check, choosing, fewer, lines, more, offered, optionMenu, payByCard, pick, queueNumber, refusal, ring, sendToPay, setChoosing, startOver } from "../state/kiosk";
 
-/** `kiosk_menu`: every item a guest may order, one tap each. */
+/** The choices a dish asks, on the till's own chooser: a size, toppings, a combo's dishes. */
+function KioskChoices(props: { item: KioskItem }) {
+  const [chosen, setChosen] = createSignal<Choice[]>([]);
+  createEffect(on(() => props.item, (item) => setChosen(preselected(item, optionMenu()))));
+  const add = () => {
+    void ring(props.item, chosen());
+    setChoosing(null);
+  };
+  return <OptionSheet item={props.item} choices={chosen()} onChoices={setChosen} menu={optionMenu()} error={null} onConfirm={add} onCancel={() => setChoosing(null)} />;
+}
+
+/** `kiosk_menu`: every item a guest may order, one tap each, and its choices where it has any. */
 export function KioskMenu() {
   return (
     <div class="grid grid-cols-2 gap-3 tablet:grid-cols-3" data-outcome="kiosk-menu">
@@ -20,7 +33,7 @@ export function KioskMenu() {
             class="min-h-24 rounded-token border border-line bg-surface p-3 text-start"
             disabled={!item.available || item.sold_out}
             data-step="kioskItem"
-            onClick={() => void ring(item)}
+            onClick={() => pick(item)}
           >
             <span class="block text-lg font-semibold">{item.display_name}</span>
             <span class="block text-ink-muted">
@@ -29,8 +42,18 @@ export function KioskMenu() {
           </button>
         )}
       </For>
+      <Show when={choosing()}>{(item) => <KioskChoices item={item()} />}</Show>
     </div>
   );
+}
+
+/** What a line's guest chose, by name. */
+function chosenNames(choices: readonly Choice[]): string {
+  const { items } = optionMenu();
+  return choices.map((choice) => {
+    const name = items.get(choice.menuItemId)?.display_name ?? "";
+    return choice.quantity > 1 ? t("kiosk.line", { count: choice.quantity, item: name }) : name;
+  }).join(", ");
 }
 
 /** What the order comes to, as the edge answers it, and the fees and tax a dish's price did not show. */
@@ -63,6 +86,39 @@ function KioskTotal() {
   );
 }
 
+/** One line of the order: the dish, what was chosen for it, and one more or fewer of it. */
+function KioskCartLine(props: { line: KioskLine }) {
+  return (
+    <div class="flex items-center justify-between gap-2 py-2" data-outcome="kiosk-line">
+      <span>
+        {t("kiosk.line", { count: props.line.quantity, item: props.line.item.display_name })}
+        <Show when={props.line.choices.length > 0}>
+          <span class="block text-sm text-ink-muted" data-outcome="kiosk-choices">{chosenNames(props.line.choices)}</span>
+        </Show>
+      </span>
+      <span class="flex gap-2">
+        <button
+          type="button"
+          class="min-h-11 min-w-11 rounded-token border border-line"
+          aria-label={t("kiosk.fewer", { item: props.line.item.display_name })}
+          disabled={props.line.quantity === 1 && !canRemove()}
+          onClick={() => void fewer(props.line)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="min-h-11 min-w-11 rounded-token border border-line"
+          aria-label={t("kiosk.more", { item: props.line.item.display_name })}
+          onClick={() => void more(props.line)}
+        >
+          +
+        </button>
+      </span>
+    </div>
+  );
+}
+
 /** `kiosk_cart`: the order so far, one more or fewer of each line, and sending it to be paid. */
 export function KioskCart() {
   return (
@@ -70,30 +126,7 @@ export function KioskCart() {
       <h2 class="mb-2 text-lg font-semibold">{t("kiosk.your_order")}</h2>
       <Show when={lines().length > 0} fallback={<p class="text-ink-muted">{t("kiosk.empty")}</p>}>
         <For each={lines()}>
-          {(line) => (
-            <div class="flex items-center justify-between gap-2 py-2" data-outcome="kiosk-line">
-              <span>{t("kiosk.line", { count: line.quantity, item: line.item.display_name })}</span>
-              <span class="flex gap-2">
-                <button
-                  type="button"
-                  class="min-h-11 min-w-11 rounded-token border border-line"
-                  aria-label={t("kiosk.fewer", { item: line.item.display_name })}
-                  disabled={line.quantity === 1 && !canRemove()}
-                  onClick={() => void fewer(line)}
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  class="min-h-11 min-w-11 rounded-token border border-line"
-                  aria-label={t("kiosk.more", { item: line.item.display_name })}
-                  onClick={() => void ring(line.item)}
-                >
-                  +
-                </button>
-              </span>
-            </div>
-          )}
+          {(line) => <KioskCartLine line={line} />}
         </For>
       </Show>
       <KioskTotal />
