@@ -50,6 +50,13 @@
   --text-xl: calc(1.75rem * var(--text-scale)); /* 28 */
   --text-2xl: calc(2.5rem * var(--text-scale)); /* 40 */
 
+  /* The typeface (ADR-0341 decision 1): Noto Sans, which each surface serves itself (the till from
+     `ui/src/fonts`, the console from `dashboard/public/fonts`), then the system stack for the moment
+     before a file arrives and for a script neither serves. */
+  --font-sans:
+    "Noto Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+
   /* The kitchen's density set, from `scale.css`: a dish on a ticket, 28px semibold at a line height
      that keeps stacked Vietnamese marks clear, and the gap between tickets. */
   --text-kds: var(--kds-type);
