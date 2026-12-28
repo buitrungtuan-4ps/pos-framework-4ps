@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { qrPriced } from "../src/screens/Channels";
+import { qrPriced } from "../src/lib/qr-guardrails";
 
 const item = { menu_item_id: "01KITEM", unit_price: { currency_code: "VND", amount_minor: 99_000 } };
 

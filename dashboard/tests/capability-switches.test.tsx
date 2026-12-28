@@ -76,6 +76,7 @@ vi.mock("../src/api/client", () => ({
   ApiError: class ApiError extends Error {},
 }));
 vi.mock("../src/api/config-drafts", () => ({
+  listConfigDrafts: () => Promise.resolve([]),
   saveNodeDraft: (...args: unknown[]) => saveNodeDraft(...args),
 }));
 

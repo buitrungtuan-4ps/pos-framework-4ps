@@ -1,10 +1,11 @@
-// What is left of the Channels & payments screen since step 4.9: QR ordering's switch and the
-// allowed origins, each primed from a read of its own, and a link to each Settings group its other
-// four cards moved to. Pinned here:
+// What is left of the Channels & payments screen since step 4.9: the allowed origins, primed from a
+// read of its own, under the title "Allowed origins", and a link to each Settings group its other
+// cards moved to (QR ordering's switch went to the QR ordering group). Pinned here:
 //
 //   * the screen names the three groups and links each one for the store in context, where the
-//     channels and payment methods, QR ordering limits and delivery app policies are edited now;
-//   * one read that fails takes only its own card down, in plain words, never the other.
+//     channels and payment methods, QR ordering and delivery app policies are edited now;
+//   * it no longer offers QR ordering's switch;
+//   * a read that fails takes the card down in plain words, and it will not publish.
 //
 // What the moved cards pinned (a vendors node in the integrations shape, a failed read that keeps a
 // form shut) is pinned on their Settings editors (`vendors-editor.test.tsx`, `qr-editor.test.tsx`,
@@ -20,12 +21,10 @@ const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Fake Tenant" };
 const STORE = { id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Fake Store" };
 
 const readOrigins = vi.fn();
-const effectiveConfig = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
     readOrigins: (...args: unknown[]) => readOrigins(...args),
-    effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
   },
   ApiError: class ApiError extends Error {},
@@ -34,15 +33,14 @@ vi.mock("../src/api/client", () => ({
 async function mount() {
   render(() => <Channels />);
   await waitFor(() => expect(readOrigins).toHaveBeenCalled());
-  await screen.findByText("Allowed origins");
+  await screen.findByRole("heading", { level: 1, name: "Allowed origins" });
 }
 
-describe("the Channels & payments screen", () => {
+describe("the Allowed origins screen (once Channels & payments)", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
     readOrigins.mockResolvedValue({ allowed: ["https://app.example.test"] });
-    effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true });
     selectTenant(TENANT.id, TENANT.name);
     selectStore(STORE.id, STORE.name);
   });
@@ -55,22 +53,20 @@ describe("the Channels & payments screen", () => {
     );
     expect(links.map((link) => link?.textContent)).toEqual([
       "Sales channels and payment methods",
-      "QR ordering limits",
+      "QR ordering",
       "Delivery app policies",
     ]);
     expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${STORE.id}&node=qr`);
     expect(screen.queryByRole("button", { name: "Publish channels" })).toBeNull();
     expect(screen.queryByLabelText("Takeaway")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "QR ordering" })).toBeNull();
   });
 
-  it("takes down only the card whose read failed", async () => {
+  it("takes the card down when its read failed, in plain words", async () => {
     readOrigins.mockRejectedValue(new Error("network down"));
     await mount();
-    const qr = await screen.findByRole("switch", { name: "QR ordering" });
-    await waitFor(() => expect(qr.getAttribute("aria-checked")).toBe("true"));
-    expect(screen.getAllByText(/could not be read for this store/).length).toBe(1);
+    await waitFor(() => expect(screen.getAllByText(/could not be read for this store/).length).toBe(1));
     expect(screen.queryByText(/network down/)).toBeNull();
     expect(screen.getByRole("button", { name: "Publish origins" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "Publish QR ordering" })).toHaveProperty("disabled", false);
   });
 });

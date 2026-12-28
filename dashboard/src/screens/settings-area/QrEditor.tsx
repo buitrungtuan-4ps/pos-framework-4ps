@@ -1,7 +1,7 @@
 // The "QR ordering limits" group's editor (step 4.3; ADR-0331 decision 8): staff confirmation, the
 // per-table limit over a rate window, and optional business hours, saved as the store's draft of
 // `qr` with `publish: false`. It opens on the draft where there is one, else on what the store runs,
-// else on the defaults. The switch itself is a capability flag, edited in the Features group.
+// else on the defaults. The switch itself is a capability flag, edited above it (`QrSwitchEditor`).
 //
 // The form is seeded from two reads that land when they land: the store's drafts (the area's) and
 // what the store runs (this editor's). It stays read-only until the store's read has landed, so
