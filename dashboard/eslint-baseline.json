@@ -23,9 +23,6 @@
   "src/components/kit.tsx": {
     "max-lines-per-function": 190
   },
-  "src/components/ui.tsx": {
-    "max-lines-per-function": 119
-  },
   "src/installers.mjs": {
     "max-lines": 1178,
     "max-lines-per-function": 427
