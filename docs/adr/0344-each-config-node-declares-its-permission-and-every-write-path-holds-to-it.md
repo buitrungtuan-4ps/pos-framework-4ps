@@ -1,6 +1,6 @@
 # ADR-0344 — Each config node declares its permission, and every write path holds to it
 
-**Status** Proposed · **Owner** @maintainers-security · **Date** 2026-12-28 · Completes
+**Status** Accepted 2026-12-28 (owner) · **Owner** @maintainers-security · **Date** 2026-12-28 · Completes
 [ADR-0294](0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
 decision 3 for config nodes · Extends
 [ADR-0246](0246-a-setting-has-one-source-and-publish-and-rollback-take-a-scope.md) decision 3 ·
