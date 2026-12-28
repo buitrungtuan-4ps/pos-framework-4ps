@@ -10,7 +10,7 @@ import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount
 
 import { ApiError, api } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
-import { abandon, card, loadKioskReasons, phase, readKioskMenu, startOver } from "../state/kiosk";
+import { abandon, card, choosing, loadKioskReasons, phase, readKioskMenu } from "../state/kiosk";
 import { applyLocale } from "../state/store";
 import { KioskCart, KioskDone, KioskMenu } from "./Kiosk";
 import { ReloadOffer } from "./ReloadOffer";
@@ -100,15 +100,14 @@ export function KioskApp() {
   // once nobody has touched the kiosk for the store's whole wait.
   const expire = () => {
     if (exiting()) setExiting(false);
-    else if (phase() === "ordering") void abandon();
     // A card out at the terminal is waited for: its answer is this guest's, however long it takes.
-    else if (phase() === "done" && card() !== "busy") startOver();
+    else if (card() !== "busy") void abandon();
   };
   const touch = () => {
     clearTimeout(timer);
     timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
   };
-  createEffect(on([phase, exiting, card], touch));
+  createEffect(on([phase, exiting, card, choosing], touch));
   const start = async () => {
     const session = await api.session();
     adoptStoreLanguage(session.display_language);
@@ -146,7 +145,7 @@ export function KioskApp() {
   return (
     <main class="min-h-full p-4" data-outcome="kiosk" onPointerDown={touch} onKeyDown={touch}>
       {/* A kiosk older than its edge is offered a reload only before a guest's first tap. */}
-      <ReloadOffer quiet={() => ready() === "ready" && !exiting() && phase() === "start"} />
+      <ReloadOffer quiet={() => ready() === "ready" && !exiting() && phase() === "start" && choosing() === null} />
       <Switch>
         <Match when={ready() === "waiting"}>
           <p class="p-6 text-center text-lg" role="status" data-outcome="kiosk-starting">{t("kiosk.starting")}</p>
