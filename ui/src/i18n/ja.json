@@ -898,7 +898,7 @@
   "card.cancel": "決済端末で取消する",
   "card.still_unknown": "決済端末にまだ結果がありません。",
   "card.unanswered": "ストアサーバーが応答しませんでした。もう一度お会計する前にこの伝票を確認してください。",
-  "kiosk.pay_card": "カードで支払う",
+  "kiosk.pay_card": "カードで {amount} を支払う",
   "kiosk.card_unknown": "カードを確認できませんでした。スタッフにお声がけください。",
   "kiosk.card_paid": "お支払いが完了しました。ありがとうございました！",
   "pay.buyer_email": "電子インボイスの送付先メール",

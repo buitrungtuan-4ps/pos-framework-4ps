@@ -898,7 +898,7 @@
   "card.cancel": "Hủy trên máy quẹt thẻ",
   "card.still_unknown": "Máy quẹt thẻ vẫn chưa có kết quả.",
   "card.unanswered": "Máy chủ cửa hàng không phản hồi. Kiểm tra hóa đơn trước khi thu lại.",
-  "kiosk.pay_card": "Thanh toán bằng thẻ",
+  "kiosk.pay_card": "Thanh toán {amount} bằng thẻ",
   "kiosk.card_unknown": "Chưa xác nhận được thẻ của quý khách. Vui lòng gặp nhân viên.",
   "kiosk.card_paid": "Đã thanh toán. Cảm ơn quý khách!",
   "pay.buyer_email": "Email nhận hóa đơn điện tử",

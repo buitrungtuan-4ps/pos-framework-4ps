@@ -1,24 +1,19 @@
 // The kiosk's three components (ADR-0224 decision 6): `kiosk_menu`, `kiosk_cart` and `kiosk_done`.
-// They read and change the kiosk's own order through `state/kiosk.ts`, and the menu the kiosk read
-// when it started. Function declarations, as every catalogued implementation is (`package/registry`).
+// They read and change the kiosk's own order, and read its menu, through `state/kiosk.ts`. Function declarations, as every catalogued implementation is (`package/registry`).
 
-import { For, Show, createSignal } from "solid-js";
+import { For, Show } from "solid-js";
 
-import type { MenuResponse } from "../api/schemas";
+import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../state/store";
-import { canRemove, card, fewer, lines, payByCard, queueNumber, refusal, ring, sendToPay, startOver } from "../state/kiosk";
-
-const [kioskMenu, setKioskMenu] = createSignal<MenuResponse | null>(null);
-export { setKioskMenu };
+import { canRemove, card, check, fewer, lines, offered, payByCard, queueNumber, refusal, ring, sendToPay, startOver } from "../state/kiosk";
 
 /** `kiosk_menu`: every item a guest may order, one tap each. */
 export function KioskMenu() {
-  const items = () => (kioskMenu()?.items ?? []).filter((item) => !item.sold_by_weight && item.open_price === undefined);
   return (
     <div class="grid grid-cols-2 gap-3 tablet:grid-cols-3" data-outcome="kiosk-menu">
-      <For each={items()}>
+      <For each={offered()}>
         {(item) => (
           <button
             type="button"
@@ -35,6 +30,36 @@ export function KioskMenu() {
         )}
       </For>
     </div>
+  );
+}
+
+/** What the order comes to, as the edge answers it, and the fees and tax a dish's price did not show. */
+function KioskTotal() {
+  const parts = (bill: CheckResponse) =>
+    [
+      { name: t("order.subtotal"), amount: bill.subtotal },
+      ...bill.fee_lines.map((fee) => ({ name: fee.display_name, amount: fee.amount })),
+      { name: t("order.tax"), amount: bill.tax_total },
+    ].filter((part) => part.amount.amount_minor !== 0);
+  return (
+    <Show when={check()}>
+      {(bill) => (
+        <div class="my-3 tabular-nums">
+          <For each={parts(bill())}>
+            {(part) => (
+              <p class="flex justify-between text-ink-muted" data-outcome="kiosk-total-part">
+                <span>{part.name}</span>
+                <span>{formatAmount(part.amount)}</span>
+              </p>
+            )}
+          </For>
+          <p class="flex justify-between text-xl font-semibold" data-outcome="kiosk-total">
+            <span>{t("order.total")}</span>
+            <span>{formatAmount(bill().total_due)}</span>
+          </p>
+        </div>
+      )}
+    </Show>
   );
 }
 
@@ -71,6 +96,7 @@ export function KioskCart() {
           )}
         </For>
       </Show>
+      <KioskTotal />
       <Show when={refusal()}>{(caught) => <p role="alert" class="text-danger">{errorMessage(caught())}</p>}</Show>
       <button
         type="button"
@@ -85,6 +111,12 @@ export function KioskCart() {
   );
 }
 
+/** The card button's words, with the amount the terminal will ask for. */
+function cardLabel(): string {
+  const due = check()?.total_due ?? null;
+  return card() === "busy" || due === null ? t("pay.paying") : t("kiosk.pay_card", { amount: formatAmount(due) });
+}
+
 /** `kiosk_done`: the number the order is called by, and a new order for the next guest. */
 export function KioskDone() {
   return (
@@ -93,6 +125,7 @@ export function KioskDone() {
       <p class="my-4 text-6xl font-semibold tabular-nums" data-outcome="kiosk-number">
         {queueNumber() ?? ""}
       </p>
+      <KioskTotal />
       <Show when={card() === "paid"} fallback={<p class="mb-6 text-ink-muted">{t(card() === "unknown" ? "kiosk.card_unknown" : "kiosk.pay_at_counter")}</p>}>
         <p class="mb-6 font-semibold" data-outcome="kiosk-paid">{t("kiosk.card_paid")}</p>
       </Show>
@@ -102,10 +135,10 @@ export function KioskDone() {
           <p class="mb-2 text-danger" role="status">{t("card.declined")}</p>
         </Show>
         <button type="button" class="mb-4 min-h-12 w-full rounded-token border border-line bg-surface px-6 font-semibold disabled:opacity-50" disabled={card() === "busy"} data-step="kioskCard" onClick={() => void payByCard()}>
-          {t(card() === "busy" ? "pay.paying" : "kiosk.pay_card")}
+          {cardLabel()}
         </button>
       </Show>
-      <button type="button" class="min-h-12 rounded-token bg-primary px-6 font-semibold text-primary-ink" onClick={startOver}>
+      <button type="button" class="min-h-12 rounded-token bg-primary px-6 font-semibold text-primary-ink disabled:opacity-50" disabled={card() === "busy"} onClick={startOver}>
         {t("kiosk.new_order")}
       </button>
     </section>

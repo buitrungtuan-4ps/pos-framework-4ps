@@ -11,8 +11,8 @@
 
 import { createSignal } from "solid-js";
 
-import { ApiError, api } from "../api/client";
-import type { MenuResponse, ReasonCodesResponse } from "../api/schemas";
+import { ApiError, api, menuPath, revalidate } from "../api/client";
+import type { CheckResponse, MenuResponse, ReasonCodesResponse } from "../api/schemas";
 import type { Money } from "../lib/money";
 import { tenderAccepted } from "./store";
 
@@ -41,12 +41,50 @@ const [lines, setLines] = createSignal<readonly KioskLine[]>([]);
 const [queueNumber, setQueueNumber] = createSignal<number | null>(null);
 const [refusal, setRefusal] = createSignal<unknown>(null);
 const [card, setCard] = createSignal<KioskCard>("none");
+/** What the order comes to and what it is made of, as the edge answers it; `null` until it has, never a sum of ours. */
+const [check, setCheck] = createSignal<CheckResponse | null>(null);
+const [kioskMenu, setKioskMenu] = createSignal<MenuResponse | null>(null);
+let menuTag: string | null = null;
 let orderId: string | null = null;
 /** The bill the guest sent to be paid, and what it owes, for a card at the kiosk. */
 let sentBill: { readonly id: string; readonly due: Money } | null = null;
 let reasons: ReasonCodesResponse["reasons"] = [];
 
-export { card, lines, phase, queueNumber, refusal };
+export { card, check, lines, phase, queueNumber, refusal };
+
+/**
+ * What a guest may order here: an item that sells on its own at a set price, with nothing that must be
+ * chosen. The kiosk asks no choices, so the edge would refuse the rest. A size or a topping is not a
+ * dish: what a non-combo item's group offers is left out, as on the guest page (`guest/menu.js`).
+ */
+export function kioskItems(menu: MenuResponse | null): KioskItem[] {
+  if (menu === null) return [];
+  const least = new Map(menu.modifier_groups.map((group) => [group.modifier_group_id, group.min_select]));
+  const mustChoose = (item: KioskItem) =>
+    item.modifier_group_ids.some((id) => {
+      const own = (item.modifier_assignments ?? []).find((rule) => rule.modifier_group_id === id);
+      return (own?.min_select ?? least.get(id) ?? 0) > 0;
+    });
+  const asked = new Set(menu.items.filter((item) => item.kind !== "ITEM_KIND_COMBO").flatMap((item) => item.modifier_group_ids));
+  const options = new Set(
+    menu.modifier_groups.filter((group) => asked.has(group.modifier_group_id)).flatMap((group) => group.member_menu_item_ids),
+  );
+  const sellsAlone = (item: KioskItem) => item.standalone !== false && !options.has(item.menu_item_id);
+  return menu.items.filter((item) => sellsAlone(item) && !item.sold_by_weight && item.open_price === undefined && !mustChoose(item));
+}
+
+/** The items on the kiosk's menu as last read. */
+export const offered = () => kioskItems(kioskMenu());
+
+/** Reads the menu again if it changed: a kiosk is sent no live events, so it asks (`KioskApp`). */
+export function readKioskMenu(): Promise<void> {
+  return signedIn(async () => {
+    const read = await revalidate<MenuResponse>(menuPath(), menuTag);
+    if (read.notModified) return;
+    menuTag = read.etag;
+    setKioskMenu(read.body);
+  });
+}
 
 /** The store's reason list, read once the kiosk has signed in. */
 export async function loadKioskReasons(): Promise<void> {
@@ -85,6 +123,7 @@ export function startOver(): void {
   setRefusal(null);
   setCard("none");
   sentBill = null;
+  setCheck(null);
   setPhase("start");
 }
 
@@ -124,9 +163,23 @@ async function attempt(act: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Reads what the kiosk's order now comes to. A read that fails shows no total rather than an old one. */
+async function readTotal(): Promise<void> {
+  const order = orderId;
+  setCheck(order === null || lines().length === 0 ? null : await api.checkOrder(order).catch(() => null));
+}
+
+/** An act that changes the order, then what it comes to. */
+function change(act: () => Promise<void>): Promise<void> {
+  return run(async () => {
+    await act();
+    await readTotal();
+  });
+}
+
 /** Rings one of `item`, opening the kiosk's order on the first. */
 export function ring(item: KioskItem): Promise<void> {
-  return run(async () => {
+  return change(async () => {
     const same = lines().find((line) => line.item.menu_item_id === item.menu_item_id);
     if (same !== undefined) {
       await api.setLineQuantity(same.lineId, { quantity: quantity(same.quantity + 1) });
@@ -146,7 +199,7 @@ export function ring(item: KioskItem): Promise<void> {
 
 /** One fewer of a line; the last one goes only where the store gives the guest's reason. */
 export function fewer(line: KioskLine): Promise<void> {
-  return run(async () => {
+  return change(async () => {
     if (line.quantity > 1) {
       await api.setLineQuantity(line.lineId, { quantity: quantity(line.quantity - 1) });
       recount(line, line.quantity - 1);
@@ -167,8 +220,10 @@ export function sendToPay(): Promise<void> {
     const bill = await api.openBillForOrder(order);
     orderId = null;
     // What the bill owes, for a card: the order's check, which a kiosk may read for its own order.
-    const due = bill.total_due ?? (await api.checkOrder(order).then((check) => check.total_due, () => undefined));
+    const owed = await api.checkOrder(order).catch(() => null);
+    const due = bill.total_due ?? owed?.total_due;
     sentBill = due === undefined ? null : { id: bill.bill_id, due };
+    setCheck(owed);
     setCard(sentBill === null || !cardAccepted() ? "none" : "offered");
     setPhase("done");
   });
@@ -177,24 +232,28 @@ export function sendToPay(): Promise<void> {
 /**
  * Pays the bill just sent by card through the terminal, for the whole of it: the one payment a kiosk
  * may take. An unknown result is never guessed at; the guest is sent to staff, who resolve it at a
- * till. A store with no terminal stops offering it.
+ * till. A store with no terminal stops offering it. An answer that comes after the screen has moved on
+ * to another guest says nothing to them.
  */
 export async function payByCard(): Promise<void> {
   const bill = sentBill;
-  if (bill === null) return;
+  if (bill === null || card() === "busy") return;
+  const say = (result: KioskCard) => {
+    if (sentBill === bill) setCard(result);
+  };
   setCard("busy");
   try {
     const answer = await api.takeCard(bill.id, { amount: bill.due });
-    setCard(
+    say(
       answer.outcome === "PAYMENT_OUTCOME_CAPTURED" ? "paid" : answer.outcome === "PAYMENT_OUTCOME_DECLINED" ? "declined" : "unknown",
     );
   } catch (caught) {
     if (caught instanceof ApiError && caught.reason === "CARD_TERMINAL_NONE") {
-      setCard("none");
+      say("none");
       return;
     }
     // Unanswered, or refused after the terminal may have been asked: staff look it up.
-    setCard(caught instanceof ApiError && caught.status === 503 ? "declined" : "unknown");
+    say(caught instanceof ApiError && caught.status === 503 ? "declined" : "unknown");
   }
 }
 
