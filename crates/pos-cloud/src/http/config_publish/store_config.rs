@@ -20,6 +20,7 @@ use crate::config_tree::{
 };
 use crate::http::authored_layer::publish_authored_layer;
 use crate::http::config_publish::config_redacted_for;
+use crate::http::config_publish::node_writes::{LayerWrite, layer_write};
 use crate::http::setting_refusal::setting_refusal_response;
 use crate::http::settings::{layer_value_refusal, missing_own_permission_for_layer};
 use crate::http::{
@@ -44,25 +45,27 @@ use crate::http::{
     request_body(
         content = serde_json::Value, description = "The whole document for that layer, as JSON. It replaces the layer, every key \
                        of it, and the four layers are composed and validated into the store's new \
-                       configuration (ADR-0033)",
+                       configuration (ADR-0033). A node sent back as the role reads it is kept as it \
+                       is stored (ADR-0344 decision 4)",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = PublishedConfig, description = "Published. The body carries `config_version_id`, the new \
                                       version, which the store pulls on its next sync. Audited with \
-                                      the level and the version, never the document"),
+                                      the level, the nodes changed and the version, never the \
+                                      document"),
         (status = 400, description = "tenant_id or store_id is not a ULID; level is not one of the \
                                       four; If-Match is absent or malformed; a setting the layer \
                                       adds or changes has a value the register refuses, with the \
                                       reason PUT /admin/settings gives (INVALID_VALUE, \
                                       OUT_OF_RANGE, PRINT_TEMPLATE_NOT_AVAILABLE and the rest); \
-                                      or a value needs a recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
+                                      a value needs a recorded confirmation first (ADR-0169); or \
+                                      the layer changes a node the cloud compiles (COMPILED_NODE) \
+                                      or one no part of the framework publishes (UNKNOWN_NODE)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
-        (status = 403, description = "The role lacks console.config.publish, or the layer adds, \
-                                      changes or removes a setting needing a permission of its own \
-                                      the role lacks (console.print_bindings.manage, \
-                                      console.print_templates.manage), named in \
-                                      `missing_permission`", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish, or the permission of a \
+                                      node or a setting the layer adds, changes or removes: named in \
+                                      `missing_permission`, with a node's key in `details` (ADR-0344)", body = crate::openapi_admin::ErrorResponse),
         (status = 412, description = "The store's configuration changed since you read it, or \
                                       If-Match is `*` but the store has been published to: re-read \
                                       it and try again", body = crate::openapi_admin::ErrorResponse),
@@ -123,11 +126,12 @@ where
         Ok(loaded) => loaded,
         Err(refusal) => return refusal,
     };
-    // No way around a setting's own permission (ADR-0294 decision 3), nor its register.
     let state = loaded.state.as_ref();
-    if let Some(refused) = layer_refusal(context.admin.role, state, level, &document) {
-        return refused;
-    }
+    let LayerWrite { layer, changed } = match layer_for(context.admin.role, state, level, document)
+    {
+        Ok(write) => write,
+        Err(refusal) => return refusal,
+    };
     let id = match publish_authored_layer(
         &app.config_trees,
         &app.clock,
@@ -136,7 +140,7 @@ where
         store_id,
         loaded,
         level,
-        document,
+        layer,
     )
     .await
     {
@@ -147,12 +151,6 @@ where
         {
             // Records that a new version was published and at which level — not the config document
             // itself; the full old→new history is the config version list (a later G2 slice).
-            let level_token = match level {
-                ConfigLevel::Tenant => "tenant",
-                ConfigLevel::Brand => "brand",
-                ConfigLevel::Store => "store",
-                ConfigLevel::Device => "device",
-            };
             audit_action(
                 &app.audit,
                 &app.clock,
@@ -163,7 +161,8 @@ where
                 &store_id.to_string(),
                 None,
                 Some(serde_json::json!({
-                    "level": level_token,
+                    "level": level.as_str(),
+                    "nodes": changed,
                     "config_version_id": id.to_string(),
                 })),
             )
@@ -176,6 +175,27 @@ where
             )
                 .into_response()
         }
+    }
+}
+
+/// The layer `role` may store in place of the one `state` holds at `level`, or the refusal: each node
+/// by its own permission (ADR-0344 decision 3), then [`layer_refusal`]'s rules for its settings.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — it *is* the refusal the caller returns"
+)]
+fn layer_for(
+    role: AdminRole,
+    state: Option<&ConfigTreeState>,
+    level: ConfigLevel,
+    document: serde_json::Value,
+) -> Result<LayerWrite, Response> {
+    let empty = serde_json::json!({});
+    let stored = state.map_or(&empty, |state| state.layer(level));
+    let write = layer_write(role, stored, document)?;
+    match layer_refusal(role, state, level, &write.layer) {
+        Some(refused) => Err(refused),
+        None => Ok(write),
     }
 }
 

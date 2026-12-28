@@ -38,7 +38,7 @@ async fn published_config(keys: &FakeKeys) -> (axum::Router, String, String, Str
     let cookie = admin_cookie(&router).await;
     let tenant_ulid = tenant().as_ulid().to_string();
     let store_ulid = store_id().as_ulid().to_string();
-    let doc = serde_json::json!({ "currency_code": "VND", "tips_enabled": false });
+    let doc = serde_json::json!({ "locale": { "currency_code": "VND" }, "tips_enabled": false });
     let published = router
         .clone()
         .oneshot(put_with_etag(
@@ -258,7 +258,7 @@ async fn config_sync_records_store_liveness() {
     let cookie = admin_cookie(&router).await;
     let tenant_ulid = tenant().as_ulid().to_string();
     let store_ulid = store_id().as_ulid().to_string();
-    let doc = serde_json::json!({ "currency_code": "VND", "tips_enabled": false });
+    let doc = serde_json::json!({ "locale": { "currency_code": "VND" }, "tips_enabled": false });
     let published = router
         .clone()
         .oneshot(put_with_etag(

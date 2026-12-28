@@ -55,6 +55,8 @@ mod cell_standing;
 mod chain;
 #[path = "cloud/config_drafts.rs"]
 mod config_drafts;
+#[path = "cloud/config_node_writes.rs"]
+mod config_node_writes;
 #[path = "cloud/config_nodes.rs"]
 mod config_nodes;
 #[path = "cloud/config_poll.rs"]
