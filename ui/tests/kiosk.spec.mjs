@@ -140,3 +140,52 @@ test("a guest pays their own order by card at the kiosk, and an unknown card sen
     await edge.stop();
   }
 });
+
+test("a kiosk whose sign-in lapsed signs in again on the next tap, and quick taps share one order", async ({ page }) => {
+  const edge = await startEdge("kiosk");
+  try {
+    await aKiosk(page, edge);
+    // What the idle window does to an untouched kiosk: nobody is signed in on this device.
+    const lapsed = await page.evaluate(async () => {
+      const token = localStorage.getItem("pos-edge.device-token");
+      return (await fetch("/api/session/sign-out", { method: "POST", headers: { authorization: `Bearer ${token}` } })).ok;
+    });
+    expect(lapsed).toBe(true);
+    let opened = 0;
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/orders" && response.request().method() === "POST" && response.ok()) opened += 1;
+    });
+    const items = page.locator('[data-step="kioskItem"]');
+    // Two dishes, the second twice, before the first tap has been answered.
+    await items.evaluateAll((buttons) => [buttons[0], buttons[1], buttons[1]].forEach((button) => button.click()));
+    const lines = page.locator('[data-outcome="kiosk-line"]');
+    await expect(lines).toHaveCount(2);
+    await expect(lines.nth(0)).toContainText("1 ×");
+    await expect(lines.nth(1)).toContainText("2 ×");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(opened).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a kiosk that starts before its store server says so and comes up by itself, and the staff form closes untouched", async ({ page }) => {
+  const edge = await startEdge("kiosk");
+  try {
+    await page.clock.install();
+    await aKiosk(page, edge);
+    await page.route("**/api/menu", (route) => route.fulfill({ status: 503, body: "" }));
+    await page.reload();
+    await expect(page.locator('[data-outcome="kiosk-starting"]')).toBeVisible();
+    await page.unroute("**/api/menu");
+    await page.clock.runFor(6_000);
+    await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
+
+    await page.locator('[data-step="kioskExit"]').click();
+    await expect(page.locator('[data-outcome="kiosk-exit"]')).toBeVisible();
+    await page.clock.runFor(31_000);
+    await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
