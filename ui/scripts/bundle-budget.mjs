@@ -34,13 +34,14 @@ const DIST = join(UI, "dist");
 
 /**
  * The till's entry, gzipped. 202,828 bytes on 2026-12-25 (one chunk with all three catalogues, and
- * the CSS), held to that plus 4% (210,941) by step 1.7. Raised once to 212 × 1024 by ADR-0333 for the
- * kit's adoption in phases 2 and 3: 210,297 bytes on 2026-12-26, plus about 5.2 kB of kit components
- * still to land on eagerly loaded screens, plus room for that estimate's error. The room is held
- * until phase 3 ends; then this falls to the entry measured plus 2,048 and only falls again. A new
- * dependency, an eagerly imported screen or a fourth catalogue (19 kB for `ja` alone) does not fit.
+ * the CSS), held to that plus 4% by step 1.7, then raised once to 212 × 1024 by ADR-0333 for the kit's
+ * adoption in phases 2 and 3. Phase 3 has ended and phase 6 moved every catalogue but `en` into its
+ * own lazy chunk (step 6.1) and the rare screens into theirs (step 6.2): 157,804 bytes on 2026-12-28.
+ * As ADR-0333 says, the ceiling now falls to that plus 2,048 and only falls again. A new dependency or
+ * an eagerly imported screen still has to fit; a new language does not count here, since it is its
+ * own chunk.
  */
-const TILL_ENTRY_GZIP_MAX = 217_088;
+const TILL_ENTRY_GZIP_MAX = 159_852;
 
 /**
  * The till's fonts, per script, in bytes on disk: Noto Sans v42's variable subsets as served by
