@@ -97,4 +97,17 @@ describe("the channels and payment methods editor", () => {
     expect(box("Takeaway").checked).toBe(true);
     expect(box("Card").checked).toBe(true);
   });
+
+  // Moved here from the QR ordering switch's test with the Channels & payments channels card (step
+  // 4.9): the QR channel follows the switch, so it is shown, never a second switch.
+  it("shows the QR channel without offering it, and offers the QR payment method", async () => {
+    readChannels.mockResolvedValue({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] });
+    readTender.mockResolvedValue(null);
+    render(() => <ChannelsTenderEditor drafts={[]} onSaved={() => undefined} />);
+    await waitFor(() => expect(box("Dine-in").disabled).toBe(false));
+    const [channelBox, tenderBox] = screen.getAllByRole("checkbox", { name: "QR" }) as HTMLInputElement[];
+    expect(channelBox?.disabled).toBe(true);
+    expect(channelBox?.checked).toBe(true);
+    expect(tenderBox?.disabled).toBe(false);
+  });
 });

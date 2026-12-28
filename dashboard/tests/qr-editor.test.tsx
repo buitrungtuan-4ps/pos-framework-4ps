@@ -79,4 +79,17 @@ describe("the QR limits editor", () => {
     setDrafts([draft({ ...RUNS, per_table_limit: 7 })]);
     expect(limit().value).toBe("7");
   });
+
+  // Moved here from the QR ordering switch's test with the Channels & payments guardrails card (step
+  // 4.9): `enabled` is the switch (ADR-0160 decision 5), so a draft of the limits never carries it,
+  // even from a node written before the switch that still says `enabled: true`.
+  it("saves the limits without enabled, which would be the switch", async () => {
+    readQrGuardrails.mockResolvedValue({ ...RUNS, enabled: true });
+    render(() => <QrEditor drafts={[]} onSaved={() => undefined} />);
+    await waitFor(() => expect(limit().disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: /Save draft/ }));
+    await waitFor(() => expect(saveNodeDraft).toHaveBeenCalledTimes(1));
+    expect(saveNodeDraft.mock.calls[0]?.[3]).not.toHaveProperty("enabled");
+    expect(saveNodeDraft.mock.calls[0]?.[3]).toMatchObject({ per_table_limit: 12 });
+  });
 });
