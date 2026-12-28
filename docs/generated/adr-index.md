@@ -26,10 +26,9 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
-- [ADR-0346](../adr/0346-a-store-runs-one-command-at-a-time-and-finishes-what-it-starts.md) A store runs one command at a time, and finishes what it starts
 
 ## Citations of ADRs that do not exist
 
 This list must be empty: `cargo xtask gen-docs --check` fails while it is not.
 
-- ADR-0346: `crates/pos-edge-app/src/app/bills/card.rs` (1), `crates/pos-edge-app/src/app/bills/invoice.rs` (1), `crates/pos-edge-app/src/app/error.rs` (1), `crates/pos-edge-app/src/app/mod.rs` (1), `crates/pos-edge-app/src/app/projection/bills.rs` (1)
+None.

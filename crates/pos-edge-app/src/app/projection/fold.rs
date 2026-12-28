@@ -154,9 +154,6 @@ impl<S: EventStore> Edge<S> {
         envelope: &EventEnvelope<RawPayload>,
         known: EventType,
     ) -> Result<(), AppError> {
-        if Self::pays_a_bill_not_open(projection, envelope, known)? {
-            return Ok(());
-        }
         match known {
             EventType::BillingDiscountApplied => {
                 let event: BillingDiscountApplied =
@@ -449,7 +446,9 @@ impl<S: EventStore> Edge<S> {
             | EventType::BillingReceiptReprinted
             | EventType::BillingDiscountApplied
             | EventType::BillingFeeWaived => {
-                Self::fold_billing(projection, envelope, known)?;
+                if !Self::pays_a_bill_not_open(projection, envelope, known)? {
+                    Self::fold_billing(projection, envelope, known)?;
+                }
             }
             // A split's source and a merge's absorbed bills are terminal, and a store that replayed
             // its log without them would reopen a bill somebody has already been charged for

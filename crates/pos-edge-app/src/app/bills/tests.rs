@@ -802,6 +802,7 @@ fn a_table_stuck_on_an_empty_bill_is_recovered_by_a_void_and_a_release() {
             let old = over(store.clone());
             old.seat_table(actor(), table, None).await.expect("seats");
             let order_id = old.order_for_table(table).expect("an order opened");
+            let _turn = old.turn().await.expect("nobody else has it");
             let ctx = old.decision_ctx(actor()).expect("a decision context");
             old.commit_and_publish(
                 &ctx,
