@@ -1,36 +1,24 @@
-// The Channels & payments screen (ADR-0080, Track M7): what is left of it since the Settings area
-// took its four draft nodes (UI standard v2 step 4.9). The sales channels, the payment methods, the
-// QR ordering limits and the delivery app policies are edited in Settings, where each is saved as a
-// draft and applied (ADR-0331 decision 8); this screen links to each group and keeps the two cards
-// that are not draft nodes.
+// What is left of the Channels & payments screen (ADR-0080, Track M7) since the Settings area took
+// its draft nodes and QR ordering's switch (UI standard v2 step 4.9): the `origins` node
+// (ADR-0111), which other origins that store's edge answers. It is titled for what it holds,
+// "Allowed origins", until the Settings area edits it as a draft node and this screen goes. The
+// screen links to the groups its other cards moved to.
 //
-// QR ordering is one switch (ADR-0160 decision 5), the capability flag `qr_ordering_enabled`. The
-// cloud's guest intake and the edge read it, and the cloud makes `qr.enabled` and the QR sales
-// channel follow it on every publish of the switch, the `qr` node or the channel list. So the
-// Settings area's QR forms never offer `qr.enabled`, and its channel list shows the QR channel
-// rather than offering it. The capability form leaves the switch out (`lib/capability-form.ts`), so
-// it is published here.
-//
-// The other card is `origins` (ADR-0111): which other origins that store's edge answers. It is a
-// *channel* question in every sense that matters — a native shell or a second front-end is a way
-// orders reach the box. The serving origin is never listed and never needs to be: the edge compares
-// it against the request's own Host, so a store that publishes nothing keeps serving its own UI.
-//
-// Each card is primed from its own read, and a read that fails, or answers a shape this screen does
-// not author, takes down that card alone: it says so in plain words and will not publish, while the
-// other card still shows what the store runs.
+// The serving origin is never listed and never needs to be: the edge compares it against the
+// request's own Host, so a store that publishes nothing keeps serving its own UI. The card is primed
+// from its own read, and a read that fails, or answers a shape this screen does not author, says so
+// in plain words and will not publish.
 
 import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import { type MessageKey, t } from "../i18n";
-import { describePublish, previewNode } from "../lib/publish-copy";
+import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { storeId, storeName, tenantId } from "../state/session";
-import { Banner, Button, Card, PageHeader, SwitchField, TextField } from "../components/ui";
+import { Banner, Button, Card, PageHeader, TextField } from "../components/ui";
 import { PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
@@ -43,47 +31,6 @@ import { MovedGroups } from "./settings-area/NodeGroup";
  * refuses over-long and malformed lists regardless, and its refusal is the authority.
  */
 const MAX_ORIGINS = 8;
-
-/**
- * Whether a store's effective document has QR ordering on: its switch, or off when the document
- * does not set it, which is the switch's declared default (`GET /admin/capabilities`).
- */
-function qrSwitchOf(document: Json | null): boolean {
-  if (document !== null && typeof document === "object" && !Array.isArray(document)) {
-    return (document as Record<string, Json>)[QR_ORDERING_SWITCH] === true;
-  }
-  return false;
-}
-
-/**
- * Whether the store's published menu prices anything for QR guests: a QR row with an item, or a
- * fallback catalog with one, which a channel without a row sells from. With neither, a guest's QR
- * order has nothing to buy, so switching QR on warns (O10).
- */
-export function qrPriced(document: Json | null): boolean {
-  const object = (value: Json | null | undefined): Record<string, Json> =>
-    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value) ? value : {};
-  const hasItems = (catalog: Json | undefined): boolean => {
-    const items = object(catalog ?? null)["items"];
-    return Array.isArray(items) && items.length > 0;
-  };
-  const menu = object(object(document)["menu"]);
-  const rows = Array.isArray(menu["channels"]) ? menu["channels"] : [];
-  const qrRow = rows.map((row) => object(row)).find((row) => row["sales_channel"] === "SALES_CHANNEL_QR");
-  return qrRow ? hasItems(qrRow["catalog"]) : hasItems(menu["fallback"]);
-}
-
-/** The warning that QR is switched on with nothing priced for QR guests. */
-function QrPriceWarning(props: { on: boolean; effective: Json | null }) {
-  return (
-    <Show when={props.on && !qrPriced(props.effective)}>
-      <Banner tone="danger" message={t("channels.qrNoPrices")} />
-    </Show>
-  );
-}
-
-/** The cards this screen primes from a read of their own. */
-type Card = "qrSwitch" | "origins";
 
 /** One card's read: what it answered, `null` for a node the store does not run, or why it is unusable. */
 export type CardRead<T> = { ok: true; value: T | null } | { ok: false; reason: MessageKey };
@@ -132,16 +79,10 @@ async function settle<T>(
   }
 }
 
-/** Every card's read for one store, each settled on its own. */
+/** The `origins` card's read for one store. */
 async function readCards(tenant: string, store: string) {
-  const [origins, effective] = await Promise.all([
-    settle(() => api.readOrigins(tenant, store), (value) => listNode(value, "allowed")),
-    settle(
-      () => api.effectiveConfig(tenant, store),
-      (value): CardRead<Json> => ({ ok: true, value: (value ?? null) as Json | null }),
-    ),
-  ]);
-  return { origins, qrSwitch: effective };
+  const origins = await settle(() => api.readOrigins(tenant, store), (value) => listNode(value, "allowed"));
+  return { origins };
 }
 
 /** A card's own banner when its read failed: plain words, never the raw error. */
@@ -155,14 +96,11 @@ export function Channels() {
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
-  // The switch as the operator has set it here.
-  const [qrOn, setQrOn] = createSignal(false);
   const [origins, setOrigins] = createSignal<string[]>([]);
 
-  // The `origins` node and the effective document for QR ordering's switch, a top-level flag rather
-  // than a node, read together.
+  // The `origins` node.
   //
-  // Without a store there is nothing to read: both are per-shop, so the read answers `null` rather
+  // Without a store there is nothing to read: it is per-shop, so the read answers `null` rather
   // than refusing, and the forms below fall back to their defaults. That is a fact about the
   // context, not a failure, and the store gate already says so on screen.
   const nodes = createAdminResource(
@@ -176,8 +114,7 @@ export function Channels() {
   );
   const published = usePublishedNodes();
 
-  const unread = (card: Card) => reasonOf(nodes.value()?.[card]);
-  const effective = () => valueOf(nodes.value()?.qrSwitch);
+  const unread = () => reasonOf(nodes.value()?.origins);
 
   const fail = (caught: unknown) => {
     const message = apiMessage(caught);
@@ -190,32 +127,11 @@ export function Channels() {
   // it shows why and will not publish.
   createEffect(() => {
     const read = nodes.value();
-    setQrOn(read === null ? false : qrSwitchOf(effective()));
     // An absent node is *not* "no restriction" here: it means same-origin only, which is how every
     // store behaved before ADR-0111. So the empty list is the truth, and the card must not pre-fill
     // anything an operator did not publish.
     setOrigins(read === null ? [] : [...(valueOf(read.origins) ?? [])]);
   });
-
-  // The switch is published as the capability flag it is. The cloud writes `qr.enabled` and the QR
-  // channel with it, so the Settings area's channel list follows once this lands.
-  const publishQrSwitch = async () => {
-    const on = qrOn();
-    setBusy(true);
-    try {
-      await api.publishCapabilities(tenantId(), storeId(), { [QR_ORDERING_SWITCH]: on });
-      toast.ok(
-        t(on ? "channels.qrSwitchPublishedOn" : "channels.qrSwitchPublishedOff", {
-          store: storeName(),
-        }),
-      );
-      await published.refresh();
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const publishOrigins = async () => {
     // Trimmed and de-blanked before the round trip: a row an operator left empty is a row they
@@ -249,7 +165,7 @@ export function Channels() {
 
   return (
     <div>
-      <PageHeader title={t("channels.title")} description={t("channels.description")} />
+      <PageHeader title={t("channels.originsTitle")} description={t("channels.description")} />
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
           {/* Two failures, two banners: the read's refusal is not the operator's to correct. */}
@@ -260,35 +176,6 @@ export function Channels() {
 
           {/* Where the other four went (UI standard v2 step 4.9) */}
           <MovedGroups groups={["channels", "qr", "vendors"]} />
-
-          {/* QR ordering's one switch */}
-          <Card title={t("channels.qrSwitchTitle")}>
-            <p class="mb-3 text-sm text-ink-muted">{t("channels.qrSwitchHint")}</p>
-            {storeGate(() => (
-              <div class="flex flex-col gap-4">
-                <UnreadBanner reason={unread("qrSwitch")} />
-                <SwitchField
-                  label={t("channels.qrSwitch")}
-                  checked={qrOn()}
-                  onChange={setQrOn}
-                  onLabel={t("channels.qrSwitchOn")}
-                  offLabel={t("channels.qrSwitchOff")}
-                  disabled={busy()}
-                /><QrPriceWarning on={qrOn()} effective={effective()} />
-                <PublishBar
-                  label={t("channels.publishTo", { store: storeName() })}
-                  publishedAtMs={published.publishedAtMs(QR_ORDERING_SWITCH)}
-                  describe={describePublish}
-                  publishLabel={t("channels.publishQrSwitch")}
-                  busy={busy()} disabled={unread("qrSwitch") !== null}
-                  preview={previewNode("capabilities", tenantId(), storeId(), {
-                    flags: { [QR_ORDERING_SWITCH]: qrOn() },
-                  })}
-                  onPublish={() => void publishQrSwitch()}
-                />
-              </div>
-            ))}
-          </Card>
 
           {/* Origins (ADR-0111) */}
           <Card
@@ -306,7 +193,7 @@ export function Channels() {
             <p class="mb-3 text-sm text-ink-muted">{t("channels.originsHint")}</p>
             {storeGate(() => (
               <div class="flex flex-col gap-3">
-                <UnreadBanner reason={unread("origins")} />
+                <UnreadBanner reason={unread()} />
                 <Show
                   when={origins().length > 0}
                   fallback={<p class="text-sm text-ink-muted">{t("channels.originsEmpty")}</p>}
@@ -344,7 +231,7 @@ export function Channels() {
                   publishedAtMs={published.publishedAtMs("origins")}
                   describe={describePublish}
                   publishLabel={t("channels.publishOrigins")}
-                  busy={busy()} disabled={unread("origins") !== null}
+                  busy={busy()} disabled={unread() !== null}
                   onPublish={() => void publishOrigins()}
                 />
               </div>
