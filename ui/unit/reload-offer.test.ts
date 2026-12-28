@@ -121,16 +121,17 @@ describe("the reload offer at a kiosk", () => {
   it("is offered before a guest's first tap, never mid-order, and again for the next guest", async () => {
     vi.resetModules();
     vi.stubEnv("VITE_MINIMUM_EDGE_VERSION", "1.4.0");
-    const pizza = { menu_item_id: "PIZZA", display_name: "Demo pizza", unit_price: { currency_code: "VND", amount_minor: 150_000 }, available: true, sold_by_weight: false };
+    const pizza = { menu_item_id: "PIZZA", display_name: "Demo pizza", unit_price: { currency_code: "VND", amount_minor: 150_000 }, available: true, sold_by_weight: false, standalone: true, modifier_group_ids: [], modifier_assignments: [] };
     vi.doMock("../src/api/client", async (actual) => ({
       ...(await actual<typeof import("../src/api/client")>()),
+      revalidate: async () => ({ notModified: false, body: { items: [pizza], modifier_groups: [] }, etag: null }),
       api: {
         session: async () => ({ signed_in: true, permissions: [] }),
-        menu: async () => ({ items: [pizza] }),
         locale: async () => ({ cash_denominations: [], currency_exponent: 0 }),
         reasonCodes: async () => ({ reasons: [] }),
         openOrder: async () => ({ order_id: "01J00000000000000000000001", queue_number: 7 }),
         addOrderLine: async () => ({ order_line_id: "01J0000000000000000000000L" }),
+        checkOrder: async () => ({ subtotal: pizza.unit_price, tax_total: pizza.unit_price, total_due: pizza.unit_price, fee_lines: [] }),
       },
     }));
     const version = await import("../src/api/edgeVersion");

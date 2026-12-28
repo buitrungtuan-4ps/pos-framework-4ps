@@ -10,9 +10,9 @@ import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount
 
 import { ApiError, api } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
-import { abandon, loadKioskReasons, phase, startOver } from "../state/kiosk";
+import { abandon, card, loadKioskReasons, phase, readKioskMenu, startOver } from "../state/kiosk";
 import { applyLocale } from "../state/store";
-import { KioskCart, KioskDone, KioskMenu, setKioskMenu } from "./Kiosk";
+import { KioskCart, KioskDone, KioskMenu } from "./Kiosk";
 import { ReloadOffer } from "./ReloadOffer";
 
 /** How long the number stays up after an order is sent, before the next guest's screen. */
@@ -21,6 +21,8 @@ const DONE_SECONDS = 20;
 const EXIT_SECONDS = 30;
 /** The wait before a kiosk whose first read got no answer asks again. */
 const RETRY_SECONDS = 5;
+/** How often the menu is read again, for a price or a sold-out dish changed since. */
+const MENU_SECONDS = 60;
 /** The permission that lets a person leave a kiosk. */
 const EXIT = "admin.kiosk.exit";
 
@@ -99,22 +101,22 @@ export function KioskApp() {
   const expire = () => {
     if (exiting()) setExiting(false);
     else if (phase() === "ordering") void abandon();
-    else if (phase() === "done") startOver();
+    // A card out at the terminal is waited for: its answer is this guest's, however long it takes.
+    else if (phase() === "done" && card() !== "busy") startOver();
   };
   const touch = () => {
     clearTimeout(timer);
     timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
   };
-  createEffect(on([phase, exiting], touch));
+  createEffect(on([phase, exiting, card], touch));
   const start = async () => {
     const session = await api.session();
     adoptStoreLanguage(session.display_language);
     if (session.signed_in && (session.permissions ?? []).includes(EXIT)) return home();
     if (!session.signed_in) await api.kioskSignIn();
     abandonSeconds = session.kiosk_abandon_seconds ?? 120;
-    const [menu, locale] = await Promise.all([api.menu(), api.locale(), loadKioskReasons()]);
+    const [locale] = await Promise.all([api.locale(), readKioskMenu(), loadKioskReasons()]);
     applyLocale(locale);
-    setKioskMenu(menu);
     setReady("ready");
   };
   // A kiosk locked to another network address is told so, apart from one that is not a kiosk at all
@@ -127,11 +129,18 @@ export function KioskApp() {
       }
       retry = setTimeout(boot, RETRY_SECONDS * 1000);
     });
+  // A read that fails leaves the menu as it was; the next one asks again.
+  const readAgain = () => {
+    if (ready() === "ready") void readKioskMenu().catch(() => undefined);
+  };
+  createEffect(on(phase, (now) => now === "start" && readAgain(), { defer: true }));
   onMount(() => {
     boot();
+    const menuTimer = setInterval(readAgain, MENU_SECONDS * 1000);
     onCleanup(() => {
       clearTimeout(timer);
       clearTimeout(retry);
+      clearInterval(menuTimer);
     });
   });
   return (

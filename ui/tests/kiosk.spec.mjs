@@ -189,3 +189,93 @@ test("a kiosk that starts before its store server says so and comes up by itself
     await edge.stop();
   }
 });
+
+test("a kiosk shows what the edge says the order comes to, on the order, after sending it and on the card button", async ({ page }) => {
+  const edge = await startEdge("kiosk", { POS_DEMO_CARD: "CAPTURED" });
+  try {
+    await aKiosk(page, edge);
+    let due = null;
+    page.on("response", async (response) => {
+      if (/\/api\/orders\/[^/]+\/check$/.test(new URL(response.url()).pathname)) due = (await response.json()).total_due.amount_minor;
+    });
+    const total = page.locator('[data-outcome="kiosk-total"]');
+    const digits = async (locator) => Number((await locator.innerText()).replace(/\D/g, ""));
+    await expect(total).toHaveCount(0);
+    await page.locator('[data-step="kioskItem"]').first().click();
+    await expect(total).toBeVisible();
+    const one = await digits(total);
+    expect(one).toBe(Number(due));
+    // The dish's price is before tax: what makes up the difference is named, and adds up.
+    const parts = page.locator('[data-outcome="kiosk-total-part"]');
+    await expect(parts).toHaveCount(2);
+    expect((await digits(parts.nth(0))) + (await digits(parts.nth(1)))).toBe(one);
+    // A size or a topping is no dish of its own.
+    await expect(page.locator('[data-step="kioskItem"]').filter({ hasText: /Size|Extra cheese/ })).toHaveCount(0);
+    await page.locator('[data-step="kioskItem"]').first().click();
+    await expect.poll(() => digits(total)).toBeGreaterThan(one);
+    const two = await digits(total);
+    expect(two).toBe(Number(due));
+
+    await page.locator('[data-step="kioskSend"]').click();
+    await expect(page.locator('[data-outcome="kiosk-done"]')).toBeVisible();
+    expect(await digits(total)).toBe(two);
+    expect(await digits(page.locator('[data-step="kioskCard"]'))).toBe(two);
+    await page.getByRole("button", { name: "New order" }).click();
+    await expect(total).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a kiosk waits for a card that is out at the terminal, and goes back by itself once it has answered", async ({ page }) => {
+  const edge = await startEdge("kiosk", { POS_DEMO_CARD: "CAPTURED" });
+  try {
+    await page.clock.install();
+    await aKiosk(page, edge);
+    await page.locator('[data-step="kioskItem"]').first().click();
+    await page.locator('[data-step="kioskSend"]').click();
+    let answer = () => {};
+    const slow = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/bills/*/card", async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await page.locator('[data-step="kioskCard"]').click();
+    await page.clock.runFor(90_000);
+    await expect(page.locator('[data-outcome="kiosk-done"]')).toBeVisible();
+    await expect(page.getByRole("button", { name: "New order" })).toBeDisabled();
+    answer();
+    await expect(page.locator('[data-outcome="kiosk-paid"]')).toBeVisible();
+    await page.clock.runFor(21_000);
+    await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a kiosk reads its menu again, and leaves out a dish it cannot ask the choices of", async ({ page }) => {
+  const edge = await startEdge("kiosk");
+  try {
+    await page.clock.install();
+    await aKiosk(page, edge);
+    const items = page.locator('[data-step="kioskItem"]');
+    await expect(items.first()).toBeEnabled();
+    const before = await items.count();
+    // The first dish sells out, and the second starts to ask for a size, while nobody is there.
+    await page.route("**/api/menu", async (route) => {
+      const menu = await (await route.fetch({ headers: { ...route.request().headers(), "if-none-match": "" } })).json();
+      const [first, second] = menu.items.filter((item) => item.standalone && !item.sold_by_weight && item.open_price === undefined);
+      first.sold_out = true;
+      second.modifier_group_ids = ["01J000000000000000000SIZE0"];
+      menu.modifier_groups.push({ ...menu.modifier_groups[0], modifier_group_id: "01J000000000000000000SIZE0", min_select: 1, max_select: 1 });
+      await route.fulfill({ json: menu });
+    });
+    await page.clock.runFor(61_000);
+    await expect(items.first()).toBeDisabled();
+    await expect(items).toHaveCount(before - 1);
+  } finally {
+    await edge.stop();
+  }
+});
