@@ -6,27 +6,20 @@
 // Both reads are for the store in context, and the form is drawn once they have landed (again on a
 // store change, so a form is never shown over another store's baseline). Once someone has flipped
 // a switch, a drafts re-read does not flip it back until they save (`CapabilityCard`).
+//
+// The draft is shared with the QR ordering switch (step 4.9), so a save merges the form's switches
+// into the flags the draft holds rather than replacing them (`lib/capability-draft.ts`).
 
 import { Show } from "solid-js";
 
 import { api } from "../../api/client";
-import { saveNodeDraft } from "../../api/config-drafts";
 import type { ConfigDraft } from "../../api/schemas";
 import { t } from "../../i18n";
-import type { Flags } from "../../lib/capability-form";
+import { draftFlags, saveCapabilityFlags } from "../../lib/capability-draft";
 import { draftOf } from "../../lib/node-groups";
 import { createAdminResource } from "../../lib/resource";
 import { storeId, storeName, tenantId } from "../../state/session";
 import { CapabilityCard } from "../config/CapabilityCard";
-
-/** The switches a `capabilities` draft holds, or `null`. */
-export function draftFlags(draft: ConfigDraft | undefined): Flags | null {
-  const flags = (draft?.body as { flags?: unknown } | undefined)?.flags;
-  if (flags === null || typeof flags !== "object" || Array.isArray(flags)) {
-    return null;
-  }
-  return Object.fromEntries(Object.entries(flags).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
-}
 
 export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
   const read = createAdminResource(async (tenant, store) => {
@@ -34,7 +27,7 @@ export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSa
     return { catalogue, effective };
   }, { scope: "store" });
   const save = async (flags: Record<string, boolean>): Promise<string> => {
-    await saveNodeDraft(tenantId(), storeId(), "capabilities", { flags });
+    await saveCapabilityFlags(tenantId(), storeId(), flags);
     props.onSaved();
     return t("settings.nodes.saved", { store: storeName() });
   };

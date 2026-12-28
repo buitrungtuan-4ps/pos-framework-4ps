@@ -18,6 +18,7 @@ import { ChannelsTenderEditor } from "./ChannelsTenderEditor";
 import { CapabilitiesEditor } from "./CapabilitiesEditor";
 import { DraftReview } from "./DraftReview";
 import { QrEditor } from "./QrEditor";
+import { QrSwitchEditor } from "./QrSwitchEditor";
 import { StoreProfileEditor } from "./StoreProfileEditor";
 import { VendorsEditor } from "./VendorsEditor";
 import { FOCUS_RING, GROUP_LINK } from "./GroupList";
@@ -86,7 +87,12 @@ function editorOf(group: NodeGroup, drafts: () => readonly ConfigDraft[], onSave
     case "channels":
       return <ChannelsTenderEditor drafts={drafts()} onSaved={onSaved} />;
     case "qr":
-      return <QrEditor drafts={drafts()} onSaved={onSaved} />;
+      return (
+        <>
+          <QrSwitchEditor drafts={drafts()} onSaved={onSaved} />
+          <QrEditor drafts={drafts()} onSaved={onSaved} />
+        </>
+      );
     case "vendors":
       return <VendorsEditor drafts={drafts()} onSaved={onSaved} />;
     case "capabilities":

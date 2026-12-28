@@ -31,7 +31,7 @@ const TITLE: Record<ScreenId, string> = {
   inventory: "inventory.title",
   reasonCodes: "reasonCodes.title",
   integrations: "integrations.title",
-  channels: "channels.title",
+  channels: "channels.originsTitle",
   media: "media.title",
   layout: "layout.title",
   floor: "floor.title",
