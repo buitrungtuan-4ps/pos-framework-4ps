@@ -14,9 +14,6 @@
   "src/components/kit.tsx": {
     "max-lines-per-function": 190
   },
-  "src/components/ui.tsx": {
-    "max-lines-per-function": 119
-  },
   "src/installers.mjs": {
     "max-lines": 1178,
     "max-lines-per-function": 427
@@ -43,7 +40,7 @@
     "max-lines-per-function": 173
   },
   "src/screens/Config.tsx": {
-    "max-lines-per-function": 335
+    "max-lines-per-function": 294
   },
   "src/screens/Devices.tsx": {
     "max-lines-per-function": 810

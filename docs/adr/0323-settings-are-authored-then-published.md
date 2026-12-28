@@ -3,7 +3,9 @@
 **Status** Accepted 2026-12-25 under the owner's approval of the UI standard proposal v2 (decision
 D-13, option B: "an edit saves the authored value on the server; one «Xem & áp dụng» publishes");
 superseded in part by [ADR-0338](0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md)
-(decision 5's click rule: making one setting live takes 5 clicks, the fifth the review) ·
+(decision 5's click rule: making one setting live takes 5 clicks, the fifth the review) and by
+[ADR-0342](0342-turning-a-capability-off-takes-five-clicks-from-the-features-group.md) (decision 8's
+no-rise rule, for turning a capability off: 5 clicks from the Features group) ·
 **Owner** @maintainers-architecture · **Date** 2026-12-25 · Amends
 [ADR-0262](0262-hq-applies-pending-changes-once-for-a-scope-and-opens-a-store-by-a-checklist.md)
 decision 1 · Extends ADR-0262 decision 4 · Builds on

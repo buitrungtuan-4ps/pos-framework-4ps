@@ -49,7 +49,7 @@ describe("the grouping itself", () => {
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "channels", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
+      ["activation", "channels", "config", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
   });
@@ -66,7 +66,9 @@ describe("the grouping itself", () => {
     // Màn hình bán is a tab of Thực đơn now, so "Cũng ở đây" there names only the pictures and the stock.
     expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);    // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
     // under the Settings area.
-    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "channels"]);
+    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "channels", "config"]);
+    // The raw configuration too, once the capability flow stopped needing it in Kỹ thuật (ADR-0342).
+    expect(navScreenOf("config")).toBe("settingsArea");
     expect(navScreenOf("channels")).toBe("settingsArea");
   });
 

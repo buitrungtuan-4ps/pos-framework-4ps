@@ -9,7 +9,7 @@ import { For, type JSX, Show } from "solid-js";
 import { api } from "../../api/client";
 import type { ConfigDraft } from "../../api/schemas";
 import { StatusBadge } from "../../components/ui";
-import { t } from "../../i18n";
+import { type MessageKey, t } from "../../i18n";
 import { draftCount, draftOf, GROUP_LABEL, NODE_GROUPS, type NodeGroup, nodeGroupHref } from "../../lib/node-groups";
 import { createAdminResource } from "../../lib/resource";
 import { screenHref } from "../../state/screens";
@@ -21,6 +21,15 @@ import { QrEditor } from "./QrEditor";
 import { StoreProfileEditor } from "./StoreProfileEditor";
 import { VendorsEditor } from "./VendorsEditor";
 import { FOCUS_RING, GROUP_LINK } from "./GroupList";
+
+/**
+ * After a group's link is followed, focus moves to the group's heading, so a keyboard or a screen
+ * reader lands on what opened rather than staying in the list. It is also the click the console
+ * step gate counts as opening a group (`scripts/step-tasks.mjs`).
+ */
+function openNodeGroup(id: string) {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-node-detail="${id}"] h2`)?.focus());
+}
 
 /** The node groups as links, each saying how many of its nodes hold a draft. */
 export function NodeGroupList(props: {
@@ -37,6 +46,9 @@ export function NodeGroupList(props: {
               <A
                 href={props.hrefOf(group.id)}
                 data-node-group={group.id}
+                data-step="openNodeGroup"
+                data-step-value={group.id}
+                onClick={() => openNodeGroup(group.id)}
                 aria-current={props.current === group.id ? "page" : undefined}
                 class={GROUP_LINK}
               >
@@ -102,7 +114,7 @@ export function NodeGroupDetail(props: {
           </A>
         )}
       </Show>
-      <h2 id="settings-node-group" class="text-lg font-semibold text-ink">
+      <h2 id="settings-node-group" tabindex="-1" class="text-lg font-semibold text-ink">
         {t(GROUP_LABEL[props.group.id] ?? "settings.nodes.groups")}
       </h2>
       <Show when={storeId()} fallback={<p class="max-w-measure text-sm text-ink-muted">{t("settings.nodes.needsStore")}</p>}>
@@ -133,11 +145,11 @@ export function NodeGroupDetail(props: {
  * On a node's old screen: where its editing now lives. A plain link, which the router still takes
  * over, so the screen renders outside a route in its tests.
  */
-export function MovedToSettings(props: { group: string }) {
+export function MovedToSettings(props: { group: string; message?: MessageKey }) {
   const href = () => groupHref(props.group);
   return (
     <p class="mb-4 max-w-measure rounded-token border border-line bg-surface p-3 text-sm text-ink" data-moved-to-settings={props.group}>
-      {t("settings.nodes.movedHere")}{" "}
+      {t(props.message ?? "settings.nodes.movedHere")}{" "}
       <a
         href={href()}
         class={`text-accent underline ${FOCUS_RING}`}
