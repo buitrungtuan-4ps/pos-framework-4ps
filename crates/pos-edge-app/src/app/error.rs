@@ -22,6 +22,11 @@ pub enum AppError {
     /// The store could not be read or written.
     #[error("the store failed: {0}")]
     Port(#[from] PortError),
+    /// Too many commands were ahead of this one, and it was refused before it read or wrote anything
+    /// ([ADR-0346](../../../../docs/adr/0346-a-store-runs-one-command-at-a-time-and-finishes-what-it-starts.md)
+    /// decision 4), so sending it again is safe.
+    #[error("the store server is busy")]
+    StoreBusy,
     /// The business date could not be derived from the clock and the store's timezone.
     #[error("could not derive the business date")]
     Clock,

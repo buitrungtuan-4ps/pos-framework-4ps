@@ -41,6 +41,10 @@ jobs:
           cargo install cargo-deny --locked --version "$version"
       - name: advisories against a freshly fetched database
         run: cargo deny --all-features check advisories
+      # POS Desktop has its own lockfile, outside the workspace (ADR-0147), and its own deny.toml.
+      - name: the desktop app's advisories against the same database
+        working-directory: apps/pos-station/src-tauri
+        run: cargo deny --all-features check advisories
 
       # deny.toml keeps `skip` and `skip-tree` empty today. That will not survive
       # tokio, sqlx and the windows-* family arriving, so report the size of those
