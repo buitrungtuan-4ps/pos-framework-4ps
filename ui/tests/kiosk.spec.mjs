@@ -255,26 +255,77 @@ test("a kiosk waits for a card that is out at the terminal, and goes back by its
   }
 });
 
-test("a kiosk reads its menu again, and leaves out a dish it cannot ask the choices of", async ({ page }) => {
+test("a kiosk reads its menu again while nobody is there", async ({ page }) => {
   const edge = await startEdge("kiosk");
   try {
     await page.clock.install();
     await aKiosk(page, edge);
     const items = page.locator('[data-step="kioskItem"]');
     await expect(items.first()).toBeEnabled();
-    const before = await items.count();
-    // The first dish sells out, and the second starts to ask for a size, while nobody is there.
     await page.route("**/api/menu", async (route) => {
       const menu = await (await route.fetch({ headers: { ...route.request().headers(), "if-none-match": "" } })).json();
-      const [first, second] = menu.items.filter((item) => item.standalone && !item.sold_by_weight && item.open_price === undefined);
-      first.sold_out = true;
-      second.modifier_group_ids = ["01J000000000000000000SIZE0"];
-      menu.modifier_groups.push({ ...menu.modifier_groups[0], modifier_group_id: "01J000000000000000000SIZE0", min_select: 1, max_select: 1 });
+      menu.items.find((item) => item.display_name === "Garden salad").sold_out = true;
       await route.fulfill({ json: menu });
     });
     await page.clock.runFor(61_000);
-    await expect(items.first()).toBeDisabled();
-    await expect(items).toHaveCount(before - 1);
+    await expect(items.filter({ hasText: "Garden salad" })).toBeDisabled();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a guest chooses a size and a topping at the kiosk, and the same choices share a line", async ({ page }) => {
+  const edge = await startEdge("kiosk");
+  try {
+    await aKiosk(page, edge);
+    const sheet = page.locator('[data-sheet="sheet"]');
+    const lines = page.locator('[data-outcome="kiosk-line"]');
+    const pizza = async (...choices) => {
+      await page.locator('[data-step="kioskItem"]').filter({ hasText: "Margherita" }).click();
+      await expect(sheet).toBeVisible();
+      for (const choice of choices) await sheet.locator('[data-step="chooseModifier"]').filter({ hasText: choice }).click();
+      await sheet.locator('[data-step="confirmItem"]').click();
+    };
+    // Without the size it needs, the sheet says so and nothing is rung.
+    await pizza();
+    await expect(sheet.locator('[data-outcome="choice-gap"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(lines).toHaveCount(0);
+
+    await pizza("30cm", "Extra cheese");
+    await expect(lines).toHaveCount(1);
+    await expect(lines.first().locator('[data-outcome="kiosk-choices"]')).toHaveText("Size — 30cm, Extra cheese");
+    // 149,000 + 40,000 + 25,000, as the edge priced it, before tax.
+    await expect(page.locator('[data-outcome="kiosk-total-part"]').first()).toContainText("214,000");
+    await pizza("30cm", "Extra cheese");
+    await expect(lines).toHaveCount(1);
+    await expect(lines.first()).toContainText("2 ×");
+    await pizza("25cm");
+    await expect(lines).toHaveCount(2);
+    // One more of a line is one more of it, choices and all.
+    await lines.first().getByRole("button", { name: /^One more / }).click();
+    await expect(lines.first()).toContainText("3 ×");
+    await expect(lines.nth(1)).toContainText("1 ×");
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a dish left half chosen gives way to the next guest, and a closed kiosk tries again by itself", async ({ page }) => {
+  const edge = await startEdge("kiosk");
+  try {
+    await page.clock.install();
+    await aKiosk(page, edge, { shift: false });
+    const items = page.locator('[data-step="kioskItem"]');
+    await items.filter({ hasText: "Margherita" }).click();
+    await expect(page.locator('[data-sheet="sheet"]')).toBeVisible();
+    await page.clock.runFor(121_000);
+    await expect(page.locator('[data-sheet="sheet"]')).toHaveCount(0);
+    await items.first().click();
+    await expect(page.locator('[data-outcome="kiosk-closed"]')).toBeVisible();
+    await page.clock.runFor(121_000);
+    await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
   } finally {
     await edge.stop();
   }
