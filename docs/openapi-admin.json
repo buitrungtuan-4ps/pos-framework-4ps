@@ -25761,7 +25761,7 @@
         "tags": [
           "config"
         ],
-        "summary": "Rolls a store's config back to a past version (super-admin only). Append-only: the chosen version's\neffective document is re-published as a *new* current version, so nothing in the history is altered\nor removed and the store pulls the restored config on its next sync. The setting values the\nrestored version runs differently from what the settings give the store are written back as the\nstore's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting\nneeding a console permission of its own the role lacks (ADR-0294 decision 3). The action is audited\nas `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held\nand those not held. `404` if the store or the named version is unknown.",
+        "summary": "Rolls a store's config back to a past version (super-admin only). Append-only: the chosen version's\neffective document is re-published as a *new* current version, so nothing in the history is altered\nor removed and the store pulls the restored config on its next sync. The setting values the\nrestored version runs differently from what the settings give the store are written back as the\nstore's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting\nneeding a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores\nchoices: the nodes the cloud compiles from its own records and the software rollout keep their\ncurrent value and are named in the answer (ADR-0344 decision 5). The action is audited\nas `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held\nand those not held. `404` if the store or the named version is unknown.",
         "operationId": "admin_config_rollback",
         "parameters": [
           {
@@ -25805,11 +25805,11 @@
         },
         "responses": {
           "200": {
-            "description": "Restored as a new current version: the history is never rewritten. The body carries `config_version_id`, which the store pulls on its next sync. Audited with both versions",
+            "description": "Restored as a new current version: the history is never rewritten. The body carries `config_version_id`, which the store pulls on its next sync, and `kept_nodes`, the parts left as they were. Audited with both versions and the nodes",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublishedConfig"
+                  "$ref": "#/components/schemas/RolledBackConfig"
                 }
               }
             }
@@ -25835,7 +25835,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish",
+            "description": "The role lacks console.config.publish, or the permission of a node the rollback changes: named in `missing_permission`, with the node's key in `details` (ADR-0344)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26136,7 +26136,7 @@
           }
         ],
         "requestBody": {
-          "description": "The whole document for that layer, as JSON. It replaces the layer, every key of it, and the four layers are composed and validated into the store's new configuration (ADR-0033)",
+          "description": "The whole document for that layer, as JSON. It replaces the layer, every key of it, and the four layers are composed and validated into the store's new configuration (ADR-0033). A node sent back as the role reads it is kept as it is stored (ADR-0344 decision 4)",
           "content": {
             "application/json": {
               "schema": {}
@@ -26146,7 +26146,7 @@
         },
         "responses": {
           "200": {
-            "description": "Published. The body carries `config_version_id`, the new version, which the store pulls on its next sync. Audited with the level and the version, never the document",
+            "description": "Published. The body carries `config_version_id`, the new version, which the store pulls on its next sync. Audited with the level, the nodes changed and the version, never the document",
             "content": {
               "application/json": {
                 "schema": {
@@ -26156,7 +26156,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID; level is not one of the four; If-Match is absent or malformed; a setting the layer adds or changes has a value the register refuses, with the reason PUT /admin/settings gives (INVALID_VALUE, OUT_OF_RANGE, PRINT_TEMPLATE_NOT_AVAILABLE and the rest); or a value needs a recorded confirmation first (ADR-0169)",
+            "description": "tenant_id or store_id is not a ULID; level is not one of the four; If-Match is absent or malformed; a setting the layer adds or changes has a value the register refuses, with the reason PUT /admin/settings gives (INVALID_VALUE, OUT_OF_RANGE, PRINT_TEMPLATE_NOT_AVAILABLE and the rest); a value needs a recorded confirmation first (ADR-0169); or the layer changes a node the cloud compiles (COMPILED_NODE) or one no part of the framework publishes (UNKNOWN_NODE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26176,7 +26176,7 @@
             }
           },
           "403": {
-            "description": "The role lacks console.config.publish, or the layer adds, changes or removes a setting needing a permission of its own the role lacks (console.print_bindings.manage, console.print_templates.manage), named in `missing_permission`",
+            "description": "The role lacks console.config.publish, or the permission of a node or a setting the layer adds, changes or removes: named in `missing_permission`, with a node's key in `details` (ADR-0344)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41395,6 +41395,26 @@
           "version_id": {
             "type": "string",
             "description": "The version to restore (a ULID); its effective document becomes the new current version."
+          }
+        }
+      },
+      "RolledBackConfig": {
+        "type": "object",
+        "description": "What a rollback answers with.",
+        "required": [
+          "config_version_id"
+        ],
+        "properties": {
+          "config_version_id": {
+            "type": "string",
+            "description": "The new config version id (a ULID)."
+          },
+          "kept_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The nodes the restored version held differently and the rollback left as they were: what the\ncloud compiles from its own records, and the software rollout (ADR-0344 decision 5)."
           }
         }
       },

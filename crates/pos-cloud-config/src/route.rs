@@ -44,6 +44,17 @@ pub struct PublishedConfig {
     pub config_version_id: String,
 }
 
+/// What a rollback answers with.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub struct RolledBackConfig {
+    /// The new config version id (a ULID).
+    pub config_version_id: String,
+    /// The nodes the restored version held differently and the rollback left as they were: what the
+    /// cloud compiles from its own records, and the software rollout (ADR-0344 decision 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_nodes: Vec<String>,
+}
+
 /// Maps a config-tree store failure to a retryable `503`, logging the detail rather than leaking it.
 pub fn config_store_error_response(error: &crate::config_tree::ConfigStoreError) -> Response {
     tracing::error!(%error, "a config-tree store operation failed");

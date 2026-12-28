@@ -32,7 +32,8 @@ async fn config_publish_composes_validates_and_reads_back_effective() {
     let base = format!("/admin/stores/{store_ulid}/config");
 
     // Author the tenant layer, then override one key at the store layer.
-    let tenant_doc = serde_json::json!({ "currency_code": "VND", "tips_enabled": false });
+    let tenant_doc =
+        serde_json::json!({ "locale": { "currency_code": "VND" }, "tips_enabled": false });
     let published = router
         .clone()
         .oneshot(put_with_etag(
@@ -74,7 +75,7 @@ async fn config_publish_composes_validates_and_reads_back_effective() {
     assert_eq!(effective.status(), StatusCode::OK);
     assert_eq!(
         json_body(effective).await,
-        serde_json::json!({ "currency_code": "VND", "tips_enabled": true }),
+        serde_json::json!({ "locale": { "currency_code": "VND" }, "tips_enabled": true }),
         "the store layer overrode the tenant layer"
     );
 }
@@ -243,13 +244,13 @@ async fn config_versions_list_read_back_and_roll_back_append_only() {
         }
     };
     let v1 = publish(
-        serde_json::json!({ "currency_code": "VND" }),
+        serde_json::json!({ "locale": { "currency_code": "VND" } }),
         "tenant",
         "*".to_owned(),
     )
     .await;
     let v2 = publish(
-        serde_json::json!({ "currency_code": "SGD" }),
+        serde_json::json!({ "locale": { "currency_code": "SGD" } }),
         "store",
         v1.clone(),
     )
@@ -287,7 +288,7 @@ async fn config_versions_list_read_back_and_roll_back_append_only() {
     assert_eq!(v1_effective.status(), StatusCode::OK);
     assert_eq!(
         json_body(v1_effective).await,
-        serde_json::json!({ "currency_code": "VND" }),
+        serde_json::json!({ "locale": { "currency_code": "VND" } }),
         "v1's effective is the tenant-only document"
     );
 
@@ -323,7 +324,7 @@ async fn config_versions_list_read_back_and_roll_back_append_only() {
         .expect("route the effective read");
     assert_eq!(
         json_body(effective).await,
-        serde_json::json!({ "currency_code": "VND" }),
+        serde_json::json!({ "locale": { "currency_code": "VND" } }),
         "rollback restored v1's effective config"
     );
     let after = router
@@ -395,7 +396,7 @@ async fn config_routes_require_a_session() {
         .clone()
         .oneshot(put_json(
             &format!("/admin/stores/{store_ulid}/config/tenant?tenant_id={tenant_ulid}"),
-            &serde_json::json!({ "a": 1 }),
+            &serde_json::json!({ "tips_enabled": true }),
         ))
         .await
         .expect("route the publish");
