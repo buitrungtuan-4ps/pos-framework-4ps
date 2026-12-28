@@ -26,11 +26,15 @@ import { createSeededForm } from "../../lib/seeded-form";
 import { storeId, storeName, tenantId } from "../../state/session";
 
 export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  // A store that never published the node runs the defaults.
-  const read = createAdminResource((tenant, store) => api.readQrGuardrails(tenant, store).catch(() => null), { scope: "store" });
+  // A store that never published the node reads `null` and runs the defaults. A read that fails is
+  // not that: it fails the resource, and the form stays shut.
+  const read = createAdminResource((tenant, store) => api.readQrGuardrails(tenant, store), { scope: "store" });
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
-  const loading = () => read.state().state === "loading" || read.loading();
+  // Read-only until what the store runs is known, and for good when it could not be read: a form
+  // seeded from nothing would save "no restriction" over what the store runs.
+  const unread = () => read.state().state === "failed";
+  const loading = () => read.state().state !== "ready" || read.loading();
   const form = createSeededForm(() => {
     const seeded = qrFormOf((draftOf(props.drafts, "qr")?.body as PublishedQr | undefined) ?? read.value() ?? {});
     return { qr: seeded, hours: hoursFormOf(seeded) };
@@ -67,6 +71,9 @@ export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () =>
       <Card title={t("channels.qrTitle")}>
         <div class="flex flex-col gap-3">
           <p class="text-sm text-ink-muted">{t("channels.qrHint")}</p>
+          <Show when={unread()}>
+            <Banner tone="danger" message={t("settings.nodes.unread")} />
+          </Show>
           <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <CheckboxField
             label={t("channels.qrStaffConfirm")}

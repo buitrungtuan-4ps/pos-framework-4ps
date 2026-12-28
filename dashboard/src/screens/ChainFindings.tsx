@@ -46,28 +46,9 @@ function shortDigest(digest: string): string {
   return digest.slice(0, DIGEST_PREVIEW);
 }
 
-export function ChainFindings() {
-  // The findings and a store-name lookup together: one state for two reads that are useless apart,
-  // so a half-loaded screen cannot show findings with raw ULIDs where shop names belong.
-  const findings = createAdminResource(
-    async (tenant, store) => {
-      const [rows, stores] = await Promise.all([
-        api.listChainFindings(tenant, store || undefined),
-        api.listStores(tenant),
-      ]);
-      return {
-        rows,
-        names: new Map(stores.map((row: Store) => [row.store_id, row.name])),
-      };
-    },
-    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true },
-  );
-
-  // A store's name if the registry knows it, else its raw id — a finding against an archived store
-  // still shows, and is exactly the kind nobody should lose.
-  const storeLabel = (id: string) => findings.value()?.names.get(id) ?? id;
-
-  const columns = (): Column<ChainFinding>[] => [
+/** The table's columns; `storeLabel` names a store from the registry, else its raw id. */
+function chainColumns(storeLabel: (id: string) => string): Column<ChainFinding>[] {
+  return [
     {
       key: "store",
       header: t("chain.store"),
@@ -110,6 +91,46 @@ export function ChainFindings() {
       ),
     },
   ];
+}
+
+/** What a clean table does and does not mean. */
+function ChainLimits() {
+  return (
+    <Card title={t("chain.limits")}>
+      {/* Said on the screen, not only in an ADR. Somebody reading an empty table needs to
+          know what "clean" does and does not mean, or they will read more into it than is
+          there. */}
+      <ul class="flex list-disc flex-col gap-2 pl-5 text-sm text-ink-muted">
+        <li>{t("chain.limitAnchor")}</li>
+        <li>{t("chain.limitGap")}</li>
+        <li>{t("chain.limitEvident")}</li>
+      </ul>
+    </Card>
+  );
+}
+
+export function ChainFindings() {
+  // The findings and a store-name lookup together: one state for two reads that are useless apart,
+  // so a half-loaded screen cannot show findings with raw ULIDs where shop names belong.
+  const findings = createAdminResource(
+    async (tenant, store) => {
+      const [rows, stores] = await Promise.all([
+        api.listChainFindings(tenant, store || undefined),
+        api.listStores(tenant),
+      ]);
+      return {
+        rows,
+        names: new Map(stores.map((row: Store) => [row.store_id, row.name])),
+      };
+    },
+    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true },
+  );
+
+  // A store's name if the registry knows it, else its raw id — a finding against an archived store
+  // still shows, and is exactly the kind nobody should lose.
+  const storeLabel = (id: string) => findings.value()?.names.get(id) ?? id;
+
+  const columns = () => chainColumns(storeLabel);
 
   return (
     <div>
@@ -158,16 +179,7 @@ export function ChainFindings() {
             </Show>
           </Card>
 
-          <Card title={t("chain.limits")}>
-            {/* Said on the screen, not only in an ADR. Somebody reading an empty table needs to
-                know what "clean" does and does not mean, or they will read more into it than is
-                there. */}
-            <ul class="flex list-disc flex-col gap-2 pl-5 text-sm text-ink-muted">
-              <li>{t("chain.limitAnchor")}</li>
-              <li>{t("chain.limitGap")}</li>
-              <li>{t("chain.limitEvident")}</li>
-            </ul>
-          </Card>
+          <ChainLimits />
         </div>
       </RequireContext>
     </div>

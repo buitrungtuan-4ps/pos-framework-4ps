@@ -44,12 +44,12 @@ describe("the grouping itself", () => {
     expect([...new Set(filed)].sort()).toEqual([...filed].sort());
     // A screen is out of the nav only when it is opened from another (`OPENED_FROM`): the wizard
     // through Stores (scripts/step-budget.mjs pins that flow), activation through Devices, the
-    // settings history through the audit trail, the layout, pictures and stock through the menu, and
-    // the wording through Shared settings.
+    // layout, pictures and stock through the menu, and every other settings screen through the
+    // Settings area (step 4.9).
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "einvoices", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeTechnician", "wording"].sort(),
+      ["activation", "channels", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
   });
@@ -64,7 +64,10 @@ describe("the grouping itself", () => {
     expect(navScreenOf("layout")).toBe("catalog");
     expect(navScreenOf("catalog")).toBe("catalog");
     // Màn hình bán is a tab of Thực đơn now, so "Cũng ở đây" there names only the pictures and the stock.
-    expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);
+    expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);    // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
+    // under the Settings area.
+    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "channels"]);
+    expect(navScreenOf("channels")).toBe("settingsArea");
   });
 
   it("keeps HQ's menu at twenty entries or fewer outside Kỹ thuật", () => {
