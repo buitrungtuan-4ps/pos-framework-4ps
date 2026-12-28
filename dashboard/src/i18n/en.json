@@ -1658,6 +1658,8 @@
   "nav.settingsArea": "Settings",
   "nav.settingsHistory": "Settings history",
   "notices.hiddenSummary": "{count, plural, one {# item is hidden} other {# items are hidden}} until {store} updates its software. Open to see which.",
+  "people.archiveRoleMessage": "Everyone who holds this role loses what it allows, at once, at every store where they hold it. You can restore the role later, but a store gets it back only when you apply its people again.",
+  "people.archiveRoleTitle": "Archive the role “{name}”?",
   "people.standardRole.admin": "Admin",
   "people.standardRole.branch_manager": "Branch manager",
   "people.standardRole.country_manager": "Country manager",

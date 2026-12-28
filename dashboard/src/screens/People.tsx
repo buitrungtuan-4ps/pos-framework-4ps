@@ -43,6 +43,7 @@ import {
   Modal,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { RoleStatusButton } from "./people/RoleStatusButton";
 import { apiMessage, isStale } from "../lib/errors";
 import type {
   Assignment,
@@ -810,13 +811,7 @@ export function People() {
                     <Button variant="secondary" disabled={busy()} onClick={() => openEditRole(row)}>
                       {t("people.edit")}
                     </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={busy()}
-                      onClick={() => void archiveRole(row)}
-                    >
-                      {row.status === "archived" ? t("people.restore") : t("people.archive")}
-                    </Button>
+                    <RoleStatusButton role={row} busy={busy()} change={archiveRole} />
                   </div>
                 </Show>
               )}
