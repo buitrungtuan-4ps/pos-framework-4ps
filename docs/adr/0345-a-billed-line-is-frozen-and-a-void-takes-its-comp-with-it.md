@@ -1,6 +1,6 @@
 # ADR-0345 — A billed line is frozen, and a void takes its comp with it
 
-**Status** Proposed · **Owner** @maintainers · **Date** 2026-12-28 · Extends
+**Status** Accepted 2026-12-28 (owner) · **Owner** @maintainers · **Date** 2026-12-28 · Extends
 [ADR-0128](0128-a-bill-splits-and-merges.md) decision 9 and
 [ADR-0219](0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md) decisions 1 and 2 ·
 Relates to [ADR-0220](0220-a-bill-takes-its-payments-one-at-a-time.md) decision 4,
