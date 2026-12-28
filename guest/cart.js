@@ -129,7 +129,9 @@ async function submit() {
       const key = await refusalOf(response, SEND_REFUSALS);
       // Most likely a dish the till just ran out of: read again to show which.
       if (key === "guest.not_now") await refresh();
-      set({ sending: false, notice: noticeOf(key) });
+      // The store answered: that reference is spent, and a repeat only repeats the refusal. A 5xx may
+      // still be queued, so it keeps its reference.
+      set({ sending: false, notice: noticeOf(key), reference: response.status < 500 ? null : reference });
       return;
     }
     set({ sending: false, followed: reference, standing: null, cart: [], reference: null, view: "sent" });
