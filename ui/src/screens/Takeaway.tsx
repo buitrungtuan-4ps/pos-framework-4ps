@@ -10,6 +10,7 @@ import { BillReductions } from "../components/BillReductions";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
+import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
 import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
 import {
@@ -104,7 +105,7 @@ export function Takeaway() {
   const [typedText, setTypedText] = createSignal("");
   const [tip, setTip] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
-  // A settle is out: Exact, which takes the cash in its one tap, waits for its answer.
+  // A settle is out: every tender waits for its answer, so a second tap sends nothing.
   const [paying, setPaying] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A copy of the receipt just settled, as on the table pay screen (ADR-0164): what came of the last
@@ -116,8 +117,7 @@ export function Takeaway() {
   // loads, and that order's pad opens as if its card had been tapped.
   const [search, setSearch] = useSearchParams<{ charge?: string }>();
 
-  const explain = (caught: unknown) =>
-    setError(errorMessage(caught));
+  const explain = (caught: unknown) => setError(errorMessage(caught));
 
   // The counter list, retried with the engine's backoff and shown in place when it fails.
   const listRead = createScreenRead(
@@ -152,6 +152,8 @@ export function Takeaway() {
   const newOrder = () => (walkInAsks() || listsBeyondBuiltIns() ? setAsking(!asking()) : void openWalkIn());
 
   onMount(() => void refresh());
+  // An order on the pad, being charged or just paid, is a sale held: no reload offer over it.
+  holdPadWhile(() => chosen() !== null);
 
   // The amount owed, from the edge's own figure — the same `billing::assemble` the settle proves
   // against, so the number read to the customer and the number charged are one calculation.
@@ -237,7 +239,7 @@ export function Takeaway() {
 
   const pay = async (payments: PaymentRequest[]) => {
     const order = chosen();
-    if (order?.bill_id === undefined) {
+    if (order?.bill_id === undefined || paying()) {
       return;
     }
     setError(null);
@@ -452,17 +454,17 @@ export function Takeaway() {
 
                 <div class="mt-4 flex flex-col gap-2">
                   <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} data-step="payCash" onClick={() => payCash()}>
+                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
                       {t("pay.take_cash")}
                     </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                    <Button data-step="payCard" onClick={() => payCard()}>
+                    <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
                       {t("pay.card")}
                     </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                    <Button data-step="payQr" onClick={() => payQr()}>
+                    <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
                       {t("pay.qr")}
                     </Button>
                     <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>

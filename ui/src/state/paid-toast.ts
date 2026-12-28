@@ -8,8 +8,20 @@ import type { BillResponse } from "../api/schemas";
 import { settledQuietly } from "./settle-act";
 import { openBillsFor } from "./store";
 
-/** How long the toast stays once nothing holds it. */
+/** How long the toast stays once nothing holds it, where the token does not say. */
 export const PAID_TOAST_MS = 10_000;
+
+// The design token `--duration-toast-paid` (`packages/shared/styles/scale.css`), read once, on the
+// first toast, when the stylesheet is in: a positive time in `s` or `ms`, else the default above.
+let stay: number | undefined;
+function stayMs(): number {
+  if (stay === undefined) {
+    const token = getComputedStyle(document.documentElement).getPropertyValue("--duration-toast-paid").trim();
+    const ms = parseFloat(token) * (token.endsWith("ms") ? 1 : 1000);
+    stay = ms > 0 ? ms : PAID_TOAST_MS;
+  }
+  return stay;
+}
 
 const [paidBill, setPaidBill] = createSignal<string | null>(null);
 let leaving: ReturnType<typeof setTimeout> | undefined;
@@ -22,7 +34,7 @@ export function showPaid(billId: string | null): void {
   clearTimeout(leaving);
   setPaidBill(billId);
   if (billId !== null) {
-    leaving = setTimeout(() => setPaidBill(null), PAID_TOAST_MS);
+    leaving = setTimeout(() => setPaidBill(null), stayMs());
   }
 }
 

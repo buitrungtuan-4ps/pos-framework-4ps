@@ -114,8 +114,16 @@ list names its items the same way. A receipt follows its own language rule (`pri
   render, and a switch to one not yet held keeps the current language on screen until it arrives,
   so neither flashes English; a fetch that fails falls to the `en` catalogue, and with that
   unreachable too, to the one already on screen (`dashboard/tests/i18n-lazy.test.ts`). English
-  alone is fetched where HQ's wording corrections are checked against it (`state/wording.ts`). The till holds all three, because it must switch language
-  with the edge out of reach.
+  alone is fetched where HQ's wording corrections are checked against it (`state/wording.ts`).
+- **A catalogue the till has not fetched yet.** The till's entry carries English alone, its run-time
+  floor; each other language is a chunk of its own, one per file in `ui/src/i18n/` (`import.meta.glob`,
+  so adding a language adds no code). The language the device starts in is loaded before the first
+  render (`ready`), and the rest when the till is next idle (`prefetchLanguages`), so a switch is
+  immediate once they are in, with the edge out of reach too. A switch to one not yet held shows a
+  loading state for at most `LANGUAGE_LOAD_WITHIN_MS`; one that cannot be loaded keeps the language
+  on screen and says so (`language.unavailable`), and is tried again at the next switch
+  (`ui/unit/lazy-languages.test.ts`). The entry fell from 214.5 kB to 177.9 kB gzip (measured
+  2026-12-28); a Vietnamese till loads 17.9 kB of it again before the first render.
 
 ## Right to left, and what a language needs before it ships
 

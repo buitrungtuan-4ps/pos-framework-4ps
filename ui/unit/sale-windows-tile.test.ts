@@ -53,8 +53,8 @@ describe("the shared weekly-window helpers", () => {
     ).toBe("Mon–Fri 06:00–10:30; Every day 22:00–02:00; Mon, Wed 10:00–11:00");
   });
 
-  it("use the glossary's short weekday names in Vietnamese", () => {
-    setLocale("vi");
+  it("use the glossary's short weekday names in Vietnamese", async () => {
+    await setLocale("vi");
     expect(describeWindows([BREAKFAST, { days: 0b110_0000, start_minute: 600, end_minute: 660 }], windowWords())).toBe(
       "T2–T6 06:00–10:30; T7, CN 10:00–11:00",
     );
