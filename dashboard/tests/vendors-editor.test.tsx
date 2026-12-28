@@ -82,6 +82,17 @@ describe("the delivery app policies editor", () => {
     expect(prep().value).toBe("20");
   });
 
+  // Moved here from the Channels & payments screen's test with its vendor card (step 4.9): the
+  // `vendors` node also carries ADR-0215's delivery connections, which Integrations writes.
+  it("says a node in the integrations shape is Integrations', and offers no save over it", async () => {
+    readVendorPolicies.mockResolvedValue({ vendors: [{ vendor_id: "01J0000000000000000000VEN1", display_name: "Sandbox delivery" }] });
+    render(() => <VendorsEditor drafts={[]} onSaved={() => undefined} />);
+    await screen.findByText(/delivery apps are set on the Integrations screen/);
+    expect(screen.queryByText(/TypeError|Cannot read properties/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Save draft/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saveNodeDraft).not.toHaveBeenCalled();
+  });
+
   it("stays read-only and says so when what the store runs cannot be read", async () => {
     readVendorPolicies.mockRejectedValue(new Error("network down"));
     render(() => <VendorsEditor drafts={[]} onSaved={() => undefined} />);
