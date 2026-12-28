@@ -13,7 +13,7 @@ use pos_core::einvoice::{IssueSchedule, due_time};
 use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::einvoice::{
-    EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSchedule, InvoiceSymbol,
+    EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSchedule, InvoiceSymbol, VendorNumber,
 };
 use pos_proto::events::{
     BillingBillSettled, FiscalInvoiceIssued, FiscalInvoiceNumbered, FiscalInvoiceScheduled,
@@ -317,7 +317,18 @@ impl<S: EventStore> Edge<S> {
             return Ok(0);
         }
         let _invoicing = self.invoicing.lock().await;
-        let unnumbered = self.lock_projection().invoices.unnumbered(&published);
+        let unnumbered = {
+            let mut projection = self.lock_projection();
+            // Every number the vendor gave counts, also one for a bill whose issue the log no longer
+            // holds (ADR-0347 decision 2).
+            for (symbol, last) in published
+                .iter()
+                .filter_map(VendorNumber::symbol_and_sequence)
+            {
+                projection.invoices.raise(symbol, last);
+            }
+            projection.invoices.unnumbered(&published)
+        };
         let mut recorded = 0;
         for number in unnumbered {
             let ctx = self.box_ctx()?;

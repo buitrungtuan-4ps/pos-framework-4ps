@@ -20,6 +20,7 @@ use pos_ports::event_store::{ChainAnchor, OutboxPosition, OutboxRecord};
 use pos_ports::subject_store::REDACTION;
 use pos_ports::{PortError, PortName};
 use pos_proto::chain::{ChainHash, ChainLink, ChainStatus};
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
@@ -27,6 +28,7 @@ use pos_proto::time::{BusinessDate, Timestamp};
 use chain_walk::verify_chain_chunk;
 
 mod chain_walk;
+mod invoice_counters;
 
 /// An inbound-order idempotency row buffered for the order's transaction (ADR-0064). The record is
 /// pre-serialised to JSON by the store so the writer thread stays free of `pos_ports` types.
@@ -273,6 +275,11 @@ pub(crate) enum Command {
         store_id: StoreId,
         bill_id: BillId,
         reply: oneshot::Sender<Result<u64, PortError>>,
+    },
+    /// Each symbol's last e-invoice number that retention kept (ADR-0347).
+    InvoiceCounters {
+        store_id: StoreId,
+        reply: oneshot::Sender<Result<Vec<(InvoiceSymbol, u32)>, PortError>>,
     },
     /// Raise the receipt counter so the next number is above `floor` (ADR-0149).
     RaiseReceiptFloor {
@@ -587,6 +594,9 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
                 reply,
             } => {
                 let _ = reply.send(allocate_receipt(&mut conn, store_id, bill_id));
+            }
+            Command::InvoiceCounters { store_id, reply } => {
+                let _ = reply.send(invoice_counters::read_counters(&conn, store_id));
             }
             Command::RaiseReceiptFloor {
                 store_id,
@@ -1026,6 +1036,7 @@ fn prune_unchained(
         if !stored_before(event_time.as_deref(), before) {
             break;
         }
+        invoice_counters::keep_numbers(tx, store_id, "event_id = ?2", &[event_id])?;
         tx.execute(
             "DELETE FROM events WHERE store_id = ?1 AND event_id = ?2",
             params![store, event_id],
@@ -1093,6 +1104,8 @@ fn prune_chained(
         deleted = deleted.saturating_add(1);
     }
     if let Some((seq, hash)) = last {
+        let range = "seq IS NOT NULL AND seq > ?2 AND seq <= ?3";
+        invoice_counters::keep_numbers(tx, store_id, range, &[&checkpoint, &seq])?;
         tx.execute(
             "DELETE FROM events
              WHERE store_id = ?1 AND seq IS NOT NULL AND seq > ?2 AND seq <= ?3",
