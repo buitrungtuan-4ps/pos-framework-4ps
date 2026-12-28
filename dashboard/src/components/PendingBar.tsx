@@ -255,7 +255,7 @@ export function PendingBar() {
   );
 }
 
-/** One row of fixed height: the scope, what is pending in it, and where the menu is applied. */
+/** The scope, what is pending in it, and where the menu is applied: one row of fixed height, which wraps on a phone so that Review is never cut off. */
 function BarRow(props: {
   count: number;
   menuMissing: number;
@@ -266,7 +266,7 @@ function BarRow(props: {
     <div
       role="status"
       data-testid="pending-bar"
-      class="flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line bg-surface-raised px-4 text-sm md:px-6"
+      class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-raised px-4 py-1 text-sm md:h-10 md:flex-nowrap md:overflow-hidden md:whitespace-nowrap md:px-6 md:py-0"
     >
       <label class="flex items-center gap-2 text-ink-muted">
         {t("pending.scope")}
