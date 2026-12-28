@@ -7,12 +7,13 @@ import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
 import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
-import { ReloadOffer } from "./components/ReloadOffer";
+import { ReloadOffer, quietAt } from "./components/ReloadOffer";
 import { AppFrame } from "./kit/AppFrame";
 import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
+import { LanguageNotice } from "./components/DeviceMenu";
 import { t } from "./i18n";
 import { moveTo, storeTrustDecision, takeHandover } from "./lib/store-lan-tls";
 import { Devices } from "./screens/Devices";
@@ -125,7 +126,8 @@ function Shell(props: ParentProps) {
             <Superseded />
             <LeaseAhead />
             <VersionDrift />
-            <ReloadOffer path={() => location.pathname} />
+            <LanguageNotice />
+            <ReloadOffer quiet={() => quietAt(location.pathname)} />
             <StoreDataBanner />
           </>
         }

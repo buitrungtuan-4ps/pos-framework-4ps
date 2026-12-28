@@ -75,26 +75,42 @@ export function NodeGroupList(props: {
   );
 }
 
-/** A group's editor, saving drafts. */
-function editorOf(group: NodeGroup, drafts: readonly ConfigDraft[], onSaved: () => void): JSX.Element {
+/**
+ * A group's editor, saving drafts.
+ *
+ * `drafts` is an accessor, read inside the editor, so a drafts read landing re-seeds the editor
+ * (which keeps what was typed) rather than mounting a new one. Passed as a value, every read that
+ * landed (the first one included, and the one after each save) threw the editor away with whatever
+ * had been typed into it.
+ */
+function editorOf(group: NodeGroup, drafts: () => readonly ConfigDraft[], onSaved: () => void): JSX.Element {
   switch (group.id) {
     case "channels":
-      return <ChannelsTenderEditor drafts={drafts} onSaved={onSaved} />;
+      return <ChannelsTenderEditor drafts={drafts()} onSaved={onSaved} />;
     case "qr":
       return (
         <>
-          <QrSwitchEditor drafts={drafts} onSaved={onSaved} />
-          <QrEditor drafts={drafts} onSaved={onSaved} />
+          <QrSwitchEditor drafts={drafts()} onSaved={onSaved} />
+          <QrEditor drafts={drafts()} onSaved={onSaved} />
         </>
       );
     case "vendors":
-      return <VendorsEditor drafts={drafts} onSaved={onSaved} />;
+      return <VendorsEditor drafts={drafts()} onSaved={onSaved} />;
     case "capabilities":
-      return <CapabilitiesEditor drafts={drafts} onSaved={onSaved} />;
+      return <CapabilitiesEditor drafts={drafts()} onSaved={onSaved} />;
     case "origins":
-      return <OriginsEditor drafts={drafts} onSaved={onSaved} />;
+      return <OriginsEditor drafts={drafts()} onSaved={onSaved} />;
     default:
-      return <StoreSettings draft={{ drafts, onSaved }} />;
+      return (
+        <StoreSettings
+          draft={{
+            get drafts() {
+              return drafts();
+            },
+            onSaved,
+          }}
+        />
+      );
   }
 }
 
@@ -135,7 +151,7 @@ export function NodeGroupDetail(props: {
                 />
               )}
             </For>
-            {editorOf(props.group, props.drafts ?? [], props.onChanged)}
+            {editorOf(props.group, () => props.drafts ?? [], props.onChanged)}
           </>
         )}
       </Show>
