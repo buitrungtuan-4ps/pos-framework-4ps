@@ -70,9 +70,13 @@ wizard links at its end for the store it created (UX Phase 2). In order:
    settings** for the store, which gives the values again or publishes the store again.
    Some new-store values come from the store's **country pack** rather than the register — in
    Vietnam, asking a reason of a drawer that closes more than 20,000 ₫ over or short ([ADR-0183](../adr/0183-a-country-pack-seeds-a-new-stores-settings.md)).
-   The wizard runs before the store has a country, so those arrive when **Store settings**
-   publishes the store's country: each one no scope sets is written at the store's own scope, one
-   the tenant, a brand, a group or the store already sets is kept, and the console says which.
+   The wizard runs before the store has a country, so those arrive when the store's locale naming
+   its country is applied, whichever way: from **Store settings**, from its draft in the Settings
+   area's **Store profile and language** group, or from the pending-changes bar. Each one no scope
+   sets is saved at the store's own scope and the store's settings are then published once; one
+   the tenant, a brand, a group or the store already sets is kept, and the console says which. A
+   store still missing one — the fill was refused, or the pack gained a setting after the store had
+   its country — is offered it in that group: "1 country default not set", with **Fill**.
 2. **API key** (on *For the technician*) — **optional**, and **Skip the key** is the usual choice. A box activated with a code
    (Step 3) syncs, relays orders and publishes events with the credential activation gives it
    ([ADR-0143](../adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so it
