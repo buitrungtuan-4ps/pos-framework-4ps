@@ -555,3 +555,113 @@ async fn archiving_a_store_deletes_its_drafts() {
     assert!(left(&stores[0]).await.expect("listed").is_empty());
     assert_eq!(left(&stores[1]).await.expect("listed").len(), 1);
 }
+
+/// `origins` is the eighth draft node (ADR-0343): a save runs the origin rule the publish runs,
+/// keeps nothing when refused, is pending in the preview, and publishes through the node's compile.
+#[tokio::test]
+async fn origins_save_a_draft_that_is_checked_previewed_and_published() {
+    let trees = FakeConfigTrees::default();
+    let audit = FakeAudit::default();
+    let router = drafts_app(&trees, &audit);
+    let cookie = admin_cookie(&router).await;
+    let origins = |allowed: &str, publish: bool| {
+        put_with_cookie(
+            "/admin/config/origins",
+            &with(
+                pair(),
+                serde_json::json!({ "allowed": [allowed], "publish": publish }),
+            ),
+            &cookie,
+        )
+    };
+
+    let (status, refused) = send(&router, origins("*", false)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (_, listed) = send(&router, get_with_cookie(&drafts_uri(), &cookie)).await;
+    assert_eq!(
+        listed["drafts"],
+        serde_json::json!([]),
+        "a refused save keeps nothing"
+    );
+
+    let (status, saved) = send(&router, origins("https://app.example.test", false)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{saved}");
+    assert_eq!(saved["node"], "origins");
+    assert_eq!(
+        saved["body"],
+        serde_json::json!({ "allowed": ["https://app.example.test"] })
+    );
+    assert!(
+        store_layer(&trees).await.get("origins").is_none(),
+        "a draft publishes nothing"
+    );
+
+    let (status, previewed) = send(
+        &router,
+        post_with_cookie(
+            "/admin/config/preview",
+            &with(
+                pair(),
+                serde_json::json!({ "node": "origins", "draft": true }),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{previewed}");
+    assert_eq!(previewed["unchanged"], false, "the draft is pending");
+
+    let (status, published) = send(
+        &router,
+        post_with_cookie(
+            "/admin/config/drafts/publish",
+            &with(pair(), serde_json::json!({ "node": "origins" })),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(
+        store_layer(&trees).await["origins"]["allowed"],
+        serde_json::json!(["https://app.example.test"])
+    );
+    let (_, listed) = send(&router, get_with_cookie(&drafts_uri(), &cookie)).await;
+    assert_eq!(
+        listed["drafts"],
+        serde_json::json!([]),
+        "a published draft is gone"
+    );
+
+    // An older client that sends no `publish` publishes as before, and makes a later draft stale.
+    let (status, _) = send(&router, origins("https://second.example.test", false)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, _) = send(
+        &router,
+        put_with_cookie(
+            "/admin/config/origins",
+            &with(pair(), serde_json::json!({ "allowed": [] })),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "no publish field publishes");
+    let (_, listed) = send(&router, get_with_cookie(&drafts_uri(), &cookie)).await;
+    assert_eq!(listed["drafts"][0]["stale"], true);
+
+    let actions: Vec<String> = audit
+        .entries
+        .lock()
+        .expect("lock")
+        .iter()
+        .map(|entry| entry.action.clone())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "config.origins.save",
+            "config.origins.publish",
+            "config.origins.save",
+            "config.origins.publish"
+        ]
+    );
+}

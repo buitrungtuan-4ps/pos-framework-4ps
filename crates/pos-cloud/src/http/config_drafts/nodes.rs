@@ -221,8 +221,8 @@ impl std::fmt::Debug for DraftNodes {
 }
 
 impl DraftNodes {
-    /// The drafts kept in `store`, compiled for capabilities, channels, tender, QR and vendor
-    /// policies through their batch compiles.
+    /// The drafts kept in `store`, compiled for capabilities, channels, tender, QR, vendor
+    /// policies and origins through their batch compiles.
     #[must_use]
     pub fn new(store: Arc<dyn ConfigDrafts>) -> Self {
         let compiles = draft_batch_nodes()

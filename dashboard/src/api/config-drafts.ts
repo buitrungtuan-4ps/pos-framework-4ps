@@ -51,6 +51,7 @@ export const DRAFT_ROUTES = {
   qr: "/admin/config/qr",
   vendors: "/admin/config/vendors",
   capabilities: "/admin/config/capabilities",
+  origins: "/admin/config/origins",
 } as const;
 
 /** A node a store can keep a draft of. */

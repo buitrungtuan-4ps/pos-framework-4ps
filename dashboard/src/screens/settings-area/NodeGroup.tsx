@@ -17,6 +17,7 @@ import { storeId, tenantId } from "../../state/session";
 import { ChannelsTenderEditor } from "./ChannelsTenderEditor";
 import { CapabilitiesEditor } from "./CapabilitiesEditor";
 import { DraftReview } from "./DraftReview";
+import { OriginsEditor } from "./OriginsEditor";
 import { QrEditor } from "./QrEditor";
 import { QrSwitchEditor } from "./QrSwitchEditor";
 import { StoreProfileEditor } from "./StoreProfileEditor";
@@ -97,6 +98,8 @@ function editorOf(group: NodeGroup, drafts: () => readonly ConfigDraft[], onSave
       return <VendorsEditor drafts={drafts()} onSaved={onSaved} />;
     case "capabilities":
       return <CapabilitiesEditor drafts={drafts()} onSaved={onSaved} />;
+    case "origins":
+      return <OriginsEditor drafts={drafts()} onSaved={onSaved} />;
     default:
       return <StoreProfileEditor drafts={drafts()} onSaved={onSaved} />;
   }

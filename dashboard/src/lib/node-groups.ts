@@ -28,6 +28,8 @@ export const NODE_GROUPS: readonly NodeGroup[] = [
   { id: "qr", nodes: ["capabilities", "qr"] },
   { id: "vendors", nodes: ["vendors"] },
   { id: "capabilities", nodes: ["capabilities"] },
+  // The eighth draft node (ADR-0343), from Channels & payments' last card (step 4.9).
+  { id: "origins", nodes: ["origins"] },
 ];
 
 /** Each group's name. */
@@ -37,6 +39,7 @@ export const GROUP_LABEL: Record<string, MessageKey> = {
   qr: "settings.nodes.group.qr",
   vendors: "settings.nodes.group.vendors",
   capabilities: "settings.nodes.group.capabilities",
+  origins: "settings.nodes.group.origins",
 };
 
 /** Each node's name. */
@@ -48,6 +51,7 @@ export const NODE_LABEL: Record<DraftNode, MessageKey> = {
   qr: "settings.nodes.node.qr",
   vendors: "settings.nodes.node.vendors",
   capabilities: "settings.nodes.node.capabilities",
+  origins: "settings.nodes.node.origins",
 };
 
 /**

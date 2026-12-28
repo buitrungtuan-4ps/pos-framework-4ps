@@ -1,8 +1,8 @@
 // What is left of the Channels & payments screen (ADR-0080, Track M7) since the Settings area took
 // its draft nodes and QR ordering's switch (UI standard v2 step 4.9): the `origins` node
 // (ADR-0111), which other origins that store's edge answers. It is titled for what it holds,
-// "Allowed origins", until the Settings area edits it as a draft node and this screen goes. The
-// screen links to the groups its other cards moved to.
+// "Allowed origins". The Settings area edits it as a draft since ADR-0343 (the Allowed origins
+// group); this card still publishes directly until the screen goes, and links there with the rest.
 //
 // The serving origin is never listed and never needs to be: the edge compares it against the
 // request's own Host, so a store that publishes nothing keeps serving its own UI. The card is primed
@@ -174,8 +174,8 @@ export function Channels() {
       </Show>
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
-          {/* Where the other four went (UI standard v2 step 4.9) */}
-          <MovedGroups groups={["channels", "qr", "vendors"]} />
+          {/* Where its cards are edited now (UI standard v2 step 4.9) */}
+          <MovedGroups groups={["channels", "qr", "vendors", "origins"]} />
 
           {/* Origins (ADR-0111) */}
           <Card

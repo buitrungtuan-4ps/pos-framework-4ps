@@ -414,8 +414,9 @@ where
 }
 
 /// The batch compiles of the nodes a draft is kept for that need no authoring store: capabilities,
-/// channels, tender, QR and vendor policies
-/// ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
+/// channels, tender, QR, vendor policies
+/// ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md))
+/// and origins ([ADR-0343](../../../../docs/adr/0343-origins-is-the-eighth-node-a-store-keeps-a-draft-of.md)).
 /// The same `impl`s [`batch_nodes`] registers, so a draft compiles as a batch and a preview do.
 #[must_use]
 pub(in crate::http) fn draft_batch_nodes() -> Vec<Arc<dyn BatchNode>> {
@@ -425,6 +426,7 @@ pub(in crate::http) fn draft_batch_nodes() -> Vec<Arc<dyn BatchNode>> {
         Arc::new(TenderBatchNode),
         Arc::new(QrBatchNode),
         Arc::new(VendorPoliciesBatchNode),
+        Arc::new(OriginsBatchNode),
     ]
 }
 

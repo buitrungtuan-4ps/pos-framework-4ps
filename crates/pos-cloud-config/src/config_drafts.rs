@@ -4,7 +4,8 @@
 //! A store's saved, unpublished node bodies
 //! ([ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
 //!
-//! One draft per `(tenant, store, node)`, for the seven form-driven nodes in [`DRAFT_NODES`]. A
+//! One draft per `(tenant, store, node)`, for the eight form-driven nodes in [`DRAFT_NODES`]
+//! (`origins` the eighth, [ADR-0343](../../../docs/adr/0343-origins-is-the-eighth-node-a-store-keeps-a-draft-of.md)). A
 //! draft holds the node route's request body without the tenant and store, the newest version that
 //! wrote the node when it was saved, and who saved it when. Saving again replaces it. Nothing here
 //! publishes: a draft becomes a config version only through the node's own publish.
@@ -27,7 +28,7 @@ use crate::route::config_store_error_response;
 
 /// The nodes a draft may be saved for: the Store-layer nodes a console form writes whole
 /// (ADR-0331 context). Any other node is refused before it reaches the store.
-pub const DRAFT_NODES: [&str; 7] = [
+pub const DRAFT_NODES: [&str; 8] = [
     "locale",
     "store_profile",
     "channels",
@@ -35,6 +36,7 @@ pub const DRAFT_NODES: [&str; 7] = [
     "qr",
     "vendors",
     "capabilities",
+    "origins",
 ];
 
 /// Whether `node` is one a draft may be saved for.
@@ -407,8 +409,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_seven_form_driven_nodes_take_a_draft() {
+    fn only_the_eight_form_driven_nodes_take_a_draft() {
         assert!(is_draft_node("store_profile"));
+        assert!(is_draft_node("origins"));
         assert!(!is_draft_node("menu"));
         assert!(!is_draft_node("settings"));
     }
