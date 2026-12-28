@@ -3,7 +3,7 @@
 **Status** Accepted 2026-12-28 (design review, delegated by the owner) · **Owner** @maintainers · **Date** 2026-12-28 · Extends
 [ADR-0225](0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md) decision 2 and
 [ADR-0145](0145-the-edge-keeps-events-until-synced-and-n-days-old.md) · Relates to
-[ADR-0025](0025-receipt-numbering.md),
+[ADR-0025](0025-receipt-number-authority.md),
 [ADR-0251](0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md)
 
 ## Context
