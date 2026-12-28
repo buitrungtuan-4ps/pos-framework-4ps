@@ -784,6 +784,8 @@ mod subjects_store;
 
 #[path = "integration/delivery_order_refs.rs"]
 mod delivery_order_refs;
+#[path = "integration/order_expiry.rs"]
+mod order_expiry;
 
 // ---------------------------------------------------------------------------
 // The webhook-endpoint store (ADR-0032): registration facts, the admin CRUD's

@@ -140,7 +140,10 @@ pub use job_lease::{BootLock, JobLeaseSession, LeaseSessionTimings, PostgresJobL
 pub use liveness_store_lan::StoreLanDeviceRow;
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
-pub use order_queue::{OrderQueueRow, PendingOrderRow, PostgresOrderQueue, PostgresStoreDirectory};
+pub use order_queue::{
+    EXPIRED as ORDER_EXPIRED, OrderQueueRow, PendingOrderRow, PostgresOrderQueue,
+    PostgresStoreDirectory,
+};
 pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;
 pub use people::{

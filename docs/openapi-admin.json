@@ -40084,6 +40084,12 @@
             "description": "How many guest orders one table may submit within the rate window. Absent is the guest\nintake's default.",
             "minimum": 0
           },
+          "queued_order_expiry_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long a guest's queued order waits to be handed to the store, in seconds (ADR-0348 decision\n2). Read it through [`PublishedQr::queued_order_expiry_secs`].",
+            "minimum": 0
+          },
           "rate_window_secs": {
             "type": "integer",
             "format": "int64",

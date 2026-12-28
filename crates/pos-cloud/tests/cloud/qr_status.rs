@@ -327,3 +327,20 @@ async fn the_status_read_takes_the_token_in_its_header() {
         .expect("route the status read");
     assert_eq!(response.status(), StatusCode::FORBIDDEN, "no token at all");
 }
+
+/// ADR-0348 decision 5: an order its store was never handed reads as the store being away, not as a
+/// refusal of what the guest chose.
+#[tokio::test]
+async fn an_expired_order_tells_the_guest_the_store_is_away() {
+    let guest = guest();
+    guest
+        .relay
+        .set(OrderStatus::Reported(StoreOutcome::Rejected {
+            status: "expired".to_owned(),
+            message: String::new(),
+        }));
+    let (_, body) = status(&guest, "en").await;
+    assert_eq!(body["stage"], "GUEST_ORDER_STAGE_REFUSED", "{body}");
+    assert_eq!(body["refusal"], "UNAVAILABLE", "{body}");
+    assert_eq!(body["ended"], true);
+}

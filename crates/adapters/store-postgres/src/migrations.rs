@@ -341,4 +341,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     migration!("0131_catalog_display_category_sort"),
     // A store's saved, unpublished node bodies ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
     migration!("0132_config_node_drafts"),
+    // When a queued guest order expires, and when the store was handed it ([ADR-0348](../../../../docs/adr/0348-a-guests-order-is-refused-while-the-store-is-silent-and-an-unhanded-one-expires.md)).
+    migration!("0133_order_queue_expiry"),
 ];
