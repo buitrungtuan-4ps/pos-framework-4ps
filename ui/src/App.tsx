@@ -7,7 +7,7 @@ import { edgeIsSuperseded, edgeLeaseIsAhead } from "./api/leaseStanding";
 import { LiveLink } from "./api/live";
 import { whenPaired } from "./api/credentials";
 import { IdleLock } from "./components/IdleLock";
-import { ReloadOffer } from "./components/ReloadOffer";
+import { ReloadOffer, quietAt } from "./components/ReloadOffer";
 import { AppFrame } from "./kit/AppFrame";
 import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
@@ -125,7 +125,7 @@ function Shell(props: ParentProps) {
             <Superseded />
             <LeaseAhead />
             <VersionDrift />
-            <ReloadOffer path={() => location.pathname} />
+            <ReloadOffer quiet={() => quietAt(location.pathname)} />
             <StoreDataBanner />
           </>
         }
