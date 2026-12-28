@@ -214,7 +214,7 @@ function draftSaver(
     setError: (message: string) => void;
     setBusy: (busy: boolean) => void;
     fail: (caught: unknown) => void;
-    saved: () => void;
+    saved: (node: "locale" | "store_profile") => void;
   },
 ) {
   return async (node: "locale" | "store_profile", body: object) => {
@@ -223,7 +223,7 @@ function draftSaver(
     try {
       await saveNodeDraft(tenantId(), storeId(), node, body);
       toast.ok(t("settings.nodes.saved", { store: storeName() }));
-      form.saved();
+      form.saved(node);
       mode.onSaved();
     } catch (caught) {
       form.fail(caught);
@@ -686,26 +686,33 @@ export function StoreProfileEditor(props: StoreDraftMode) {
   const countries = () => read.value()?.countries ?? [];
   /**
    * Prime the form from what the store is running each time a read lands, until someone edits it
-   * (`createEditedFlag`). The reset makes switching stores safe: without it a field the *previous*
+   * (`createEditedFlag`). Each card has its own flag, so saving one keeps what is typed in the other.
+   * The reset makes switching stores safe: without it a field the *previous*
    * store published and this one does not would survive the switch, and would be saved.
    */
-  const edited = createEditedFlag();
+  const edited = { locale: createEditedFlag(), store_profile: createEditedFlag() };
   createEffect(() => {
     const value = read.value();
     const drafts = props.drafts;
-    if (value === null || edited.held()) {
+    if (value === null) {
       return;
     }
     const effective = withDrafts(value.effective, drafts);
-    locale.reset();
-    identity.reset();
-    locale.hydrate(effective, value.countries);
-    identity.hydrate(effective);
+    if (!edited.locale.held()) {
+      locale.reset();
+      locale.hydrate(effective, value.countries);
+    }
+    if (!edited.store_profile.held()) {
+      identity.reset();
+      identity.hydrate(effective);
+    }
   });
+  // A country's pack fills fields of both cards, from a press that raises no input event.
+  const filling = <A extends unknown[]>(act: (...args: A) => void) => edited.locale.marked(edited.store_profile.marked(act));
   // Choosing the store's country fills its pack into the fields nobody has set, and says what it
   // filled and kept (pilot U2/M3); "Fill every field from this country" takes the whole pack.
   const f = locale.f;
-  const pack = useCountryPack({
+  const countryPack = useCountryPack({
     fields: {
       currency: f.currency, displayLanguage: f.displayLanguage, pricesIncludeTax: f.pricesIncludeTax,
       rounding: f.roundingText, notes: f.notesText, countNotes: f.countNotesText, timezone: f.timezone,
@@ -716,12 +723,13 @@ export function StoreProfileEditor(props: StoreDraftMode) {
     country: f.country[0],
     setCountry: f.country[1],
   });
-  useCountryFromLink(() => read.value() !== null, f.country[0], countries, edited.marked(pack.choose));
-  const send = draftSaver(props, { setError, setBusy, fail, saved: edited.clear });
+  const pack = { ...countryPack, choose: filling(countryPack.choose), applyAll: filling(countryPack.applyAll) };
+  useCountryFromLink(() => read.value() !== null, f.country[0], countries, pack.choose);
+  const send = draftSaver(props, { setError, setBusy, fail, saved: (node) => edited[node].clear() });
 
   return (
-    <div onInput={edited.mark} onChange={edited.mark}>
-      <RequireContext need="store">
+    <RequireContext need="store">
+      <div onInput={edited.locale.mark} onChange={edited.locale.mark}>
         <Card title={t("storeSettings.locale")}>
           {/* Two banners: the read could not be made, or the save was refused. One message for both
               leaves an operator guessing whether to press the button again. */}
@@ -739,6 +747,8 @@ export function StoreProfileEditor(props: StoreDraftMode) {
             />
           </Show>
         </Card>
+      </div>
+      <div onInput={edited.store_profile.mark} onChange={edited.store_profile.mark}>
         <IdentityCard
           identity={identity}
           ready={read.value() !== null}
@@ -746,7 +756,7 @@ export function StoreProfileEditor(props: StoreDraftMode) {
           publishedAtMs={published.publishedAtMs("store_profile")}
           onSave={() => void send("store_profile", identity.body(f.country[0]))}
         />
-      </RequireContext>
-    </div>
+      </div>
+    </RequireContext>
   );
 }

@@ -214,6 +214,30 @@ describe("store settings", () => {
     await waitFor(() => expect(publishRetention).toHaveBeenCalledWith(TENANT.id, STORE.id, 120));
   });
 
+  it("takes a number typed key by key as it is typed, and publishes only one the edge takes", async () => {
+    publishRetention.mockResolvedValue({ config_version_id: "01VERSIONCCCCCCCCCCCCCCCCC" });
+    await mountRetention();
+    const days = screen.getByLabelText(/^Keep synced events/) as HTMLInputElement;
+    const publish = () => screen.getByRole("button", { name: "Publish retention" }) as HTMLButtonElement;
+    // Each key used to be put inside the bounds before the next: 1 became 30, and 180 ended as 3080.
+    for (const typed of ["1", "18"]) {
+      fireEvent.input(days, { target: { value: typed } });
+      expect(days.value).toBe(typed);
+      expect(publish().disabled).toBe(true);
+    }
+    fireEvent.input(days, { target: { value: "180" } });
+    fireEvent.click(publish());
+    await waitFor(() => expect(publishRetention).toHaveBeenCalledWith(TENANT.id, STORE.id, 180));
+  });
+
+  it("offers no retention to publish when the store's own could not be read", async () => {
+    effectiveConfig.mockRejectedValue(new Error("no answer"));
+    render(() => <StoreSettings />);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+    expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
+  });
+
   it("keeps only the retention card, and links to the Store profile group for the rest (step 4.9)", async () => {
     await mountRetention();
     expect(screen.getByRole("heading", { name: "Event retention" })).toBeTruthy();
