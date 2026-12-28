@@ -3,8 +3,8 @@
 // Features group (step 4.3) draw the same form from them.
 //
 // The form offers every flag in the catalogue but QR ordering's, which is one switch with
-// `qr.enabled` and the QR channel following it (ADR-0160 decision 5) and is offered on Channels &
-// payments, beside its guardrails. Left out of the form, it is also left out of what a preset sets:
+// `qr.enabled` and the QR channel following it (ADR-0160 decision 5) and is offered in the Settings
+// area's QR ordering group, beside its guardrails. Left out of the form, it is also left out of what a preset sets:
 // a preset names no QR flag, so applying one would have switched a store's QR ordering off.
 //
 // Nor does the form offer a flag no release reads, which the catalogue marks `offered: false`

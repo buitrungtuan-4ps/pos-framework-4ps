@@ -68,7 +68,6 @@ describe("a screen that publishes a config node", () => {
     "screens/Floor.tsx",
     "screens/catalog/Menus.tsx",
     "screens/Inventory.tsx",
-    "screens/Channels.tsx",
     "screens/integrations/PublishIntegrations.tsx",
     "screens/StoreSettings.tsx",
     "screens/Campaigns.tsx",
@@ -82,10 +81,17 @@ describe("a screen that publishes a config node", () => {
     expect(missing).toEqual([]);
   });
 
+  // A screen that adopted the bar and was then removed from the console leaves the list for this
+  // one, and only if its file is really gone: an entry cannot leave both lists while its screen
+  // stays. Channels & payments was removed in UI standard v2 step 4.9.
+  const REMOVED = ["screens/Channels.tsx"];
+
   it("stays on the list, so an adopted screen cannot quietly un-adopt", () => {
     // The list is the record of what has moved. Shrinking it is how a migration gets reverted one
     // screen at a time without anybody noticing, so the count is pinned as well as the contents.
-    expect(ADOPTED.length).toBeGreaterThanOrEqual(10);
+    expect(ADOPTED.length + REMOVED.length).toBeGreaterThanOrEqual(10);
+    const stillThere = REMOVED.filter((name) => Object.keys(sources).some((path) => path.endsWith(name)));
+    expect(stillThere).toEqual([]);
   });
 });
 

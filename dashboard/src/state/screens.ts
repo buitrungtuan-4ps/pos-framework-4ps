@@ -204,6 +204,10 @@ export const SCREENS = {
     inPalette: true,
     icon: "plug-zap",
   },
+  // Channels & payments (ADR-0080): removed in UI standard v2 step 4.9, every card a Settings group
+  // now. The address stays (console routes are not published, and bookmarks still land): it opens
+  // the sales channels and payment methods group (`ChannelsRedirect`), and "Cũng ở đây" no longer
+  // names it (`TAB_OF_PARENT`).
   channels: {
     path: "/channels",
     key: "nav.channels",
@@ -472,8 +476,8 @@ export function specOf(screen: ScreenId): Screen {
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
  * activation from Devices, the till layout, the pictures and the stock from the menu, and from the
  * Settings area every other screen a store's settings are on: the settings history, the wording
- * (ADR-0273), Shared settings, Store settings, Channels & payments and the raw configuration (UI
- * standard v2 step 4.9, so settings live in one place). Its route, its deep links and its palette entry are
+ * (ADR-0273), Shared settings, Store settings and the raw configuration (UI standard v2 step 4.9,
+ * so settings live in one place; Channels & payments' old address redirects into it). Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -502,11 +506,12 @@ export function navScreenOf(screen: ScreenId | undefined): ScreenId | undefined 
 }
 
 /**
- * The screens opened from another that are a tab of it now, so its "Cũng ở đây" list does not name
- * them again: Màn hình bán, the `layout` tab of Thực đơn (UX Phase 5). Each stays in `OPENED_FROM`,
- * which still marks its parent in the nav and the breadcrumb for the old address.
+ * The screens opened from another that are part of its page now, so its "Cũng ở đây" list does not
+ * name them again: Màn hình bán, the `layout` tab of Thực đơn (UX Phase 5), and Channels & payments,
+ * whose cards are all Settings groups since step 4.9 and whose address redirects to one. Each stays
+ * in `OPENED_FROM`, which still marks its parent in the nav and the breadcrumb for the old address.
  */
-export const TAB_OF_PARENT: ReadonlySet<ScreenId> = new Set<ScreenId>(["layout"]);
+export const TAB_OF_PARENT: ReadonlySet<ScreenId> = new Set<ScreenId>(["layout", "channels"]);
 
 /** The screens "Cũng ở đây" lists under `screen`, in declaration order: those opened from it, less its tabs. */
 export function screensOpenedFrom(screen: ScreenId | undefined): ScreenId[] {

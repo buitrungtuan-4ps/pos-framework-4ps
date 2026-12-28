@@ -2,8 +2,8 @@
 // the wire it is an open token (`lib/tokens.ts`): one a newer cloud added reads as a plain string,
 // which a screen shows raw and a form keeps.
 //
-// Also what a vendor-policy form sends (`vendorPoliciesBody`), shared by Channels & payments and the
-// Settings area's vendor group (step 4.3), so both refuse a form alike.
+// Also what the Settings area's vendor group (step 4.3) sends (`vendorPoliciesBody`), so a form is
+// refused here before the cloud refuses it.
 
 import type { VendorPolicy } from "../api/schemas";
 import type { MessageKey } from "../i18n";

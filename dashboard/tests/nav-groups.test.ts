@@ -66,7 +66,8 @@ describe("the grouping itself", () => {
     // Màn hình bán is a tab of Thực đơn now, so "Cũng ở đây" there names only the pictures and the stock.
     expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);    // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
     // under the Settings area.
-    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "channels", "config"]);
+    // Channels & payments is gone (step 4.9): its address redirects into the area, which it is part of.
+    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "config"]);
     // The raw configuration too, once the capability flow stopped needing it in Kỹ thuật (ADR-0342).
     expect(navScreenOf("config")).toBe("settingsArea");
     expect(navScreenOf("channels")).toBe("settingsArea");
