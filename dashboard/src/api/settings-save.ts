@@ -7,7 +7,10 @@ import { requestJson } from "./client";
 import type { SettingPublishReport } from "./schemas";
 import type { Json, SettingScope } from "./types";
 
-/** Saves `value` at `scope` for `scopeId`; `noticeConfirmed` as `api.putSetting` takes it (ADR-0169). */
+/**
+ * Saves `value` at `scope` for `scopeId`; `noticeConfirmed` and `packCountryCode` as `api.putSetting`
+ * takes them (ADR-0169, ADR-0183).
+ */
 export const saveSetting = (
   tenantId: string,
   settingKey: string,
@@ -15,6 +18,7 @@ export const saveSetting = (
   scopeId: string,
   value: Json,
   noticeConfirmed?: true,
+  packCountryCode?: string,
 ): Promise<SettingPublishReport> =>
   requestJson<SettingPublishReport>("PUT", "/admin/settings", {
     tenant_id: tenantId,
@@ -23,6 +27,7 @@ export const saveSetting = (
     scope_id: scopeId,
     value,
     notice_confirmed: noticeConfirmed,
+    pack_country_code: packCountryCode,
     publish: false,
   });
 

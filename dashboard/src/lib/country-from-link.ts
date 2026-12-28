@@ -1,7 +1,8 @@
-// The country the new-store wizard asked for, carried to Store settings in its link (UX Phase 2):
-// `?country=VN`. On a store that names no country yet, Store settings chooses it once the store's
-// read lands, which fills the country's pack into the form, as choosing it by hand does. Nothing is
-// applied: the operator still presses Áp dụng. A store that names a country keeps its own.
+// The country the new-store wizard asked for, carried to the Settings area's Store profile group in
+// its link (UX Phase 2; the Store settings screen until step 4.9): `?country=VN`. On a store that
+// names no country yet, the group's form chooses it once the store's read lands, which fills the
+// country's pack into the form, as choosing it by hand does. Nothing is saved or applied: the
+// operator still saves the draft and applies it. A store that names a country keeps its own.
 
 import { createEffect, type Accessor } from "solid-js";
 

@@ -56,7 +56,7 @@ describe("the Allowed origins screen (once Channels & payments)", () => {
       "QR ordering",
       "Delivery app policies",
     ]);
-    expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?node=qr`);
+    expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${STORE.id}&node=qr`);
     expect(screen.queryByRole("button", { name: "Publish channels" })).toBeNull();
     expect(screen.queryByLabelText("Takeaway")).toBeNull();
     expect(screen.queryByRole("switch", { name: "QR ordering" })).toBeNull();

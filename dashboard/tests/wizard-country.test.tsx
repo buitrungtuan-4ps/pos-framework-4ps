@@ -1,5 +1,5 @@
 // HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
-// choice of a preset for that country (the Vietnam starter preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to Store settings, which chooses
+// choice of a preset for that country (the Vietnam starter preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to the Store profile group in Settings, which chooses
 // it on a store that names none.
 
 import { createSignal } from "solid-js";
@@ -62,7 +62,7 @@ describe("the wizard's first step", () => {
 
 describe("the country carried in a link", () => {
   it("is chosen once, on a store that names none, when the registry knows it", () => {
-    window.history.replaceState(null, "", "/t/x/store-settings?store=s&country=vn");
+    window.history.replaceState(null, "", "/t/x/settings?store=s&node=store&country=vn");
     const chosen: string[] = [];
     const [ready, setReady] = createSignal(false);
     const [current] = createSignal("");
@@ -80,7 +80,7 @@ describe("the country carried in a link", () => {
   });
 
   it("leaves a store that names a country alone", () => {
-    window.history.replaceState(null, "", "/t/x/store-settings?store=s&country=VN");
+    window.history.replaceState(null, "", "/t/x/settings?store=s&node=store&country=VN");
     const chosen: string[] = [];
     render(() => {
       useCountryFromLink(() => true, () => "JP", () => [{ code: "VN" }] as Country[], (code) => chosen.push(code));

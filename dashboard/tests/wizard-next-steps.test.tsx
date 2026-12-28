@@ -48,17 +48,18 @@ describe("the wizard's closing step", () => {
 
   // Wave 4 · PR-1 (F2): the second link used to open Configuration, which holds capability flags
   // and the version history — the one screen in the publish chain a brand-new store does not need.
-  // The chain starts at Store settings, and the wizard now hands over that.
-  it("links to store settings, scoped to the store it just created", () => {
+  // The chain starts at the store's locale, and the wizard now hands over its Settings group (the
+  // Store settings screen until step 4.9).
+  it("links to the Store profile group, scoped to the store it just created", () => {
     mountNextSteps();
     const link = screen.getByRole("link", { name: "Set up and publish this store's settings" });
-    expect(link.getAttribute("href")).toBe(`/t/${TENANT}/store-settings?store=${STORE}`);
+    expect(link.getAttribute("href")).toBe(`/t/${TENANT}/settings?store=${STORE}&node=store`);
   });
 
   it("names the publish order, which nothing else on the path says", () => {
     mountNextSteps();
     expect(
-      screen.getByText(/Publish in this order: Store settings, then Tax rates, then the Menu/),
+      screen.getByText(/Publish in this order: Store profile and language, then Tax rates, then the Menu/),
     ).toBeTruthy();
   });
 

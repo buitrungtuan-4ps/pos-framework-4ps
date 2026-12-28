@@ -15,11 +15,16 @@
 // A pack also gives a new store some *settings* in its own units (ADR-0183): Vietnam's 20,000 ₫
 // over/short past which a drawer close asks a reason. Those are written once the locale naming a
 // new country is published, by the same rule — a setting no scope sets is filled at the store's
-// own scope, one somebody set is kept, and the console says which.
+// own scope, one somebody set is kept, and the console says which. That happens however the locale
+// is applied (`applyLocale`): from this form, from a draft's Apply, or from the pending-changes bar.
+// The pack's settings are saved without publishing and the store is then published once. A store
+// whose pack settings are still unset, after a refused fill or one never made, is offered them
+// again in its Store profile group (`CountryDefaultsOffer`), counted from what it runs.
 
-import { api } from "../api/client";
-import type { Country, EffectiveSetting } from "../api/schemas";
-import type { Json } from "../api/types";
+import { api, ApiError } from "../api/client";
+import type { Country, EffectiveSetting, SettingPublishReport } from "../api/schemas";
+import { saveSetting } from "../api/settings-save";
+import type { Json, SettingScope } from "../api/types";
 import { toast } from "../components/Toast";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { apiMessage } from "./errors";
@@ -193,28 +198,123 @@ export function fillSettings(
 }
 
 /** A setting's title as Shared settings shows it, or its key when this console has none. */
-const settingName = (seeded: SettingDefault) =>
+export const settingName = (seeded: SettingDefault) =>
   tFromServer(`settings.item.${seeded.setting_key}.title`, seeded.setting_key);
 
+/** The calls a pack fill makes, handed in so the rules are tested without a cloud. */
+export type PackFillApi = {
+  readonly listCountries: () => Promise<Country[]>;
+  readonly effectiveConfig: (tenant: string, store: string) => Promise<Json | null>;
+  readonly effectiveSettings: (tenant: string, store: string) => Promise<EffectiveSetting[]>;
+  readonly saveSetting: (
+    tenant: string, key: string, scope: SettingScope, scopeId: string, value: Json,
+    noticeConfirmed?: true, packCountryCode?: string,
+  ) => Promise<SettingPublishReport>;
+  readonly publishSettings: (tenant: string, store: string) => Promise<SettingPublishReport>;
+};
+
+/** The client's calls for a fill. */
+export const PACK_CALLS: PackFillApi = { ...api, saveSetting };
+
+/** The country a locale body names, upper-cased, or `null` when it names none. */
+export function localeCountry(body: unknown): string | null {
+  const code = body !== null && typeof body === "object" ? (body as Record<string, unknown>)["country_code"] : undefined;
+  return typeof code === "string" && code.trim() !== "" ? code.trim().toUpperCase() : null;
+}
+
 /**
- * Writes `country`'s settings into `store` by {@link fillSettings}, each at the store's own scope
- * through the same call Shared settings makes, and says what it filled and kept.
+ * Writes `country`'s settings into `store` by {@link fillSettings}: each saved at the store's own
+ * scope with `publish: false`, then the store published once, so N settings cost one publish rather
+ * than N. A refused save does not stop the others: what was saved is published, then the refusal is
+ * thrown, and the unset rest stays offered (`CountryDefaultsOffer`).
  */
-export async function applyPackSettings(tenant: string, store: string, country: Country) {
-  const fill = fillSettings(country.setting_defaults, await api.effectiveSettings(tenant, store));
+export async function fillPackSettings(
+  calls: PackFillApi,
+  tenant: string,
+  store: string,
+  country: Country,
+): Promise<SettingsFill> {
+  const fill = fillSettings(country.setting_defaults, await calls.effectiveSettings(tenant, store));
+  let refused: unknown = null;
+  let saved = 0;
   for (const seeded of fill.filled) {
-    await api.putSetting(tenant, seeded.setting_key, "SETTING_SCOPE_STORE", store, seeded.value, undefined, country.code);
+    try {
+      await calls.saveSetting(tenant, seeded.setting_key, "SETTING_SCOPE_STORE", store, seeded.value, undefined, country.code);
+      saved += 1;
+    } catch (caught) {
+      refused ??= caught;
+    }
+  }
+  if (saved > 0) {
+    const report = await calls.publishSettings(tenant, store);
+    if (report.stores.some((row) => row.outcome === "SETTING_PUBLISH_FAILED")) {
+      throw new ApiError(200, t("pending.settingsFailed"), null, [], true);
+    }
+  }
+  if (refused !== null) {
+    throw refused;
+  }
+  return fill;
+}
+
+/** What a locale apply did to its country's pack settings: filled and kept, or why it could not. */
+export type PackOutcome =
+  | { readonly country: Country; readonly fill: SettingsFill }
+  | { readonly country: Country; readonly failure: unknown };
+
+/**
+ * Applies a locale through `publish`, then fills the pack settings of the country `body` names
+ * (ADR-0183) when the store ran another country, or none, before. Every locale apply goes through
+ * here: Store settings, a draft's Apply in the Settings area, and the pending-changes bar, from a
+ * draft or from a body held in memory. A refused publish throws; a refused fill does not, because
+ * the locale is live: it is answered as the outcome, and `null` means there was nothing to fill.
+ */
+export async function applyLocale(
+  calls: PackFillApi,
+  tenant: string,
+  store: string,
+  body: unknown,
+  publish: () => Promise<unknown>,
+): Promise<PackOutcome | null> {
+  const code = localeCountry(body);
+  const country = code === null ? undefined : (await calls.listCountries().catch(() => [])).find((row) => row.code === code);
+  if (country === undefined || country.setting_defaults.length === 0) {
+    await publish();
+    return null;
+  }
+  const running = await calls.effectiveConfig(tenant, store).catch(() => null);
+  const locale = running !== null && typeof running === "object" && !Array.isArray(running) ? running["locale"] : null;
+  const before = localeCountry(locale);
+  await publish();
+  if (before === code) {
+    return null;
+  }
+  try {
+    return { country, fill: await fillPackSettings(calls, tenant, store, country) };
+  } catch (failure) {
+    return { country, failure };
+  }
+}
+
+/** Says what a fill did at one store, or why it could not. */
+export function toastPackOutcome(outcome: PackOutcome | null): void {
+  if (outcome === null) {
+    return;
+  }
+  const name = outcome.country.display_name;
+  if ("failure" in outcome) {
+    toast.error(t("storeSettings.countrySettingsFailed", { country: name, reason: apiMessage(outcome.failure) }));
+    return;
   }
   const names = (seeds: readonly SettingDefault[], withValue: boolean) =>
     seeds
       .map((seeded) => (withValue ? `${settingName(seeded)} = ${String(seeded.value)}` : settingName(seeded)))
       .join(", ");
-  const name = country.display_name;
-  if (fill.filled.length > 0) {
-    toast.ok(t("storeSettings.countrySettingsFilled", { country: name, settings: names(fill.filled, true) }));
+  if (outcome.fill.filled.length > 0) {
+    toast.ok(t("storeSettings.countrySettingsFilled", { country: name, settings: names(outcome.fill.filled, true) }));
   }
-  if (fill.kept.length > 0) {
-    toast.ok(t("storeSettings.countrySettingsKept", { country: name, settings: names(fill.kept, false) }));
+  if (outcome.fill.kept.length > 0) {
+    toast.ok(t("storeSettings.countrySettingsKept", { country: name, settings: names(outcome.fill.kept, false) }));
   }
 }
 
@@ -230,9 +330,8 @@ export type PackSignals = { readonly [K in PackField]: FieldSignal<PackFields[K]
  * `choose` is the Country select: it records the country and fills the pack into the fields nobody
  * has set ([`fillFromPack`]), saying what it filled and kept. `applyAll` is "Fill every field from this country":
  * the whole pack over what the form holds, except a registration label someone typed.
- * `published` follows a locale publish: when it names a country other than the one the store
- * had, the pack's settings are written ([`applyPackSettings`]) — so a store the new-store wizard
- * created before it had a country gets them with its first locale.
+ * The pack's *settings* follow the publish instead, by [`applyLocale`], whichever way the locale
+ * is applied.
  */
 export function useCountryPack(options: {
   readonly fields: PackSignals;
@@ -302,28 +401,5 @@ export function useCountryPack(options: {
     toast.ok(t("storeSettings.filledFrom", { country: found.country.display_name }));
   };
 
-  // What this screen last published, per store: the read it opened on goes stale after a publish.
-  let sent: { readonly store: string; readonly code: string } | null = null;
-  const published = async (tenant: string, store: string, country: string) => {
-    const code = country.trim().toUpperCase();
-    const read = options.publishedLocale()?.["country_code"];
-    const before = sent?.store === store ? sent.code : typeof read === "string" ? read : null;
-    sent = { store, code };
-    const found = code === before ? undefined : packOf(code);
-    if (!found || found.country.setting_defaults.length === 0) {
-      return;
-    }
-    try {
-      await applyPackSettings(tenant, store, found.country);
-    } catch (caught) {
-      toast.error(
-        t("storeSettings.countrySettingsFailed", {
-          country: found.country.display_name,
-          reason: apiMessage(caught),
-        }),
-      );
-    }
-  };
-
-  return { choose, applyAll, published };
+  return { choose, applyAll };
 }

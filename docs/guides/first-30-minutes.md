@@ -10,7 +10,7 @@ Use fake data only: a test store, a test person, test prices.
 > **Tóm tắt (tiếng Việt).** Trang này dẫn đối tác từ con số không tới hóa đơn thử đầu tiên trong
 > khoảng 30 phút: (1) đăng nhập console bằng mật khẩu và mã 6 số; (2) **Tạo cửa hàng**, chọn
 > **quốc gia trước**, xem gói quốc gia điền gì, đặt tên, chọn mẫu của nước đó hoặc sao chép thiết lập từ một cửa hàng;
-> (3) điền **Cài đặt cửa hàng**, **Thực đơn**, **Nhân sự** (một người có vai trò và mã PIN), cấp
+> (3) điền **Cài đặt → Hồ sơ cửa hàng và ngôn ngữ**, **Thực đơn**, **Nhân sự** (một người có vai trò và mã PIN), cấp
 > ký hiệu ở **Hóa đơn điện tử** nếu là cửa hàng Việt Nam, tạo một **máy POS**, rồi bấm **Xem & áp
 > dụng → Áp dụng** cho tới khi **Mở cửa hàng** báo 8/8; (4) ở **Máy & kích hoạt** cấp mã kích
 > hoạt, nhập mã ở trang `/setup` của máy chủ cửa hàng, ghép máy bán hàng bằng mã 6 số, đăng nhập
@@ -50,8 +50,9 @@ store*).
 
 Each screen below is in the console menu. Choose the new store at the top first.
 
-- **Cài đặt cửa hàng** (*Store settings*): the country fills the currency, timezone and rounding;
-  add the legal entity's name, address and tax code.
+- **Cài đặt → Hồ sơ cửa hàng và ngôn ngữ** (*Settings → Store profile and language*): the country
+  fills the currency, timezone and rounding; add the legal entity's name, address and tax code, save
+  each draft and apply it.
 - **Thực đơn** (*Menu*): a menu with at least one priced item, applied to the store.
 - **Nhân sự** (*People*): **Thêm nhân viên** (*Add employee*) with a code, such as `A01`, a PIN,
   and a role at this store. **Thêm vai trò mẫu** (*Add role presets*) gives you the eight presets if
