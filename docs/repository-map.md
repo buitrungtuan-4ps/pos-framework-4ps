@@ -178,7 +178,7 @@ never writes a string nobody gave it.
 
 | Step | Files | Checked by |
 |---|---|---|
-| Screen | `ui/src/screens/<Screen>.tsx` | `ui build`, `pnpm lint` |
+| Screen | `ui/src/screens/<Screen>.tsx`; a screen a till opens rarely is imported through `lazyScreen` in `ui/src/App.tsx` (`ui/src/components/LazyScreen.tsx`), so it is its own chunk, and only where a boot measurement shows it is worth it (`docs/metrics/till-boot-2026-12-phase-6.md`) | `ui build`, `pnpm lint`, `pnpm budget` |
 | Route | its entry in `SCREENS` (`ui/src/state/screens.ts`) and in `COMPONENTS` (`ui/src/App.tsx`) | `ui build` (the type check, and the step budget reads both); replay (every route opens its screen) |
 | Task budget | `TASKS` in `ui/scripts/step-tasks.mjs` | `ui build` |
 | Strings | `ui/src/i18n/en.json`, `vi.json`, `ja.json`; every catalogue but `en` is its own lazy chunk, found by file (`import.meta.glob` in `ui/src/i18n/index.ts`), so a new language needs no code there beyond `LOCALES` | `ui build` (i18n lint and parity), `pnpm budget`, `xtask i18n` |

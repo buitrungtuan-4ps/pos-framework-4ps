@@ -11,22 +11,16 @@ import { ReloadOffer, quietAt } from "./components/ReloadOffer";
 import { AppFrame } from "./kit/AppFrame";
 import { ScrollRegion } from "./kit/ScrollRegion";
 import { KioskApp } from "./components/KioskApp";
+import { lazyScreen } from "./components/LazyScreen";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
 import { LanguageNotice } from "./components/DeviceMenu";
 import { t } from "./i18n";
 import { moveTo, storeTrustDecision, takeHandover } from "./lib/store-lan-tls";
-import { Devices } from "./screens/Devices";
-import { Expo } from "./screens/Expo";
-import { Kds } from "./screens/Kds";
 import { Floor } from "./screens/Floor";
 import { Order } from "./screens/Order";
 import { TableScreens } from "./screens/kept";
-import { Pairing } from "./screens/Pairing";
 import { Pay } from "./screens/Pay";
-import { Setup } from "./screens/Setup";
-import { Claim } from "./screens/Claim";
-import { Shift } from "./screens/Shift";
 import { Confirm } from "./screens/Confirm";
 import { Takeaway } from "./screens/Takeaway";
 import { Tabs } from "./screens/Tabs";
@@ -40,6 +34,18 @@ import { prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
+
+// The screens a till opens rarely, each its own chunk loaded when first opened (migration plan step
+// 6.2, `./components/LazyScreen.tsx`): what the boot measurement
+// (`docs/metrics/till-boot-2026-12-phase-6.md`) showed was worth taking out of the entry. Records stays in it: the order screen's fields draw with
+// its inputs (`./components/ObjectFields.tsx`).
+const Claim = lazyScreen(() => import("./screens/Claim").then((module) => module.Claim));
+const Devices = lazyScreen(() => import("./screens/Devices").then((module) => module.Devices));
+const Expo = lazyScreen(() => import("./screens/Expo").then((module) => module.Expo));
+const Kds = lazyScreen(() => import("./screens/Kds").then((module) => module.Kds));
+const Pairing = lazyScreen(() => import("./screens/Pairing").then((module) => module.Pairing));
+const Setup = lazyScreen(() => import("./screens/Setup").then((module) => module.Setup));
+const Shift = lazyScreen(() => import("./screens/Shift").then((module) => module.Shift));
 
 // Shown when this app is newer than the store server answering it (ADR-0111). It names both
 // versions and nothing else: the operator cannot fix it, and the person who can needs the two
