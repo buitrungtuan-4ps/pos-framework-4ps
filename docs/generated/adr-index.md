@@ -32,4 +32,4 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 
 This list must be empty: `cargo xtask gen-docs --check` fails while it is not.
 
-None.
+- ADR-0346: `crates/pos-edge-app/src/app/bills/card.rs` (1), `crates/pos-edge-app/src/app/bills/invoice.rs` (1), `crates/pos-edge-app/src/app/error.rs` (1), `crates/pos-edge-app/src/app/mod.rs` (1), `crates/pos-edge-app/src/app/projection/bills.rs` (1)

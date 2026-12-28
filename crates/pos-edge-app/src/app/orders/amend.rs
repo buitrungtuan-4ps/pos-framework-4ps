@@ -48,6 +48,7 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self
@@ -125,6 +126,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         order_line_id: OrderLineId,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self
@@ -177,6 +179,7 @@ impl<S: EventStore> Edge<S> {
         order_line_id: OrderLineId,
         quantity: Quantity,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self

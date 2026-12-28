@@ -117,6 +117,32 @@ impl<S: EventStore> Edge<S> {
         Ok(())
     }
 
+    /// Whether a payment or a settle is of a bill that is not open, and so is not counted: a bill
+    /// recorded paid twice counts once (ADR-0346 decision 6).
+    fn pays_a_bill_not_open(
+        projection: &Projection,
+        envelope: &EventEnvelope<RawPayload>,
+        known: EventType,
+    ) -> Result<bool, AppError> {
+        let bill_id = match known {
+            EventType::BillingPaymentCaptured => {
+                let event: BillingPaymentCaptured =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                event.bill_id
+            }
+            EventType::BillingBillSettled => {
+                let event: BillingBillSettled = envelope.data.decode().map_err(AppError::Encode)?;
+                event.bill_id
+            }
+            _ => return Ok(false),
+        };
+        let refused = !projection.takes_payment(bill_id);
+        if refused {
+            tracing::warn!(%bill_id, event_id = %envelope.event_id, "a payment of a bill that is not open was not counted");
+        }
+        Ok(refused)
+    }
+
     /// Folds a bill's life back onto the projection: opened, paid into, settled.
     ///
     /// Extracted from [`fold`](Self::fold) so that match stays inside its line budget — it had
@@ -128,6 +154,9 @@ impl<S: EventStore> Edge<S> {
         envelope: &EventEnvelope<RawPayload>,
         known: EventType,
     ) -> Result<(), AppError> {
+        if Self::pays_a_bill_not_open(projection, envelope, known)? {
+            return Ok(());
+        }
         match known {
             EventType::BillingDiscountApplied => {
                 let event: BillingDiscountApplied =
@@ -302,6 +331,10 @@ impl<S: EventStore> Edge<S> {
             projection.remove_line(event.order_line_id);
         } else {
             let event: BillingBillVoided = envelope.data.decode().map_err(AppError::Encode)?;
+            if projection.is_voided(event.bill_id) {
+                tracing::warn!(bill_id = %event.bill_id, "a second void of one bill was not counted");
+                return Ok(());
+            }
             // A paid bill's void gives its cash back from the drawer the void was stamped with
             // (ADR-0184 decision 6); an unpaid one's moves no money.
             // A bill voided before it settled with payments taken towards it gives them back too
