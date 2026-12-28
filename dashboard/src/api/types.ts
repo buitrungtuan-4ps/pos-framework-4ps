@@ -74,7 +74,7 @@ export interface OtaPlacement {
 /**
  * QR ordering's one switch (ADR-0160 decision 5): the capability flag the cloud's guest intake and
  * the edge read, off unless a store's configuration turns it on. `qr.enabled` and the QR sales
- * channel follow it. It is offered on Channels & payments, beside the QR guardrails, and nowhere
- * else, so the Config screen's capability form leaves it out.
+ * channel follow it. It is offered in the Settings area's QR ordering group, beside the QR
+ * guardrails, and nowhere else, so the capability form (the Features group) leaves it out.
  */
 export const QR_ORDERING_SWITCH = "qr_ordering_enabled";

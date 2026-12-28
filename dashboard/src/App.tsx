@@ -76,8 +76,9 @@ const Campaigns = lazy(() =>
 const CatalogShell = lazy(() =>
   import("./screens/catalog/CatalogShell").then((module) => ({ default: module.CatalogShell })),
 );
+// Channels & payments is gone (UI standard v2 step 4.9); its address opens its Settings group.
 const Channels = lazy(() =>
-  import("./screens/Channels").then((module) => ({ default: module.Channels })),
+  import("./screens/settings-area/ChannelsRedirect").then((module) => ({ default: module.ChannelsRedirect })),
 );
 const Config = lazy(() =>
   import("./screens/Config").then((module) => ({ default: module.Config })),

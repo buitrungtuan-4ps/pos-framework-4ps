@@ -946,15 +946,15 @@ test("a store profile saved as a draft in Settings applies from its group", asyn
 });
 
 // The "Sales channels and payment methods" group (step 4.3; ADR-0331): a payment method turned off
-// there is a draft the store does not run yet, and Apply makes it live. Channels links to it.
+// there is a draft the store does not run yet, and Apply makes it live. Channels' old address opens it.
 test("payment methods saved as a draft in Settings apply from their group", async ({ browser }) => {
   const tenant = fixtures.tenant.tenant_id;
   const store = fixtures.store.store_id;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Channels & payments is gone (step 4.9): its old address opens this group.
   await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
-  await page.locator('[data-moved-to-settings="channels"] a').first().click();
-  await expect(page).toHaveURL(/node=channels/);
+  await expect(page).toHaveURL(/\/settings\?.*node=channels/);
   const editor = page.locator('[data-node-editor="channels"]');
   const voucher = editor.getByLabel("Voucher", { exact: true });
   await expect(voucher).toBeChecked();
@@ -979,9 +979,7 @@ test("a QR limit saved as a draft in Settings applies from its group", async ({ 
   const store = fixtures.store.store_id;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
-  await page.locator('[data-moved-to-settings="qr"] a').click();
-  await expect(page).toHaveURL(/node=qr/);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&node=qr`);
   const editor = page.locator('[data-node-editor="qr"]');
   await editor.getByLabel(/^(Open orders per table|Số đơn đang mở mỗi bàn)/).fill("7");
   await editor.locator('[data-step="saveDraft-qr"]').click();
@@ -1003,9 +1001,7 @@ test("a delivery app policy saved as a draft in Settings applies from its group"
   const store = fixtures.store.store_id;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
-  await page.locator('[data-moved-to-settings="vendors"] a').click();
-  await expect(page).toHaveURL(/node=vendors/);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&node=vendors`);
   const editor = page.locator('[data-node-editor="vendors"]');
   await editor.getByRole("button", { name: /^(Add vendor|Thêm đối tác)$/ }).click();
   const row = editor.locator("[data-vendor-row]").last();

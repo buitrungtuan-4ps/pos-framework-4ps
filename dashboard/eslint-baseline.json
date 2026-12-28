@@ -39,9 +39,6 @@
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 743
   },
-  "src/screens/Channels.tsx": {
-    "max-lines-per-function": 125
-  },
   "src/screens/Config.tsx": {
     "max-lines-per-function": 294
   },

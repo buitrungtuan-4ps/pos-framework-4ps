@@ -1,7 +1,8 @@
 // The Settings area's node groups (step 4.3; ADR-0331 decision 8): a list beside the register's
 // groups, and a group's page with each node's saved draft (`DraftReview.tsx`) above the node's
 // editor, which saves with `publish: false`. A node's old screen says where it moved
-// (`MovedToSettings`, or `MovedGroups` where the screen's cards for it were removed in step 4.9).
+// (`MovedToSettings`). Channels & payments, whose cards all moved here, is gone since step 4.9: its
+// address opens the sales channels and payment methods group (`ChannelsRedirect`).
 
 import { A } from "@solidjs/router";
 import { For, type JSX, Show } from "solid-js";
@@ -163,30 +164,7 @@ export function MovedToSettings(props: { group: string; message?: MessageKey }) 
 }
 
 /** The address of a node group in the Settings area, for the store in context. */
-function groupHref(group: string): string {
+export function groupHref(group: string): string {
   const base = screenHref("settingsArea", tenantId(), storeId());
   return `${base}${base.includes("?") ? "&" : "?"}node=${group}`;
-}
-
-/**
- * On a screen several node groups moved out of (step 4.9): where each is edited now, a link per group
- * by its name.
- */
-export function MovedGroups(props: { groups: readonly string[] }) {
-  return (
-    <section class="max-w-measure rounded-token border border-line bg-surface p-3 text-sm text-ink" data-moved-groups>
-      <p>{t("settings.nodes.movedHere")}</p>
-      <ul class="mt-2 flex flex-col gap-1">
-        <For each={props.groups}>
-          {(group) => (
-            <li data-moved-to-settings={group}>
-              <a href={groupHref(group)} class={`inline-flex min-h-touch items-center text-accent underline ${FOCUS_RING}`}>
-                {t(GROUP_LABEL[group] ?? "settings.nodes.openInSettings")}
-              </a>
-            </li>
-          )}
-        </For>
-      </ul>
-    </section>
-  );
 }
