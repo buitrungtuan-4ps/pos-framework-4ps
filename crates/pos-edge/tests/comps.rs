@@ -9,15 +9,16 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use pos_core::billing::Payment;
 use pos_core::decision::Actor;
 use pos_core::permission::{Permission, PermissionSet};
 use pos_edge::{
     AppError, Approval, Edge, EdgeSession, InMemoryReceipts, StaffAuth, StaffRoster, StoreIdentity,
+    TillScope,
 };
 use pos_fakes::FakeStore;
 use pos_fakes::executor::run_ready;
 use pos_ports::event_store::{EventQuery, EventStore};
-use pos_proto::SalesChannel;
 use pos_proto::ids::{
     BillId, DeviceId, EmployeeId, MenuItemId, OrderLineId, ReasonCodeId, StoreId, TableId,
 };
@@ -29,6 +30,7 @@ use pos_proto::reason_codes::{
 };
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
+use pos_proto::{PaymentMethod, SalesChannel};
 
 const MANAGER_CODE: &str = "MGR-1";
 const MANAGER_PIN: &str = "4417";
@@ -56,6 +58,20 @@ fn spilled() -> ReasonCodeId {
 /// A reason published only for a discount.
 fn goodwill() -> ReasonCodeId {
     ReasonCodeId::new(Ulid::from_u128(9_202))
+}
+
+/// A reason published for voiding a line or a bill.
+fn mistake() -> ReasonCodeId {
+    ReasonCodeId::new(Ulid::from_u128(9_203))
+}
+
+fn cash(minor: i64) -> Payment {
+    Payment {
+        method: PaymentMethod::Cash,
+        tendered: vnd(minor),
+        applied_to_bill: vnd(minor),
+        tip: vnd(0),
+    }
 }
 
 fn approval() -> Approval {
@@ -95,13 +111,21 @@ fn session() -> EdgeSession {
             DisplayName::new("Goodwill"),
             vec![ReasonAction::Discount],
         ),
+        PublishedReasonCode::new(
+            mistake(),
+            ReasonCode::new("MISTAKE"),
+            DisplayName::new("Mistake"),
+            vec![ReasonAction::VoidLine, ReasonAction::VoidBill],
+        ),
     ]);
     let mut staff = StaffRoster::new();
     staff.insert(
         MANAGER_CODE,
         StaffAuth {
             employee_id: Some(EmployeeId::new(Ulid::from_u128(11))),
-            permissions: PermissionSet::EMPTY.with(Permission::ApplyComp),
+            permissions: PermissionSet::EMPTY
+                .with(Permission::ApplyComp)
+                .with(Permission::VoidBill),
             permissions_with_approval: PermissionSet::EMPTY,
             discount_ceiling: None,
             pin_phc: Some(hash_of(MANAGER_PIN)),
@@ -254,5 +278,145 @@ fn a_comp_is_rebuilt_from_the_log_and_still_refuses_a_second() {
             .comp_line(server(), bill, line, spilled(), Some(&approval()))
             .await;
         assert!(matches!(again, Err(AppError::AlreadyComped)), "{again:?}");
+    });
+}
+
+/// ADR-0345 decision 2: the comp was for that dish, so it goes with it, live and after a restart.
+/// Before, the 50,000 stayed and came off the dish the guest still eats.
+#[test]
+fn voiding_a_comped_line_takes_its_comp_with_it() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let edge = edge_over(store.clone());
+        let (bill, line) = a_bill(&edge).await;
+        edge.comp_line(server(), bill, line, spilled(), Some(&approval()))
+            .await
+            .expect("comps");
+        edge.void_line(server(), line, mistake(), None)
+            .await
+            .expect("an open bill's line may be voided");
+        let totals = edge.bill_totals(bill).expect("prices");
+        assert_eq!(totals.comp_total, vnd(0));
+        assert_eq!(totals.total_due, vnd(165_000), "the other dish in full");
+
+        let restarted = edge_over(store);
+        restarted.rebuild().await.expect("replays the log");
+        assert_eq!(restarted.bill_totals(bill).expect("prices"), totals);
+    });
+}
+
+/// ADR-0345 decision 1: a bill covers frozen lines, so an open one refuses an edit and a paid one
+/// refuses a void too.
+#[test]
+fn a_billed_line_is_not_edited_and_a_paid_one_is_not_voided() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let (bill, line) = a_bill(&edge).await;
+        for paid in [false, true] {
+            if paid {
+                edge.settle_bill(server(), bill, vec![cash(220_000)], None)
+                    .await
+                    .expect("settles");
+                let voided = edge.void_line(server(), line, mistake(), None).await;
+                assert!(
+                    matches!(voided, Err(AppError::BillAlreadyOpen)),
+                    "{voided:?}"
+                );
+            }
+            let removed = edge.remove_line(server(), line).await;
+            assert!(
+                matches!(removed, Err(AppError::BillAlreadyOpen)),
+                "{removed:?}"
+            );
+            let recounted = edge
+                .set_line_quantity(server(), line, Quantity::from_milli(2_000))
+                .await;
+            assert!(
+                matches!(recounted, Err(AppError::BillAlreadyOpen)),
+                "{recounted:?}"
+            );
+        }
+    });
+}
+
+/// ADR-0345 decision 2: a void never leaves a bill below what was paid towards it.
+#[test]
+fn a_void_is_refused_when_the_bill_would_owe_less_than_was_paid() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let (bill, line) = a_bill(&edge).await;
+        edge.take_payment_at(
+            server(),
+            TillScope::default(),
+            bill,
+            cash(180_000),
+            None,
+            None,
+        )
+        .await
+        .expect("takes a part");
+        let voided = edge.void_line(server(), line, mistake(), None).await;
+        assert!(matches!(voided, Err(AppError::BillPartPaid)), "{voided:?}");
+        assert_eq!(
+            edge.bill_totals(bill).expect("prices").total_due,
+            vnd(220_000)
+        );
+    });
+}
+
+/// ADR-0345 decision 2: once a split has shared a comp out, no one part can give it back.
+#[test]
+fn a_comped_line_is_not_voided_once_its_bill_was_split() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let (bill, comped) = a_bill(&edge).await;
+        edge.comp_line(server(), bill, comped, spilled(), Some(&approval()))
+            .await
+            .expect("comps");
+        let other = edge
+            .bill_check(bill)
+            .expect("reads")
+            .order_line_ids
+            .into_iter()
+            .find(|line| *line != comped)
+            .expect("the other line");
+        edge.split_bill(server(), bill, vec![vec![other], vec![comped]])
+            .await
+            .expect("splits");
+        let voided = edge.void_line(server(), comped, mistake(), None).await;
+        assert!(
+            matches!(voided, Err(AppError::BillAlreadyOpen)),
+            "{voided:?}"
+        );
+    });
+}
+
+/// ADR-0345 decision 3: a voided bill's comps go with it, so the next bill charges the dish and may
+/// give it away again.
+#[test]
+fn a_comp_ends_with_the_bill_it_was_given_on() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let (bill, line) = a_bill(&edge).await;
+        edge.comp_line(server(), bill, line, spilled(), Some(&approval()))
+            .await
+            .expect("comps");
+        edge.void_bill(server(), bill, mistake(), Some(&approval()))
+            .await
+            .expect("voids the bill");
+        let next = edge
+            .open_bill(server(), table())
+            .await
+            .expect("opens another")
+            .bill_id;
+        assert_eq!(
+            edge.bill_totals(next).expect("prices").total_due,
+            vnd(220_000)
+        );
+        let totals = edge
+            .comp_line(server(), next, line, spilled(), Some(&approval()))
+            .await
+            .expect("comped on the new bill");
+        assert_eq!(totals.total_due, vnd(165_000));
     });
 }

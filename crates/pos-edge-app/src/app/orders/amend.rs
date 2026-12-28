@@ -38,6 +38,7 @@ impl<S: EventStore> Edge<S> {
     ///
     /// [`AppError::UnknownLine`] for a line the edge does not know;
     /// [`AppError::VoidReasonNotValid`] if the reason is not one the store holds for voiding a line;
+    /// what [`void_leaves_a_payable_bill`](Self::void_leaves_a_payable_bill) refuses of a billed line;
     /// [`AppError::ApprovalRequired`] or [`AppError::ApprovalRefused`] if a fired line's manager PIN
     /// is missing or does not authorise; [`AppError::Domain`] if the line cannot leave its state or
     /// the actor is not permitted; [`AppError::Port`] if the store cannot be written.
@@ -60,6 +61,8 @@ impl<S: EventStore> Edge<S> {
         {
             return Err(AppError::VoidReasonNotValid);
         }
+
+        self.void_leaves_a_payable_bill(order_line_id)?;
 
         // Only a fired line needs the step-up, because only a fired line costs the store something.
         let was_fired = record.state == OrderLineState::Fired;
@@ -98,7 +101,8 @@ impl<S: EventStore> Edge<S> {
         self.append_and_publish(envelopes, messages).await?;
 
         self.lock_projection()
-            .set_line_state(order_line_id, decision.next_state);
+            .void_line_record(order_line_id)
+            .map_err(AppError::Domain)?;
         self.forget_notes_off_screen();
         Ok(LineView {
             order_id: record.order_id,
@@ -117,8 +121,8 @@ impl<S: EventStore> Edge<S> {
     ///
     /// # Errors
     ///
-    /// [`AppError::UnknownLine`] for a line the edge does not hold; [`AppError::Domain`] for a line
-    /// already sent or gone, or an actor without `sales.line.add`; [`AppError::Port`] if the store
+    /// [`AppError::UnknownLine`] for a line the edge does not hold; [`AppError::BillAlreadyOpen`] for
+    /// one on an open or paid bill (ADR-0345); [`AppError::Domain`] for a line already sent or gone, or an actor without `sales.line.add`; [`AppError::Port`] if the store
     /// cannot be written.
     pub async fn remove_line(
         &self,
@@ -131,6 +135,7 @@ impl<S: EventStore> Edge<S> {
             .lock_projection()
             .line(order_line_id)
             .ok_or(AppError::UnknownLine)?;
+        self.refuse_billed_line(order_line_id)?;
         let decision = decide_line(record.state, LineCommand::Remove, &ctx, &session.recipes)?;
 
         let payload = SalesOrderLineRemoved {
@@ -167,7 +172,8 @@ impl<S: EventStore> Edge<S> {
     ///
     /// # Errors
     ///
-    /// [`AppError::UnknownLine`] for a line this edge does not hold, [`AppError::Domain`] when the
+    /// [`AppError::UnknownLine`] for a line this edge does not hold, [`AppError::BillAlreadyOpen`] for
+    /// one on an open or paid bill (ADR-0345), [`AppError::Domain`] when the
     /// line has already gone to the kitchen — a fired line is refused by the state machine, not by a
     /// permission, because the food exists and stock moved against the old number, so that case is a
     /// void and a fresh line — and [`AppError::Domain`] again if the multiplication overflows.
@@ -184,6 +190,7 @@ impl<S: EventStore> Edge<S> {
             .line(order_line_id)
             .ok_or(AppError::UnknownLine)?;
 
+        self.refuse_billed_line(order_line_id)?;
         let decision = decide_line(
             record.state,
             LineCommand::SetQuantity { quantity },
