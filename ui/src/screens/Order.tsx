@@ -19,7 +19,7 @@ import type { FeeLine, LayoutButton, LayoutCategory, MenuItemResponse } from "..
 import { VoidPanel } from "../components/VoidPanel";
 import { MoveTablePanel } from "../components/MoveTablePanel";
 import { SeatPicker } from "../components/SeatPicker";
-import { CheckTotals } from "../components/CheckTotals";
+import { CheckTotalDue, CheckTotals, totalDue } from "../components/CheckTotals";
 import { OrderFeeWaive } from "../components/OrderFeeWaive";
 import { MenuToolbar } from "../components/MenuToolbar";
 import { CategoryTabs } from "../components/CategoryTabs";
@@ -54,7 +54,6 @@ import {
   walkInKey,
   walkInOrderChannel,
   type OrderLine,
-  formatAmount,
   moneyStyle,
   type TableCard,
 } from "../state/store";
@@ -283,10 +282,7 @@ export function Order() {
   // A table with nothing sold on it is given back to the floor rather than billed (ADR-0163): a bill
   // on nothing could never settle, and the table would wait for a payment that cannot come.
   const releasable = () => !walkIn() && billCount() === 0 && !billed();
-  const billTotal = () => {
-    const totals = check();
-    return totals ? formatAmount(totals.total_due) : "—";
-  };
+  const billTotal = () => totalDue(check());
 
   // A line the kitchen has already been told to make. §5 puts that behind `VoidFiredLine` and a
   // verified PIN — the food exists, and stock has moved. An unfired line is an ordinary cancel. Where
@@ -908,6 +904,7 @@ export function Order() {
         </Show>
 
         </ScrollRegion>
+        <CheckTotalDue check={check()} barClosed={!billOpen()} />
         {/*
           The two acts that end this screen, anchored to the bottom of a phone.
 
