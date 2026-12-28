@@ -45,9 +45,12 @@ function bpsToPercent(bps: number): string {
   return String(bps / 100);
 }
 
-/** A percent input as basis points, or `null` when blank or not a number in `[0, 100]`. */
+/**
+ * A percent input as basis points, or `null` when blank or not a number in `[0, 100]`. A decimal comma
+ * reads as a point: it is how a rate such as `8,5` is written in Vietnam and much of Europe.
+ */
 function percentToBps(text: string): number | null {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/^(\d+),(\d{1,2})$/, "$1.$2");
   if (trimmed === "") {
     return null;
   }
@@ -99,6 +102,35 @@ function formatComponents(components: readonly TaxComponent[]): string {
   return components
     .map((component) => `${component.name} ${bpsToPercent(component.rate_bps)}`)
     .join(", ");
+}
+
+/**
+ * What is wrong with a cell as typed, its rate first, or `null`.
+ *
+ * A rate that does not read holds Save, because a save replaces the whole grid: sending the grid
+ * without it would remove the rate. A breakdown is checked here and not only by the cloud's refusal,
+ * because the operator typing `CGST 2.5, SGST 2` should not have to press Save to find out, and
+ * because one that does not add up is the one way this feature produces a document an auditor rejects.
+ */
+function problemOf(rateText: string, breakdownText: string): MessageKey | null {
+  const rate = percentToBps(rateText);
+  if (rateText.trim() !== "" && rate === null) {
+    return "taxRates.rateUnreadable";
+  }
+  if (breakdownText.trim() === "") {
+    return null;
+  }
+  const parts = parseComponents(breakdownText);
+  if (parts === null) {
+    return "taxRates.breakdownMalformed";
+  }
+  if (!parts.every((part) => isTaxComponentName(part.name))) {
+    return "taxRates.breakdownName";
+  }
+  if (rate === null) {
+    return "taxRates.breakdownNeedsRate";
+  }
+  return parts.reduce((sum, part) => sum + part.rate_bps, 0) === rate ? null : "taxRates.breakdownUnbalanced";
 }
 
 /**
@@ -230,43 +262,19 @@ export function TaxRates() {
     return read !== undefined && read === (breakdowns()[key] ?? "");
   };
 
-  /**
-   * Why a cell's breakdown cannot be saved, or `null` when it can.
-   *
-   * Shown beside the input rather than only on the save's refusal, because the operator typing
-   * `CGST 2.5, SGST 2` should not have to press Save to find out — and because a breakdown that does
-   * not add up is the one way this feature produces a document an auditor rejects.
-   */
-  const breakdownProblem = (taxClassId: string, channel: KnownSalesChannel): MessageKey | null => {
+  const cellProblem = (taxClassId: string, channel: KnownSalesChannel): MessageKey | null => {
     const key = cellKey(taxClassId, channel);
-    const text = breakdowns()[key] ?? "";
-    if (text.trim() === "") {
-      return null;
-    }
-    const parts = parseComponents(text);
-    if (parts === null) {
-      return "taxRates.breakdownMalformed";
-    }
-    if (!parts.every((part) => isTaxComponentName(part.name))) {
-      return "taxRates.breakdownName";
-    }
-    const rate = percentToBps(cells()[key] ?? "");
-    if (rate === null) {
-      return "taxRates.breakdownNeedsRate";
-    }
-    const total = parts.reduce((sum, part) => sum + part.rate_bps, 0);
-    return total === rate ? null : "taxRates.breakdownUnbalanced";
+    return problemOf(cells()[key] ?? "", breakdowns()[key] ?? "");
   };
 
-  /** Whether any cell's breakdown would be refused — the Save button's gate. */
-  const anyBreakdownProblem = () =>
+  /** Whether any cell would be refused — the Save button's gate. */
+  const anyCellProblem = () =>
     classes().some((taxClass) =>
-      SALES_CHANNELS.some(
-        (channel) => breakdownProblem(taxClass.tax_class_id, channel) !== null,
-      ),
+      SALES_CHANNELS.some((channel) => cellProblem(taxClass.tax_class_id, channel) !== null),
     );
 
-  // Every non-blank, in-range cell becomes a rate row; a blank or invalid cell is simply absent.
+  // Every non-blank cell becomes a rate row; a blank cell is simply absent, and `anyCellProblem` holds
+  // Save while one does not read.
   const rows = (): TaxRate[] => {
     const out: TaxRate[] = [];
     for (const taxClass of classes()) {
@@ -278,7 +286,7 @@ export function TaxRates() {
             tax_class_id: taxClass.tax_class_id,
             sales_channel: channel,
             rate_bps: bps,
-            // A malformed breakdown never reaches the server: `anyBreakdownProblem` disables Save,
+            // A malformed breakdown never reaches the server: `anyCellProblem` disables Save,
             // and this is the second line rather than a silent empty list.
             components: parseComponents(breakdowns()[key] ?? "") ?? [],
           });
@@ -388,7 +396,7 @@ export function TaxRates() {
                                 <Show
                                   when={stillMarked(taxClass.tax_class_id, channel)}
                                   fallback={
-                                    <Show when={breakdownProblem(taxClass.tax_class_id, channel)}>
+                                    <Show when={cellProblem(taxClass.tax_class_id, channel)}>
                                       {(problem) => (
                                         <p class="mt-1 w-40 text-xs text-danger">{t(problem())}</p>
                                       )}
@@ -412,7 +420,7 @@ export function TaxRates() {
             <p class="mb-1 text-sm text-ink-muted">{t("taxRates.blankHint")}</p>
             <p class="mb-3 text-sm text-ink-muted">{t("taxRates.breakdownHint")}</p>
             <div class="flex flex-wrap items-center gap-3">
-              <Button disabled={busy() || anyBreakdownProblem()} onClick={() => void save()}>
+              <Button disabled={busy() || anyCellProblem()} onClick={() => void save()}>
                 {t("action.save")}
               </Button>
             </div>

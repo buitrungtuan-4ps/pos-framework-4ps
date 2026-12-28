@@ -110,7 +110,7 @@
     "max-lines-per-function": 207
   },
   "src/screens/TaxRates.tsx": {
-    "max-lines-per-function": 264
+    "max-lines-per-function": 246
   },
   "src/screens/Translations.tsx": {
     "max-lines-per-function": 290

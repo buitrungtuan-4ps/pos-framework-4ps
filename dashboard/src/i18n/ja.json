@@ -3019,6 +3019,7 @@
   "taxRates.publishNeedsStore": "適用するには上部バーで店舗を選んでください。",
   "taxRates.publishTo": "{store} に適用します。",
   "taxRates.published": "税率を {store} に適用しました。",
+  "taxRates.rateUnreadable": "0 から 100 までの割合を入力してください（例：8.5）。",
   "taxRates.refused.componentName": "内訳の部分の名前が、英大文字で始まる2〜8文字の大文字または数字のコードではありません。名前を変えてから、もう一度保存してください。",
   "taxRates.saved": "税率を保存しました。",
   "taxRates.stale": "編集中に別の人がこれらの税率を保存しました。表を再読み込みしました。変更内容を確認して、もう一度お試しください。",
