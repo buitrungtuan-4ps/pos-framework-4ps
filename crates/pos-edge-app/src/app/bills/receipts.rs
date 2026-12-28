@@ -106,6 +106,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         bill_id: BillId,
     ) -> Result<ReceiptCopy, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::ReprintReceipt)?;
         let (bill, receipt, invoice) = {
@@ -204,6 +205,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        let _turn = self.turn().await?;
         let now = self.clock.now();
         let days = i64::from(self.session().retention_days);
         // Saturating rather than wrapping: a cutoff that underflowed would land in the far future

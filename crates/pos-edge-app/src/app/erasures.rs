@@ -41,7 +41,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         device_id: DeviceId,
         subject_ids: &[SubjectId],
     ) -> Result<usize, AppError> {
-        let _serialised = self.custom_writes.lock().await;
+        let _turn = self.turn().await?;
         let mut confirmed = 0;
         let mut failure = None;
         for &subject_id in subject_ids {
@@ -85,7 +85,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
                 .unwrap_or(now),
         };
         let (envelope, message) = self.system_prepare(device_id, now, business_date, &event)?;
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, &[envelope]).await?;
         if let (Some(before), Some(after)) = (&held, &masked)
             && !before.is_masked()

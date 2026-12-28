@@ -92,10 +92,10 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         entries: &[Entry],
         consented: &[TranslationKey],
     ) -> Result<CustomDataView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::WriteDataRecord)?;
         ctx.require(object_permission(object))?;
-        let _serialised = self.custom_writes.lock().await;
         if !self.knows_object(object, object_id) {
             return Err(AppError::UnknownObject);
         }
@@ -144,9 +144,9 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         entries: &[Entry],
         consented: &[TranslationKey],
     ) -> Result<CustomDataView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::WriteDataRecord)?;
-        let mut writes = self.custom_writes.lock().await;
         let held = match custom_record_id {
             Some(id) => {
                 let projection = self.lock_projection();
@@ -178,7 +178,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
             package_version_id: package.package_version_id,
         };
         self.commit_custom(&ctx, &event, subject).await?;
-        writes.saved(actor, custom_record_id);
+        self.lock_fresh_slips().saved(actor, custom_record_id);
         let mut projection = self.lock_projection();
         projection.fold_custom_record(&event);
         let (_, held) = projection
@@ -348,7 +348,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         subject: SubjectWrite,
     ) -> Result<(), AppError> {
         let (envelope, message) = self.prepare(ctx, event)?;
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, &[envelope]).await?;
         if let Some((subject_id, record)) = subject {
             self.store
