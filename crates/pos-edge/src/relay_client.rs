@@ -24,7 +24,9 @@ use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use pos_ports::PortError;
-use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderAcceptance};
+use pos_ports::order_in::{
+    ExternalReference, InboundOrder, InboundOrderLine, OrderAcceptance, OrderIn as _,
+};
 use pos_ports::subject_store::SubjectRecord;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{MenuItemId, OrderId, StoreId, SubjectId, TableId, VendorId};
@@ -44,6 +46,10 @@ pub struct PendingOrderDto {
     pub queued_id: String,
     /// The order payload.
     pub order: QueuedOrderPayload,
+    /// The cloud handed this order over before and has given up on it since: the store looks for it and
+    /// makes nothing (ADR-0348 decision 4). Absent from an older cloud, which reads as `false`.
+    #[serde(default)]
+    pub late: bool,
 }
 
 /// A queued order's payload, the store pulls. Mirrors `pos_cloud::relay::QueuedOrderPayload`.
@@ -253,6 +259,12 @@ pub trait RelayIntake: Send + Sync {
         order: &InboundOrder,
         recipient: Option<&SubjectRecord>,
     ) -> impl Future<Output = Result<OrderAcceptance, PortError>> + Send;
+
+    /// The order the store already made under `order`'s reference, if any. Makes nothing.
+    fn look_up_relayed(
+        &self,
+        order: &InboundOrder,
+    ) -> impl Future<Output = Result<Option<OrderAcceptance>, PortError>> + Send;
 }
 
 impl<S, Q> RelayIntake for crate::order_in::EdgeOrderIn<S, Q>
@@ -270,6 +282,18 @@ where
         recipient: Option<&SubjectRecord>,
     ) -> impl Future<Output = Result<OrderAcceptance, PortError>> + Send {
         self.submit_with_recipient(order, recipient)
+    }
+
+    async fn look_up_relayed(
+        &self,
+        order: &InboundOrder,
+    ) -> Result<Option<OrderAcceptance>, PortError> {
+        self.look_up(
+            order.store_id,
+            order.sales_channel.clone(),
+            &order.external_reference,
+        )
+        .await
     }
 }
 
@@ -371,6 +395,20 @@ where
         let mut processed = 0;
         for entry in &pending {
             let outcome = match to_inbound_order(&entry.order) {
+                // The store may hold it from a pull whose answer was lost; if not, the guest was told to
+                // order with staff, and making it now would cook it twice.
+                Ok(order) if entry.late => match self.intake.look_up_relayed(&order).await {
+                    Ok(Some(acceptance)) => StoreOutcome::from_result(Ok(acceptance)),
+                    Ok(None) => StoreOutcome::Rejected {
+                        status: "expired".to_owned(),
+                        message: "the order expired before the store took it".to_owned(),
+                    },
+                    // Not known either way, so it is not answered: the next pull brings it again.
+                    Err(error) => {
+                        tracing::warn!(%error, "a late order could not be looked up");
+                        continue;
+                    }
+                },
                 Ok(order) => {
                     // A recipient the cloud cannot be asked for now leaves the order un-acked, so
                     // it comes back with the next pull rather than being made without its slip.

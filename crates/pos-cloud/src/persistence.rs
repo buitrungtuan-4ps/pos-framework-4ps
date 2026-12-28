@@ -703,7 +703,11 @@ fn pending_order(row: PendingOrderRow) -> Result<PendingOrder, PortError> {
     let queued_id = parse_queued_id(&row.queued_id)?;
     let payload: QueuedOrderPayload = serde_json::from_value(row.payload)
         .map_err(|error| PortError::internal(pos_ports::PortName::OrderIn, error.to_string()))?;
-    Ok(PendingOrder { queued_id, payload })
+    Ok(PendingOrder {
+        queued_id,
+        payload,
+        late: row.late,
+    })
 }
 
 impl StoreOwners for PostgresStoreDirectory {

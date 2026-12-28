@@ -306,6 +306,8 @@ pub struct PendingOrder {
     pub queued_id: OrderQueueId,
     /// The order to make.
     pub payload: QueuedOrderPayload,
+    /// It was handed over before and has expired since (ADR-0348 decision 4).
+    pub late: bool,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -727,6 +729,11 @@ where
 struct PendingOrderDto {
     queued_id: String,
     order: QueuedOrderPayload,
+    /// The store was handed this order before and its time has passed since. The store reports the order
+    /// it holds under the reference, or a refusal of class `expired`, and makes nothing (ADR-0348). Left
+    /// out when it is not so.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    late: bool,
 }
 
 #[utoipa::path(
@@ -798,6 +805,7 @@ where
                     .map(|order| PendingOrderDto {
                         queued_id: order.queued_id.to_string(),
                         order: order.payload,
+                        late: order.late,
                     })
                     .collect();
                 return (StatusCode::OK, Json(body)).into_response();
