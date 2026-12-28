@@ -177,7 +177,15 @@ impl Projection {
     /// that meal is finished and the voided part's lines were forgiven with it. Before this, the
     /// table stayed `AwaitingPayment` for good, a state only a settle leaves, and a voided bill
     /// cannot settle.
+    ///
+    /// What was given away on it is given away no longer: the next bill charges those lines, and they
+    /// can be comped again there (ADR-0345 decision 3).
     pub(in crate::app) fn void_bill_record(&mut self, bill_id: BillId) {
+        for line in self.lines.values_mut() {
+            if line.comped.is_some_and(|(given_on, _)| given_on == bill_id) {
+                line.comped = None;
+            }
+        }
         self.set_bill_state(bill_id, BillState::Voided);
         self.part_paid.remove(&bill_id);
         self.taken.remove(&bill_id);
@@ -271,8 +279,56 @@ impl Projection {
     ) -> Result<(), DomainError> {
         self.add_reduction(event.bill_id, ReductionKind::Comp, event.amount)?;
         if let Some(line) = self.lines.get_mut(&event.order_line_id) {
-            line.comped = true;
+            line.comped = Some((event.bill_id, event.amount));
         }
+        Ok(())
+    }
+
+    /// The open or paid bill that covers a line, if one does. A paid one wins: its lines are what a
+    /// guest holds a receipt for.
+    pub(in crate::app) fn bill_on_line(&self, line_id: OrderLineId) -> Option<(BillId, BillState)> {
+        let order_id = self.lines.get(&line_id)?.order_id;
+        let covering = |state: BillState| {
+            self.order_bill_ids
+                .get(&order_id)?
+                .iter()
+                .copied()
+                .find(|bill_id| {
+                    self.bills.get(bill_id).is_some_and(|bill| {
+                        bill.state == state && self.covered_lines(bill).contains(&line_id)
+                    })
+                })
+        };
+        covering(BillState::Settled)
+            .map(|bill_id| (bill_id, BillState::Settled))
+            .or_else(|| covering(BillState::Open).map(|bill_id| (bill_id, BillState::Open)))
+    }
+
+    /// Folds a line's void, live and on replay alike: the line is voided, and what it was given away
+    /// for comes off the comps of the bill it was given away on, while that bill is open (ADR-0345
+    /// decision 2). A paid bill keeps the figures it was paid at.
+    ///
+    /// # Errors
+    ///
+    /// [`DomainError::Money`] if the bill's comps are in another currency.
+    pub(in crate::app) fn void_line_record(
+        &mut self,
+        line_id: OrderLineId,
+    ) -> Result<(), DomainError> {
+        let already = self
+            .lines
+            .get(&line_id)
+            .is_none_or(|line| line.state == OrderLineState::Voided);
+        if !already
+            && let Some((bill_id, amount)) = self.lines.get(&line_id).and_then(|line| line.comped)
+            && let Some(bill) = self.bills.get_mut(&bill_id)
+            && bill.state == BillState::Open
+            && let Some(comp) = bill.comp
+        {
+            let left = comp.checked_sub(amount)?;
+            bill.comp = (!left.is_zero()).then_some(left);
+        }
+        self.set_line_state(line_id, OrderLineState::Voided);
         Ok(())
     }
 

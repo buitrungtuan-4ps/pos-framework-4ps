@@ -29,7 +29,8 @@ impl<S: EventStore> Edge<S> {
     ///
     /// [`AppError::UnknownLine`] for a line the edge does not hold,
     /// [`AppError::ComponentVoidRefused`] for a line that is not a combo, a component it does not
-    /// have, or a rule of `COMBO_COMPONENT_VOID_REFUSE`, [`AppError::VoidReasonNotValid`], and
+    /// have, or a rule of `COMBO_COMPONENT_VOID_REFUSE`, [`AppError::BillAlreadyOpen`] for one on an
+    /// open or paid bill (ADR-0345), [`AppError::VoidReasonNotValid`], and
     /// what voiding the line would refuse.
     pub async fn void_combo_component(
         &self,
@@ -76,6 +77,7 @@ impl<S: EventStore> Edge<S> {
                 .void_line(actor, order_line_id, reason_code_id, approval)
                 .await;
         }
+        self.refuse_billed_line(order_line_id)?;
         if !session
             .reason_codes
             .accepts(reason_code_id, ReasonAction::VoidLine)

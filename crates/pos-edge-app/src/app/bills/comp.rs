@@ -127,7 +127,7 @@ impl<S: EventStore> Edge<S> {
         if line.state == OrderLineState::Voided {
             return Err(AppError::UnknownLine);
         }
-        if line.comped {
+        if line.comped.is_some() {
             return Err(AppError::AlreadyComped);
         }
         Ok(line.line_total)

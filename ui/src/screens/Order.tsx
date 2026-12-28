@@ -290,9 +290,11 @@ export function Order() {
   // one holding it directly voids alone (ADR-0158).
   // A line painted before the edge answered: nothing can be done to it until the edge has it.
   const provisional = (line: OrderLine) => line.orderLineId.startsWith(PENDING);
-  // Whether the line draws its quantity stepper: unsent, the edge has it, this person may change it,
+  // A bill covers the lines it opened with, so only a void still changes one (ADR-0345).
+  const onBill = () => openBillsFor(key()).length > 0;
+  // Whether the line draws its quantity stepper: on no bill, unsent, the edge has it, this person may change it,
   // and it is not sold by weight.
-  const stepped = (line: OrderLine) => line.state === "ORDER_LINE_STATE_ADDED" && can("sales.line.add") && !provisional(line) && !weighedLine(line, menuItemMap());
+  const stepped = (line: OrderLine) => line.state === "ORDER_LINE_STATE_ADDED" && can("sales.line.add") && !onBill() && !provisional(line) && !weighedLine(line, menuItemMap());
   const needsApproval = (line: OrderLine) => line.state === "ORDER_LINE_STATE_FIRED" && asksApprover("sales.line.void_fired");
   // Whether this person may void this line at all. The act follows the line, as on the edge: one
   // the kitchen has not been sent is a cancel (`sales.line.add`), one it has is `VoidFiredLine`,
@@ -320,10 +322,7 @@ export function Order() {
   const waivedScope = createTableScoped<string>(scope);
   const waivedFee = waivedScope.get;
   const setWaivedFee = waivedScope.set;
-  const openBillOnly = () => {
-    const bills = openBillsFor(key());
-    return bills.length === 1 ? bills[0] : undefined;
-  };
+  const openBillOnly = () => (openBillsFor(key()).length === 1 ? openBillsFor(key())[0] : undefined);
   const waiveAsks = () => asksApprover("billing.fee.waive");
   const readyToWaive = () =>
     !waiveAsks() || (approverCode().trim() !== "" && approverPin() !== "");
@@ -736,7 +735,7 @@ export function Order() {
                       never sent with no stepper — one sold by weight — keeps its one-tap Remove. */}
                   <Show when={!voided(line) && canVoid(line) && !provisional(line)}>
                     <Show
-                      when={line.state === "ORDER_LINE_STATE_FIRED"}
+                      when={line.state === "ORDER_LINE_STATE_FIRED" || onBill()}
                       fallback={
                         <Show when={!stepped(line)}>
                           <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</button>
@@ -756,7 +755,7 @@ export function Order() {
                     </Show>
                   </Show>
                   {/* A new price before the bill opens (ADR-0219), in the row's menu. */}
-                  <RepriceLine line={line} billOpen={openBillsFor(key()).length > 0} />
+                  <RepriceLine line={line} billOpen={onBill()} />
                 </>}
               >
                 {/* One row (step 0.4): what the line is on the start side — the name, what was chosen,
@@ -776,7 +775,7 @@ export function Order() {
                       item={line.menuItemId === undefined ? undefined : menuItemMap().get(line.menuItemId)}
                       rows={lineChoiceRows(line)}
                       struck={voided(line)}
-                      mayVoid={!voided(line) && !provisional(line) && canVoid(line)}
+                      mayVoid={!voided(line) && !provisional(line) && !onBill() && canVoid(line)}
                       reasonsReady={reasonsFor(VOID_LINE).length > 0}
                       onVoid={(dish) => askVoidDish(line, dish)}
                     />
