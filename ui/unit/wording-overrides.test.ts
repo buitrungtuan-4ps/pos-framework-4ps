@@ -14,11 +14,11 @@ describe("HQ's wording", () => {
     setLocale("en");
   });
 
-  it("replaces the catalogue's message in its language, and its arguments still format", () => {
+  it("replaces the catalogue's message in its language, and its arguments still format", async () => {
     applyWording({ till: { en: { "nav.floor": "Dining room", "common.table": "Tbl {label}" } } });
     expect(t("nav.floor")).toBe("Dining room");
     expect(t("common.table", { label: "T4" })).toBe("Tbl T4");
-    setLocale("vi");
+    await setLocale("vi");
     expect(t("nav.floor")).not.toBe("Dining room");
   });
 
