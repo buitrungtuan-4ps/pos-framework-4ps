@@ -104,7 +104,7 @@ export function Takeaway() {
   const [typedText, setTypedText] = createSignal("");
   const [tip, setTip] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
-  // A settle is out: Exact, which takes the cash in its one tap, waits for its answer.
+  // A settle is out: every tender waits for its answer, so a second tap sends nothing.
   const [paying, setPaying] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A copy of the receipt just settled, as on the table pay screen (ADR-0164): what came of the last
@@ -237,7 +237,7 @@ export function Takeaway() {
 
   const pay = async (payments: PaymentRequest[]) => {
     const order = chosen();
-    if (order?.bill_id === undefined) {
+    if (order?.bill_id === undefined || paying()) {
       return;
     }
     setError(null);
@@ -452,17 +452,17 @@ export function Takeaway() {
 
                 <div class="mt-4 flex flex-col gap-2">
                   <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} data-step="payCash" onClick={() => payCash()}>
+                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
                       {t("pay.take_cash")}
                     </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                    <Button data-step="payCard" onClick={() => payCard()}>
+                    <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
                       {t("pay.card")}
                     </Button>
                   </Show>
                   <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                    <Button data-step="payQr" onClick={() => payQr()}>
+                    <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
                       {t("pay.qr")}
                     </Button>
                     <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>

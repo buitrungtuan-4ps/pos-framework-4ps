@@ -108,6 +108,54 @@ function LanguagePicker() {
   );
 }
 
+/** Who this tab is signed in as: name, email and role. */
+function SignedInAs(props: { who: NonNullable<ReturnType<typeof actingAdmin>> }) {
+  return (
+    <div class="flex flex-col gap-1 border-b border-line px-3 py-3">
+      <span class="text-xs uppercase tracking-wide text-ink-muted">
+        {t("account.signedInAs")}
+      </span>
+      <span class="text-sm font-semibold text-ink">{props.who.name}</span>
+      {/* The email is the identity the server knows this session by, so it is the one an
+          operator checks when two accounts are in play. */}
+      <span class="break-all text-sm text-ink-muted">{props.who.email}</span>
+      <span class="mt-1">
+        <StatusBadge tone="neutral" label={t(ROLE_LABEL[props.who.role])} />
+      </span>
+    </div>
+  );
+}
+
+/** The appearance choice: system, light or dark. */
+function ThemePicker() {
+  // A radio group rather than three buttons: the three choices are one setting with one
+  // answer, which is what `radiogroup` says and what lets an arrow key move between
+  // them. `aria-checked` carries the answer, so no option needs a second label.
+  return (
+    <div role="radiogroup" aria-label={t("account.themeLabel")} class="flex gap-1">
+      <For each={THEMES}>
+        {(choice) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={theme() === choice}
+            tabindex={theme() === choice ? 0 : -1}
+            onClick={() => setTheme(choice)}
+            onKeyDown={(event) => onThemeKeyDown(event, choice)}
+            class={`min-h-touch flex-1 rounded-token border px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+              theme() === choice
+                ? "border-accent bg-surface-raised font-semibold text-ink"
+                : "border-line text-ink-muted hover:text-ink"
+            }`}
+          >
+            {t(THEME_LABEL[choice])}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
 export function AccountMenu(props: { onSignOut: () => void }) {
   // The chain's corrections to the console's words, and the languages it marked reviewed, which
   // this menu's language picker labels by (ADR-0273).
@@ -177,51 +225,13 @@ export function AccountMenu(props: { onSignOut: () => void }) {
 
       <Show when={open()}>
         <div class="absolute end-0 z-30 mt-1 w-72 rounded-token border border-line bg-surface shadow-overlay">
-          <Show when={admin()}>
-            {(who) => (
-              <div class="flex flex-col gap-1 border-b border-line px-3 py-3">
-                <span class="text-xs uppercase tracking-wide text-ink-muted">
-                  {t("account.signedInAs")}
-                </span>
-                <span class="text-sm font-semibold text-ink">{who().name}</span>
-                {/* The email is the identity the server knows this session by, so it is the one an
-                    operator checks when two accounts are in play. */}
-                <span class="break-all text-sm text-ink-muted">{who().email}</span>
-                <span class="mt-1">
-                  <StatusBadge tone="neutral" label={t(ROLE_LABEL[who().role])} />
-                </span>
-              </div>
-            )}
-          </Show>
+          <Show when={admin()}>{(who) => <SignedInAs who={who()} />}</Show>
 
           <div class="flex flex-col gap-2 border-b border-line px-3 py-3">
             <span class="text-xs uppercase tracking-wide text-ink-muted">
               {t("account.appearance")}
             </span>
-            {/* A radio group rather than three buttons: the three choices are one setting with one
-                answer, which is what `radiogroup` says and what lets an arrow key move between
-                them. `aria-checked` carries the answer, so no option needs a second label. */}
-            <div role="radiogroup" aria-label={t("account.themeLabel")} class="flex gap-1">
-              <For each={THEMES}>
-                {(choice) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={theme() === choice}
-                    tabindex={theme() === choice ? 0 : -1}
-                    onClick={() => setTheme(choice)}
-                    onKeyDown={(event) => onThemeKeyDown(event, choice)}
-                    class={`min-h-touch flex-1 rounded-token border px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-                      theme() === choice
-                        ? "border-accent bg-surface-raised font-semibold text-ink"
-                        : "border-line text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {t(THEME_LABEL[choice])}
-                  </button>
-                )}
-              </For>
-            </div>
+            <ThemePicker />
 
             <LanguagePicker />
           </div>
