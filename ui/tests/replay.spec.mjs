@@ -6207,6 +6207,28 @@ test("a new counter order is opened by its first item, and leaving before then l
   }
 });
 
+// ADR-0321 decision 1: a terminal's bill pane keeps its own total on screen. The lines and the
+// breakdown scroll; three lines used to push the total off a 1366x768 screen.
+test("the order's total stays on a terminal's screen however long the bill", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const total = page.locator('[data-outcome="check-total"]');
+    for (const dish of ["garden", "iced", "bottled"]) {
+      await addByName(page, dish);
+    }
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(3);
+    await expect(total).not.toContainText("—");
+    await expect(total).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-step="takePayment"]')).toBeInViewport({ ratio: 1 });
+  } finally {
+    await edge.stop();
+  }
+});
+
 const ORDER_SENTENCES = JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8"));
 
 /** Counts the opens of a counter order that reach `/api/orders`, answering each with `answer`. */
