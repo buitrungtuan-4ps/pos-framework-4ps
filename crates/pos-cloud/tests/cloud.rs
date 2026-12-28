@@ -5359,52 +5359,6 @@ async fn an_ack_wakes_the_parked_submit_rather_than_its_fallback_timer() {
     );
 }
 
-/// ADR-0348 decision 2: a guest's order is queued with an expiry, the store's or the default, and a
-/// marketplace's with none.
-#[tokio::test(start_paused = true)]
-async fn only_a_guests_order_is_queued_with_an_expiry() {
-    use pos_ports::OrderIn as _;
-    use pos_proto::ClockSource as _;
-
-    let trees = |secs: u32| {
-        let trees = FakeConfigTrees::default();
-        let document = serde_json::json!({ "qr": { "queued_order_expiry_secs": secs } });
-        seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
-        trees
-    };
-    for (channel, secs, expected) in [
-        (SalesChannel::Qr, 9, Some(60)),
-        (SalesChannel::Qr, 300, Some(300)),
-        (SalesChannel::Qr, 0, None),
-        (SalesChannel::Delivery, 300, None),
-    ] {
-        let queue = FakeOrderQueue::new();
-        let relay = OrderRelay::new(
-            FakeDirectory {
-                owner: Some(tenant()),
-            },
-            trees(secs),
-            queue.clone(),
-            clock(),
-            SharedWake::new(),
-        );
-        let order = pos_ports::InboundOrder {
-            external_reference: pos_ports::ExternalReference::parse("expiry-1")
-                .expect("a reference"),
-            sales_channel: Open::from_known(channel),
-            store_id: order_store(),
-            table_id: None,
-            subject_id: None,
-            vendor_id: None,
-            lines: Vec::new(),
-            placed_at: clock().now(),
-        };
-        let _unanswered = relay.submit(&order).await;
-        let held = queue.entries.lock().expect("queue lock")[0].expires_after_secs;
-        assert_eq!(held, expected, "{channel:?} {secs}");
-    }
-}
-
 /// A signal that never arrives makes the park **slow, not wrong**
 /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
 ///

@@ -23,8 +23,9 @@ use pos_proto::wire_enum::Open;
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeIntake, NOW_MS, TableTokenSecret, clock, get, json_body, mint_table_token,
-    order_store, qr_table, seed_versions, tenant,
+    FakeConfigTrees, FakeDirectory, FakeIntake, FakeOrderQueue, NOW_MS, OrderRelay, SharedWake,
+    TableTokenSecret, clock, get, json_body, mint_table_token, order_store, qr_table,
+    seed_versions, tenant,
 };
 
 const ORDER: &str = "01J00000000000000000000RD1";
@@ -343,4 +344,50 @@ async fn an_expired_order_tells_the_guest_the_store_is_away() {
     assert_eq!(body["stage"], "GUEST_ORDER_STAGE_REFUSED", "{body}");
     assert_eq!(body["refusal"], "UNAVAILABLE", "{body}");
     assert_eq!(body["ended"], true);
+}
+
+/// ADR-0348 decision 2: a guest's order is queued with an expiry, the store's or the default, and a
+/// marketplace's with none.
+#[tokio::test(start_paused = true)]
+async fn only_a_guests_order_is_queued_with_an_expiry() {
+    use pos_ports::OrderIn as _;
+    use pos_proto::ClockSource as _;
+
+    let trees = |secs: u32| {
+        let trees = FakeConfigTrees::default();
+        let document = serde_json::json!({ "qr": { "queued_order_expiry_secs": secs } });
+        seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
+        trees
+    };
+    for (channel, secs, expected) in [
+        (SalesChannel::Qr, 9, Some(60)),
+        (SalesChannel::Qr, 300, Some(300)),
+        (SalesChannel::Qr, 0, None),
+        (SalesChannel::Delivery, 300, None),
+    ] {
+        let queue = FakeOrderQueue::new();
+        let relay = OrderRelay::new(
+            FakeDirectory {
+                owner: Some(tenant()),
+            },
+            trees(secs),
+            queue.clone(),
+            clock(),
+            SharedWake::new(),
+        );
+        let order = pos_ports::InboundOrder {
+            external_reference: pos_ports::ExternalReference::parse("expiry-1")
+                .expect("a reference"),
+            sales_channel: Open::from_known(channel),
+            store_id: order_store(),
+            table_id: None,
+            subject_id: None,
+            vendor_id: None,
+            lines: Vec::new(),
+            placed_at: clock().now(),
+        };
+        let _unanswered = relay.submit(&order).await;
+        let held = queue.entries.lock().expect("queue lock")[0].expires_after_secs;
+        assert_eq!(held, expected, "{channel:?} {secs}");
+    }
 }
