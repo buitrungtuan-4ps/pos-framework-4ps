@@ -1658,6 +1658,8 @@
   "nav.settingsArea": "Cài đặt",
   "nav.settingsHistory": "Lịch sử cài đặt",
   "notices.hiddenSummary": "{count, plural, other {# mục đang bị ẩn}} cho đến khi {store} cập nhật phần mềm. Mở ra để xem mục nào.",
+  "people.archiveRoleMessage": "Mọi người đang giữ vai trò này mất ngay các quyền của nó, ở mọi cửa hàng họ giữ vai trò. Bạn có thể khôi phục vai trò sau, nhưng cửa hàng chỉ nhận lại khi bạn áp dụng lại nhân sự cho cửa hàng đó.",
+  "people.archiveRoleTitle": "Lưu trữ vai trò “{name}”?",
   "people.standardRole.admin": "Quản trị",
   "people.standardRole.branch_manager": "Quản lý chi nhánh",
   "people.standardRole.country_manager": "Quản lý quốc gia",
