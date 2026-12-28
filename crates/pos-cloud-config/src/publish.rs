@@ -20,7 +20,7 @@ use crate::config_tree::{
     CapabilityValidator, ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore,
     prerequisites_for,
 };
-use crate::node_register::node;
+use crate::node_register::unregistered;
 use crate::route::{config_store_error_response, mint_version_id};
 use crate::setting_refusal::{ConfirmCheck, confirmed};
 use crate::version::{UpdateOutcome, Version, Versioned};
@@ -258,7 +258,7 @@ fn candidate<C: ClockSource>(
     let node_keys: Vec<String> = nodes.iter().map(|(key, _)| key.clone()).collect();
     // The register is what every write path asks who may write a node (ADR-0344): one it does not
     // know would be a node nobody answered that question for.
-    if let Some(unknown) = node_keys.iter().find(|key| node(key).is_none()) {
+    if let Some(unknown) = unregistered(&node_keys) {
         tracing::error!(node = %unknown, "a published node has no entry in the node register");
         return Err(service_unavailable("configuration"));
     }
