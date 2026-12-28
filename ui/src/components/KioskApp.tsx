@@ -13,6 +13,7 @@ import { adoptStoreLanguage, t } from "../i18n";
 import { abandon, loadKioskReasons, phase, startOver } from "../state/kiosk";
 import { applyLocale } from "../state/store";
 import { KioskCart, KioskDone, KioskMenu, setKioskMenu } from "./Kiosk";
+import { ReloadOffer } from "./ReloadOffer";
 
 /** How long the number stays up after an order is sent, before the next guest's screen. */
 const DONE_SECONDS = 20;
@@ -121,6 +122,8 @@ export function KioskApp() {
   });
   return (
     <main class="min-h-full p-4" data-outcome="kiosk" onPointerDown={touch} onKeyDown={touch}>
+      {/* A kiosk older than its edge is offered a reload only before a guest's first tap. */}
+      <ReloadOffer quiet={() => ready() === "ready" && !exiting() && phase() === "start"} />
       <Switch>
         <Match when={ready() === "not_a_kiosk"}>
           <p class="p-6 text-center">{t("kiosk.not_a_kiosk")}</p>

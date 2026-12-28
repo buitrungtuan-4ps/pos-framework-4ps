@@ -2,29 +2,17 @@
   "src/api/client.ts": {
     "max-lines": 2049
   },
-  "src/components/AccountMenu.tsx": {
-    "max-lines-per-function": 125
-  },
   "src/components/CommandPalette.tsx": {
     "max-lines-per-function": 191
   },
   "src/components/ContextPicker.tsx": {
     "max-lines-per-function": 295
   },
-  "src/components/GetStarted.tsx": {
-    "max-lines-per-function": 125
-  },
-  "src/components/ImagePicker.tsx": {
-    "max-lines-per-function": 115
-  },
   "src/components/Shell.tsx": {
     "max-lines-per-function": 182
   },
   "src/components/kit.tsx": {
     "max-lines-per-function": 190
-  },
-  "src/components/ui.tsx": {
-    "max-lines-per-function": 119
   },
   "src/installers.mjs": {
     "max-lines": 1178,
@@ -48,14 +36,11 @@
   "src/screens/Campaigns.tsx": {
     "max-lines-per-function": 743
   },
-  "src/screens/ChainFindings.tsx": {
-    "max-lines-per-function": 113
-  },
   "src/screens/Channels.tsx": {
-    "max-lines-per-function": 490
+    "max-lines-per-function": 173
   },
   "src/screens/Config.tsx": {
-    "max-lines-per-function": 335
+    "max-lines-per-function": 294
   },
   "src/screens/Devices.tsx": {
     "max-lines-per-function": 810
@@ -122,7 +107,7 @@
     "max-lines-per-function": 281
   },
   "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 387
+    "max-lines-per-function": 383
   },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 684

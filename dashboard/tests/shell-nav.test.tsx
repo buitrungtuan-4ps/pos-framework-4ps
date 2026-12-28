@@ -273,9 +273,9 @@ describe("the breadcrumb", () => {
   });
 
   it("leads with the working context on a screen scoped to it", async () => {
-    mountShell("/t/" + TENANT + "/store-settings");
+    mountShell("/t/" + TENANT + "/einvoices");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Store settings"]);
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "E-invoices"]);
   });
 
   it("omits it on a console-level screen, which spans every tenant", async () => {
@@ -299,6 +299,12 @@ describe("the breadcrumb", () => {
     mountShell("/t/" + TENANT + "/layout");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Sale screen"]);
+  });
+
+  it("names the Settings area before a settings screen it lists (step 4.9)", async () => {
+    mountShell("/t/" + TENANT + "/store-settings");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Store settings"]);
   });
 });
 

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../../packages/shared/styles/tokens.css";
+@import "./fonts/typeface.css";
 @source "../../packages/package-renderer/src";
 @source "../../packages/ui-kit/src";
 
@@ -126,12 +127,20 @@ body {
   margin: 0;
   background: var(--color-canvas);
   color: var(--ink);
-  font-family:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    "Noto Sans", sans-serif;
+  font-family: var(--font-sans);
   font-size: var(--text-base);
   -webkit-text-size-adjust: 100%;
   overflow-x: hidden;
+}
+
+/* Japanese keeps the device's face for kana and kanji (ADR-0341 decision 6): Latin and digits stay
+   Noto Sans, and the stack names the Japanese faces of Android and Linux, macOS and iOS, and
+   Windows before the system's own, so a Japanese till is not left to whichever CJK face sorts
+   first. The till sets the root's `lang` to the language shown (`i18n/index.ts`). */
+body:lang(ja) {
+  font-family:
+    "Noto Sans", "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", "Yu Gothic", Meiryo, ui-sans-serif, system-ui, sans-serif;
 }
 
 /* A single focus ring, visible on both themes — keyboard reachability is a requirement, not a nicety.

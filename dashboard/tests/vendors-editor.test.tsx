@@ -5,7 +5,8 @@
 // old policy back. Pinned here, as for the QR editor (`qr-editor.test.tsx`):
 //
 //   * the form opens on what the store runs, read for the store in context;
-//   * it is read-only until that read has landed;
+//   * it is read-only until that read has landed, and stays so when it fails, rather than opening
+//     on no policies;
 //   * once someone has typed, a later read does not overwrite it, and Save draft sends what is shown.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
@@ -79,5 +80,24 @@ describe("the delivery app policies editor", () => {
     // Saved: the drafts re-read seeds the form with what was saved.
     setDrafts([draft({ policies: [{ ...POLICY, prep_minutes: 20 }] })]);
     expect(prep().value).toBe("20");
+  });
+
+  // Moved here from the Channels & payments screen's test with its vendor card (step 4.9): the
+  // `vendors` node also carries ADR-0215's delivery connections, which Integrations writes.
+  it("says a node in the integrations shape is Integrations', and offers no save over it", async () => {
+    readVendorPolicies.mockResolvedValue({ vendors: [{ vendor_id: "01J0000000000000000000VEN1", display_name: "Sandbox delivery" }] });
+    render(() => <VendorsEditor drafts={[]} onSaved={() => undefined} />);
+    await screen.findByText(/delivery apps are set on the Integrations screen/);
+    expect(screen.queryByText(/TypeError|Cannot read properties/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Save draft/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saveNodeDraft).not.toHaveBeenCalled();
+  });
+
+  it("stays read-only and says so when what the store runs cannot be read", async () => {
+    readVendorPolicies.mockRejectedValue(new Error("network down"));
+    render(() => <VendorsEditor drafts={[]} onSaved={() => undefined} />);
+    await screen.findByText(/could not be read/);
+    expect(screen.queryByText(/network down/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Save draft/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -5,7 +5,8 @@
 // old list back. Pinned here, as for the QR editor (`qr-editor.test.tsx`):
 //
 //   * the form opens on what the store runs, read for the store in context;
-//   * it is read-only until that read has landed;
+//   * it is read-only until that read has landed, and stays so when it fails, rather than opening
+//     on everything allowed (the Channels & payments screen's cards refused the same way);
 //   * once someone has changed a node, a later read does not overwrite it, Save draft sends what is
 //     shown, and saving one node does not hand the other's unsaved change back to the reads.
 
@@ -96,5 +97,29 @@ describe("the channels and payment methods editor", () => {
     setDrafts([draft("channels", { enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_TAKEAWAY"] }), draft("tender", TENDER)]);
     expect(box("Takeaway").checked).toBe(true);
     expect(box("Card").checked).toBe(true);
+  });
+
+  // Moved here from the QR ordering switch's test with the Channels & payments channels card (step
+  // 4.9): the QR channel follows the switch, so it is shown, never a second switch.
+  it("shows the QR channel without offering it, and offers the QR payment method", async () => {
+    readChannels.mockResolvedValue({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] });
+    readTender.mockResolvedValue(null);
+    render(() => <ChannelsTenderEditor drafts={[]} onSaved={() => undefined} />);
+    await waitFor(() => expect(box("Dine-in").disabled).toBe(false));
+    const [channelBox, tenderBox] = screen.getAllByRole("checkbox", { name: "QR" }) as HTMLInputElement[];
+    expect(channelBox?.disabled).toBe(true);
+    expect(channelBox?.checked).toBe(true);
+    expect(tenderBox?.disabled).toBe(false);
+  });
+
+  it("stays read-only and says so when what the store runs cannot be read", async () => {
+    readChannels.mockResolvedValue(CHANNELS);
+    readTender.mockRejectedValue(new Error("network down"));
+    render(() => <ChannelsTenderEditor drafts={[]} onSaved={() => undefined} />);
+    await screen.findByText(/could not be read/);
+    expect(screen.queryByText(/network down/)).toBeNull();
+    expect(box("Takeaway").disabled).toBe(true);
+    expect(box("Card").disabled).toBe(true);
+    expect(saveButtons().every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
   });
 });

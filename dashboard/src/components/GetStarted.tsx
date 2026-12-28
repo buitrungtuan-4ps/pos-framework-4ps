@@ -49,7 +49,38 @@ const STATUS_LABEL: Record<StepStatus, MessageKey> = {
   unknown: "getStarted.status.unknown",
 };
 
-export function GetStarted() {
+/** One step of the checklist: its title, status, hint and the link to the screen that does it. */
+function StepRow(props: { step: (typeof STEPS)[number]; status: StepStatus }) {
+  return (
+    <li class="flex flex-col gap-1 border-t border-line pt-3 first:border-0 first:pt-0">
+      <div class="flex flex-wrap items-baseline gap-2">
+        <span class="text-sm font-medium text-ink">{t(props.step.title)}</span>
+        <span class={`text-xs font-medium ${statusClass(props.status)}`}>
+          {t(STATUS_LABEL[props.status])}
+        </span>
+        <Show when={props.step.optional}>
+          <span class="text-xs text-ink-muted">{t("getStarted.optional")}</span>
+        </Show>
+      </div>
+      <p class="text-sm text-ink-muted">{t(props.step.hint)}</p>
+      <Show when={props.step.go}>
+        {(go) => (
+          <p class="text-sm">
+            <a
+              class="text-accent underline"
+              href={screenHref(go().screen, tenantId(), storeId())}
+            >
+              {t(go().label)}
+            </a>
+          </p>
+        )}
+      </Show>
+    </li>
+  );
+}
+
+/** The status of every step, from counts read for the tenant and store in context. */
+function useSetupStatuses() {
   const [tenants, setTenants] = createSignal<Panel<number>>(LOADING);
   const [brands, setBrands] = createSignal<Panel<number>>(LOADING);
   const [stores, setStores] = createSignal<Panel<number>>(LOADING);
@@ -107,7 +138,7 @@ export function GetStarted() {
     );
   });
 
-  const by = () =>
+  return () =>
     statuses({
       tenantChosen: Boolean(tenantId()),
       storeChosen: Boolean(tenantId() && storeId()),
@@ -119,6 +150,10 @@ export function GetStarted() {
       devices: devices(),
       reporting: reporting(),
     });
+}
+
+export function GetStarted() {
+  const by = useSetupStatuses();
 
   /**
    * Whether any required step is already behind the operator (decision D6).
@@ -162,37 +197,7 @@ export function GetStarted() {
                 sequence. The step number is left to the list rather than printed into the title, so
                 the title is one text node and assistive tech gets the position from the markup
                 instead of from a string somebody has to keep in step with the array. */}
-            <For each={STEPS}>
-              {(step) => {
-                const status = () => by()[step.id];
-                return (
-                  <li class="flex flex-col gap-1 border-t border-line pt-3 first:border-0 first:pt-0">
-                    <div class="flex flex-wrap items-baseline gap-2">
-                      <span class="text-sm font-medium text-ink">{t(step.title)}</span>
-                      <span class={`text-xs font-medium ${statusClass(status())}`}>
-                        {t(STATUS_LABEL[status()])}
-                      </span>
-                      <Show when={step.optional}>
-                        <span class="text-xs text-ink-muted">{t("getStarted.optional")}</span>
-                      </Show>
-                    </div>
-                    <p class="text-sm text-ink-muted">{t(step.hint)}</p>
-                    <Show when={step.go}>
-                      {(go) => (
-                        <p class="text-sm">
-                          <a
-                            class="text-accent underline"
-                            href={screenHref(go().screen, tenantId(), storeId())}
-                          >
-                            {t(go().label)}
-                          </a>
-                        </p>
-                      )}
-                    </Show>
-                  </li>
-                );
-              }}
-            </For>
+            <For each={STEPS}>{(step) => <StepRow step={step} status={by()[step.id]} />}</For>
           </ol>
         </Show>
       </Card>
