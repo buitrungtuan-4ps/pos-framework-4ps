@@ -194,14 +194,20 @@ export function Takeaway() {
     return [owed, ...quickCashFor(cashDenominations(), owed)];
   };
 
+  // What the last guest chose on the pad, the tip included, never reaches the next order's.
+  const clearPad = () => {
+    setTender(null);
+    setTyping(false);
+    setTypedText("");
+    setTip(0);
+  };
+
   // Back to the list. After a void it says what came of it, since the order is there to charge again.
   const [voidedNote, setVoidedNote] = createSignal(false);
   const back = (voided = false) => {
     setVoidedNote(voided);
     setChosen(null);
-    setTender(null);
-    setTyping(false);
-    setTypedText("");
+    clearPad();
     setDone(null);
     setCopy(null);
     setError(null);
@@ -222,9 +228,7 @@ export function Takeaway() {
       return;
     }
     setChosen(order);
-    setTender(null);
-    setTyping(false);
-    setTypedText("");
+    clearPad();
     if (order.bill_id !== undefined) {
       return;
     }
@@ -252,17 +256,12 @@ export function Takeaway() {
     setPaying(false);
   };
 
-  const payCash = () => {
-    const handed = offered() ?? total() + tip();
-    void pay([
-      {
-        method: "PAYMENT_METHOD_CASH",
-        tendered: money(currency(), handed),
-        applied_to_bill: money(currency(), total()),
-        tip: money(currency(), tip()),
-      },
-    ]);
+  // One tender for the whole bill, the tip beside it.
+  const payWith = (method: PaymentRequest["method"], handed: number) => {
+    const of = (amount: number) => money(currency(), amount);
+    void pay([{ method, tendered: of(handed), applied_to_bill: of(total()), tip: of(tip()) }]);
   };
+  const payCash = () => payWith("PAYMENT_METHOD_CASH", offered() ?? total() + tip());
 
   // Exact cash in one tap, as on the table pay screen (ADR-0321 decision 8, ADR-0336): the key for
   // exactly what is owed, the sale plus any tip, is the cash tender itself, not a choice that Take
@@ -278,15 +277,7 @@ export function Takeaway() {
 
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
   // `Pay.tsx`): the exact amount either way, so one shape serves both.
-  const payExact = (method: PaymentRequest["method"]) =>
-    void pay([
-      {
-        method,
-        tendered: money(currency(), total() + tip()),
-        applied_to_bill: money(currency(), total()),
-        tip: money(currency(), tip()),
-      },
-    ]);
+  const payExact = (method: PaymentRequest["method"]) => payWith(method, total() + tip());
   const payCard = () => payExact("PAYMENT_METHOD_CARD");
   const payQr = () => payExact("PAYMENT_METHOD_QR");
 
@@ -394,7 +385,8 @@ export function Takeaway() {
     >
       {(order) => (
         <>
-          <Button onClick={() => back()}>{t("counter.back")}</Button>
+          {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
+          <Button disabled={paying()} onClick={() => back()}>{t("counter.back")}</Button>
 
           <Show
             when={done()}
