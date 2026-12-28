@@ -1056,6 +1056,44 @@ test("the raw configuration editor sits at /settings/advanced, and /config still
   await context.close();
 });
 
+// A locale applied from its draft fills its country's pack settings (step 4.9; ADR-0183), as Store
+// settings' own publish always did; a pack setting the store has lost is offered again in the
+// Store profile group, and Fill sets it. A store of its own, so no other replay's values are in the
+// way. Its name is fake.
+test("a locale applied from its draft fills the country's pack settings, and Fill restores one", async ({ browser }) => {
+  const tenant = fixtures.tenant.tenant_id;
+  const made = await cloud.call("POST", "/admin/stores", { tenant_id: tenant, name: "Replay Pack Store (fake)" });
+  const store = made.store_id;
+  const variance = async () =>
+    (await cloud.call("GET", `/admin/settings/effective?tenant_id=${tenant}&store_id=${store}`)).settings.find(
+      (entry) => entry.setting_key === "shift.variance_reason_minor",
+    );
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&node=store`);
+  const detail = page.locator('[data-node-detail="store"]');
+  await detail.getByLabel(/^(Country|Quốc gia)/).selectOption("VN");
+  await detail.getByRole("button", { name: /^(Save draft|Lưu bản nháp)$/ }).first().click();
+  const draft = page.locator('[data-node-draft="locale"]');
+  await expect(draft.locator("[data-draft-saved]")).toBeVisible();
+  expect((await variance())?.scope).toBeUndefined();
+  await draft.locator('[data-step="applyDraft"]').click();
+  await expect(draft.locator("[data-draft-saved]")).toHaveCount(0);
+  await expect.poll(async () => (await variance())?.value).toBe(20000);
+  expect((await variance()).scope).toBe("SETTING_SCOPE_STORE");
+  await cloud.call(
+    "DELETE",
+    `/admin/settings?tenant_id=${tenant}&setting_key=shift.variance_reason_minor&scope=SETTING_SCOPE_STORE&scope_id=${store}`,
+  );
+  await page.reload();
+  const offer = page.locator("[data-country-defaults]");
+  await expect(offer).toContainText(/1 country default not set|1 giá trị mặc định/);
+  await offer.locator('[data-step="fillCountryDefaults"]').click();
+  await expect(offer).toHaveCount(0);
+  expect((await variance()).value).toBe(20000);
+  await context.close();
+});
+
 test("the flows this harness skips are exactly the ones that say so", () => {
   // A flow drops out of the browser gate only by declaring why, in `scripts/step-tasks.mjs`. This
   // asserts the count rather than the reasons: the reasons are prose for a reader, and what must not

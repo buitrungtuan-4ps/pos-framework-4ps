@@ -9,19 +9,25 @@
 //   * on a store that has published, choosing it fills only what is blank and keeps — and names —
 //     what the store already has that the pack would set differently, so nothing is overwritten
 //     silently;
-//   * publishing a locale that names a new country writes the pack's settings (ADR-0183) where no
+//   * applying a locale that names a new country writes the pack's settings (ADR-0183) where no
 //     scope sets them, at the store's scope — so a store the new-store wizard created before it had
 //     a country ends with Vietnam's 20,000 ₫ over/short — and keeps one the tenant set.
+//
+// The form is the Settings area's Store profile group since step 4.9, which saves drafts; the
+// locale's apply is `applyLocale`, whichever way it is applied (`country-pack-apply.test.tsx`).
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StoreSettings } from "../src/screens/StoreSettings";
+import { StoreProfileEditor } from "../src/screens/settings-area/StoreProfileEditor";
 import {
+  applyLocale,
   fillFromPack,
   fillSettings,
   FRAMEWORK_DEFAULTS,
+  PACK_CALLS,
   type PackFields,
+  toastPackOutcome,
 } from "../src/lib/country-pack";
 import { selectStore, selectTenant } from "../src/state/session";
 
@@ -83,7 +89,8 @@ const VARIANCE = "shift.variance_reason_minor";
 
 const effectiveConfig = vi.fn();
 const effectiveSettings = vi.fn();
-const putSetting = vi.fn();
+const saveSetting = vi.fn();
+const publishSettings = vi.fn();
 const toastOk = vi.fn();
 
 vi.mock("../src/api/client", () => ({
@@ -93,11 +100,15 @@ vi.mock("../src/api/client", () => ({
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
     publishLocale: () => Promise.resolve({}),
     effectiveSettings: (...args: unknown[]) => effectiveSettings(...args),
-    putSetting: (...args: unknown[]) => putSetting(...args),
+    publishSettings: (...args: unknown[]) => publishSettings(...args),
     publishStoreProfile: vi.fn(),
     publishRetention: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
+}));
+
+vi.mock("../src/api/settings-save", () => ({
+  saveSetting: (...args: unknown[]) => saveSetting(...args),
 }));
 
 vi.mock("../src/components/Toast", () => ({
@@ -109,7 +120,7 @@ function field(label: RegExp): string {
 }
 
 async function chooseVietnam() {
-  render(() => <StoreSettings />);
+  render(() => <StoreProfileEditor drafts={[]} onSaved={() => undefined} />);
   await waitFor(() => expect(screen.getByLabelText(/^Country/)).toBeTruthy());
   await waitFor(() => expect(effectiveConfig).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText(/^Country/), { target: { value: "VN" } });
@@ -182,7 +193,7 @@ describe("moving a published Vietnamese store to Japan", () => {
 
   async function openOnVietnam() {
     effectiveConfig.mockResolvedValue(publishedInVietnam);
-    render(() => <StoreSettings />);
+    render(() => <StoreProfileEditor drafts={[]} onSaved={() => undefined} />);
     await waitFor(() => expect(field(/^Country/)).toBe("VN"));
   }
 
@@ -207,7 +218,7 @@ describe("moving a published Vietnamese store to Japan", () => {
       ...publishedInVietnam,
       store_profile: { legal_name: "Fake Co", tax_registration_label: "T-No." },
     });
-    render(() => <StoreSettings />);
+    render(() => <StoreProfileEditor drafts={[]} onSaved={() => undefined} />);
     await waitFor(() => expect(field(/^Country/)).toBe("VN"));
     fireEvent.change(screen.getByLabelText(/^Country/), { target: { value: "JP" } });
     fireEvent.click(screen.getByRole("button", { name: "Fill every field from this country" }));
@@ -233,28 +244,27 @@ describe("moving a published Vietnamese store to Japan", () => {
   });
 });
 
-describe("publishing the store's country", () => {
+describe("applying the store's locale", () => {
   beforeEach(() => {
-    localStorage.clear();
     vi.clearAllMocks();
-    selectTenant(TENANT.id, TENANT.name);
-    selectStore(STORE.id, STORE.name);
-    putSetting.mockResolvedValue({ stores: [] });
+    saveSetting.mockResolvedValue({ stores: [] });
+    publishSettings.mockResolvedValue({ stores: [] });
   });
-  afterEach(cleanup);
 
-  const publish = () => fireEvent.click(screen.getByRole("button", { name: "Publish to store" }));
+  const body = { country_code: "VN", currency_code: "VND", timezone: "Asia/Ho_Chi_Minh", cutoff_hour: 4 };
+  const apply = async () =>
+    toastPackOutcome(await applyLocale(PACK_CALLS, TENANT.id, STORE.id, body, () => Promise.resolve({})));
 
   it("writes the pack's settings into a store that had no country, at the store's scope", async () => {
     // The wizard's store: created, given the presets with no country, so the threshold is off.
     effectiveConfig.mockResolvedValue(null);
     effectiveSettings.mockResolvedValue([{ setting_key: VARIANCE, value: 0 }]);
-    await chooseVietnam();
-    publish();
-    await waitFor(() =>
-      // With the pack's country, so Shared settings says the value came from it (ADR-0183).
-      expect(putSetting).toHaveBeenCalledWith(TENANT.id, VARIANCE, "SETTING_SCOPE_STORE", STORE.id, 20000, undefined, "VN"),
-    );
+    await apply();
+    // With the pack's country, so Shared settings says the value came from it (ADR-0183); saved
+    // unpublished, then the store published once.
+    expect(saveSetting).toHaveBeenCalledWith(TENANT.id, VARIANCE, "SETTING_SCOPE_STORE", STORE.id, 20000, undefined, "VN");
+    expect(publishSettings).toHaveBeenCalledTimes(1);
+    expect(publishSettings).toHaveBeenCalledWith(TENANT.id, STORE.id);
     expect(toastOk).toHaveBeenCalledWith(
       "Set from Vietnam's pack for this store: Reason for a large over or short = 20000. Change it in Shared settings.",
     );
@@ -265,27 +275,17 @@ describe("publishing the store's country", () => {
     effectiveSettings.mockResolvedValue([
       { setting_key: VARIANCE, value: 50000, scope: "SETTING_SCOPE_TENANT", scope_id: TENANT.id },
     ]);
-    await chooseVietnam();
-    publish();
-    await waitFor(() =>
-      expect(toastOk).toHaveBeenCalledWith(expect.stringMatching(/^Kept Reason for a large over or short/)),
-    );
-    expect(putSetting).not.toHaveBeenCalled();
+    await apply();
+    expect(toastOk).toHaveBeenCalledWith(expect.stringMatching(/^Kept Reason for a large over or short/));
+    expect(saveSetting).not.toHaveBeenCalled();
+    expect(publishSettings).not.toHaveBeenCalled();
   });
 
   it("writes nothing when the published country is the one the store already had", async () => {
-    effectiveConfig.mockResolvedValue({
-      locale: { country_code: "VN", currency_code: "VND", timezone: "Asia/Ho_Chi_Minh", cutoff_hour: 4 },
-    });
-    effectiveSettings.mockResolvedValue([{ setting_key: VARIANCE, value: 0 }]);
-    render(() => <StoreSettings />);
-    await waitFor(() => expect(field(/^Country/)).toBe("VN"));
-    publish();
-    await waitFor(() =>
-      expect(toastOk).toHaveBeenCalledWith(expect.stringMatching(/^Published locale settings/)),
-    );
+    effectiveConfig.mockResolvedValue({ locale: { country_code: "VN" } });
+    await apply();
     expect(effectiveSettings).not.toHaveBeenCalled();
-    expect(putSetting).not.toHaveBeenCalled();
+    expect(saveSetting).not.toHaveBeenCalled();
   });
 });
 

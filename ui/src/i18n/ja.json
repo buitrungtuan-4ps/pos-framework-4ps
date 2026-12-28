@@ -23,6 +23,8 @@
   "common.store_error": "店舗から応答がありません。",
   "common.table": "テーブル {label}",
   "common.try_again": "もう一度試す",
+  "screen.load_failed": "この画面を読み込めませんでした。もう一度試すか、更新直後であれば再読み込みしてください。",
+  "screen.loading": "読み込み中…",
   "confirm.accept": "注文を受け付ける",
   "confirm.accept_and_send": "受け付けて厨房へ送信",
   "confirm.empty": "確認待ちのお客様の注文はありません。",

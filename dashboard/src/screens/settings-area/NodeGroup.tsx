@@ -11,17 +11,17 @@ import { api } from "../../api/client";
 import type { ConfigDraft } from "../../api/schemas";
 import { StatusBadge } from "../../components/ui";
 import { type MessageKey, t } from "../../i18n";
-import { draftCount, draftOf, GROUP_LABEL, NODE_GROUPS, type NodeGroup } from "../../lib/node-groups";
+import { draftCount, draftOf, GROUP_LABEL, NODE_GROUPS, type NodeGroup, nodeGroupHref } from "../../lib/node-groups";
 import { createAdminResource } from "../../lib/resource";
 import { screenHref } from "../../state/screens";
 import { storeId, tenantId } from "../../state/session";
-import { StoreSettings } from "../StoreSettings";
 import { ChannelsTenderEditor } from "./ChannelsTenderEditor";
 import { CapabilitiesEditor } from "./CapabilitiesEditor";
 import { DraftReview } from "./DraftReview";
 import { OriginsEditor } from "./OriginsEditor";
 import { QrEditor } from "./QrEditor";
 import { QrSwitchEditor } from "./QrSwitchEditor";
+import { StoreProfileEditor } from "./StoreProfileEditor";
 import { VendorsEditor } from "./VendorsEditor";
 import { FOCUS_RING, GROUP_LINK } from "./GroupList";
 
@@ -102,16 +102,7 @@ function editorOf(group: NodeGroup, drafts: () => readonly ConfigDraft[], onSave
     case "origins":
       return <OriginsEditor drafts={drafts()} onSaved={onSaved} />;
     default:
-      return (
-        <StoreSettings
-          draft={{
-            get drafts() {
-              return drafts();
-            },
-            onSaved,
-          }}
-        />
-      );
+      return <StoreProfileEditor drafts={drafts()} onSaved={onSaved} />;
   }
 }
 
@@ -180,7 +171,4 @@ export function MovedToSettings(props: { group: string; message?: MessageKey }) 
 }
 
 /** The address of a node group in the Settings area, for the store in context. */
-export function groupHref(group: string): string {
-  const base = screenHref("settingsArea", tenantId(), storeId());
-  return `${base}${base.includes("?") ? "&" : "?"}node=${group}`;
-}
+export const groupHref = (group: string) => nodeGroupHref(group, tenantId(), storeId());

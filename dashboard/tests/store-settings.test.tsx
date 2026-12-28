@@ -1,4 +1,6 @@
-// Store settings showed one store's values on every store (Wave 4 · PR-1, V15).
+// Store settings showed one store's values on every store (Wave 4 · PR-1, V15). Its form is the
+// Settings area's Store profile group since step 4.9, and the screen keeps the event retention card;
+// both are pinned here.
 //
 // The screen loaded the country registry and nothing else, so it opened on the framework's own
 // defaults — VND, Asia/Ho_Chi_Minh, cutoff 04:00, prices excluding tax — whatever that shop had
@@ -22,6 +24,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { StoreProfileEditor } from "../src/screens/settings-area/StoreProfileEditor";
 import { StoreSettings } from "../src/screens/StoreSettings";
 import { selectStore, selectTenant } from "../src/state/session";
 
@@ -42,6 +45,7 @@ const COUNTRIES = [
     cash_rounding_increment: null,
     cash_denominations: [1000, 5000, 10000],
     cash_count_denominations: [1, 5, 10, 50, 100, 500, 1000, 2000, 5000, 10000],
+    setting_defaults: [],
   },
   {
     code: "VN",
@@ -56,6 +60,7 @@ const COUNTRIES = [
     cash_rounding_increment: null,
     cash_denominations: [],
     cash_count_denominations: [],
+    setting_defaults: [],
   },
 ];
 
@@ -113,11 +118,19 @@ function field(label: string): string {
   return (screen.getByLabelText(pattern) as HTMLInputElement | HTMLTextAreaElement).value;
 }
 
+/** The form, as the Settings area's Store profile group draws it (step 4.9). */
 async function mount() {
-  render(() => <StoreSettings />);
+  render(() => <StoreProfileEditor drafts={[]} onSaved={() => undefined} />);
   await waitFor(() => expect(effectiveConfig).toHaveBeenCalled());
   // One more turn for the hydrated values to reach the controls.
   await waitFor(() => expect(screen.getByLabelText(/^Currency/)).toBeTruthy());
+}
+
+/** What is left of the Store settings screen: the event retention card. */
+async function mountRetention() {
+  render(() => <StoreSettings />);
+  await waitFor(() => expect(effectiveConfig).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByLabelText(/^Keep synced events/)).toBeTruthy());
 }
 
 describe("store settings", () => {
@@ -184,21 +197,29 @@ describe("store settings", () => {
   });
 
   it("shows the store's event retention, and 90 days when none is published (ADR-0145)", async () => {
-    await mount();
+    await mountRetention();
     expect(field("Keep synced events for (days)")).toBe("90");
 
     cleanup();
     effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 180 } });
-    await mount();
+    await mountRetention();
     expect(field("Keep synced events for (days)")).toBe("180");
   });
 
   it("publishes the retention as one number for this store", async () => {
     publishRetention.mockResolvedValue({ config_version_id: "01VERSIONCCCCCCCCCCCCCCCCC" });
     effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 120 } });
-    await mount();
+    await mountRetention();
     fireEvent.click(screen.getByRole("button", { name: "Publish retention" }));
     await waitFor(() => expect(publishRetention).toHaveBeenCalledWith(TENANT.id, STORE.id, 120));
+  });
+
+  it("keeps only the retention card, and links to the Store profile group for the rest (step 4.9)", async () => {
+    await mountRetention();
+    expect(screen.getByRole("heading", { name: "Event retention" })).toBeTruthy();
+    expect(screen.queryByLabelText(/^Currency/)).toBeNull();
+    const link = document.querySelector('[data-moved-to-settings="store"] a');
+    expect(link?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${STORE.id}&node=store`);
   });
 
   it("dates the line from the locale node, not from whatever moved the tree last", async () => {

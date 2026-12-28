@@ -51,7 +51,7 @@ export type Step = {
    * names its destination: seven links all reading "Open" would leave a screen reader announcing
    * the same name seven times, which is a list of links to nowhere in particular.
    */
-  readonly go?: { readonly screen: ScreenId; readonly label: MessageKey };
+  readonly go?: { readonly screen: ScreenId; readonly label: MessageKey; readonly group?: string };
   /** When true, a shop can trade without it — shown, but not counted against completion. */
   readonly optional?: boolean;
 };
@@ -96,17 +96,17 @@ export const STEPS: readonly Step[] = [
     go: { screen: "apiKeys", label: "getStarted.apiKey.action" },
     optional: true,
   },
-  // Links to Store settings, not to Configuration: the store cannot trade until its locale, tax,
-  // menu and roster are published, and each is published from the screen that owns it (ADR-0004),
-  // in an order the guide spells out — locale and tax before the menu, because a menu published
-  // over a missing tax node boots a store that cannot close a bill (ADR-0122 §7). Store settings is
-  // the first of the four, so it is where the chain starts. The Configuration screen holds
+  // Links to the Settings area's Store profile group, not to Configuration: the store cannot trade
+  // until its locale, tax, menu and roster are published, and each is published from the screen that
+  // owns it (ADR-0004), in an order the guide spells out — locale and tax before the menu, because a
+  // menu published over a missing tax node boots a store that cannot close a bill (ADR-0122 §7).
+  // The locale is the first of the four, so its group is where the chain starts. The Configuration screen holds
   // capability flags and the version history, neither of which is what a new store is missing.
   {
     id: "config",
     title: "getStarted.config.title",
     hint: "getStarted.config.hint",
-    go: { screen: "storeSettings", label: "getStarted.config.action" },
+    go: { screen: "settingsArea", group: "store", label: "getStarted.config.action" },
   },
   {
     id: "device",

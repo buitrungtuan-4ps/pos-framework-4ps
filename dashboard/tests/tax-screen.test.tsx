@@ -61,7 +61,7 @@ describe("the Tax screen", () => {
       expect(screen.getByText("Giá thực đơn ở Bến Thành (demo) đã gồm thuế.")).toBeTruthy(),
     );
     const change = screen.getByRole("link", { name: t("taxScreen.priceBasisChange") });
-    expect(change.getAttribute("href")).toBe(`/t/${TENANT}/store-settings?store=${STORE}`);
+    expect(change.getAttribute("href")).toBe(`/t/${TENANT}/settings?store=${STORE}&node=store`);
   });
 
   it("says a store that never had the setting applied has none", async () => {

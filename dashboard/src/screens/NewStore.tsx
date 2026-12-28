@@ -18,6 +18,7 @@ import { useNavigate } from "@solidjs/router";
 import { api } from "../api/client";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { tenantId } from "../state/session";
+import { nodeGroupHref } from "../lib/node-groups";
 import { screenHref, STORE_PARAM } from "../state/screens";
 import {
   Banner,
@@ -176,12 +177,12 @@ export function NextSteps(props: {
           </a>
         </li>
         <li>
-          {/* Store settings, not Configuration: the four publishes a shop needs (locale, tax, menu,
-              roster) start there, and Configuration is the one screen among them a new store does
-              not need. Same reasoning as the get-started's publish step (`lib/get-started.ts`). */}
+          {/* The Store profile group, not Configuration: the four publishes a shop needs (locale, tax,
+              menu, roster) start there, and Configuration is the one screen among them a new store
+              does not need. Same reasoning as the get-started's publish step (`lib/get-started.ts`). */}
           <a
             class="text-accent underline"
-            href={`${screenHref("storeSettings", props.tenant, props.store)}${
+            href={`${nodeGroupHref("store", props.tenant, props.store)}${
               props.country ? `&country=${encodeURIComponent(props.country)}` : ""
             }`}
           >

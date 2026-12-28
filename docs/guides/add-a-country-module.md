@@ -120,7 +120,7 @@ half-finished country fails CI rather than looking finished.
 - **What the console shows for the country** — `tax_registration_label()` names the seller's tax
   registration as the country's paper prints it ("MST", "登録番号", "GSTIN"), and `civil_timezone()`
   the IANA timezone of a country with one civil time. Both default to none. The console reads them
-  on `GET /admin/countries` and offers them on the new-store wizard and Store settings, and shows a
+  on `GET /admin/countries` and offers them on the new-store wizard and the Settings area's Store profile group, and shows a
   store's e-invoice symbol only where `allocate_invoice_symbol` answers
   ([ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)), so a new country
   needs no console change for its own content.
