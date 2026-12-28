@@ -68,6 +68,14 @@ pub struct RecordSlipCopy {
     pub personal: PersonalOnPaper,
 }
 
+impl<S: EventStore> Edge<S> {
+    pub(in crate::app) fn lock_fresh_slips(&self) -> std::sync::MutexGuard<'_, FreshSlips> {
+        self.fresh_slips
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 impl<S: EventStore + SubjectStore> Edge<S> {
     /// The slip `actor` asks to print of `custom_record_id`: the act's own the first time after
     /// they saved it, otherwise a reprint by them. Needs `data.record.write`, the permission the
@@ -77,7 +85,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
     ///
     /// [`AppError::Domain`] without `data.record.write`, or [`AppError::UnknownCustomRecord`] for a
     /// record this edge does not hold.
-    pub async fn record_slip(
+    pub fn record_slip(
         &self,
         actor: Actor,
         custom_record_id: CustomRecordId,
@@ -87,11 +95,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         let record = self
             .custom_record(custom_record_id)
             .ok_or(AppError::UnknownCustomRecord)?;
-        let fresh = self
-            .custom_writes
-            .lock()
-            .await
-            .take(actor, custom_record_id);
+        let fresh = self.lock_fresh_slips().take(actor, custom_record_id);
         let object_label_key = self.session().package.as_ref().and_then(|package| {
             package
                 .data

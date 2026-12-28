@@ -73,6 +73,7 @@ impl<S: EventStore> Edge<S> {
         (counted_minor, breakdown): (i64, CountBreakdown),
         approval: Option<&Approval>,
     ) -> Result<ShiftView, AppError> {
+        let _turn = self.turn().await?;
         let counted_amount = Money::new(self.session().currency, counted_minor);
         if !breakdown.adds_up_to(counted_amount) {
             return Err(AppError::CountDoesNotAddUp);

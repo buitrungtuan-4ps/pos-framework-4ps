@@ -108,6 +108,7 @@ impl<S: EventStore> Edge<S> {
         menu_item_id: MenuItemId,
         sold_out: bool,
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::MarkItemUnavailable)?;
         if self.session().menu_entry(menu_item_id).is_none() {
@@ -125,7 +126,7 @@ impl<S: EventStore> Edge<S> {
         } else {
             self.prepare(&ctx, &InventoryItemRestored { menu_item_id })?
         };
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, &[envelope]).await?;
         tx.commit().await?;
         // Folded before any device is told, not after: a till that hears an item brought back reads
