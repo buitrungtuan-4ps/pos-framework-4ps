@@ -24,10 +24,14 @@ import { AVAILABILITY_LABEL, newVendorPolicy, policiesIn, VENDOR_AVAILABILITIES,
 import { storeId, storeName, tenantId } from "../../state/session";
 
 export function VendorsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  const read = createAdminResource((tenant, store) => api.readVendorPolicies(tenant, store).catch(() => null), { scope: "store" });
+  // A store with no policies reads `null`. A read that fails fails the resource, and the form stays shut.
+  const read = createAdminResource((tenant, store) => api.readVendorPolicies(tenant, store), { scope: "store" });
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
-  const loading = () => read.state().state === "loading" || read.loading();
+  // Read-only until what the store runs is known, and for good when it could not be read: a form
+  // seeded from nothing would save "no restriction" over what the store runs.
+  const unread = () => read.state().state === "failed";
+  const loading = () => read.state().state !== "ready" || read.loading();
   const found = () => policiesIn(draftOf(props.drafts, "vendors")?.body) ?? policiesIn(read.value());
   // Whose node it is follows the reads; only the policies are the person's to edit.
   const integrations = () => found() === "integrations";
@@ -72,6 +76,9 @@ export function VendorsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: 
           <p class="text-sm text-ink-muted">{t("channels.vendorsHint")}</p>
           <Show when={integrations()}>
             <Banner tone="danger" message={t("channels.vendorsFromIntegrations")} />
+          </Show>
+          <Show when={unread()}>
+            <Banner tone="danger" message={t("settings.nodes.unread")} />
           </Show>
           <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={vendors().length > 0} fallback={<p class="text-sm text-ink-muted">{t("channels.vendorsEmpty")}</p>}>
