@@ -138,7 +138,13 @@ deployment pays for it again, which is the cost that makes it worth naming.
 |---|---|---|---|
 | A2 | **Delivering `RCLONE_REMOTE` to the box** | `.github/workflows/deploy.yml` already pipes `DOMAIN`, `TLS_MODE`, `ACME_EMAIL` and `CF_DNS_API_TOKEN` down the same SSH line. One more variable is one more line. *Choosing* the destination stays [H10](#3-human-decision--at-first-boot-and-after) | `deploy.yml` + [`fork-checklist.md`](fork-checklist.md) §2, whose "no workflow reads it" note describes the gap and should say so |
 | A3 | **Installing the certificate-export cron line** | `bootstrap.sh` already runs `tls-export.sh` once on each deploy. Writing the crontab entry is one more command in the same script — and doing it there also closes the hole where a stopped exporter is invisible until a certificate expires weeks later | `bootstrap.sh`, beside the existing `tls-export.sh` call |
-| A4 | **Counting the clicks a console flow actually takes** | `ui/` is done: the `replay` CI job drives a browser over `examples/minimal-edge` and walks every declared selling flow, so a tap nobody declared now fails a pull request ([ADR-0109](adr/0109-counting-the-taps-an-operator-makes.md)). The console half is not, and deliberately: `dashboard/scripts/step-budget.mjs` carries `budget: null` on every task because a till's two-and-three-tap ceiling is not a back office's, and there is no ceiling yet for a browser to defend. So this row is now waiting on **a decided number**, not on a harness — the harness exists and is one config away | `dashboard/` CI job, alongside its analyser · [`ui-ux.md`](ui-ux.md) §1.6 |
+
+**A4 is closed.** *Counting the clicks a console flow actually takes* was a row here. Each flow
+in `dashboard/scripts/step-tasks.mjs` now carries a budget, its measured cost (roadmap-v3 D7), which
+`dashboard/scripts/step-budget.mjs` enforces from `pnpm build`, and the `console-replay` CI job
+clicks the same steps in a browser against a real `pos_cloud` (`dashboard/tests/replay.spec.mjs`,
+[ADR-0109](adr/0109-counting-the-taps-an-operator-makes.md)), so a click nobody declared fails a
+pull request on the console as on the till ([`ui-ux.md`](ui-ux.md) §1.6).
 
 **A5 is closed.** *Verifying `ui/`'s pure TypeScript by reading it* was the last row here. `ui/` now
 runs the console's Vitest, at the console's version, on every `pnpm build` (so in the `ui` CI job),

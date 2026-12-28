@@ -75,8 +75,8 @@ is renamed, and the system stays two binaries. The owner approved the roadmap on
   replaces the 2026-10-13 entry for the nested files only.
 - **The pull-request backlog** is cleared through #738–#743, so phase 5 no longer waits on it.
 - **A merge queue and larger runners:** not now.
-- **The size baselines** are listed in `CODEOWNERS`: `tools/code-size-baseline.toml` is today, and
-  the ESLint baselines in `ui/` and `dashboard/` are not yet. That routing does nothing until the
+- **The size baselines** are listed in `CODEOWNERS`: `tools/code-size-baseline.toml` and the ESLint
+  baselines in `ui/` and `dashboard/`. That routing does nothing until the
   repository belongs to an organisation with teams, because GitHub ignores a team that does not exist
   ([`MAINTAINERS.md`](../../MAINTAINERS.md)). Naming the maintainers is deferred by the owner.
   Until then a baseline grows only when a pull request's body says `size-baseline: grow <reason>`,
