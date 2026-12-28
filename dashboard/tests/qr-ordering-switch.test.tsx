@@ -68,9 +68,6 @@ vi.mock("../src/api/client", () => ({
   requestVoid: vi.fn(),
   ApiError: class ApiError extends Error {},
 }));
-vi.mock("../src/api/config-drafts", () => ({
-  saveNodeDraft: (...args: unknown[]) => saveNodeDraft(...args),
-}));
 
 /** The flags the store's one `capabilities` draft holds. */
 const heldFlags = () => (drafts.get("capabilities")?.body as { flags: Record<string, boolean> } | undefined)?.flags;
