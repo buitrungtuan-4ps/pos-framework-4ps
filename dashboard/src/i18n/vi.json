@@ -4337,5 +4337,6 @@
   "settings.nodes.group.vendors": "Chính sách ứng dụng giao hàng",
   "settings.nodes.group.capabilities": "Tính năng",
   "settings.nodes.advanced": "Nâng cao: cấu hình gốc",
-  "settings.nodes.advancedHint": "Toàn bộ cây cấu hình của cửa hàng dạng JSON, các phiên bản và khôi phục. Dành cho kỹ thuật viên."
+  "settings.nodes.advancedHint": "Toàn bộ cây cấu hình của cửa hàng dạng JSON, các phiên bản và khôi phục. Dành cho kỹ thuật viên.",
+  "settings.nodes.unread": "Không đọc được thiết lập cửa hàng đang chạy, nên không sửa được ở đây. Hãy tải lại trang để thử lại."
 }

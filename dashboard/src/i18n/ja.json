@@ -4337,5 +4337,6 @@
   "settings.nodes.group.vendors": "デリバリーアプリの方針",
   "settings.nodes.group.capabilities": "機能",
   "settings.nodes.advanced": "詳細設定: 構成の原本",
-  "settings.nodes.advancedHint": "店舗の構成ツリー全体（JSON）、バージョン、ロールバック。技術者向け。"
+  "settings.nodes.advancedHint": "店舗の構成ツリー全体（JSON）、バージョン、ロールバック。技術者向け。",
+  "settings.nodes.unread": "この店舗が実行中の設定を読み取れなかったため、ここでは編集できません。再読み込みしてもう一度お試しください。"
 }

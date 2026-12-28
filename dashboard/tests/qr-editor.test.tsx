@@ -4,7 +4,8 @@
 // (#1936's replay run saved `per_table_limit: 10` after `7` was typed). Pinned here:
 //
 //   * the form opens on what the store runs, read for the store in context;
-//   * it is read-only until that read has landed, so nobody types over values about to be replaced;
+//   * it is read-only until that read has landed, so nobody types over values about to be replaced,
+//     and stays so when the read fails, rather than opening on the defaults;
 //   * once someone has typed, a later read does not overwrite it, and Save draft sends what is shown.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
@@ -91,5 +92,14 @@ describe("the QR limits editor", () => {
     await waitFor(() => expect(saveNodeDraft).toHaveBeenCalledTimes(1));
     expect(saveNodeDraft.mock.calls[0]?.[3]).not.toHaveProperty("enabled");
     expect(saveNodeDraft.mock.calls[0]?.[3]).toMatchObject({ per_table_limit: 12 });
+  });
+
+  it("stays read-only and says so when what the store runs cannot be read", async () => {
+    readQrGuardrails.mockRejectedValue(new Error("network down"));
+    render(() => <QrEditor drafts={[]} onSaved={() => undefined} />);
+    await screen.findByText(/could not be read/);
+    expect(screen.queryByText(/network down/)).toBeNull();
+    expect(limit().disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Save draft/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
