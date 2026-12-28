@@ -133,8 +133,8 @@ impl<S: EventStore> Edge<S> {
 
     /// The invoice for `bill_id`, numbered one after the last under `symbol` and dated `ctx.now`.
     ///
-    /// The caller holds [`Edge::invoicing`] from here until the invoice is folded, so no second
-    /// invoice reads the same last number.
+    /// The caller has the store's turn (ADR-0346) until the invoice is folded, so no second invoice
+    /// reads the same last number.
     ///
     /// # Errors
     ///
@@ -232,7 +232,7 @@ impl<S: EventStore> Edge<S> {
     ///
     /// The first store or clock failure; the invoices before it stay issued.
     pub async fn issue_due_invoices(&self) -> Result<usize, AppError> {
-        let _invoicing = self.invoicing.lock().await;
+        let _turn = self.turn().await?;
         let due = self
             .lock_projection()
             .invoices
@@ -312,11 +312,11 @@ impl<S: EventStore> Edge<S> {
     ///
     /// The first store or clock failure; the numbers before it stay recorded.
     pub async fn record_vendor_numbers(&self) -> Result<usize, AppError> {
+        let _turn = self.turn().await?;
         let published = self.session().einvoice.vendor_numbers.clone();
         if published.is_empty() {
             return Ok(0);
         }
-        let _invoicing = self.invoicing.lock().await;
         let unnumbered = self.lock_projection().invoices.unnumbered(&published);
         let mut recorded = 0;
         for number in unnumbered {

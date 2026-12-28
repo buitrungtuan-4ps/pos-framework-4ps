@@ -65,6 +65,7 @@ impl<S: EventStore> Edge<S> {
         approval: Option<&Approval>,
         reason: Option<ReasonCodeId>,
     ) -> Result<ShiftView, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let record = self
             .lock_projection()
@@ -135,6 +136,7 @@ impl<S: EventStore> Edge<S> {
         approval: Option<&Approval>,
         reasons: &[(ShiftId, ReasonCodeId)],
     ) -> Result<ClosedDrawers, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let named = self.named_shifts(shift_ids)?;
         let (approver, overrider) =

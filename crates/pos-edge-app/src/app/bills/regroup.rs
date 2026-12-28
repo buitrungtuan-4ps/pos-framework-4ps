@@ -45,6 +45,7 @@ impl<S: EventStore> Edge<S> {
         bill_id: BillId,
         parts: Vec<Vec<OrderLineId>>,
     ) -> Result<Vec<BillId>, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let bill = self
             .lock_projection()
@@ -162,6 +163,7 @@ impl<S: EventStore> Edge<S> {
         bill_id: BillId,
         absorbed: Vec<BillId>,
     ) -> Result<BillId, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let target = self
             .lock_projection()

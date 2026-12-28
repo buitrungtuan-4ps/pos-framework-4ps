@@ -57,6 +57,7 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: Option<ReasonCodeId>,
         approval: Option<&Approval>,
     ) -> Result<CorrectionRequested, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self.paid_record(bill_id, &ctx)?;
@@ -118,6 +119,7 @@ impl<S: EventStore> Edge<S> {
     ///
     /// The first store or clock failure; the decisions before it stay recorded.
     pub async fn record_correction_decisions(&self) -> Result<usize, AppError> {
+        let _turn = self.turn().await?;
         let published = self.session().einvoice.correction_decisions.clone();
         if published.is_empty() {
             return Ok(0);
