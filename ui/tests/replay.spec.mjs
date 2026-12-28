@@ -3575,6 +3575,42 @@ test("on a phone, a void, a comp, a discount and a bill's void open on screen, w
   }
 });
 
+// ADR-0345: a bill covers frozen lines, so on a billed order a line is voided, never edited, and the
+// comp given on it goes with it. It used to stay, and take its amount off the dishes still eaten.
+test("a comped dish voided on an open bill takes its comp with it, and the till offers Void in place of an edit", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const order = page.url();
+    await addByName(page, "salad");
+    await addByName(page, "iced");
+    await expect(page.locator('[data-outcome="line-quantity"]')).toHaveCount(2);
+    await sendThenTakePayment(page);
+    await page.locator('[data-step="askComp"]').click();
+    await page.locator('[data-step="compLine"]').filter({ hasText: "Garden salad" }).click();
+    await page.locator("#comp-approver-code").fill(edge.staffCode);
+    await page.locator("#comp-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="compReason"]').first().click();
+    await expect(page.locator('[data-outcome="line-comped"]')).toBeVisible();
+
+    await page.goto(order);
+    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(2);
+    await expect(page.locator('[data-outcome="line-quantity"]')).toHaveCount(0);
+    await expect(page.locator('[data-step="removeLine"]')).toHaveCount(0);
+    await page.locator('[data-step="askVoid"]').first().click();
+    await page.locator("#void-line-approver-code").fill(edge.staffCode);
+    await page.locator("#void-line-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="voidReason"]').first().click();
+    await expect(page.locator('[data-step="askVoid"]')).toHaveCount(1);
+    // The iced tea alone, with its tax.
+    await expect(page.locator('[data-outcome="check-total"]')).toContainText("43,450");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A fired line's void is a sheet over the order screen (migration step 3.3): modal, so the bill under
 // it takes no tap; the manager's code and PIN above the store's reasons, which wait for both; and a
 // reason sends it, so the void is still the two taps the step gate declares (askVoid, voidReason).

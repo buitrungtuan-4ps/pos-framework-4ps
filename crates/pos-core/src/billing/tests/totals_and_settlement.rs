@@ -377,6 +377,30 @@ fn tendering_less_than_applied_plus_tips_is_negative_change() {
 }
 
 #[test]
+fn payments_that_make_up_for_each_other_are_refused() {
+    let paid = |tendered: i64, applied: i64, tip: i64| Payment {
+        method: PaymentMethod::Cash,
+        tendered: vnd(tendered),
+        applied_to_bill: vnd(applied),
+        tip: vnd(tip),
+    };
+    for pair in [
+        // Each pair sums to the 110,000 owed with no negative change overall.
+        [paid(210_000, 210_000, 0), paid(-100_000, -100_000, 0)],
+        [paid(115_000, 110_000, 5_000), paid(0, 0, -5_000)],
+        [paid(200_000, 60_000, 0), paid(0, 50_000, 0)],
+    ] {
+        let result = settle(vnd(110_000), &pair);
+        assert!(
+            matches!(result, Err(DomainError::NegativeChange)),
+            "{pair:?}"
+        );
+    }
+    let free = settle(vnd(0), &[paid(0, 0, 0)]).expect("a bill that owes nothing settles");
+    assert_eq!(free.change_given, vnd(0));
+}
+
+#[test]
 fn settling_nothing_is_refused() {
     assert!(matches!(
         settle(vnd(110_000), &[]),

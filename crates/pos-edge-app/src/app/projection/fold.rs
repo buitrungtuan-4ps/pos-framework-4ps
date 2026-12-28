@@ -23,7 +23,7 @@ use pos_proto::events::{
     SalesTableTransferred,
 };
 use pos_proto::time::Timestamp;
-use pos_proto::{BillState, OrderLineState, PaymentMethod, ShiftState, TableState};
+use pos_proto::{BillState, PaymentMethod, ShiftState, TableState};
 
 use crate::app::{
     AppError, BillRecord, CashMovement, Edge, LineRecord, Projection, ShiftRecord, StaffDecision,
@@ -297,7 +297,9 @@ impl<S: EventStore> Edge<S> {
     ) -> Result<(), AppError> {
         if known == EventType::SalesOrderLineVoided {
             let event: SalesOrderLineVoided = envelope.data.decode().map_err(AppError::Encode)?;
-            projection.set_line_state(event.order_line_id, OrderLineState::Voided);
+            projection
+                .void_line_record(event.order_line_id)
+                .map_err(AppError::Domain)?;
         } else if known == EventType::SalesOrderLineComponentVoided {
             // One component of a combo off the line (ADR-0295 decision 9).
             let event: SalesOrderLineComponentVoided =
