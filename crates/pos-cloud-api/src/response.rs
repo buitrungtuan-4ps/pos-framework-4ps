@@ -91,6 +91,19 @@ pub fn permission_denied(permission_id: &str) -> Response {
     (http_status(status), Json(body)).into_response()
 }
 
+/// [`permission_denied`], naming beside the permission what it is missing for: the part of a wider
+/// write that asked it
+/// ([ADR-0344](../../../docs/adr/0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)
+/// decision 3).
+#[must_use]
+pub fn permission_denied_at(permission_id: &str, field: &str) -> Response {
+    let status = ErrorStatus::PermissionDenied;
+    let body = ErrorResponse::new(status, "insufficient permissions")
+        .with_missing_permission(permission_id)
+        .with_detail(field, "MISSING_PERMISSION");
+    (http_status(status), Json(body)).into_response()
+}
+
 /// The same envelope, naming **which** field was wrong and why
 /// (`docs/naming-and-api.md` §4).
 ///

@@ -50,7 +50,7 @@ async fn an_up_to_date_poll_loads_no_tree_and_a_behind_one_does() {
         .clone()
         .oneshot(put_with_etag(
             &format!("/admin/stores/{store_ulid}/config/store?tenant_id={tenant_ulid}"),
-            &serde_json::json!({ "currency_code": "VND" }),
+            &serde_json::json!({ "locale": { "currency_code": "VND" } }),
             &cookie,
             "*",
         ))

@@ -16,6 +16,7 @@ pub(crate) use pos_cloud_config::publish::{publish_config_nodes_with, strip_tree
 
 mod config_releases;
 mod if_match;
+mod node_writes;
 mod preview;
 // `pub(super)`: the redaction unit tests in `http.rs` reach the priced-node list and the credential
 // strip.

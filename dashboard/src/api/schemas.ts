@@ -18,6 +18,7 @@ export type DeviceProposalSummary = Schemas["DeviceProposalSummary"];
 export type CreateTerminalResponse = Schemas["CreateTerminalResponse"];
 export type RegisterWebhookResponse = Schemas["RegisterWebhookResponse"];
 export type PublishedConfig = Schemas["PublishedConfig"];
+export type RolledBackConfig = Schemas["RolledBackConfig"];
 export type DailyRollup = Schemas["DailyRollup"];
 export type ItemMix = Schemas["ItemMix"];
 export type DailyRevenue = Schemas["DailyRevenue"];
