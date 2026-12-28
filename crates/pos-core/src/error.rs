@@ -36,8 +36,9 @@ pub enum DomainError {
         total_due_minor: i64,
     },
 
-    /// Change would be negative: the guest tendered less than was applied plus tipped. A sign that
-    /// `applied_to_bill` was set above `tendered`, which is not a real payment.
+    /// Change would be negative: the guest tendered less than was applied plus tipped, a sign that
+    /// `applied_to_bill` was set above `tendered`. Or an amount of the payment is itself negative.
+    /// Neither is a real payment.
     NegativeChange,
 
     /// A discount or comp would reduce the bill below nothing. The guest cannot be owed money by
