@@ -1,14 +1,13 @@
 // The capability form (§10; ADR-0071): one switch per flag the catalogue offers, the presets, the
-// inter-flag rules previewed as a toggle breaks one, and what a write would change. Which flags it
-// offers, and why, is `lib/capability-form.ts`'s. Config's raw editor publishes it; the Settings
-// area's Features group (step 4.3; ADR-0331 decision 8) saves it as the store's draft of
-// `capabilities` instead.
+// inter-flag rules previewed as a toggle breaks one, and what a save would change. Which flags it
+// offers, and why, is `lib/capability-form.ts`'s. The Settings area's Features group (step 4.3;
+// ADR-0331 decision 8) draws it and saves it as the store's draft of `capabilities`. Configuration
+// published it directly until step 4.9 (ADR-0342): that card is gone, and this is the one place.
 
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 
 import type { CapabilityCatalogue, CapabilityFlag, CapabilityPreset } from "../../api/schemas";
 import type { Json } from "../../api/types";
-import { PublishBar } from "../../components/kit";
 import { toast } from "../../components/Toast";
 import { Banner, Button, Card, CheckboxField, StatusBadge } from "../../components/ui";
 import { type MessageKey, t } from "../../i18n";
@@ -27,10 +26,7 @@ import {
 } from "../../lib/capability-form";
 import { capabilityHelp, capabilityRule, capabilityTitle } from "../../lib/capability-words";
 import { apiMessage } from "../../lib/errors";
-import { describePublish, previewNode } from "../../lib/publish-copy";
 import { createSeededForm } from "../../lib/seeded-form";
-import { storeId, tenantId } from "../../state/session";
-import { MovedToSettings } from "../settings-area/NodeGroup";
 
 // The three §10 presets the catalogue serves, each to a static i18n label (a template-literal key
 // would not be a MessageKey). An id the map does not cover falls back to its raw server id.
@@ -46,12 +42,7 @@ export type CapabilityCardProps = {
   readonly effective: Json | null;
   /** The flags a saved draft holds, which the switches open on in place of the effective ones. */
   readonly seed?: Flags | null;
-  readonly publishedAtMs: number | null;
-  /** Another write of the screen is running. */
-  readonly busy: boolean;
-  /** In the Settings area: the button saves a draft, and the card does not link to itself. */
-  readonly draft?: boolean;
-  /** Publishes or saves the flags; answers the line said on success, and throws on a refusal. */
+  /** Saves the flags as the store's draft; answers the line said on success, and throws on a refusal. */
   readonly onSubmit: (flags: Record<string, boolean>) => Promise<string>;
 };
 
@@ -78,7 +69,7 @@ function FlagSwitch(props: { flag: CapabilityFlag; on: boolean; onChange: (on: b
   );
 }
 
-/** What a write changes, switch by switch: the diff before a publish or a save. */
+/** What a save changes, switch by switch, against what the store runs. */
 function ChangeList(props: { changes: readonly FlagChange[] }) {
   const word = (on: boolean) => (on ? t("config.capabilities.on") : t("config.capabilities.off"));
   return (
@@ -146,7 +137,7 @@ function PresetButtons(props: {
   );
 }
 
-/** The line said after a write. A new baseline (another store, a publish, a saved draft) retires it. */
+/** The line said after a save. A new baseline (another store, an apply, a saved draft) retires it. */
 function createOutcome(baseline: () => unknown) {
   const [error, setError] = createSignal("");
   const [ok, setOk] = createSignal("");
@@ -161,7 +152,7 @@ function createOutcome(baseline: () => unknown) {
 export function CapabilityCard(props: CapabilityCardProps) {
   const outcome = createOutcome(() => [props.catalogue, props.effective, props.seed]);
   const [busy, setBusy] = createSignal(false);
-  // Seeded from every read (a store change, a publish, a saved draft), so the switches show the live
+  // Seeded from every read (a store change, an apply, a saved draft), so the switches show the live
   // baseline rather than what the last store happened to have on, until someone flips one: a read
   // landing after that does not flip it back (`lib/seeded-form.ts`).
   const form = createSeededForm(() => seedFlags(props.catalogue, props.effective, props.seed));
@@ -172,7 +163,6 @@ export function CapabilityCard(props: CapabilityCardProps) {
     form.set(next);
     outcome.clear();
   };
-  // Publishes in Config, saves a draft in the Settings area: whichever `onSubmit` does.
   const submit = async () => {
     outcome.clear();
     setBusy(true);
@@ -190,22 +180,19 @@ export function CapabilityCard(props: CapabilityCardProps) {
       setBusy(false);
     }
   };
-  // The publish bar's name for it, which the flow declarations (`scripts/step-tasks.mjs`) count.
-  const publishCapabilities = submit;
+  // The save's name, which the flow declarations (`scripts/step-tasks.mjs`) count.
+  const saveCapabilityDraft = submit;
   return (
     <Card title={t("config.capabilities.title")} actions={
         <PresetButtons
           catalogue={props.catalogue}
-          disabled={busy() || props.busy}
+          disabled={busy()}
           applyPreset={(preset) => setForm(presetFlags(props.catalogue, preset))}
         />
       }>
       <div class="flex flex-col gap-4" data-capability-form>
         <p class="text-sm text-ink-muted">{t("config.capabilities.hint")}</p>
         <p class="text-sm text-ink-muted">{t("config.capabilities.qrElsewhere")}</p>
-        <Show when={!props.draft}>
-          <MovedToSettings group="capabilities" />
-        </Show>
         <div class="grid gap-3 sm:grid-cols-2">
           <For each={formFlagsOf(props.catalogue)}>
             {(flag) => (
@@ -230,34 +217,14 @@ export function CapabilityCard(props: CapabilityCardProps) {
         <ChangeList changes={flagChanges(props.catalogue, props.effective, flags())} />
         <Show when={outcome.error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
         <Show when={outcome.ok()}>{(message) => <Banner tone="ok" message={message()} />}</Show>
-        <Show
-          when={props.draft}
-          fallback={
-            <PublishBar
-              label={t("config.capabilities.title")}
-              publishedAtMs={props.publishedAtMs}
-              describe={describePublish}
-              publishLabel={t("config.capabilities.publish")}
-              busy={busy() || props.busy}
-              disabled={violated().length > 0}
-              disabledReason={t("config.capabilities.conflicts")}
-              preview={previewNode("capabilities", tenantId(), storeId(), { flags: sent() })}
-              staged={{ node: "capabilities", args: () => ({ flags: sent() }) }}
-              onPublish={() => void publishCapabilities()}
-              data-step="publishCapabilities"
-              data-outcome="capabilities-published"
-            />
-          }
+        <Button
+          class="self-start"
+          disabled={busy() || violated().length > 0}
+          onClick={() => void saveCapabilityDraft()}
+          data-step="saveCapabilityDraft"
         >
-          <Button
-            class="self-start"
-            disabled={busy() || violated().length > 0}
-            onClick={() => void submit()}
-            data-step="saveDraft-capabilities"
-          >
-            {t("settings.nodes.saveDraft")}
-          </Button>
-        </Show>
+          {t("settings.nodes.saveDraft")}
+        </Button>
       </div>
     </Card>
   );

@@ -46,9 +46,6 @@ export function CapabilitiesEditor(props: { drafts: readonly ConfigDraft[]; onSa
             catalogue={value().catalogue}
             effective={value().effective}
             seed={draftFlags(draftOf(props.drafts, "capabilities"))}
-            publishedAtMs={null}
-            busy={false}
-            draft
             onSubmit={save}
           />
         )}

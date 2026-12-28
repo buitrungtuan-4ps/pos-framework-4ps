@@ -9,14 +9,14 @@
 //     guest intake read then. It publishes it as the capability flag it is.
 //   * The QR guardrails publish no longer sends `enabled`, which the cloud would write as the switch.
 //   * The channels card's QR box shows the switch rather than being a second one.
-//   * The Config screen's capability form leaves the switch out, so a preset, which names no QR
-//     flag, cannot switch a store's QR ordering off.
+//   * The capability form (the Settings area's Features group) leaves the switch out, so a preset,
+//     which names no QR flag, cannot switch a store's QR ordering off.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channels } from "../src/screens/Channels";
-import { Config } from "../src/screens/Config";
+import { CapabilitiesEditor } from "../src/screens/settings-area/CapabilitiesEditor";
 import { selectStore, selectTenant } from "../src/state/session";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
@@ -44,6 +44,7 @@ const GUARDRAILS = {
 const effectiveConfig = vi.fn();
 const publishCapabilities = vi.fn();
 const publishQrGuardrails = vi.fn();
+const saveNodeDraft = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -62,6 +63,9 @@ vi.mock("../src/api/client", () => ({
     previewNode: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
+}));
+vi.mock("../src/api/config-drafts", () => ({
+  saveNodeDraft: (...args: unknown[]) => saveNodeDraft(...args),
 }));
 
 /** The QR ordering switch, once the screen has read the store. */
@@ -136,9 +140,10 @@ describe("QR ordering's one switch", () => {
     );
   });
 
-  it("leaves the switch out of the Config screen's capability form and its presets", async () => {
+  it("leaves the switch out of the capability form and its presets", async () => {
     effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true, tables_enabled: true });
-    render(() => <Config />);
+    saveNodeDraft.mockResolvedValue({});
+    render(() => <CapabilitiesEditor drafts={[]} onSaved={() => undefined} />);
     // Each switch by its name (UX Phase 1): Table service is drawn, QR ordering is not.
     await screen.findByRole("checkbox", { name: "Table service" });
     expect(screen.queryByText("qr_ordering_enabled")).toBeNull();
@@ -146,9 +151,10 @@ describe("QR ordering's one switch", () => {
     expect(screen.getByText(/QR ordering is switched on Channels & payments/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Full service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
-    await waitFor(() => expect(publishCapabilities).toHaveBeenCalled());
-    const [, , flags] = publishCapabilities.mock.calls[0] as [string, string, object];
-    expect(flags).toEqual({ tables_enabled: true, pay_first_enabled: false });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(saveNodeDraft).toHaveBeenCalled());
+    const [, , node, body] = saveNodeDraft.mock.calls[0] as [string, string, string, { flags: object }];
+    expect(node).toBe("capabilities");
+    expect(body.flags).toEqual({ tables_enabled: true, pay_first_enabled: false });
   });
 });
