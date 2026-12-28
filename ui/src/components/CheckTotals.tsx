@@ -13,6 +13,31 @@ import type { CheckResponse, FeeLine } from "../api/schemas";
 import { t } from "../i18n";
 import { formatAmount } from "../state/store";
 
+/** What the table owes in words: a dash until the edge has priced it. */
+export function totalDue(check: CheckResponse | undefined): string {
+  return check === undefined ? "—" : formatAmount(check.total_due);
+}
+
+/**
+ * The figure itself, a row of its own so the bill keeps it on screen while the lines and the
+ * breakdown above scroll (ADR-0321 decision 1): a terminal at 1366x768 lost it after three lines.
+ */
+export function CheckTotalDue(props: { readonly check: CheckResponse | undefined; readonly barClosed: boolean }) {
+  return (
+    <div
+      class="flex shrink-0 items-baseline justify-between pt-3"
+      classList={{ "bill-bar:hidden": props.barClosed }}
+      data-outcome="check-total"
+    >
+      <span class="text-sm font-semibold">{t("order.total")}</span>
+      <span class="text-2xl font-semibold tabular-nums">
+        {totalDue(props.check)}
+      </span>
+    </div>
+  );
+}
+
+/** What the figure is made of: the subtotal, each fee and the tax. */
 export function CheckTotals(props: {
   /** The edge's figure for the table, or undefined until it has priced it. */
   readonly check: CheckResponse | undefined;
@@ -26,12 +51,8 @@ export function CheckTotals(props: {
     <div
       class="mt-4 rounded-token border border-line bg-surface p-3"
       classList={{ "bill-bar:hidden": props.barClosed }}
-      data-outcome="check-total"
     >
-      <Show
-        when={props.check}
-        fallback={<p class="text-right text-2xl font-semibold tabular-nums">{"—"}</p>}
-      >
+      <Show when={props.check}>
         {(totals) => (
           <>
             <div class="flex justify-between text-sm text-ink-muted">
@@ -71,12 +92,6 @@ export function CheckTotals(props: {
             <div class="flex justify-between text-sm text-ink-muted">
               <span>{t("order.tax")}</span>
               <span class="tabular-nums">{formatAmount(totals().tax_total)}</span>
-            </div>
-            <div class="mt-1 flex items-baseline justify-between">
-              <span class="text-sm font-semibold">{t("order.total")}</span>
-              <span class="text-2xl font-semibold tabular-nums">
-                {formatAmount(totals().total_due)}
-              </span>
             </div>
           </>
         )}

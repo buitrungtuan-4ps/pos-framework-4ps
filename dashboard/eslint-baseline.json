@@ -77,7 +77,7 @@
     "max-lines-per-function": 553
   },
   "src/screens/People.tsx": {
-    "max-lines-per-function": 927
+    "max-lines-per-function": 921
   },
   "src/screens/ReasonCodes.tsx": {
     "max-lines-per-function": 337

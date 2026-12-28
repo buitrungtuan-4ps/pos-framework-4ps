@@ -1658,6 +1658,8 @@
   "nav.settingsArea": "設定",
   "nav.settingsHistory": "設定の履歴",
   "notices.hiddenSummary": "{store} がソフトウェアを更新するまで、{count, plural, other {# 項目}}が非表示です。開くと内容を確認できます。",
+  "people.archiveRoleMessage": "この役割を持つスタッフ全員が、その役割を持つすべての店舗で、役割の権限を直ちに失います。後で復元できますが、店舗に戻るのは、その店舗へスタッフ情報を再度適用したときです。",
+  "people.archiveRoleTitle": "役割「{name}」をアーカイブしますか？",
   "people.standardRole.admin": "管理者",
   "people.standardRole.branch_manager": "支店マネージャー",
   "people.standardRole.country_manager": "国別マネージャー",

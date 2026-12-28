@@ -6020,6 +6020,46 @@ test("the counter's Exact waits for the bill, takes the sale plus the tip in one
   }
 });
 
+// The pad stays mounted between orders, so a tip chosen for one guest used to be charged on the next
+// order opened from the list. Back waits too: an answer that landed after it showed the next order as paid.
+test("a counter tip is not carried to the next order, and Back waits for a settle that is out", async ({ page }) => {
+  const edge = await startEdge("tender-keys");
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    await aWalkInToCharge(page);
+    const bodies = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const exact = page.locator('[data-step="payExact"]');
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(exact).toBeEnabled();
+    await page.locator('[data-step="setTip"]').first().click();
+    await expect(exact.locator("[data-tender-amount]")).toHaveText("VND 107,690");
+    const settle = await holdPost(page, "**/api/bills/*/settle");
+    await exact.click();
+    await settle.sent;
+    const back = page.locator('[data-outcome="counter"]').getByRole("button").first();
+    await expect(back).toBeDisabled();
+    settle.release();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+
+    await page.getByRole("button", { name: "Next order" }).click();
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(exact).toBeEnabled();
+    await expect(exact.locator("[data-tender-amount]")).toHaveText("VND 97,900");
+    await exact.click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies.map((body) => body.payments[0].tip.amount_minor)).toEqual([9_790, 0]);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's Take cash waits for the settle already out, as its Exact does: a double tap used to
 // send a second settle behind the first, which the edge refused against a bill already paid.
 test("the counter's Take cash sends one settle for a double tap, and says it is working", async ({ page }) => {
@@ -6202,6 +6242,28 @@ test("a new counter order is opened by its first item, and leaving before then l
     await sendOrder(page);
     await page.locator('a[href="/counter"]').first().click();
     await expect(page.locator('[data-step="charge"]')).toHaveCount(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0321 decision 1: a terminal's bill pane keeps its own total on screen. The lines and the
+// breakdown scroll; three lines used to push the total off a 1366x768 screen.
+test("the order's total stays on a terminal's screen however long the bill", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const total = page.locator('[data-outcome="check-total"]');
+    for (const dish of ["garden", "iced", "bottled"]) {
+      await addByName(page, dish);
+    }
+    await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(3);
+    await expect(total).not.toContainText("—");
+    await expect(total).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-step="takePayment"]')).toBeInViewport({ ratio: 1 });
   } finally {
     await edge.stop();
   }
