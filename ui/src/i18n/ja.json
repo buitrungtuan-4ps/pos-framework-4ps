@@ -818,6 +818,7 @@
   "version.behind_title": "このレジはPOS Store Serverより新しいバージョンです",
   "version.later": "後で",
   "version.reload": "再読み込み",
+  "version.update_needed": "このPOSアプリはストアサーバーより古いため、更新が必要です。更新するよう責任者に依頼してください。",
   "x.all_closed": "本日は全レジ締め済み",
   "x.bills": "伝票",
   "x.card": "カード",
