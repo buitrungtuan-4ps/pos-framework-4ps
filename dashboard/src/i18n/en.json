@@ -3021,6 +3021,7 @@
   "taxRates.publishNeedsStore": "Choose a store in the top bar to publish.",
   "taxRates.publishTo": "Publishes to {store}.",
   "taxRates.published": "Published tax rates to {store}.",
+  "taxRates.rateUnreadable": "Type a percentage from 0 to 100, such as 8.5.",
   "taxRates.refused.componentName": "A breakdown names a part with something other than a code of 2 to 8 capital letters or digits, starting with a letter. Rename it, then save again.",
   "taxRates.saved": "Tax rates saved.",
   "taxRates.stale": "Someone else saved these tax rates while you were editing. The grid has been reloaded — please check what changed and try again.",

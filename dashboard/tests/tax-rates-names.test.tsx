@@ -174,4 +174,22 @@ describe("the tax grid's component names", () => {
     );
     expect(screen.queryByText(/SALES_CHANNEL_DINE_IN/u)).toBeNull();
   });
+
+  it("reads a decimal comma, and holds Save on a rate that does not read rather than dropping it", async () => {
+    listTaxRates.mockResolvedValue({ value: [saved([], false)], etag: "1" });
+    render(() => <TaxRates />);
+    const { rate } = await dineIn();
+    await waitFor(() => expect(rate.value).toBe("5"));
+    for (const text of ["8.5%", "120", "1,2,3"]) {
+      fireEvent.input(rate, { target: { value: text } });
+      await screen.findByText(t("taxRates.rateUnreadable"));
+      expect(save().disabled).toBe(true);
+    }
+    fireEvent.input(rate, { target: { value: "8,5" } });
+    await waitFor(() => expect(save().disabled).toBe(false));
+    expect(screen.queryByText(t("taxRates.rateUnreadable"))).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => expect(setTaxRates).toHaveBeenCalledTimes(1));
+    expect(setTaxRates.mock.calls[0]?.[1]).toEqual([expect.objectContaining({ tax_class_id: FOOD, rate_bps: 850 })]);
+  });
 });
