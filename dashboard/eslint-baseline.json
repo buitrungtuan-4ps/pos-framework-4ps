@@ -40,7 +40,7 @@
     "max-lines-per-function": 743
   },
   "src/screens/Channels.tsx": {
-    "max-lines-per-function": 490
+    "max-lines-per-function": 173
   },
   "src/screens/Config.tsx": {
     "max-lines-per-function": 335
