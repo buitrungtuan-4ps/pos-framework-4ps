@@ -109,9 +109,6 @@
   "src/screens/StoreHub.tsx": {
     "max-lines-per-function": 281
   },
-  "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 357
-  },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 684
   },
@@ -141,5 +138,8 @@
   },
   "src/screens/catalog/Taxonomy.tsx": {
     "max-lines-per-function": 398
+  },
+  "src/screens/settings-area/StoreProfileEditor.tsx": {
+    "max-lines-per-function": 345
   }
 }

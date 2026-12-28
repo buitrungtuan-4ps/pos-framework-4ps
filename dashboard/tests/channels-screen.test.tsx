@@ -58,7 +58,7 @@ describe("the Channels & payments screen", () => {
       "QR ordering limits",
       "Delivery app policies",
     ]);
-    expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?node=qr`);
+    expect(links[1]?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${STORE.id}&node=qr`);
     expect(screen.queryByRole("button", { name: "Publish channels" })).toBeNull();
     expect(screen.queryByLabelText("Takeaway")).toBeNull();
   });

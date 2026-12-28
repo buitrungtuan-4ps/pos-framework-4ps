@@ -15,6 +15,8 @@ export type OpenStep = {
   readonly key: MessageKey;
   /** The screen the step is done on. */
   readonly screen: ScreenId;
+  /** The Settings area's node group the step is done in, when it is one (`lib/node-groups.ts`). */
+  readonly group?: string;
   /** The config nodes the store must run, all of them, for the step to be done. */
   readonly nodes: readonly string[];
   /** The steps that must be done first. */
@@ -37,7 +39,7 @@ export type StepId =
  * always told HQ; people, devices and the e-invoice symbol need only the store's own settings.
  */
 export const OPEN_STEPS: readonly OpenStep[] = [
-  { id: "settings", key: "openStore.step.settings", screen: "storeSettings", nodes: ["locale", "store_profile"], after: [] },
+  { id: "settings", key: "openStore.step.settings", screen: "settingsArea", group: "store", nodes: ["locale", "store_profile"], after: [] },
   { id: "tax", key: "openStore.step.tax", screen: "taxRates", nodes: ["tax"], after: ["settings"] },
   { id: "menu", key: "openStore.step.menu", screen: "catalog", nodes: ["menu"], after: ["settings", "tax"] },
   { id: "channels", key: "openStore.step.channels", screen: "channels", nodes: ["channels", "tender"], after: ["menu"] },

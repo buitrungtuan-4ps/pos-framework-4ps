@@ -207,7 +207,7 @@ describe("the bar", () => {
     mount();
     expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
-    expect(screen.getByText("Cài đặt cửa hàng (tiền, múi giờ, làm tròn)")).toBeTruthy();
+    expect(screen.getByText("Ngôn ngữ, tiền tệ và giờ")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
     await waitFor(() => expect(publishLocale).toHaveBeenCalledWith(TENANT, STORE, body));
   });
