@@ -2,8 +2,8 @@
 // level of a store's tree, and the store pulls it (ADR-0039). Left: the current effective (composed,
 // validated) config for the tenant/store in context. Right: author one level as JSON and publish;
 // the server composes + validates and either appends a new version or rejects with the violations,
-// keeping the last good version current. Above them, the capability form
-// (`config/CapabilityCard.tsx`), which also says why it offers the flags it does.
+// keeping the last good version current. The capability switches are the Settings area's Features
+// group since step 4.9 (ADR-0342), and a line here says so.
 
 import { createSignal, For, Show } from "solid-js";
 
@@ -36,14 +36,10 @@ import {
   TextArea,
 } from "../components/ui";
 import { ConfirmDialog, EmptyState } from "../components/kit";
-import { CapabilityCard } from "./config/CapabilityCard";
-import { formFlagsOf } from "../lib/capability-form";
+import { MovedToSettings } from "./settings-area/NodeGroup";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import type {
-  CapabilityCatalogue,
-  ConfigVersion,
-} from "../api/schemas";
+import type { ConfigVersion } from "../api/schemas";
 
 /**
  * The whole effective tree, raw (ux-hq #5): ~9,000 px of JSON, ULIDs and wire tokens an owner has
@@ -91,21 +87,12 @@ export function Config() {
   const [compare, setCompare] = createSignal(false);
   const [rollbackTo, setRollbackTo] = createSignal<string | null>(null);
 
-  // The §10 catalogue is static platform data, so it is read once per session rather than on every
-  // re-read of the tree. Kept in a plain variable because nothing renders from it directly — it is
-  // handed back inside the resource's value, which is what the screen reads.
-  let catalogueCache: CapabilityCatalogue | null = null;
-
   /**
    * What this screen opens on: the store's effective (composed) config and its version history.
    *
    * One resource, because the two are read together and the second is a precondition for writing
    * the first — a screen that had the document but not the version it was read at could offer a
    * publish it has no safe way to make.
-   *
-   * The catalogue rides along but tolerates its own failure. It is static data, and a screen that
-   * refused to draw the effective document because a *labels* read failed would be worse than one
-   * whose toggles are missing while the JSON editor still works.
    */
   const read = createAdminResource(
     async (tenant, store) => {
@@ -116,53 +103,15 @@ export function Config() {
         api.effectiveConfig(tenant, store),
         api.configVersions(tenant, store),
       ]);
-      if (catalogueCache === null) {
-        try {
-          catalogueCache = await api.capabilityCatalogue();
-        } catch {
-          // Non-fatal: the toggles stay unseeded, the rest of the screen is unaffected.
-        }
-      }
-      return { effective, versions, catalogue: catalogueCache };
+      return { effective, versions };
     },
     { scope: "tenant" },
   );
 
   const effective = () => read.value()?.effective ?? null;
   const versions = (): ConfigVersion[] => read.value()?.versions ?? [];
-  const catalogue = () => read.value()?.catalogue ?? null;
 
-  /**
-   * When the capability flags last reached this store.
-   *
-   * Capability flags are published as **top-level keys**, one node per flag, not as a single
-   * `capabilities` node — so the honest answer is the newest of them. A flag the operator has never
-   * touched contributes nothing, which is right: it has never been published.
-   */
   const published = usePublishedNodes();
-  const capabilitiesPublishedAtMs = (): number | null => {
-    const cat = catalogue();
-    const keys = new Set((cat ? formFlagsOf(cat) : []).map((flag) => flag.key));
-    let newest: number | null = null;
-    for (const row of published.nodes()) {
-      if (keys.has(row.node) && row.at_ms !== null && (newest === null || row.at_ms > newest)) {
-        newest = row.at_ms;
-      }
-    }
-    return newest;
-  };
-
-  /** Publishes the capability form's flags, and re-reads the tree it diffs against. */
-  const publishCapabilities = async (flags: Record<string, boolean>): Promise<string> => {
-    setBusy(true);
-    try {
-      const result = await api.publishCapabilities(tenantId(), storeId(), flags);
-      await reload();
-      return t("config.capabilities.published", { version: result.config_version_id });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // The precondition the two authored writes carry (ADR-0095): the version this screen last read the
   // tree at, or `null` for a store that has never been published to. A read that failed leaves the
@@ -282,19 +231,7 @@ export function Config() {
     <div>
       <PageHeader title={t("config.title")} description={t("config.description")} />
       <RequireContext need="store">
-        <Show when={catalogue()}>
-          {(cat) => (
-            <div class="mb-6">
-              <CapabilityCard
-                catalogue={cat()}
-                effective={effective()}
-                publishedAtMs={capabilitiesPublishedAtMs()}
-                busy={busy()}
-                onSubmit={publishCapabilities}
-              />
-            </div>
-          )}
-        </Show>
+        <MovedToSettings group="capabilities" message="config.capabilitiesMoved" />
 
         <div class="grid gap-6 lg:grid-cols-2">
           <Card title={t("config.effective")}>

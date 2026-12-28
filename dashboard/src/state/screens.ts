@@ -257,7 +257,8 @@ export const SCREENS = {
   },
 
   // The raw config-tree editor (ADR-0033): the Settings area's "Advanced" since UI standard v2 step
-  // 4.5, where its address now sits; `MOVED` keeps the old one.
+  // 4.5, where its address now sits; `MOVED` keeps the old one. Opened from the Settings area since
+  // step 4.9 (`OPENED_FROM`), once no flow needed it in the Kỹ thuật nav (ADR-0342).
   config: {
     path: "/settings/advanced",
     key: "nav.config",
@@ -471,8 +472,8 @@ export function specOf(screen: ScreenId): Screen {
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
  * activation from Devices, the till layout, the pictures and the stock from the menu, and from the
  * Settings area every other screen a store's settings are on: the settings history, the wording
- * (ADR-0273), Shared settings, Store settings and Channels & payments (UI standard v2 step 4.9, so
- * settings live in one place). Its route, its deep links and its palette entry are
+ * (ADR-0273), Shared settings, Store settings, Channels & payments and the raw configuration (UI
+ * standard v2 step 4.9, so settings live in one place). Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -492,6 +493,7 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   settings: "settingsArea",
   storeSettings: "settingsArea",
   channels: "settingsArea",
+  config: "settingsArea",
 };
 
 /** The screen whose nav entry stands for `screen`: its parent when it has one, else itself. */
@@ -573,10 +575,11 @@ export const NAV_GROUPS: readonly {
     items: ["admins", "apiKeys", "webhooks", "gatewayEndpoints", "storeGroups"],
     technical: true,
   },
-  // Kỹ thuật: raw configuration, translations, custom data and data-subject requests (Decree 13).
+  // Kỹ thuật: keys, translations, custom data and data-subject requests (Decree 13). The raw
+  // configuration is the Settings area's Advanced since step 4.9 (`OPENED_FROM`).
   {
     key: "nav.group.techData",
-    items: ["config", "keys", "translations", "customData", "subjects", "activity"],
+    items: ["keys", "translations", "customData", "subjects", "activity"],
     technical: true,
   },
   // The signed-in admin's own account, which belongs to no tenant.

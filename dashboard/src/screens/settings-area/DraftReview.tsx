@@ -2,8 +2,12 @@
 // and when, a warning when the node was published since, what applying it would change, Apply and
 // Discard. A stale draft applies only once its change has been shown, and then accepts staleness;
 // the pending-changes bar never does (`lib/pending-calls.ts`).
+//
+// The change is read as soon as the group shows a draft, and again when the draft is saved again
+// (step 4.9, ADR-0342), so Apply is one click after the group opens. A read that fails says why and
+// offers Review changes to try again; until a read lands, a stale draft does not apply.
 
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 
 import { discardConfigDraft, type DraftNode, previewDraft, publishConfigDraft } from "../../api/config-drafts";
 import type { AdminIdentity, ConfigDraft } from "../../api/schemas";
@@ -15,19 +19,73 @@ import { apiMessage } from "../../lib/errors";
 import { formatInstant } from "../../lib/format";
 import { applyChoice, type DiffLine, diffLines, NODE_LABEL, savedByName } from "../../lib/node-groups";
 
-export function DraftReview(props: {
+type DraftProps = {
   tenant: string;
   store: string;
   node: DraftNode;
   draft: ConfigDraft | undefined;
-  admins: readonly AdminIdentity[] | null;
-  onChanged: () => void;
-}) {
+};
+
+/**
+ * What applying the draft would change, read when the row shows a draft and again when it is saved
+ * again. A drafts re-read that changes nothing reads nothing, and a read that lands after a newer
+ * one (another store, a save) is dropped.
+ */
+function createDraftDiff(props: DraftProps) {
   const [lines, setLines] = createSignal<DiffLine[] | null>(null);
+  const [failure, setFailure] = createSignal("");
+  let reads = 0;
+  const review = async () => {
+    const read = ++reads;
+    setFailure("");
+    try {
+      const preview = await previewDraft(props.tenant, props.store, props.node);
+      if (read === reads) {
+        setLines(preview.unchanged ? [] : diffLines(preview.diff));
+      }
+    } catch (caught) {
+      if (read === reads) {
+        setFailure(apiMessage(caught));
+      }
+    }
+  };
+  const readKey = createMemo(() =>
+    props.draft === undefined ? null : [props.tenant, props.store, props.node, props.draft.save_time, String(props.draft.stale)].join("|"),
+  );
+  createEffect(
+    on(readKey, (key) => {
+      reads += 1;
+      setLines(null);
+      setFailure("");
+      if (key !== null) {
+        void review();
+      }
+    }),
+  );
+  return { lines, failure, review, clear: () => setLines(null) };
+}
+
+/** The row without a draft: that the node was just applied here, or that it holds no draft. */
+function NoDraft(props: { applied: boolean; node: string }) {
+  return (
+    <Show when={props.applied} fallback={<p class="text-sm text-ink-muted">{t("settings.nodes.noDraft", { node: props.node })}</p>}>
+      <p class="text-sm text-ink" role="status" data-outcome="draft-applied">
+        {t("settings.nodes.applied", { node: props.node })}
+      </p>
+    </Show>
+  );
+}
+
+export function DraftReview(props: DraftProps & { admins: readonly AdminIdentity[] | null; onChanged: () => void }) {
+  const diff = createDraftDiff(props);
   const [busy, setBusy] = createSignal(false);
   const [discarding, setDiscarding] = createSignal(false);
   const [failure, setFailure] = createSignal("");
+  const [applied, setApplied] = createSignal(false);
   const nodeLabel = () => t(NODE_LABEL[props.node]);
+  // "Applied" belongs to the store and node it was said for, until the next draft there.
+  createEffect(on(() => [props.tenant, props.store, props.node] as const, () => setApplied(false), { defer: true }));
+  createEffect(on(() => props.draft?.save_time, (saved) => saved !== undefined && setApplied(false), { defer: true }));
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setFailure("");
@@ -35,7 +93,7 @@ export function DraftReview(props: {
     try {
       await action();
       toast.ok(done);
-      setLines(null);
+      diff.clear();
       props.onChanged();
     } catch (caught) {
       setFailure(apiMessage(caught));
@@ -44,41 +102,35 @@ export function DraftReview(props: {
       setDiscarding(false);
     }
   };
-  const review = async () => {
-    setFailure("");
-    try {
-      const preview = await previewDraft(props.tenant, props.store, props.node);
-      setLines(preview.unchanged ? [] : diffLines(preview.diff));
-    } catch (caught) {
-      setFailure(apiMessage(caught));
-    }
-  };
-  const apply = (draft: ConfigDraft) =>
+  const reviewed = () => diff.lines() !== null;
+  const applyDraft = (draft: ConfigDraft) =>
     run(
-      () => publishConfigDraft(props.tenant, props.store, props.node, applyChoice(draft, lines() !== null).acceptStale),
+      async () => {
+        await publishConfigDraft(props.tenant, props.store, props.node, applyChoice(draft, reviewed()).acceptStale);
+        setApplied(true);
+      },
       t("settings.nodes.applied", { node: nodeLabel() }),
     );
 
   return (
     <div class="flex flex-col gap-2" data-node-draft={props.node}>
-      <Show
-        when={props.draft}
-        fallback={<p class="text-sm text-ink-muted">{t("settings.nodes.noDraft", { node: nodeLabel() })}</p>}
-      >
+      <Show when={props.draft} fallback={<NoDraft applied={applied()} node={nodeLabel()} />}>
         {(draft) => (
           <>
             <DraftStatus draft={draft()} node={nodeLabel()} admins={props.admins} />
-            <DiffList lines={lines()} />
-            <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+            <DiffList lines={diff.lines()} />
+            <Show when={failure() || diff.failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
             <div class="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" disabled={busy()} onClick={() => void review()} data-step="reviewDraft">
-                {t("settings.nodes.review")}
-              </Button>
+              <Show when={diff.failure() !== "" && !reviewed()}>
+                <Button variant="secondary" size="sm" disabled={busy()} onClick={() => void diff.review()} data-step="reviewDraft">
+                  {t("settings.nodes.review")}
+                </Button>
+              </Show>
               <Button
                 size="sm"
-                disabled={busy() || !applyChoice(draft(), lines() !== null).allowed}
-                title={applyChoice(draft(), lines() !== null).allowed ? undefined : t("settings.nodes.reviewFirst")}
-                onClick={() => void apply(draft())}
+                disabled={busy() || !applyChoice(draft(), reviewed()).allowed}
+                title={applyChoice(draft(), reviewed()).allowed ? undefined : t("settings.nodes.reviewFirst")}
+                onClick={() => void applyDraft(draft())}
                 data-step="applyDraft"
               >
                 {t("settings.nodes.apply")}
