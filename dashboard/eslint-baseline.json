@@ -106,9 +106,6 @@
   "src/screens/StoreHub.tsx": {
     "max-lines-per-function": 281
   },
-  "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 357
-  },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 684
   },

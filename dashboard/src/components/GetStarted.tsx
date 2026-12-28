@@ -25,7 +25,7 @@ import {
 } from "../lib/get-started";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { onScopedContext } from "../lib/scoped";
-import { screenHref } from "../state/screens";
+import { placeHref } from "../lib/node-groups";
 import { storeId, tenantId } from "../state/session";
 import { Button, Card } from "./ui";
 
@@ -68,7 +68,7 @@ function StepRow(props: { step: (typeof STEPS)[number]; status: StepStatus }) {
           <p class="text-sm">
             <a
               class="text-accent underline"
-              href={screenHref(go().screen, tenantId(), storeId())}
+              href={placeHref(go(), tenantId(), storeId())}
             >
               {t(go().label)}
             </a>

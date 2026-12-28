@@ -290,7 +290,7 @@ describe("the breadcrumb", () => {
     const nav = screen.getByLabelText("Breadcrumb");
     const currentPageItem = nav.querySelector("[aria-current='page']");
     expect(currentPageItem).not.toBeNull();
-    expect(currentPageItem?.textContent).toBe("Store settings");
+    expect(currentPageItem?.textContent).toBe("Event retention");
   });
 
   it("names the screen a page is opened from before the page", async () => {
@@ -304,7 +304,7 @@ describe("the breadcrumb", () => {
   it("names the Settings area before a settings screen it lists (step 4.9)", async () => {
     mountShell("/t/" + TENANT + "/store-settings");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Store settings"]);
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Event retention"]);
   });
 });
 

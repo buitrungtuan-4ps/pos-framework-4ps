@@ -15,7 +15,7 @@ import { CatalogTaxClasses } from "../catalog/TaxClasses";
 import { t } from "../../i18n";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { RequireContext } from "../../lib/scoped";
-import { screenHref } from "../../state/screens";
+import { nodeGroupHref } from "../../lib/node-groups";
 import { storeId, storeName, tenantId } from "../../state/session";
 
 /** `locale.prices_include_tax` in a store's effective config, or `null` when it is not set. */
@@ -55,7 +55,7 @@ export function PriceBasisCard() {
             </p>
           </Show>
         </Show>
-        <a href={screenHref("storeSettings", tenantId(), storeId())} class="text-accent underline">
+        <a href={nodeGroupHref("store", tenantId(), storeId())} class="text-accent underline">
           {t("taxScreen.priceBasisChange")}
         </a>
       </div>
