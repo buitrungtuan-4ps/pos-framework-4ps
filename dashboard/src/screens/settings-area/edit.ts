@@ -38,7 +38,8 @@ export type AreaEdit = {
   /** That place in words, for an editor's label. */
   readonly target: () => string;
   readonly busy: () => boolean;
-  readonly save: (setting: SettingDefinition, value: SettingValue, confirmed: readonly [] | readonly [true]) => void;
+  /** Saves without publishing, and answers whether it was saved. */
+  readonly save: (setting: SettingDefinition, value: SettingValue, confirmed: readonly [] | readonly [true]) => Promise<boolean>;
   /** Makes the store in context resolve to what it runs again (`revertSetting`). */
   readonly revert: (change: PendingSetting) => void;
   /** The names a saved value's place is said by. */
@@ -95,13 +96,15 @@ export function createAreaEdit(catalogue: () => readonly SettingDefinition[], re
     };
     return at === null ? "" : named(at.scope, at.scopeId);
   };
-  const run = async (work: () => Promise<unknown>, done: string) => {
+  const run = async (work: () => Promise<unknown>, done: string): Promise<boolean> => {
     setBusy(true);
     try {
       await work();
       toast.ok(done);
+      return true;
     } catch (caught) {
       toast.error(apiMessage(caught));
+      return false;
     } finally {
       setBusy(false);
       notePendingChange();
@@ -121,15 +124,16 @@ export function createAreaEdit(catalogue: () => readonly SettingDefinition[], re
     place,
     target,
     busy,
-    save: (setting, value, confirmed) => {
+    save: async (setting, value, confirmed) => {
       const at = place();
-      if (at !== null) {
-        const tenant = tenantId();
-        void run(
-          () => saveSetting(tenant, setting.setting_key, at.scope, at.scopeId, value, ...confirmed),
-          t("settings.area.savedNotApplied", { setting: settingLabel(setting) }),
-        );
+      if (at === null) {
+        return false;
       }
+      const tenant = tenantId();
+      return run(
+        () => saveSetting(tenant, setting.setting_key, at.scope, at.scopeId, value, ...confirmed),
+        t("settings.area.savedNotApplied", { setting: settingLabel(setting) }),
+      );
     },
     revert: (change) => {
       const at = place();

@@ -49,8 +49,13 @@ export function GroupDetail(props: {
         <p class="max-w-measure text-sm text-ink-muted">{t("settings.chooseInBar")}</p>
       </Show>
       <ul class="flex flex-col gap-3">
-        <For each={props.row.matches}>
-          {(setting) => <SettingRow setting={setting} read={props.read} edit={props.edit} names={props.names} editHref={props.editHref} />}
+        {/* By key: every read brings new objects, and a row drawn again would lose what is typed in it. */}
+        <For each={props.row.matches.map((setting) => setting.setting_key)}>
+          {(key) => (
+            <Show when={props.row.matches.find((setting) => setting.setting_key === key)}>
+              {(setting) => <SettingRow setting={setting()} read={props.read} edit={props.edit} names={props.names} editHref={props.editHref} />}
+            </Show>
+          )}
         </For>
       </ul>
     </section>
@@ -133,6 +138,7 @@ function SettingRow(props: { setting: SettingDefinition; read: AreaRead; edit: A
             setting={props.setting}
             start={startingValue(props.setting, edit().place() ?? { scope: "SETTING_SCOPE_TENANT", scopeId: "" }, props.read.written, saved())}
             target={edit().target()}
+            place={`${edit().place()?.scope ?? ""}:${edit().place()?.scopeId ?? ""}`}
             busy={edit().busy()}
             save={(value, confirmed) => edit().save(props.setting, value, confirmed)}
           />
