@@ -61,6 +61,8 @@ impl CountryModule for Xa {
             cash_rounding_increment: CASH_ROUNDING,
             // No quick-cash keys: the exact amount only, until the country's notes are listed.
             cash_denominations: Vec::new(),
+            // No drawer count by note and coin until the country's are listed (ADR-0186).
+            cash_count_denominations: Vec::new(),
         }
     }
 
