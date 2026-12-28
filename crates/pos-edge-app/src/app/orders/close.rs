@@ -38,6 +38,7 @@ impl<S: EventStore> Edge<S> {
         order_id: OrderId,
         reason_code_id: Option<ReasonCodeId>,
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         self.refuse_if_superseded()?;
         let ctx = self.decision_ctx(actor)?;
         // Ending an order at the counter is the counterpart of starting one (ADR-0158).

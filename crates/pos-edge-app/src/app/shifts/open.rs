@@ -92,6 +92,7 @@ impl<S: EventStore> Edge<S> {
         assignee: Option<EmployeeId>,
         handed_over_from: Option<ShiftId>,
     ) -> Result<ShiftView, AppError> {
+        let _turn = self.turn().await?;
         if !breakdown.adds_up_to(opening_float) {
             return Err(AppError::CountDoesNotAddUp);
         }

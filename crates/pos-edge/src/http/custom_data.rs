@@ -526,7 +526,7 @@ where
     let Some(custom_record_id) = parse_ulid(&id).map(CustomRecordId::new) else {
         return bad_request("the record id is not a ULID");
     };
-    let slip = match edge.record_slip(actor, custom_record_id).await {
+    let slip = match edge.record_slip(actor, custom_record_id) {
         Ok(slip) => slip,
         Err(error) => return error_response(&error),
     };
