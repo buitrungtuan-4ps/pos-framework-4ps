@@ -8,6 +8,7 @@ mod card;
 mod checks;
 mod comp;
 mod correction_request;
+mod frozen;
 mod invoice;
 
 pub(in crate::app) use card::CardTerminal;
