@@ -4338,5 +4338,10 @@
   "settings.nodes.group.capabilities": "Features",
   "settings.nodes.advanced": "Advanced: the raw configuration",
   "settings.nodes.advancedHint": "The store's whole config tree as JSON, its versions and a rollback. For technicians.",
-  "settings.nodes.unread": "What this store runs could not be read, so this form cannot be edited. Reload the page to try again."
+  "settings.nodes.unread": "What this store runs could not be read, so this form cannot be edited. Reload the page to try again.",
+  "pending.packFilled": "Filled country defaults at {count, plural, one {# store} other {# stores}}.",
+  "pending.packFailed": "Country defaults could not be filled at {count, plural, one {# store} other {# stores}}. Each store's Store profile group offers them again.",
+  "storeSettings.packOffer": "{count, plural, one {# country default not set} other {# country defaults not set}}",
+  "storeSettings.packOfferHint": "{country}'s pack gives a store these settings, and no scope sets them for this one: {settings}. Fill saves them at this store and publishes its settings.",
+  "storeSettings.packOfferFill": "Fill"
 }

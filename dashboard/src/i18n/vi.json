@@ -4338,5 +4338,10 @@
   "settings.nodes.group.capabilities": "Tính năng",
   "settings.nodes.advanced": "Nâng cao: cấu hình gốc",
   "settings.nodes.advancedHint": "Toàn bộ cây cấu hình của cửa hàng dạng JSON, các phiên bản và khôi phục. Dành cho kỹ thuật viên.",
-  "settings.nodes.unread": "Không đọc được thiết lập cửa hàng đang chạy, nên không sửa được ở đây. Hãy tải lại trang để thử lại."
+  "settings.nodes.unread": "Không đọc được thiết lập cửa hàng đang chạy, nên không sửa được ở đây. Hãy tải lại trang để thử lại.",
+  "pending.packFilled": "Đã điền giá trị mặc định của quốc gia cho {count, plural, other {# cửa hàng}}.",
+  "pending.packFailed": "Không điền được giá trị mặc định của quốc gia cho {count, plural, other {# cửa hàng}}. Nhóm Hồ sơ cửa hàng của từng cửa hàng sẽ đề nghị điền lại.",
+  "storeSettings.packOffer": "{count, plural, other {# giá trị mặc định của quốc gia chưa đặt}}",
+  "storeSettings.packOfferHint": "Gói quốc gia {country} có các cài đặt này cho cửa hàng, nhưng cửa hàng này chưa đặt ở cấp nào: {settings}. Điền sẽ lưu chúng cho cửa hàng này và áp dụng cài đặt của cửa hàng.",
+  "storeSettings.packOfferFill": "Điền"
 }

@@ -83,7 +83,8 @@ const VARIANCE = "shift.variance_reason_minor";
 
 const effectiveConfig = vi.fn();
 const effectiveSettings = vi.fn();
-const putSetting = vi.fn();
+const saveSetting = vi.fn();
+const publishSettings = vi.fn();
 const toastOk = vi.fn();
 
 vi.mock("../src/api/client", () => ({
@@ -93,11 +94,15 @@ vi.mock("../src/api/client", () => ({
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
     publishLocale: () => Promise.resolve({}),
     effectiveSettings: (...args: unknown[]) => effectiveSettings(...args),
-    putSetting: (...args: unknown[]) => putSetting(...args),
+    publishSettings: (...args: unknown[]) => publishSettings(...args),
     publishStoreProfile: vi.fn(),
     publishRetention: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
+}));
+
+vi.mock("../src/api/settings-save", () => ({
+  saveSetting: (...args: unknown[]) => saveSetting(...args),
 }));
 
 vi.mock("../src/components/Toast", () => ({
@@ -239,7 +244,8 @@ describe("publishing the store's country", () => {
     vi.clearAllMocks();
     selectTenant(TENANT.id, TENANT.name);
     selectStore(STORE.id, STORE.name);
-    putSetting.mockResolvedValue({ stores: [] });
+    saveSetting.mockResolvedValue({ stores: [] });
+    publishSettings.mockResolvedValue({ stores: [] });
   });
   afterEach(cleanup);
 
@@ -252,9 +258,12 @@ describe("publishing the store's country", () => {
     await chooseVietnam();
     publish();
     await waitFor(() =>
-      // With the pack's country, so Shared settings says the value came from it (ADR-0183).
-      expect(putSetting).toHaveBeenCalledWith(TENANT.id, VARIANCE, "SETTING_SCOPE_STORE", STORE.id, 20000, undefined, "VN"),
+      // With the pack's country, so Shared settings says the value came from it (ADR-0183); saved
+      // unpublished, then the store published once.
+      expect(saveSetting).toHaveBeenCalledWith(TENANT.id, VARIANCE, "SETTING_SCOPE_STORE", STORE.id, 20000, undefined, "VN"),
     );
+    await waitFor(() => expect(publishSettings).toHaveBeenCalledTimes(1));
+    expect(publishSettings).toHaveBeenCalledWith(TENANT.id, STORE.id);
     expect(toastOk).toHaveBeenCalledWith(
       "Set from Vietnam's pack for this store: Reason for a large over or short = 20000. Change it in Shared settings.",
     );
@@ -270,7 +279,7 @@ describe("publishing the store's country", () => {
     await waitFor(() =>
       expect(toastOk).toHaveBeenCalledWith(expect.stringMatching(/^Kept Reason for a large over or short/)),
     );
-    expect(putSetting).not.toHaveBeenCalled();
+    expect(saveSetting).not.toHaveBeenCalled();
   });
 
   it("writes nothing when the published country is the one the store already had", async () => {
@@ -285,7 +294,7 @@ describe("publishing the store's country", () => {
       expect(toastOk).toHaveBeenCalledWith(expect.stringMatching(/^Published locale settings/)),
     );
     expect(effectiveSettings).not.toHaveBeenCalled();
-    expect(putSetting).not.toHaveBeenCalled();
+    expect(saveSetting).not.toHaveBeenCalled();
   });
 });
 

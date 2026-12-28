@@ -40,6 +40,7 @@ vi.mock("../src/api/client", () => ({
       ]),
     listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Demo Pizza (demo)", status: "active" }]),
     listStoreGroups: () => Promise.resolve([]),
+    listCountries: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
 }));

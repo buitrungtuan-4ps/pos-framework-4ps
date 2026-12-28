@@ -1,7 +1,8 @@
 // One node's saved draft in its Settings group (step 4.3; ADR-0331 decisions 3 and 5): who saved it
 // and when, a warning when the node was published since, what applying it would change, Apply and
 // Discard. A stale draft applies only once its change has been shown, and then accepts staleness;
-// the pending-changes bar never does (`lib/pending-calls.ts`).
+// the pending-changes bar never does (`lib/pending-calls.ts`). A locale's Apply also fills its
+// country's pack settings, as every locale apply does (`lib/country-pack.ts`).
 
 import { createSignal, For, Show } from "solid-js";
 
@@ -11,6 +12,7 @@ import { ConfirmDialog } from "../../components/kit";
 import { toast } from "../../components/Toast";
 import { Banner, Button, StatusBadge } from "../../components/ui";
 import { t } from "../../i18n";
+import { applyLocale, PACK_CALLS, type PackOutcome, toastPackOutcome } from "../../lib/country-pack";
 import { apiMessage } from "../../lib/errors";
 import { formatInstant } from "../../lib/format";
 import { applyChoice, type DiffLine, diffLines, NODE_LABEL, savedByName } from "../../lib/node-groups";
@@ -53,11 +55,22 @@ export function DraftReview(props: {
       setFailure(apiMessage(caught));
     }
   };
-  const apply = (draft: ConfigDraft) =>
-    run(
-      () => publishConfigDraft(props.tenant, props.store, props.node, applyChoice(draft, lines() !== null).acceptStale),
+  // A locale fills its country's pack settings as it applies (`applyLocale`), and says what it did.
+  const apply = async (draft: ConfigDraft) => {
+    const publish = () => publishConfigDraft(props.tenant, props.store, props.node, applyChoice(draft, lines() !== null).acceptStale);
+    let filled: PackOutcome | null = null;
+    await run(
+      async () => {
+        if (props.node === "locale") {
+          filled = await applyLocale(PACK_CALLS, props.tenant, props.store, draft.body, publish);
+        } else {
+          await publish();
+        }
+      },
       t("settings.nodes.applied", { node: nodeLabel() }),
     );
+    toastPackOutcome(filled);
+  };
 
   return (
     <div class="flex flex-col gap-2" data-node-draft={props.node}>

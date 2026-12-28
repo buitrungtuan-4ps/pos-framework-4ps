@@ -11,7 +11,8 @@ import { createEffect, createResource, createSignal, For, on, onCleanup, Show } 
 import { useLocation } from "@solidjs/router";
 
 import { api } from "../api/client";
-import { previewDraft, publishConfigDraft } from "../api/config-drafts";
+import { listConfigDrafts, previewDraft, publishConfigDraft } from "../api/config-drafts";
+import { saveSetting } from "../api/settings-save";
 import { countryPlaces, NO_COUNTRY_PLACES } from "../api/country-scope";
 import { t, type MessageKey } from "../i18n";
 import type { Brand, StoreGroup } from "../api/schemas";
@@ -30,6 +31,7 @@ import {
   applyScope, mayApplyScope as mayApply, notePendingChange, offeredLevels, pendingRevision, scopeChoices, scopeKey, scopeOf,
   setApplyScope, storesIn,
 } from "../lib/apply-scope";
+import { type PackOutcome, toastPackOutcome } from "../lib/country-pack";
 import { countryName } from "../lib/setting-source";
 import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { stagedFor } from "../lib/staged";
@@ -57,8 +59,43 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
 };
 
 
-/** The bar's calls: the client's, and the saved drafts' (ADR-0331). */
-const calls = { ...api, previewDraft, publishConfigDraft: (tenant: string, store: string, node: string) => publishConfigDraft(tenant, store, node) };
+/** The bar's calls: the client's, the saved drafts' (ADR-0331), and a setting saved unpublished. */
+const calls = {
+  ...api, previewDraft, listConfigDrafts, saveSetting,
+  publishConfigDraft: (tenant: string, store: string, node: string) => publishConfigDraft(tenant, store, node),
+};
+/**
+ * What the locales applied did to their countries' pack settings, once for the whole Áp dụng rather
+ * than once per store: one store's in full, several stores' as counts.
+ */
+function toastPacks(packs: readonly PackOutcome[]): void {
+  if (packs.length === 1) {
+    toastPackOutcome(packs[0] ?? null);
+    return;
+  }
+  const failed = packs.filter((row) => "failure" in row).length;
+  const filled = packs.filter((row) => "fill" in row && row.fill.filled.length > 0).length;
+  if (filled > 0) {
+    toast.ok(t("pending.packFilled", { count: filled }));
+  }
+  if (failed > 0) {
+    toast.error(t("pending.packFailed", { count: failed }));
+  }
+}
+
+/** Applies `pairs`, then says how many applied and what the locales did to their countries' packs. */
+async function applyAndSay(tenant: string, pairs: readonly PendingPair[]): Promise<PairOutcome[]> {
+  // The country registry is one read per Áp dụng, not one per store whose locale applies.
+  let countries: ReturnType<typeof api.listCountries> | undefined;
+  const packs: PackOutcome[] = [];
+  const applyCalls = { ...calls, listCountries: () => (countries ??= api.listCountries()) };
+  const done = await applyPending(pairs, (node, store) => publishPair(applyCalls, tenant, node, store, (o) => packs.push(o)), apiMessage);
+  const applied = done.filter((row) => row.outcome === "applied").length;
+  toast.ok(t("pending.result", { applied, left: done.length - applied }));
+  toastPacks(packs);
+  return done;
+}
+
 /** A pending node in words, as the bar names it ("Kênh bán"). */
 export function pendingNodeName(node: PendingNode): string {
   return t(NODE_NAME[node]);
@@ -163,11 +200,9 @@ export function PendingBar() {
   const applyAll = async () => {
     setBusy(true);
     const tenant = tenantId();
-    const done = await applyPending(pairs(), (node, store) => publishPair(calls, tenant, node, store), apiMessage);
+    const done = await applyAndSay(tenant, pairs());
     setBusy(false);
     setOutcomes(done);
-    const applied = done.filter((row) => row.outcome === "applied").length;
-    toast.ok(t("pending.result", { applied, left: done.length - applied }));
     await check();
     if (done.some((row) => row.pair.node === "settings" && row.outcome === "applied")) {
       notePendingChange();

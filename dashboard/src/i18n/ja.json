@@ -4338,5 +4338,10 @@
   "settings.nodes.group.capabilities": "機能",
   "settings.nodes.advanced": "詳細設定: 構成の原本",
   "settings.nodes.advancedHint": "店舗の構成ツリー全体（JSON）、バージョン、ロールバック。技術者向け。",
-  "settings.nodes.unread": "この店舗が実行中の設定を読み取れなかったため、ここでは編集できません。再読み込みしてもう一度お試しください。"
+  "settings.nodes.unread": "この店舗が実行中の設定を読み取れなかったため、ここでは編集できません。再読み込みしてもう一度お試しください。",
+  "pending.packFilled": "{count, plural, other {# 店舗}}に国の既定値を入力しました。",
+  "pending.packFailed": "{count, plural, other {# 店舗}}で国の既定値を入力できませんでした。各店舗の店舗プロフィールのグループから入力し直せます。",
+  "storeSettings.packOffer": "{count, plural, other {国の既定値 # 件が未設定}}",
+  "storeSettings.packOfferHint": "{country} のパックが店舗に与える設定で、この店舗ではどの範囲でも設定されていないもの: {settings}。入力すると、この店舗に保存して店舗の設定を適用します。",
+  "storeSettings.packOfferFill": "入力する"
 }

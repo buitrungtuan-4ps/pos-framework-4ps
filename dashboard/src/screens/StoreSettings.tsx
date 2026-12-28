@@ -47,8 +47,9 @@ import { apiMessage } from "../lib/errors";
 import { saveNodeDraft } from "../api/config-drafts";
 import type { ConfigDraft } from "../api/schemas";
 import { MovedToSettings } from "./settings-area/NodeGroup";
+import { CountryDefaultsOffer } from "./settings-area/CountryDefaultsOffer";
 import { countryHint } from "../lib/cell-country";
-import { useCountryPack } from "../lib/country-pack";
+import { applyLocale, localeCountry, PACK_CALLS, toastPackOutcome, useCountryPack } from "../lib/country-pack";
 import { useCountryFromLink } from "../lib/country-from-link";
 import { minorUnitListRejected, parseMinorUnitList, readMinorUnitList } from "../lib/minor-unit-list";
 
@@ -237,6 +238,36 @@ function draftSaver(
 }
 
 /**
+ * As this screen: publishes a node and re-reads the node dates. A locale fills its country's pack
+ * settings as it applies (`applyLocale`), and says what it filled and kept.
+ */
+function nodePublisher(form: {
+  setError: (message: string) => void; setBusy: (busy: boolean) => void; fail: (caught: unknown) => void;
+  refresh: () => Promise<unknown>;
+}) {
+  return async (node: "locale" | "store_profile", body: object) => {
+    form.setError("");
+    form.setBusy(true);
+    try {
+      if (node === "locale") {
+        const publish = () => api.publishLocale(tenantId(), storeId(), body as Parameters<typeof api.publishLocale>[2]);
+        const filled = await applyLocale(PACK_CALLS, tenantId(), storeId(), body, publish);
+        toast.ok(t("storeSettings.published", { store: storeName() }));
+        toastPackOutcome(filled);
+      } else {
+        await api.publishStoreProfile(tenantId(), storeId(), body as Parameters<typeof api.publishStoreProfile>[2]);
+        toast.ok(t("storeSettings.profilePublished", { store: storeName() }));
+      }
+      await form.refresh();
+    } catch (caught) {
+      form.fail(caught);
+    } finally {
+      form.setBusy(false);
+    }
+  };
+}
+
+/**
  * How many days the store's edge keeps a synced event before it may forget it (ADR-0145), primed
  * from what the store runs and published on its own. It is not a node a draft is kept for, so it
  * stays on this screen when the rest of the form is the Settings area's.
@@ -287,6 +318,15 @@ function RetentionCard(props: { effective: Json | null; published: ReturnType<ty
       </div>
     </Card>
   );
+}
+
+/**
+ * In the Store profile group: the settings the pack of the country the store runs gives it and no
+ * scope sets, offered as one Fill (`CountryDefaultsOffer`).
+ */
+function PackOffer(props: { effective: Json | null; countries: readonly Country[] }) {
+  const country = () => props.countries.find((row) => row.code === localeCountry(node(props.effective, "locale")));
+  return <CountryDefaultsOffer tenant={tenantId()} store={storeId()} country={country()} />;
 }
 
 export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
@@ -539,42 +579,12 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
     localeArgs({ country, currency, timezone, cutoffHour, displayLanguage, pricesIncludeTax, roundingValue, notesText, countNotesText });
   const profileBody = () =>
     profileArgs({ legalName, tradingName, addressText, registrationNumber, registrationLabel, contactText, footerText, country });
-  const saveDraft = props.draft ? draftSaver(props.draft, { setError, setBusy, fail }) : null;
-  const publishProfile = async () => {
-    if (saveDraft) {
-      return saveDraft("store_profile", profileBody());
-    }
-    setError("");
-    setBusy(true);
-    try {
-      await api.publishStoreProfile(tenantId(), storeId(), profileBody());
-      toast.ok(t("storeSettings.profilePublished", { store: storeName() }));
-      // Re-read the node dates, not the whole form: the fields hold exactly what was just
-      // published, and a failed read here should not blank a form the operator is still using.
-      await published.refresh();
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const publish = async () => {
-    if (saveDraft) {
-      return saveDraft("locale", localeBody());
-    }
-    setError("");
-    setBusy(true);
-    try {
-      await api.publishLocale(tenantId(), storeId(), localeBody());
-      toast.ok(t("storeSettings.published", { store: storeName() }));
-      await Promise.all([published.refresh(), pack.published(tenantId(), storeId(), country())]);
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Re-read the node dates after a publish, not the whole form: the fields hold exactly what was
+  // just published, and a failed read here should not blank a form the operator is still using.
+  const form = { setError, setBusy, fail, refresh: published.refresh };
+  const send = props.draft ? draftSaver(props.draft, form) : nodePublisher(form);
+  const publishProfile = () => send("store_profile", profileBody());
+  const publish = () => send("locale", localeBody());
 
   return (
     <div>
@@ -627,6 +637,9 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
                 </div>
                 <p class="text-sm text-ink-muted">{t("storeSettings.fromCountryHint")}</p>
               </div>
+              <Show when={props.draft}>
+                <PackOffer effective={read.value()?.effective ?? null} countries={countries()} />
+              </Show>
 
               </FormSection>
 
