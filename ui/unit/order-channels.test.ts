@@ -47,10 +47,10 @@ describe("the store's order types and sources at the till", () => {
     expect(listsBeyondBuiltIns()).toBe(false);
   });
 
-  it("opens a type on its base kind's channel and names it in the till's language", () => {
+  it("opens a type on its base kind's channel and names it in the till's language", async () => {
     expect(channelOf(pickup)).toBe("SALES_CHANNEL_TAKEAWAY");
     expect(channelOf(dineIn)).toBe("SALES_CHANNEL_DINE_IN");
-    setLocale("vi");
+    await setLocale("vi");
     expect(typeLabel(pickup)).toBe("Tự đến lấy");
     expect(typeLabel(dineIn)).toBe("Ăn tại chỗ");
     setLocale("en");
