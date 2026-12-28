@@ -7,8 +7,9 @@
 //!
 //! A node is a top-level key of the published document. Each is one [`ConfigNode`] here, or a
 //! capability flag of `pos-core`, which is a node of its own. The shared node publish
-//! ([`publish_nodes`](crate::publish::publish_nodes)) refuses a node this register does not know, so
-//! a node added without an entry fails the test of the route that publishes it.
+//! ([`publish_nodes`](crate::publish::publish_nodes)) and the scheduled one refuse a node this register
+//! does not know ([`unregistered`]), so a node added without an entry fails the test of the route that
+//! publishes it.
 //!
 //! The permission is the one the node's own authoring route asks. Where two routes write one node, it
 //! is the narrower of the two. A setting that names a permission of its own
@@ -148,6 +149,15 @@ pub fn node(key: &str) -> Option<ConfigNode> {
         })
 }
 
+/// The first of `keys` the register does not know. Every path that saves a store's configuration asks
+/// this before it saves, so no node goes out without an answer to who may write it.
+#[must_use]
+pub fn unregistered(keys: &[String]) -> Option<&str> {
+    keys.iter()
+        .map(String::as_str)
+        .find(|key| node(key).is_none())
+}
+
 /// The register as `docs/snapshots/config_nodes.txt` holds it. A bare key is the contract: a published
 /// document carries it and an edge on an older release reads it.
 #[must_use]
@@ -177,7 +187,7 @@ pub fn render_snapshot() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{NODES, NodeKind, node, render_snapshot};
+    use super::{NODES, NodeKind, node, render_snapshot, unregistered};
 
     #[test]
     fn the_register_is_sorted_and_names_each_node_once() {
@@ -193,6 +203,28 @@ mod tests {
                 setting.node
             );
         }
+    }
+
+    #[test]
+    fn a_draft_is_kept_only_of_a_node_hq_authors() {
+        for key in crate::config_drafts::DRAFT_NODES {
+            // The feature switches are one draft over the capability flags, each a node of its own.
+            let known = key == "capabilities"
+                || node(key).is_some_and(|node| node.kind == NodeKind::Authored);
+            assert!(known, "{key} is not a node HQ authors");
+        }
+    }
+
+    #[test]
+    fn the_first_unknown_key_is_named() {
+        let keys = |names: &[&str]| {
+            names
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(unregistered(&keys(&["menu", "tables_enabled"])), None);
+        assert_eq!(unregistered(&keys(&["menu", "tables"])), Some("tables"));
     }
 
     #[test]

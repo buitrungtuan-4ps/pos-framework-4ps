@@ -6,6 +6,7 @@
 //! ([ADR-0169](../../../../docs/adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)
 //! decision 3).
 
+use pos_cloud_config::node_register::unregistered;
 use pos_proto::settings::Setting;
 
 use crate::config_tree::ConfigTreeState;
@@ -43,9 +44,10 @@ fn store_layer_with(
 }
 
 /// The Store layer a due `publish` makes on a store whose tree is `state`, and the node keys it sets;
-/// or, for a node that would make the store run a value that needs a recorded confirmation, which it
-/// does not run now, the reason the activator records, as it does for a node that no longer
-/// validates.
+/// or the reason the activator records, as it does for a node that no longer validates: a node that
+/// would make the store run a value that needs a recorded confirmation, which it does not run now, or
+/// one the node register does not know
+/// ([ADR-0344](../../../../docs/adr/0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)).
 pub(super) fn composed(
     register: &[Setting],
     state: Option<&ConfigTreeState>,
@@ -53,11 +55,13 @@ pub(super) fn composed(
 ) -> Result<(serde_json::Value, Vec<String>), String> {
     check_confirmations(register, state, &publish.node_key, &publish.node_value)
         .map_err(|unconfirmed| format!("the scheduled node is invalid: {unconfirmed}"))?;
-    Ok(store_layer_with(
-        state,
-        &publish.node_key,
-        &publish.node_value,
-    ))
+    let (store_layer, node_keys) = store_layer_with(state, &publish.node_key, &publish.node_value);
+    match unregistered(&node_keys) {
+        Some(unknown) => Err(format!(
+            "the `{unknown}` node has no entry in the node register"
+        )),
+        None => Ok((store_layer, node_keys)),
+    }
 }
 
 /// Whether a scheduled `node_key` = `node_value` would make a store whose tree is `state` run a value
@@ -112,7 +116,7 @@ mod tests {
     /// test code is not compiled into this crate's tests.
     fn confirming_register() -> Vec<Setting> {
         vec![Setting {
-            node: "example",
+            node: "shift",
             field: "drawer_owner",
             shape: SettingShape::Choice {
                 values: vec!["OWNER_SHARED", "OWNER_ONE_PERSON"],
@@ -123,17 +127,17 @@ mod tests {
             since: "0.15.0",
             confirm: Some(Confirm {
                 value: "OWNER_ONE_PERSON",
-                notice: "settings.item.example.drawer_owner.confirm",
+                notice: "settings.item.shift.drawer_owner.confirm",
             }),
             summary: "Whose a drawer is.",
         }]
     }
 
-    /// A scheduled `example` node setting the drawer's owner, which [`confirming_register`] says needs
+    /// A scheduled `shift` node setting the drawer's owner, which [`confirming_register`] says needs
     /// a recorded confirmation.
     fn drawer_owner_publish(id: &str, owner: &str, other: u32) -> NewScheduledPublish {
         NewScheduledPublish {
-            node_key: "example".to_owned(),
+            node_key: "shift".to_owned(),
             node_value: serde_json::json!({ "drawer_owner": owner, "other": other }),
             ..new_publish(id, 1_000)
         }
@@ -182,7 +186,7 @@ mod tests {
         let failure = row.failure.clone().unwrap_or_default();
         assert!(
             failure.starts_with("the scheduled node is invalid")
-                && failure.contains("example.drawer_owner"),
+                && failure.contains("shift.drawer_owner"),
             "{failure}"
         );
     }
@@ -195,8 +199,7 @@ mod tests {
         let mut running =
             crate::config_tree::ConfigTree::new(store(), crate::config_tree::CapabilityValidator)
                 .state();
-        running.layers[0] =
-            serde_json::json!({ "example": { "drawer_owner": "OWNER_ONE_PERSON" } });
+        running.layers[0] = serde_json::json!({ "shift": { "drawer_owner": "OWNER_ONE_PERSON" } });
         config_trees
             .save(tenant(), store(), &running, None)
             .await
@@ -216,5 +219,37 @@ mod tests {
         .await
         .expect("pass");
         assert_eq!(applied, 1);
+    }
+
+    /// A node with no entry in the node register is not applied, whoever scheduled it (ADR-0344): the
+    /// row says why and stays, and nothing is saved.
+    #[tokio::test]
+    async fn a_due_publish_of_a_node_nobody_registered_is_not_applied() {
+        let scheduled = FakeScheduled::default();
+        let config_trees = FakeConfigTrees::default();
+        scheduled
+            .schedule(&NewScheduledPublish {
+                node_key: "not_a_node".to_owned(),
+                node_value: serde_json::json!({}),
+                ..new_publish("unregistered-1", 1_000)
+            })
+            .await
+            .expect("schedule");
+
+        let applied = super::super::pass_against(
+            &scheduled,
+            &config_trees,
+            &FakeReleases::default(),
+            &confirming_register(),
+            5_000,
+        )
+        .await
+        .expect("a refused row is not a failed pass");
+        assert_eq!(applied, 0);
+        let saved = config_trees.load(tenant(), store()).await.expect("load");
+        assert!(saved.is_none(), "nothing was saved");
+        let rows = scheduled.list_for_store(tenant(), store()).await;
+        let failure = rows.expect("list")[0].failure.clone().unwrap_or_default();
+        assert!(failure.contains("not_a_node"), "{failure}");
     }
 }
