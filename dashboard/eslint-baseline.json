@@ -110,7 +110,7 @@
     "max-lines-per-function": 281
   },
   "src/screens/StoreSettings.tsx": {
-    "max-lines-per-function": 387
+    "max-lines-per-function": 383
   },
   "src/screens/Stores.tsx": {
     "max-lines-per-function": 684
