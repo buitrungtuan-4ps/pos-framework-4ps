@@ -13,7 +13,20 @@
 
 import { Show, createSignal } from "solid-js";
 
-import { type MessageKey, isAiDrafted, isReviewed, locale, localeName, nextLocale, setLocale, t } from "../i18n";
+import { Button } from "../../../packages/ui-kit/src/Button";
+import {
+  type MessageKey,
+  dismissLanguageUnavailable,
+  isAiDrafted,
+  isReviewed,
+  languageLoading,
+  languageUnavailable,
+  locale,
+  localeName,
+  nextLocale,
+  setLocale,
+  t,
+} from "../i18n";
 import { type TextScale, nextTextScale, setTextScale, textScale } from "../lib/text-scale";
 
 // What the text size button says: the step it switches to, as the theme button names the theme it
@@ -70,6 +83,27 @@ function TextScaleButton() {
   );
 }
 
+/**
+ * The language button. It names the language it switches to, in that language (ADR-0273 decision
+ * 1). While a catalogue not yet fetched loads it says so and takes no second tap; the load is
+ * bounded (`LANGUAGE_LOAD_WITHIN_MS`), and one that fails leaves the language and a notice.
+ */
+function LanguageButton() {
+  return (
+    <button
+      type="button"
+      class={control}
+      aria-label={t("status.language")}
+      aria-busy={languageLoading() !== null}
+      disabled={languageLoading() !== null}
+      data-outcome="language-button"
+      onClick={() => void setLocale(nextLocale(locale()))}
+    >
+      {languageLoading() === null ? localeName(nextLocale(locale())) : t("language.loading")}
+    </button>
+  );
+}
+
 /** The row the button opens, under the status bar: the language, the theme and the text size. */
 export function DeviceMenuPanel() {
   const initial = document.documentElement.dataset["theme"] ?? "system";
@@ -87,16 +121,8 @@ export function DeviceMenuPanel() {
         aria-label={t("status.device_menu")}
         data-outcome="device-menu"
       >
-        {/* It names the language it switches to, in that language, and beside an AI-drafted
-            language while it is shown says so (ADR-0273 decision 1). */}
-        <button
-          type="button"
-          class={control}
-          aria-label={t("status.language")}
-          onClick={() => setLocale(nextLocale(locale()))}
-        >
-          {localeName(nextLocale(locale()))}
-        </button>
+        {/* Beside an AI-drafted language while it is shown, the menu says so (ADR-0273). */}
+        <LanguageButton />
         <Show when={isAiDrafted(locale()) && !isReviewed(locale())}>
           <span
             class="shrink-0 whitespace-nowrap rounded-token border border-line px-2 text-xs text-ink-muted"
@@ -116,6 +142,31 @@ export function DeviceMenuPanel() {
         </button>
         <TextScaleButton />
       </section>
+    </Show>
+  );
+}
+
+/**
+ * Says that a language could not be loaded and the till kept the one it shows (step 6.1): a store
+ * offline before the catalogue was fetched, or an OTA that replaced the files under a running page.
+ * Above every screen, because the till may have meant to start in that language. OK clears it, and
+ * so does the next language shown.
+ */
+export function LanguageNotice() {
+  return (
+    <Show when={languageUnavailable()}>
+      {(code) => (
+        <div
+          role="status"
+          class="flex flex-wrap items-center gap-3 border-b border-line border-s-4 border-s-awaiting bg-surface-raised px-4 py-2"
+          data-outcome="language-unavailable"
+        >
+          <p class="min-w-0 flex-1 text-sm font-semibold text-ink">
+            {t("language.unavailable", { language: localeName(code()) })}
+          </p>
+          <Button onClick={dismissLanguageUnavailable}>{t("common.dismiss")}</Button>
+        </div>
+      )}
     </Show>
   );
 }

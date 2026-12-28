@@ -18,7 +18,7 @@
 // the group's Apply to make live. The retention card stays here. Opened as this screen, it says where
 // the group is.
 
-import { type Accessor, createEffect, createMemo, createSignal, Show } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../api/client";
 import type { Country } from "../api/schemas";
@@ -219,7 +219,12 @@ function withDrafts(effective: Json | null, drafts: readonly ConfigDraft[] | und
  */
 function draftSaver(
   mode: StoreDraftMode,
-  form: { setError: (message: string) => void; setBusy: (busy: boolean) => void; fail: (caught: unknown) => void },
+  form: {
+    setError: (message: string) => void;
+    setBusy: (busy: boolean) => void;
+    fail: (caught: unknown) => void;
+    saved: () => void;
+  },
 ) {
   return async (node: "locale" | "store_profile", body: object) => {
     form.setError("");
@@ -227,6 +232,7 @@ function draftSaver(
     try {
       await saveNodeDraft(tenantId(), storeId(), node, body);
       toast.ok(t("settings.nodes.saved", { store: storeName() }));
+      form.saved();
       mode.onSaved();
     } catch (caught) {
       form.fail(caught);
@@ -287,6 +293,60 @@ function RetentionCard(props: { effective: Json | null; published: ReturnType<ty
       </div>
     </Card>
   );
+}
+
+/**
+ * How the locale bar describes where its node stands — this screen's words, not the shared ones.
+ *
+ * "Never published" is the important one, and it is why the shared copy will not do: a locale
+ * this store has never published means the form is showing VND, Asia/Ho_Chi_Minh and a 04:00
+ * cutoff because those are the *framework's* defaults, not because the store chose them. An
+ * operator who reads a plain "not published yet" and then edits one field would republish all
+ * five from values nobody picked. The identity bar below has no such trap and uses the shared
+ * wording.
+ */
+function describeLocale(state: PublishState, at: number | null): string {
+  if (state === "never") {
+    return t("storeSettings.nothingPublished");
+  }
+  return at === null
+    ? t("storeSettings.runningNow")
+    : t("storeSettings.runningNowAt", {
+        when: formatInstant(at),
+      });
+}
+
+/**
+ * Whether the form has been changed since it was last seeded or saved (the rule
+ * `lib/seeded-form.ts` states for the other node editors). In the Settings area the drafts are a
+ * second read that lands when it lands, and is read again after every save: a read landing after
+ * someone had typed put the old values back, and Save draft sent them (the console replay saved a
+ * typed legal name as ""). So once the form is edited it is theirs until it is saved or the store
+ * changes; what was typed for one store is not another's.
+ *
+ * `mark` goes on the form's root, where every field's input and change event bubbles: a typed
+ * field, a picked country, a ticked box. The profile card is drawn only once the read has landed,
+ * as the locale card is, so nothing can be typed over values about to arrive.
+ */
+function createEditedFlag() {
+  let edited = false;
+  createEffect(on(storeId, () => (edited = false), { defer: true }));
+  return {
+    held: () => edited,
+    mark: () => {
+      edited = true;
+    },
+    clear: () => {
+      edited = false;
+    },
+    /** `act`, counted as an edit: what fills the form without an event (a wizard's linked country). */
+    marked:
+      <A extends unknown[]>(act: (...args: A) => void) =>
+      (...args: A) => {
+        edited = true;
+        act(...args);
+      },
+  };
 }
 
 export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
@@ -451,41 +511,20 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
   const countries = () => read.value()?.countries ?? [];
 
   /**
-   * Prime the form from what the store is running, every time the read lands.
-   *
-   * The reset is what makes switching stores safe, and it stays: without it a field the *previous*
-   * store published and this one does not would survive the switch, and this screen publishes
-   * whatever the fields hold.
+   * Prime the form from what the store is running each time a read lands, until someone edits it
+   * (`createEditedFlag`). The reset makes switching stores safe: without it a field the *previous*
+   * store published and this one does not would survive the switch, and would be published.
    */
+  const edited = createEditedFlag();
   createEffect(() => {
     const value = read.value();
-    if (value === null) {
+    const drafts = props.draft?.drafts;
+    if (value === null || edited.held()) {
       return;
     }
     resetToDefaults();
-    hydrate(withDrafts(value.effective, props.draft?.drafts), value.countries);
+    hydrate(withDrafts(value.effective, drafts), value.countries);
   });
-
-  /**
-   * How the locale bar describes where its node stands — this screen's words, not the shared ones.
-   *
-   * "Never published" is the important one, and it is why the shared copy will not do: a locale
-   * this store has never published means the form is showing VND, Asia/Ho_Chi_Minh and a 04:00
-   * cutoff because those are the *framework's* defaults, not because the store chose them. An
-   * operator who reads a plain "not published yet" and then edits one field would republish all
-   * five from values nobody picked. The identity bar below has no such trap and uses the shared
-   * wording.
-   */
-  const describeLocale = (state: PublishState, at: number | null): string => {
-    if (state === "never") {
-      return t("storeSettings.nothingPublished");
-    }
-    return at === null
-      ? t("storeSettings.runningNow")
-      : t("storeSettings.runningNowAt", {
-          when: formatInstant(at),
-        });
-  };
 
   // The currencies the platform's country modules declare, deduped, as datalist suggestions.
   const currencyOptions = createMemo(() => {
@@ -532,14 +571,14 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
     country,
     setCountry,
   });
-  useCountryFromLink(() => read.value() !== null, country, countries, pack.choose);
+  useCountryFromLink(() => read.value() !== null, country, countries, edited.marked(pack.choose));
 
   // What the two Áp dụng buttons send, also offered to the pending-changes bar (ADR-0262).
   const localeBody = () =>
     localeArgs({ country, currency, timezone, cutoffHour, displayLanguage, pricesIncludeTax, roundingValue, notesText, countNotesText });
   const profileBody = () =>
     profileArgs({ legalName, tradingName, addressText, registrationNumber, registrationLabel, contactText, footerText, country });
-  const saveDraft = props.draft ? draftSaver(props.draft, { setError, setBusy, fail }) : null;
+  const saveDraft = props.draft ? draftSaver(props.draft, { setError, setBusy, fail, saved: edited.clear }) : null;
   const publishProfile = async () => {
     if (saveDraft) {
       return saveDraft("store_profile", profileBody());
@@ -577,7 +616,7 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
   };
 
   return (
-    <div>
+    <div onInput={edited.mark} onChange={edited.mark}>
       <Show when={!props.draft}>
         <PageHeader title={t("storeSettings.title")} description={t("storeSettings.description")} />
         <MovedToSettings group="store" />
@@ -733,6 +772,9 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
           <p class="mb-4 max-w-2xl text-sm text-ink-muted">
             {t("storeSettings.identityHint")}
           </p>
+          {/* Behind the read, as the locale card is: a name typed before what the store runs has
+              landed would be overwritten by it, and published as an empty profile if it had not. */}
+          <Show when={read.value() !== null}>
           <div class="grid max-w-xl gap-4">
             <FormSection title={t("storeSettings.sectionEntity")}>
             <TextField
@@ -800,6 +842,7 @@ export function StoreSettings(props: { draft?: StoreDraftMode } = {}) {
             />
             </StickyActions>
           </div>
+          </Show>
         </Card>
         <Show when={!props.draft}>
           <RetentionCard effective={read.value()?.effective ?? null} published={published} />
