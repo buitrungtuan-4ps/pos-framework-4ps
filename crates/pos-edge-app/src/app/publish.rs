@@ -12,11 +12,15 @@ use pos_proto::envelope::{EventEnvelope, EventPayload, EventTypeRef, RawPayload}
 use pos_proto::ids::{DeviceId, OrderId, OrderLineId, ShiftId};
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
-use pos_proto::{IdGenerator, OrderLineState};
+use pos_proto::{ClockSource, IdGenerator, OrderLineState};
 
 use crate::app::{AppError, Edge, Projection};
 use crate::fanout::ServerMessage;
 use crate::line_notes::{LineNotes, NoteText};
+
+/// How far ahead of the clock the log's last id may be before a start reports it: five minutes, more
+/// than a clock's ordinary correction.
+const IDS_AHEAD_ALARM_MS: u64 = 300_000;
 
 impl<S: EventStore> Edge<S> {
     /// The commit-and-publish half of a single-event command: write the event in one transaction,
@@ -222,6 +226,24 @@ impl<S: EventStore> Edge<S> {
     #[must_use]
     pub fn gateway_idempotency_key(&self) -> String {
         self.next_ulid().to_string()
+    }
+
+    /// Mints every id from here on after `last`, the newest id in the store's log (ADR-0349 decision 8).
+    /// The store trades either way; a last id well ahead of the clock is said, because either the clock is
+    /// behind now or it was ahead then.
+    pub(in crate::app) fn resume_ids_after(&self, last: Ulid) {
+        let now = u64::try_from(self.clock.now().as_milliseconds_since_epoch()).unwrap_or(0);
+        let ahead_ms = last.timestamp_ms().saturating_sub(now);
+        if ahead_ms > IDS_AHEAD_ALARM_MS {
+            tracing::error!(
+                ahead_ms,
+                "the log's last id is ahead of this machine's clock: check the clock"
+            );
+        }
+        self.ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .resume_after(last);
     }
 
     pub(in crate::app) fn next_ulid(&self) -> Ulid {
