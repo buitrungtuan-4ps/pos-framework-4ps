@@ -254,6 +254,7 @@ codeowners *args:
 snapshot:
     POS_UPDATE_SNAPSHOTS=1 cargo test -q -p pos-proto snapshot
     POS_UPDATE_SNAPSHOTS=1 cargo test -q -p pos-core
+    POS_UPDATE_SNAPSHOTS=1 cargo test -q -p pos-cloud-config node_register
 
 # Refuse a removal from a committed snapshot, against the base branch.
 snapshot-check base="origin/main":

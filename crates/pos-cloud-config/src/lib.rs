@@ -37,6 +37,7 @@ pub mod config_drafts;
 pub mod config_tree;
 pub mod confirmed_values;
 pub mod data_migrations;
+pub mod node_register;
 pub mod package_pin;
 pub mod packages;
 pub mod persistence;

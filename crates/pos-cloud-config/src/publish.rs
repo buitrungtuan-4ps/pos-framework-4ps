@@ -20,6 +20,7 @@ use crate::config_tree::{
     CapabilityValidator, ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore,
     prerequisites_for,
 };
+use crate::node_register::node;
 use crate::route::{config_store_error_response, mint_version_id};
 use crate::setting_refusal::{ConfirmCheck, confirmed};
 use crate::version::{UpdateOutcome, Version, Versioned};
@@ -255,6 +256,12 @@ fn candidate<C: ClockSource>(
     // The keys this publish set, recorded on the version so the console can say which node is
     // stale rather than only which tree is (F6).
     let node_keys: Vec<String> = nodes.iter().map(|(key, _)| key.clone()).collect();
+    // The register is what every write path asks who may write a node (ADR-0344): one it does not
+    // know would be a node nobody answered that question for.
+    if let Some(unknown) = node_keys.iter().find(|key| node(key).is_none()) {
+        tracing::error!(node = %unknown, "a published node has no entry in the node register");
+        return Err(service_unavailable("configuration"));
+    }
     let before = tree.effective();
     check_prerequisites(&before, &node_keys)?;
     let id = match tree.publish(level, layer, version_id, node_keys) {

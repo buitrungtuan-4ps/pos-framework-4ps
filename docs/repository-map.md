@@ -101,6 +101,14 @@ A change to how money, tax or receipt numbering works needs an ADR first (AGENTS
 A store-profile switch (a capability flag) is `crates/pos-core/src/capability.rs` instead. It is
 snapshotted to [`snapshots/capabilities.txt`](snapshots/capabilities.txt).
 
+## Config node (a top-level key of a store's document)
+
+| Step | Files | Checked by |
+|---|---|---|
+| The register entry: its key, the permission writing its content needs, and whether it is authored, a rollout or compiled by the cloud | `NODES` in `crates/pos-cloud-config/src/node_register.rs` ([ADR-0344](adr/0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)) | the shared node publish refuses a node without one, so the publishing route's own test fails; `xtask permissions-declared` |
+| Generated file | [`snapshots/config_nodes.txt`](snapshots/config_nodes.txt), via `just snapshot` | `the_snapshot_matches_the_committed_file`; `xtask snapshot` |
+| The edge reads it | `crates/pos-edge/src/config_client/apply.rs` | edge tests |
+
 ## Permission
 
 | Step | Files | Checked by |
