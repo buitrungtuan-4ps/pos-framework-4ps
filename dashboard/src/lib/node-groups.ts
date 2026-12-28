@@ -22,7 +22,9 @@ export type NodeGroup = { readonly id: string; readonly nodes: readonly DraftNod
 export const NODE_GROUPS: readonly NodeGroup[] = [
   { id: "store", nodes: ["store_profile", "locale"] },
   { id: "channels", nodes: ["channels", "tender"] },
-  { id: "qr", nodes: ["qr"] },
+  // QR ordering's switch is a capability flag (ADR-0160 decision 5), saved into the store's one
+  // `capabilities` draft (step 4.9), so the group shows that draft too, above the limits'.
+  { id: "qr", nodes: ["capabilities", "qr"] },
   { id: "vendors", nodes: ["vendors"] },
   { id: "capabilities", nodes: ["capabilities"] },
 ];

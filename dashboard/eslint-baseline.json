@@ -52,10 +52,10 @@
     "max-lines-per-function": 113
   },
   "src/screens/Channels.tsx": {
-    "max-lines-per-function": 490
+    "max-lines-per-function": 125
   },
   "src/screens/Config.tsx": {
-    "max-lines-per-function": 335
+    "max-lines-per-function": 294
   },
   "src/screens/Devices.tsx": {
     "max-lines-per-function": 810

@@ -257,7 +257,8 @@ export const SCREENS = {
   },
 
   // The raw config-tree editor (ADR-0033): the Settings area's "Advanced" since UI standard v2 step
-  // 4.5, where its address now sits; `MOVED` keeps the old one.
+  // 4.5, where its address now sits; `MOVED` keeps the old one. Opened from the Settings area since
+  // step 4.9 (`OPENED_FROM`), once no flow needed it in the Kỹ thuật nav (ADR-0342).
   config: {
     path: "/settings/advanced",
     key: "nav.config",
@@ -469,8 +470,10 @@ export function specOf(screen: ScreenId): Screen {
  *
  * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
- * activation from Devices, the settings history from the Settings area, the till layout, the
- * pictures and the stock from the menu, and the wording (ADR-0273) and Shared settings from the Settings area. Its route, its deep links and its palette entry are
+ * activation from Devices, the till layout, the pictures and the stock from the menu, and from the
+ * Settings area every other screen a store's settings are on: the settings history, the wording
+ * (ADR-0273), Shared settings, Store settings, Channels & payments and the raw configuration (UI
+ * standard v2 step 4.9, so settings live in one place). Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -480,7 +483,6 @@ export function specOf(screen: ScreenId): Screen {
  */
 export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   newStore: "stores",
-  einvoices: "storeSettings",
   storeTechnician: "stores",
   activation: "devices",
   settingsHistory: "settingsArea",
@@ -489,6 +491,9 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   inventory: "catalog",
   wording: "settingsArea",
   settings: "settingsArea",
+  storeSettings: "settingsArea",
+  channels: "settingsArea",
+  config: "settingsArea",
 };
 
 /** The screen whose nav entry stands for `screen`: its parent when it has one, else itself. */
@@ -542,14 +547,16 @@ export const NAV_GROUPS: readonly {
 }[] = [
   // Is the shop all right, what did it make, and what is on fire.
   { key: "nav.group.overview", items: ["storeHub", "reports", "alerts"] },
-  // Opening a store: the store itself, its legal details, and the machines it runs on.
-  { key: "nav.group.setup", items: ["openStore", "stores", "storeSettings", "devices"] },
+  // Opening a store: the store itself, its e-invoice symbol, and the machines it runs on. Store
+  // settings is opened from the Settings area since step 4.9; e-invoices, opened from it before,
+  // takes its place here.
+  { key: "nav.group.setup", items: ["openStore", "stores", "einvoices", "devices"] },
   // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
   { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
-  // Running one store: how it sells and is paid, its settings, its floor and kitchen, and its
-  // e-invoices. Shared settings is opened from the Settings area (`OPENED_FROM`), which links every
-  // setting to it, so the menu stays at twenty entries.
-  { key: "nav.group.store", items: ["channels", "settingsArea", "floor", "stations"] },
+  // Running one store: its settings, in one place, and its floor and kitchen. Shared settings,
+  // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
+  // 4.9), whose groups hold what they used to edit, so the menu is nineteen entries.
+  { key: "nav.group.store", items: ["settingsArea", "floor", "stations"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.
@@ -568,10 +575,11 @@ export const NAV_GROUPS: readonly {
     items: ["admins", "apiKeys", "webhooks", "gatewayEndpoints", "storeGroups"],
     technical: true,
   },
-  // Kỹ thuật: raw configuration, translations, custom data and data-subject requests (Decree 13).
+  // Kỹ thuật: keys, translations, custom data and data-subject requests (Decree 13). The raw
+  // configuration is the Settings area's Advanced since step 4.9 (`OPENED_FROM`).
   {
     key: "nav.group.techData",
-    items: ["config", "keys", "translations", "customData", "subjects", "activity"],
+    items: ["keys", "translations", "customData", "subjects", "activity"],
     technical: true,
   },
   // The signed-in admin's own account, which belongs to no tenant.

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CapabilityCatalogue } from "../src/api/schemas";
 import { QR_ORDERING_SWITCH } from "../src/api/types";
 import { flagChanges, formFlagsOf, presetFlags, presetOffered, seedFlags, sentFlags, violatedRules } from "../src/lib/capability-form";
-import { draftFlags } from "../src/screens/settings-area/CapabilitiesEditor";
+import { draftFlags } from "../src/lib/capability-draft";
 
 const flag = (key: string, default_on = false, offered = true) => ({ key, default_on, offered, description: key });
 const catalogue = {

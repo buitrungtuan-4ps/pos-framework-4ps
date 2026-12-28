@@ -1,8 +1,10 @@
 // QR ordering's guardrails as a form holds them and as the `qr` node takes them (ADR-0080): staff
-// confirmation, a per-table limit over a rate window, and optional business hours. Shared by
-// Channels & payments and the Settings area's QR group (step 4.3), so both refuse a form alike.
+// confirmation, a per-table limit over a rate window, and optional business hours, checked here for
+// the Settings area's QR ordering group (step 4.3). Also what the group's switch reads: whether the
+// store runs QR ordering, and whether its menu prices anything for QR guests.
 
 import type { PublishedQr, QrGuardrails } from "../api/schemas";
+import { QR_ORDERING_SWITCH, type Json } from "../api/types";
 import type { MessageKey } from "../i18n";
 
 /** What a store that never published the node runs. */
@@ -66,4 +68,33 @@ export function qrFormOf(read: PublishedQr): QrGuardrails {
     rate_window_secs: read.rate_window_secs ?? QR_DEFAULTS.rate_window_secs,
     business_hours: read.business_hours ?? null,
   };
+}
+
+/**
+ * Whether a store's effective document has QR ordering on: its switch, or off when the document
+ * does not set it, which is the switch's declared default (`GET /admin/capabilities`).
+ */
+export function qrSwitchOf(document: Json | null): boolean {
+  if (document !== null && typeof document === "object" && !Array.isArray(document)) {
+    return (document as Record<string, Json>)[QR_ORDERING_SWITCH] === true;
+  }
+  return false;
+}
+
+/**
+ * Whether the store's published menu prices anything for QR guests: a QR row with an item, or a
+ * fallback catalog with one, which a channel without a row sells from. With neither, a guest's QR
+ * order has nothing to buy, so switching QR on warns (O10).
+ */
+export function qrPriced(document: Json | null): boolean {
+  const object = (value: Json | null | undefined): Record<string, Json> =>
+    value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const hasItems = (catalog: Json | undefined): boolean => {
+    const items = object(catalog ?? null)["items"];
+    return Array.isArray(items) && items.length > 0;
+  };
+  const menu = object(object(document)["menu"]);
+  const rows = Array.isArray(menu["channels"]) ? menu["channels"] : [];
+  const qrRow = rows.map((row) => object(row)).find((row) => row["sales_channel"] === "SALES_CHANNEL_QR");
+  return qrRow ? hasItems(qrRow["catalog"]) : hasItems(menu["fallback"]);
 }

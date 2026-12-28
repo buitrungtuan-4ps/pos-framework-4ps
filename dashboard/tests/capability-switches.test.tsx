@@ -3,21 +3,23 @@
 // `GET /admin/capabilities` marks `tabs_enabled`, `pay_first_enabled`, `barcode_enabled` and
 // `queue_number_enabled` as not offered: no tab, pay-first flow or barcode screen exists, and every
 // tableless order is given a queue number whatever the switch says, so turning one on changed
-// nothing at any store. These pin what the Config screen does with that:
+// nothing at any store. These pin what the capability form does with that, drawn by the Settings
+// area's Features group (Configuration's direct-publish card went in step 4.9, ADR-0342):
 //
-//   * it draws no switch for a flag the catalogue does not offer, and neither a preset nor a publish
+//   * it draws no switch for a flag the catalogue does not offer, and neither a preset nor a save
 //     sets one, so a store's stored value stays as it is;
 //   * a store that has one on is told so in one muted line;
-//   * the one exception: table service excludes pay-first, so a publish that leaves tables on for a
+//   * the one exception: table service excludes pay-first, so a save that leaves tables on for a
 //     store whose stored pay-first is on turns pay-first off too, and the line says so;
 //   * a preset that turns on none of the offered switches, Retail, is not offered;
-//   * every other switch draws and publishes as before, and a cloud older than the field has every
+//   * every other switch draws and saves as before, and a cloud older than the field has every
 //     flag and preset offered, as it always had.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Config } from "../src/screens/Config";
+import { CapabilitiesEditor } from "../src/screens/settings-area/CapabilitiesEditor";
 import { selectStore, selectTenant } from "../src/state/session";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
@@ -62,7 +64,7 @@ const named = (key: string) => NAME[key] ?? key;
 
 const capabilityCatalogue = vi.fn();
 const effectiveConfig = vi.fn();
-const publishCapabilities = vi.fn();
+const saveNodeDraft = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -70,25 +72,28 @@ vi.mock("../src/api/client", () => ({
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
     configVersions: () => Promise.resolve([]),
     capabilityCatalogue: () => capabilityCatalogue(),
-    publishCapabilities: (...args: unknown[]) => publishCapabilities(...args),
-    previewNode: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
 }));
+vi.mock("../src/api/config-drafts", () => ({
+  listConfigDrafts: () => Promise.resolve([]),
+  saveNodeDraft: (...args: unknown[]) => saveNodeDraft(...args),
+}));
 
-/** Mounts the screen over a store whose effective document is `document`. */
+/** Mounts the Features editor over a store whose effective document is `document`. */
 async function mount(document: Record<string, boolean>) {
   effectiveConfig.mockResolvedValue(document);
-  render(() => <Config />);
+  render(() => <CapabilitiesEditor drafts={[]} onSaved={() => undefined} />);
   return (await screen.findByRole("checkbox", { name: named("tables_enabled") })) as HTMLInputElement;
 }
 
-/** What the last capability publish sent. */
+/** What the last capability draft saved. */
 async function published(): Promise<Record<string, boolean>> {
-  await waitFor(() => expect(publishCapabilities).toHaveBeenCalled());
-  const calls = publishCapabilities.mock.calls;
-  const [, , flags] = calls[calls.length - 1] as [string, string, Record<string, boolean>];
-  return flags;
+  await waitFor(() => expect(saveNodeDraft).toHaveBeenCalled());
+  const calls = saveNodeDraft.mock.calls;
+  const [, , node, body] = calls[calls.length - 1] as [string, string, string, { flags: Record<string, boolean> }];
+  expect(node).toBe("capabilities");
+  return body.flags;
 }
 
 describe("the capability switches the console offers", () => {
@@ -96,7 +101,7 @@ describe("the capability switches the console offers", () => {
     localStorage.clear();
     vi.clearAllMocks();
     capabilityCatalogue.mockResolvedValue(CATALOGUE);
-    publishCapabilities.mockResolvedValue({ config_version_id: "01VERSIONAAAAAAAAAAAAAAAAA" });
+    saveNodeDraft.mockResolvedValue({});
     selectTenant(TENANT.id, TENANT.name);
     selectStore(STORE.id, STORE.name);
   });
@@ -113,7 +118,7 @@ describe("the capability switches the console offers", () => {
     expect(screen.queryByText(/set but not used/)).toBeNull();
   });
 
-  it("tells a store that has one on in one muted line, and no preset or publish sets it", async () => {
+  it("tells a store that has one on in one muted line, and no preset or save sets it", async () => {
     await mount({ tables_enabled: false, pay_first_enabled: true, queue_number_enabled: true });
     const lines = screen.getAllByText(/set but not used by this release/);
     expect(lines).toHaveLength(1);
@@ -124,7 +129,7 @@ describe("the capability switches the console offers", () => {
 
     // The counter preset names pay-first and a queue number: the form sets the switch it offers.
     fireEvent.click(screen.getByRole("button", { name: "Counter" }));
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await published()).toEqual({ tables_enabled: false, tips_enabled: true });
   });
 
@@ -140,20 +145,20 @@ describe("the capability switches the console offers", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/set but not used/)).toBeNull();
     expect(screen.queryByText(/Resolve these conflicts/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await published()).toEqual({
       tables_enabled: true,
       tips_enabled: true,
       pay_first_enabled: false,
     });
-    expect((await screen.findAllByText(/Capabilities published as version/)).length).toBe(1);
+    expect((await screen.findAllByText("Draft saved for Ginza. Apply it when you are ready.")).length).toBe(1);
 
     // And through the preset that always cleared it: Full service.
     cleanup();
-    publishCapabilities.mockClear();
+    saveNodeDraft.mockClear();
     await mount({ tables_enabled: false, pay_first_enabled: true });
     fireEvent.click(screen.getByRole("button", { name: "Full service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await published()).toEqual({
       tables_enabled: true,
       tips_enabled: true,
@@ -164,7 +169,7 @@ describe("the capability switches the console offers", () => {
   it("leaves a stored pay-first unwritten while table service stays off", async () => {
     await mount({ tables_enabled: false, pay_first_enabled: true });
     fireEvent.click(screen.getByRole("checkbox", { name: named("tips_enabled") }));
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await published()).toEqual({ tables_enabled: false, tips_enabled: false });
   });
 
@@ -175,12 +180,12 @@ describe("the capability switches the console offers", () => {
     expect(screen.queryByRole("button", { name: "Retail" })).toBeNull();
   });
 
-  it("draws and publishes every other switch as before", async () => {
+  it("draws and saves every other switch as before", async () => {
     const tables = await mount({ tables_enabled: true });
     expect(tables.checked).toBe(true);
     fireEvent.click(tables);
     fireEvent.click(screen.getByRole("checkbox", { name: named("tips_enabled") }));
-    fireEvent.click(screen.getByRole("button", { name: "Publish capabilities" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await published()).toEqual({ tables_enabled: false, tips_enabled: false });
   });
 
@@ -197,7 +202,7 @@ describe("the capability switches the console offers", () => {
   });
 });
 
-describe("the words the Configuration screen uses", () => {
+describe("the words the capability form and the Configuration screen use", () => {
   // ux-hq #5, ux-global #10: the switches read `tables_enabled` and an English sentence in the
   // Vietnamese console, and the whole effective tree sat open as raw JSON.
   beforeEach(() => {
@@ -231,7 +236,8 @@ describe("the words the Configuration screen uses", () => {
   });
 
   it("folds the raw effective tree under Technical details", async () => {
-    await mount({ tables_enabled: true });
+    effectiveConfig.mockResolvedValue({ tables_enabled: true });
+    render(() => <Config />);
     const folded = await screen.findByTestId("effective-json");
     expect(folded.tagName).toBe("DETAILS");
     expect((folded as HTMLDetailsElement).open).toBe(false);
