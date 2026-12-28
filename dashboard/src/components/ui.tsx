@@ -533,6 +533,57 @@ function onPickerKey(
   }
 }
 
+/** The popup's rows: one option per match, each wearing a check box when the picker is multiple. */
+function PickerList(props: {
+  listId: string;
+  labelId: string;
+  multiple?: boolean;
+  shown: readonly PickerOption[];
+  active: number;
+  setActive: (index: number) => void;
+  isSelected: (value: string) => boolean;
+  setOptionRef: (index: number, el: HTMLLIElement) => void;
+  onPick: (option: PickerOption) => void;
+}) {
+  return (
+    <ul
+      id={props.listId}
+      role="listbox"
+      aria-multiselectable={props.multiple}
+      aria-labelledby={props.labelId}
+      class="max-h-64 overflow-auto"
+    >
+      <For each={props.shown}>
+        {(option, index) => (
+          <li
+            id={`${props.listId}-option-${index()}`}
+            ref={(el) => props.setOptionRef(index(), el)}
+            role="option"
+            aria-selected={props.isSelected(option.value)}
+            class={`flex min-h-touch cursor-pointer items-center gap-2 px-3 text-sm ${
+              index() === props.active ? "bg-surface-raised text-ink" : "text-ink"
+            }`}
+            onPointerEnter={() => props.setActive(index())}
+            onClick={() => props.onPick(option)}
+          >
+            <Show when={props.multiple}>
+              <span
+                aria-hidden="true"
+                class={`inline-block h-4 w-4 shrink-0 rounded-token border ${
+                  props.isSelected(option.value)
+                    ? "border-accent bg-accent"
+                    : "border-line bg-surface"
+                }`}
+              />
+            </Show>
+            <span>{option.label}</span>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
 /**
  * The open half of {@link ComboboxField} and {@link MultiComboboxField}. Its own component so the
  * query and the active row live as long as one opening: re-opening starts clean however it was
@@ -619,49 +670,56 @@ function ComboboxPopup(props: {
           {shown().length > 0 ? t("picker.resultCount", { count: shown().length }) : props.emptyLabel}
         </p>
         <Show when={shown().length > 0}>
-          <ul
-            id={props.listId}
-            role="listbox"
-            aria-multiselectable={props.multiple}
-            aria-labelledby={props.labelId}
-            class="max-h-64 overflow-auto"
-          >
-            <For each={shown()}>
-              {(option, index) => (
-                <li
-                  id={`${props.listId}-option-${index()}`}
-                  ref={(el) => (optionRefs[index()] = el)}
-                  role="option"
-                  aria-selected={props.isSelected(option.value)}
-                  class={`flex min-h-touch cursor-pointer items-center gap-2 px-3 text-sm ${
-                    index() === active() ? "bg-surface-raised text-ink" : "text-ink"
-                  }`}
-                  onPointerEnter={() => setActive(index())}
-                  onClick={() => {
-                    props.onChoose(option);
-                    if (props.multiple) {
-                      search?.focus();
-                    }
-                  }}
-                >
-                  <Show when={props.multiple}>
-                    <span
-                      aria-hidden="true"
-                      class={`inline-block h-4 w-4 shrink-0 rounded-token border ${
-                        props.isSelected(option.value)
-                          ? "border-accent bg-accent"
-                          : "border-line bg-surface"
-                      }`}
-                    />
-                  </Show>
-                  <span>{option.label}</span>
-                </li>
-              )}
-            </For>
-          </ul>
+          <PickerList
+            listId={props.listId}
+            labelId={props.labelId}
+            multiple={props.multiple}
+            shown={shown()}
+            active={active()}
+            setActive={setActive}
+            isSelected={props.isSelected}
+            setOptionRef={(index, el) => (optionRefs[index] = el)}
+            onPick={(option) => {
+              props.onChoose(option);
+              if (props.multiple) {
+                search?.focus();
+              }
+            }}
+          />
         </Show>
       </div>
     </div>
+  );
+}
+
+/** The chosen values as removable chips, kept on screen whatever the search hides. */
+function ChipRow(props: {
+  chips: readonly PickerOption[];
+  removeLabel: string;
+  disabled?: boolean;
+  onRemove: (value: string) => void;
+}) {
+  return (
+    <Show when={props.chips.length > 0}>
+      <ul class="mb-2 flex flex-wrap gap-1">
+        <For each={props.chips}>
+          {(option) => (
+            <li class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised py-0.5 ps-2 pe-1 text-xs text-ink">
+              <span>{option.label}</span>
+              <button
+                type="button"
+                class="rounded-full px-1 text-ink-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={props.disabled}
+                aria-label={`${props.removeLabel}: ${option.label}`}
+                onClick={() => props.onRemove(option.value)}
+              >
+                ×
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </Show>
   );
 }
 
@@ -751,29 +809,15 @@ export function MultiComboboxField(props: {
       <span id={labelId} class="mb-1 block text-sm font-medium text-ink">
         {props.label}
       </span>
-      <Show when={chips().length > 0}>
-        <ul class="mb-2 flex flex-wrap gap-1">
-          <For each={chips()}>
-            {(option) => (
-              <li class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised py-0.5 ps-2 pe-1 text-xs text-ink">
-                <span>{option.label}</span>
-                <button
-                  type="button"
-                  class="rounded-full px-1 text-ink-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={props.disabled}
-                  aria-label={`${props.removeLabel}: ${option.label}`}
-                  onClick={() => {
-                    toggle(option.value);
-                    trigger?.focus();
-                  }}
-                >
-                  ×
-                </button>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
+      <ChipRow
+        chips={chips()}
+        removeLabel={props.removeLabel}
+        disabled={props.disabled}
+        onRemove={(value) => {
+          toggle(value);
+          trigger?.focus();
+        }}
+      />
       <PickerTrigger
         setRef={(el) => (trigger = el)}
         labelId={labelId}

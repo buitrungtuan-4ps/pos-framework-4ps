@@ -26,16 +26,17 @@ import { storeId, storeName, tenantId } from "../../state/session";
 
 export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
   const read = createAdminResource(async (tenant, store) => {
-    // A node the store never published reads as nothing published, which allows everything.
-    const [channels, tender] = await Promise.all([
-      api.readChannels(tenant, store).catch(() => null),
-      api.readTender(tenant, store).catch(() => null),
-    ]);
+    // A node the store never published reads as nothing published (`null`), which allows
+    // everything. A read that fails is not that: it fails the resource, and the form stays shut.
+    const [channels, tender] = await Promise.all([api.readChannels(tenant, store), api.readTender(tenant, store)]);
     return { channels: channels?.enabled ?? null, tender: tender?.accepted ?? null };
   }, { scope: "store" });
   const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal("");
-  const loading = () => read.state().state === "loading" || read.loading();
+  // Read-only until what the store runs is known, and for good when it could not be read: a form
+  // seeded from nothing would save "no restriction" over what the store runs.
+  const unread = () => read.state().state === "failed";
+  const loading = () => read.state().state !== "ready" || read.loading();
   const channels = createSeededForm<readonly string[]>(
     () => draftList(draftOf(props.drafts, "channels"), "enabled") ?? read.value()?.channels ?? [...SALES_CHANNELS],
     () => !loading(),
@@ -66,6 +67,9 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
   );
   return (
     <div class="flex flex-col gap-4" data-node-editor="channels">
+      <Show when={unread()}>
+        <Banner tone="danger" message={t("settings.nodes.unread")} />
+      </Show>
       <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <Card title={t("channels.channelsTitle")}>
         <div class="flex flex-col gap-3">

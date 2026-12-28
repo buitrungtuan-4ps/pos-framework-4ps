@@ -911,6 +911,8 @@
   "data.name.wording": "Câu chữ đã chỉnh sửa",
   "language.ai_draft": "Bản dịch AI — có thể sửa trong console",
   "language.ai_draft_short": "Bản dịch AI",
+  "language.loading": "Đang tải…",
+  "language.unavailable": "Chưa tải được {language}, máy giữ ngôn ngữ đang hiển thị.",
   "order.choose_required_n": "{group}: chọn {min}{max, select, 1 {} other { (tối đa {max})}}",
   "order.choose_optional_n": "{group}: không bắt buộc, tối đa {max}",
   "order.choose_priced_max": "tính theo nửa đắt hơn",

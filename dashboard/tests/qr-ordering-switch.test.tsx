@@ -7,8 +7,9 @@
 //   * Channels & payments shows the switch as the store's effective document has it: off when the
 //     document does not set it, whatever `qr.enabled` says, because off is what the edge and the
 //     guest intake read then. It publishes it as the capability flag it is.
-//   * The QR guardrails publish no longer sends `enabled`, which the cloud would write as the switch.
-//   * The channels card's QR box shows the switch rather than being a second one.
+//   * The QR limits and the channel list are edited in the Settings area since step 4.9; that their
+//     drafts never carry `enabled` and that the QR channel is shown, not offered, is pinned on
+//     their editors (`qr-editor.test.tsx`, `channels-tender-editor.test.tsx`).
 //   * The Config screen's capability form leaves the switch out, so a preset, which names no QR
 //     flag, cannot switch a store's QR ordering off.
 
@@ -43,22 +44,15 @@ const GUARDRAILS = {
 
 const effectiveConfig = vi.fn();
 const publishCapabilities = vi.fn();
-const publishQrGuardrails = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
-    readChannels: () =>
-      Promise.resolve({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] }),
-    readTender: () => Promise.resolve(null),
-    readQrGuardrails: () => Promise.resolve(GUARDRAILS),
-    readVendorPolicies: () => Promise.resolve(null),
     readOrigins: () => Promise.resolve(null),
     effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
     configVersions: () => Promise.resolve([]),
     capabilityCatalogue: () => Promise.resolve(CATALOGUE),
     publishCapabilities: (...args: unknown[]) => publishCapabilities(...args),
-    publishQrGuardrails: (...args: unknown[]) => publishQrGuardrails(...args),
     previewNode: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
@@ -75,7 +69,6 @@ describe("QR ordering's one switch", () => {
     localStorage.clear();
     vi.clearAllMocks();
     publishCapabilities.mockResolvedValue({ config_version_id: "01VERSIONAAAAAAAAAAAAAAAAA" });
-    publishQrGuardrails.mockResolvedValue({ config_version_id: "01VERSIONBBBBBBBBBBBBBBBBB" });
     selectTenant(TENANT.id, TENANT.name);
     selectStore(STORE.id, STORE.name);
   });
@@ -106,33 +99,6 @@ describe("QR ordering's one switch", () => {
       expect(publishCapabilities).toHaveBeenCalledWith(TENANT.id, STORE.id, {
         qr_ordering_enabled: false,
       }),
-    );
-  });
-
-  it("publishes the guardrails without enabled, which would be the switch", async () => {
-    effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true });
-    render(() => <Channels />);
-    await qrSwitch();
-    fireEvent.click(screen.getByRole("button", { name: "Publish QR guardrails" }));
-    await waitFor(() => expect(publishQrGuardrails).toHaveBeenCalled());
-    const [, , guardrails] = publishQrGuardrails.mock.calls[0] as [string, string, object];
-    expect(guardrails).not.toHaveProperty("enabled");
-    expect(guardrails).toMatchObject({ staff_confirmation_required: true, per_table_limit: 10 });
-  });
-
-  it("shows the switch in the channels card rather than offering a second one", async () => {
-    effectiveConfig.mockResolvedValue({});
-    render(() => <Channels />);
-    await qrSwitch();
-    // The channels card draws first; the second "QR" is the tender card's QR payment method.
-    const [channelBox, tenderBox] = screen.getAllByRole("checkbox", {
-      name: "QR",
-    }) as HTMLInputElement[];
-    expect(channelBox?.disabled).toBe(true);
-    expect(channelBox?.checked).toBe(false);
-    expect(tenderBox?.disabled).toBe(false);
-    expect((screen.getByRole("checkbox", { name: "Dine-in" }) as HTMLInputElement).disabled).toBe(
-      false,
     );
   });
 
