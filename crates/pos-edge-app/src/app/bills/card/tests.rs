@@ -10,7 +10,7 @@ use std::sync::Arc;
 use pos_fakes::{FakePaymentTerminal, FakeStore};
 use pos_ports::event_store::{EventQuery, EventStore};
 use pos_proto::events::BillingPaymentCaptured;
-use pos_proto::ids::{BillId, ReasonCodeId, TableId};
+use pos_proto::ids::{BillId, FeeId, ReasonCodeId, TableId};
 use pos_proto::money::Money;
 use pos_proto::ulid::Ulid;
 use pos_proto::{BillState, EventType, PaymentOutcome};
@@ -216,6 +216,72 @@ fn an_unknown_result_parks_the_bill_and_it_takes_nothing_else_even_after_a_resta
         let parked = restarted.parked_card(bill_id).expect("still parked");
         assert_eq!(parked.payment_id, payment_id);
         assert_eq!(parked.reference, format!("fake-{payment_id}"));
+    });
+}
+
+/// ADR-0353 decision 3: nothing that changes what a parked bill owes or covers, so a card that turns out
+/// captured still fits it.
+#[test]
+fn a_parked_bill_refuses_split_merge_discount_comp_waive_and_line_void() {
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let terminal = FakePaymentTerminal::new();
+        let edge = edge_over(store.clone(), &terminal);
+        let (bill_id, owed) = an_open_bill(&edge, 31).await;
+        let (other, _) = an_open_bill(&edge, 32).await;
+        let line = edge
+            .lock_projection()
+            .bill(bill_id)
+            .expect("known")
+            .order_line_ids[0];
+        terminal.stage_outcome(PaymentOutcome::Unknown);
+        edge.take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+            .await
+            .expect("asks the terminal");
+
+        let reason = ReasonCodeId::new(Ulid::from_u128(1));
+        let fee = FeeId::new(Ulid::from_u128(1));
+        let refusals = [
+            (
+                "split",
+                edge.split_bill(actor(), bill_id, vec![vec![line]])
+                    .await
+                    .err(),
+            ),
+            (
+                "merge into",
+                edge.merge_bills(actor(), bill_id, vec![other]).await.err(),
+            ),
+            (
+                "merge from",
+                edge.merge_bills(actor(), other, vec![bill_id]).await.err(),
+            ),
+            (
+                "discount",
+                edge.discount_bill(actor(), bill_id, vnd(1_000), reason, None)
+                    .await
+                    .err(),
+            ),
+            (
+                "comp",
+                edge.comp_line(actor(), bill_id, line, reason, None)
+                    .await
+                    .err(),
+            ),
+            (
+                "waive",
+                edge.waive_fee(actor(), bill_id, fee, reason, None)
+                    .await
+                    .err(),
+            ),
+            ("line void", edge.void_leaves_a_payable_bill(line).err()),
+        ];
+        for (act, refused) in refusals {
+            assert!(
+                matches!(refused, Some(AppError::Card(CardRefusal::ResultUnknown))),
+                "{act}: {refused:?}"
+            );
+        }
     });
 }
 
