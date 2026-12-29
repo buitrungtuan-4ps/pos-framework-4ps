@@ -2256,7 +2256,7 @@
   "reconcile.pickStoreHint": "Chọn một cửa hàng ở thanh trên cùng để dựng lại số liệu tổng hợp của nó.",
   "reconcile.rebuild": "Dựng lại số liệu tổng hợp",
   "reconcile.rebuildAction": "Dựng lại từ nhật ký",
-  "reconcile.rebuildHint": "Đặt lại số liệu tổng hợp của {store} để POS Cloud dựng lại từ nhật ký sự kiện. Chỉ khôi phục đọc — không thay đổi dữ liệu cửa hàng, chỉ số liệu suy ra của POS Cloud.",
+  "reconcile.rebuildHint": "Xóa số liệu tổng hợp của {store}, POS Cloud sẽ dựng lại từ các sự kiện của cửa hàng. Sự kiện của cửa hàng không đổi. Cửa hàng có sự kiện đã lưu trữ phải khôi phục chúng trước.",
   "reconcile.rebuilt": "Đã đặt lại số liệu; trình dựng sẽ dựng lại.",
   "reconcile.repushed": "Đẩy lại {count}",
   "reconcile.store": "Cửa hàng",

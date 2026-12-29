@@ -955,7 +955,7 @@ GRANT SELECT,INSERT,UPDATE ON TABLE employees TO app_tenant;
 CREATE TABLE event_archive_holds (
     month date NOT NULL,
     hold_until date NOT NULL,
-    restored_time_ms bigint NOT NULL,
+    restored_time_ms bigint,
     CONSTRAINT event_archive_holds_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
     CONSTRAINT event_archive_holds_pkey PRIMARY KEY (month)
 );
