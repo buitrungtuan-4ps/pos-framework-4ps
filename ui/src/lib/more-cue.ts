@@ -11,7 +11,7 @@
 // what it shows, changes size, so an item appearing or a pane resizing moves the cue with it. In a
 // right-to-left language the row's start is on the right, and `scrollLeft` runs negative from 0.
 //
-// The row's chosen item (`aria-pressed` or `aria-selected` true) is kept in view, clear of the fade:
+// The row's chosen item (`aria-pressed` true) is kept in view, clear of the fade:
 // when the row is drawn with one already chosen (a table reopened on seat 9, a kitchen board on its
 // third station), and when a tap chooses one half under the fade. Once painted, as the status bar
 // scrolls its shown screen into view (reading the layout inside the tap would lay it out twice,
@@ -36,7 +36,7 @@ export function moreCue(row: HTMLElement): void {
       if (!row.isConnected) {
         return;
       }
-      const chosen = row.querySelector('[aria-pressed="true"],[aria-selected="true"]');
+      const chosen = row.querySelector('[aria-pressed="true"]');
       if (chosen) {
         const fade = parseFloat(getComputedStyle(row).scrollPaddingInlineStart) || 0;
         const shown = row.getBoundingClientRect();
@@ -48,7 +48,7 @@ export function moreCue(row: HTMLElement): void {
   show();
   row.addEventListener("scroll", mark, { passive: true });
   const picked = new MutationObserver(show);
-  picked.observe(row, { subtree: true, attributeFilter: ["aria-pressed", "aria-selected"] });
+  picked.observe(row, { subtree: true, attributeFilter: ["aria-pressed"] });
   onCleanup(() => picked.disconnect());
   if (typeof ResizeObserver === "function") {
     const sized = new ResizeObserver(mark);

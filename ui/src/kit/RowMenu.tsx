@@ -29,7 +29,7 @@ export function RowMenu(props: {
       <button
         type="button"
         ref={createPress()}
-        class="min-h-touch w-11 rounded-token border border-line text-lg text-ink-muted touch-manipulation data-pressed:bg-surface-raised"
+        class="min-h-touch w-touch rounded-token border border-line text-lg text-ink-muted touch-manipulation data-pressed:bg-surface-raised"
         aria-label={props.label}
         aria-expanded={props.expanded ?? props.open}
         data-step={props.openStep}

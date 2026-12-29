@@ -14,6 +14,8 @@
 
 import { For, Show, type JSX } from "solid-js";
 
+import { Check, chosen } from "./Chosen";
+
 /** One mode: what it is, and what it is called in the operator's language. */
 export interface Segment<T extends string> {
   readonly value: T;
@@ -77,9 +79,7 @@ function SegmentButton(props: { label: string; step: string | undefined; on: boo
       role="radio"
       aria-checked={props.on}
       tabindex={props.on ? 0 : -1}
-      class={`inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3 ${
-        props.on ? "border-selected-ink bg-selected font-semibold text-selected-ink" : "border-line bg-surface"
-      }`}
+      class={`inline-flex min-h-touch items-center justify-center gap-2 rounded-token border px-3 ${chosen(props.on)}`}
       data-selected={props.on ? "" : undefined}
       data-step={props.step}
       onClick={() => props.onClick()}
@@ -90,14 +90,5 @@ function SegmentButton(props: { label: string; step: string | undefined; on: boo
       </Show>
       {props.label}
     </button>
-  );
-}
-
-/** The mark on the chosen mode, beside its label. */
-function Check(): JSX.Element {
-  return (
-    <svg class="size-4 shrink-0" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M3 8.5l3 3 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
   );
 }

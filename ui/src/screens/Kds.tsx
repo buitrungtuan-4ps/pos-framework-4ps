@@ -431,11 +431,10 @@ export function Kds() {
     // One line that scrolls sideways; the edge with stations past it fades, and the shown one is
     // kept in view (`../lib/more-cue.ts`).
     kds_stations: () => <Show when={state.stations.length > 1}>
-      <div ref={moreCue} class="-mx-1 mb-3 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t("kds.stations")}><div class="flex w-max gap-2">
+      <div ref={moreCue} class="-mx-1 mb-3 overflow-x-auto px-1 pb-1" role="group" aria-label={t("kds.stations")}><div class="flex w-max gap-2">
         <button
           type="button"
-          role="tab"
-          aria-selected={station() === ""}
+          aria-pressed={station() === ""}
           class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
           classList={{
             "border-primary bg-selected text-selected-ink font-semibold": station() === "",
@@ -449,8 +448,7 @@ export function Kds() {
           {(option) => (
             <button
               type="button"
-              role="tab"
-              aria-selected={station() === option.id}
+              aria-pressed={station() === option.id}
               class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
               classList={{
                 "border-primary bg-selected text-selected-ink font-semibold": station() === option.id,
