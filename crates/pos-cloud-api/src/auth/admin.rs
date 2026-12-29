@@ -70,7 +70,7 @@ impl fmt::Debug for AdminCredential {
 /// ([ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md)).
 ///
 /// [`AdminCredential`] is the single `super_admin` row; this is one `admin_users` row. The columns
-/// have existed since migration 0018 and were written by the invite-acceptance route from the day it
+/// have existed since the table did and were written by the invite-acceptance route from the day it
 /// shipped — they were simply never read, so an invited admin could never sign in and every session
 /// was bound to whichever owner row came back first. This type is the read that closes that.
 ///
@@ -710,7 +710,7 @@ impl AdminStoreError {
 /// An admin sign-in request: who is signing in, their password, and the current TOTP code.
 ///
 /// `email` is **optional**, and that is the one load-bearing choice in
-/// [ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). Migration 0018 gave the
+/// [ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). The upgrade to `admin_users` gave the
 /// only admin every existing installation has a synthetic, non-routable address
 /// ([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field
 /// would lock out every installation on the day this deployed. Absent, it resolves to the single
@@ -823,7 +823,7 @@ pub struct SessionMint<'a> {
 ///
 /// Each admin authenticates against **their own** row
 /// ([ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md)): the credential
-/// migration 0018 has stored per admin since it shipped, and which the invite-acceptance route has
+/// `admin_users` has always stored per admin, and which the invite-acceptance route has
 /// written for every invited admin, is now the credential this reads. Before that it read the single
 /// `super_admin` row, so an invited admin could never sign in at all and every session was attributed
 /// to whichever active owner the store returned first.
@@ -1387,7 +1387,7 @@ mod tests {
     }
 
     /// An in-memory admin store: the legacy single credential, the multi-admin `admin_users` table
-    /// **with each admin's own credential** (the columns migration 0018 has always carried, which
+    /// **with each admin's own credential** (the columns the table has always carried, which
     /// [ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md) makes login read), an
     /// invitations table, a session table, per-admin recovery codes, and a down switch.
     ///

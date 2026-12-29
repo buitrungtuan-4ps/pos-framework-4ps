@@ -16,7 +16,7 @@
 //! secret out of this crate makes that a property of the layering rather than a rule to remember.
 //!
 //! Tenant scoping is an explicit `WHERE tenant_id = $1` — the cloud connects as the trusted pool
-//! owner, and the RLS policies in migration 0062 are the defence in depth for anything that does
+//! owner, and the table's RLS policies are the defence in depth for anything that does
 //! not.
 
 use deadpool_postgres::Pool;
@@ -207,8 +207,8 @@ impl PostgresArchives {
     /// No tenant predicate, and that is the point: the cloud runs one retention pass over the
     /// whole database rather than a query per tenant, the same shape
     /// [`PostgresSubjects::fetch_due`](crate::subjects::PostgresSubjects::fetch_due) has. A
-    /// per-tenant loop would also silently skip a tenant created between two iterations. Migration
-    /// 0063 adds the `taken_at`-leading index this needs; 0062's tenant-leading one cannot serve a
+    /// per-tenant loop would also silently skip a tenant created between two iterations. The
+    /// `taken_at`-leading index serves this; the tenant-leading one cannot serve a
     /// predicate with no tenant in it.
     ///
     /// # Errors

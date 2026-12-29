@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The queue of correction requests (ADR-0250 decision 3, migration 0109).
+//! The queue of correction requests (ADR-0250 decision 3).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

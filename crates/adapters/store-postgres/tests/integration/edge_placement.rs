@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The lease bump against the real column, real default and real `CHECK`
-//! ([ADR-0110](../../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md), migration 0052).
+//! ([ADR-0110](../../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
 
 use pos_proto::{StoreId, TenantId, Ulid};
 

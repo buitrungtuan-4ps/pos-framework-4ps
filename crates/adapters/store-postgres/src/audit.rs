@@ -72,7 +72,7 @@ pub enum AuditOrder {
 /// ([ADR-0098](../../../../docs/adr/0098-paged-admin-reads.md) decision 9).
 ///
 /// `Oldest` is the exact reverse of `Newest`, every column of it — which is why this order needed no
-/// new migration. `audit_log_by_tenant_newest` (migration 0042) is `(tenant_id, at DESC, id DESC)`,
+/// new migration. `audit_log_by_tenant_newest` is `(tenant_id, at DESC, id DESC)`,
 /// and a btree walks backwards as cheaply as forwards, so it covers both.
 const fn audit_order(order: AuditOrder) -> &'static str {
     match order {
@@ -266,7 +266,7 @@ impl PostgresAudit {
     /// land on changes.
     ///
     /// The count is the expensive half. `LIMIT` can stop the index scan; `count(*) OVER()` cannot —
-    /// it walks every matching row. `audit_log_by_tenant_newest` (migration 0042) makes that walk
+    /// it walks every matching row. `audit_log_by_tenant_newest` makes that walk
     /// index-only for the console's tenant-scoped read, which is the case that matters, and covers
     /// both orders because a btree scans backwards as cheaply as forwards.
     ///
@@ -360,7 +360,7 @@ mod tests {
     /// Every order this adapter can produce is *total*, because each ends in the primary key.
     ///
     /// This test exists because nothing else in the tree can see it. The integration suite's
-    /// `EXPLAIN` guards assert the plan of a query *they* write, so they catch migration 0042 being
+    /// `EXPLAIN` guards assert the plan of a query *they* write, so they catch the index being
     /// dropped — but if this adapter's own `ORDER BY` lost its tiebreaker they would keep passing,
     /// and so would the page-partition tests: with the index present, the index walk supplies the
     /// missing order for free. The same blind spot was found by mutation on the catalog fragments.
@@ -383,7 +383,7 @@ mod tests {
     ///
     /// This is the property that let `?order=oldest` ship without a migration: reading
     /// `(tenant_id, at DESC, id DESC)` backwards is the whole of the oldest-first order, so
-    /// migration 0042's index covers both. An `at ASC, id DESC` — a plausible slip — would still be
+    /// `audit_log_by_tenant_newest` covers both. An `at ASC, id DESC` — a plausible slip — would still be
     /// total, would still look right on one page, and would no longer be that index read backwards.
     #[test]
     fn the_oldest_order_is_the_newest_order_reversed_in_every_column() {

@@ -8,12 +8,13 @@ use pos_cloud::auth::apikey::Scope;
 use pos_cloud::orders::orders_router;
 use pos_cloud::relay::{OrderRelay, OrderStatus, StoreOutcome};
 use pos_cloud::wake::SharedWake;
+use pos_fakes::vendors::known_menu_item;
 use tower::ServiceExt;
 
 use crate::fake_order_queue::FakeOrderQueue;
 use crate::{
     EmptyConfigTrees, FakeDirectory, FakeKeys, clock, generous_intake_limit, get, issue_key,
-    json_body, known_menu_item, order_body, order_store, post_json_bearer, tenant,
+    json_body, order_body, order_store, post_json_bearer, tenant,
 };
 
 /// ADR-0377 decisions 6 and 7: a partner reads a refusal, and which one, and gets the same answer when it

@@ -48,7 +48,7 @@ use pos_cloud_config::route::TenantLayout;
 use store_postgres::StoreLanDeviceRow;
 
 /// Where the console's store list reads how many devices each store's heartbeat said use HTTP
-/// and HTTPS (ADR-0281 decision 5, migration 0113).
+/// and HTTPS (ADR-0281 decision 5).
 pub trait StoreLanDevices: Send + Sync {
     /// The counts of every store of the tenant that has reported them.
     fn store_lan_devices(

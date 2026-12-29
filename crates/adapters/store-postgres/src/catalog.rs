@@ -414,7 +414,7 @@ impl PostgresCatalog {
     ///
     /// Every `ORDER BY` this can produce is total and is a literal — see [`catalog_item_order`] and
     /// [`CATALOG_ITEM_SEARCH`]. The default order is covered by `catalog_items_by_tenant_newest`
-    /// (migration 0043) and the name order by `catalog_items_by_tenant_name` (0044), so both walk an
+    /// and the name order by `catalog_items_by_tenant_name`, so both walk an
     /// index rather than sorting the master. `status` has no index of its own: it is a two-value
     /// column, so an index would not narrow anything a scan of one tenant's items does not.
     ///
@@ -1785,7 +1785,7 @@ mod tests {
     /// Every order this adapter can produce is *total*, because each ends in the primary key.
     ///
     /// This test exists because the `EXPLAIN` guards in the integration suite cannot see it. Those
-    /// assert the plan of a query *they* write, so they catch migration 0043 or 0044 being dropped —
+    /// assert the plan of a query *they* write, so they catch either index being dropped —
     /// but if the adapter's own `ORDER BY` lost its tiebreaker they would keep passing, and so would
     /// the page-partition tests: with the index present, the index walk supplies the missing order
     /// for free. Verified by mutation — removing `menu_item_id` from the name fragment passed every

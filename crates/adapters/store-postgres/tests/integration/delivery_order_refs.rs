@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A relayed order found by the id its store gave it (migration 0102, ADR-0215 decision 4).
+//! A relayed order found by the id its store gave it (ADR-0215 decision 4).
 
 use super::{block_on, prepared};
 

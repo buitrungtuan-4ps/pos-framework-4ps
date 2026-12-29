@@ -75,7 +75,7 @@ impl PostgresSubjects {
     }
 
     /// The unmasked rows collected at or before `cutoff_ms`, at most `limit` of them, oldest first.
-    /// A row that carries its own `retain_until` (migration 0101) is not one of them: it expires on
+    /// A row that carries its own `retain_until` is not one of them: it expires on
     /// its own clock, through [`fetch_expired`](Self::fetch_expired).
     ///
     /// Only `masked_at IS NULL` rows are returned, which is what makes the sweep idempotent: a row
@@ -143,8 +143,7 @@ impl PostgresSubjects {
     }
 
     /// The unmasked rows whose own `retain_until` is at or before `now_ms`, at most `limit` of them,
-    /// soonest first (migration 0101,
-    /// [ADR-0206](../../../../docs/adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
+    /// soonest first ([ADR-0206](../../../../docs/adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
     /// decision 1). Like [`fetch_due`](Self::fetch_due), only `masked_at IS NULL` rows.
     ///
     /// # Errors

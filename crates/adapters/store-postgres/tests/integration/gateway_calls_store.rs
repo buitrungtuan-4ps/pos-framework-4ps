@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The gateway's idempotency record (ADR-0198 decision 6, migration 0099).
+//! The gateway's idempotency record (ADR-0198 decision 6).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

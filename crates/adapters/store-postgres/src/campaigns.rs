@@ -4,7 +4,7 @@
 //! The campaign authoring table over PostgreSQL (Track M3, [ADR-0077](../../../../docs/adr/0077-campaigns-and-scheduling.md)).
 //!
 //! One row per `(tenant, campaign)`; the `campaign` column is the whole authored campaign (the wire
-//! `PublishedCampaign`) held as `jsonb` (`campaigns`, migration 0032). This adapter keeps only the SQL
+//! `PublishedCampaign`) held as `jsonb` (`campaigns`). This adapter keeps only the SQL
 //! and hands back the raw JSON text; `pos-cloud` implements its `CampaignStore` seam over this type and
 //! does the `PublishedCampaign` (de)serialisation, so no cloud-domain type leaks into the adapter — the
 //! same split the config-tree and rollup tables use. Tenant scoping is an explicit `WHERE tenant_id =

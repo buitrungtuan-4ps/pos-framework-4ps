@@ -7,8 +7,7 @@
 //! A store's `permissions` node is compiled from its people, roles and assignments when they are
 //! published, by **Publish** on People or by a console edit that publishes at once. A migration
 //! that changes what roles grant changes no store's node, so it queues the stores whose people have
-//! been published (`people_republishes`, migration 0083, whose header states the convention a later
-//! grant migration follows), and this module drains the queue: at start-up, and then every
+//! been published (`people_republishes`), and this module drains the queue: at start-up, and then every
 //! [`DRAIN_INTERVAL`].
 //!
 //! Archiving or restoring a store queues it too, in the transaction that changes its status (ADR-0362,

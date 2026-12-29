@@ -4,8 +4,8 @@
 //! A store's saved, unpublished node bodies over PostgreSQL
 //! ([ADR-0331](../../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)).
 //!
-//! One row per `(tenant, store, node)`; `doc` is the whole draft as `jsonb` (`config_node_drafts`,
-//! migration 0132). This adapter keeps only the SQL and hands back the raw JSON text;
+//! One row per `(tenant, store, node)`; `doc` is the whole draft as `jsonb` (`config_node_drafts`).
+//! This adapter keeps only the SQL and hands back the raw JSON text;
 //! `pos-cloud-config` implements its `ConfigDrafts` seam over this type and does the
 //! (de)serialisation, the split `settings` uses. Tenant scoping is an explicit
 //! `WHERE tenant_id = $1`; the migration's RLS policy is the second line.

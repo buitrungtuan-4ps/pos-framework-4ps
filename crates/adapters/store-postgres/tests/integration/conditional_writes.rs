@@ -186,7 +186,7 @@ fn a_floor_row_carries_the_version_it_was_read_at_and_a_stale_write_is_refused()
     });
 }
 
-/// A station's late threshold (migration 0080, ADR-0160 decision 2) is written on create and on
+/// A station's late threshold (ADR-0160 decision 2) is written on create and on
 /// update and read back from the column the mapper expects; a station nobody has set reads
 /// `None`, which the cloud publishes as nothing, and an update that clears it writes null again.
 #[test]
@@ -269,7 +269,7 @@ fn a_stations_late_threshold_round_trips_and_a_row_nobody_set_has_none() {
     });
 }
 
-/// A station's ticket language (migration 0081, ADR-0160 decision 2) is written on create and on
+/// A station's ticket language (ADR-0160 decision 2) is written on create and on
 /// update as the token the cloud validated, and read back from the column the mapper expects; a
 /// station nobody has set reads `None`, which the cloud publishes as nothing, and an update that
 /// clears it writes null again.

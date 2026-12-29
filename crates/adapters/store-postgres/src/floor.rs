@@ -331,10 +331,9 @@ pub struct StationRow {
     /// Whether this is the store's catch-all station.
     pub is_default: bool,
     /// How long a ticket at this station waits, in seconds, before its kitchen display marks it
-    /// late, or `None` where nobody has said (migration 0080).
+    /// late, or `None` where nobody has said.
     pub late_after_seconds: Option<i32>,
-    /// The `RECEIPT_LANGUAGE_…` token its kitchen tickets print in, or `None` where nobody has said
-    /// (migration 0081).
+    /// The `RECEIPT_LANGUAGE_…` token its kitchen tickets print in, or `None` where nobody has said.
     pub ticket_language: Option<String>,
     /// `active` or `archived`.
     pub status: String,

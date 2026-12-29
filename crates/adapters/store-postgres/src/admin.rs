@@ -454,7 +454,7 @@ impl PostgresAdmin {
     /// ([ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md)).
     ///
     /// The same row [`fetch_admin_user_by_email`](Self::fetch_admin_user_by_email) reads, plus the
-    /// three credential columns migration 0018 has always carried and nothing has ever read. Kept a
+    /// three credential columns the table has always carried and nothing has ever read. Kept a
     /// separate method rather than widening that one, so a caller that only needs an identity cannot
     /// accidentally hold a password hash and a TOTP secret.
     ///

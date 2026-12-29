@@ -4,8 +4,8 @@
 //! The inventory authoring table over PostgreSQL (Track M6, [ADR-0079](../../../../docs/adr/0079-inventory-and-suppliers.md)).
 //!
 //! One row per `(tenant, kind, entity_id)`; the `doc` column is the whole authored record (a wire
-//! `PublishedIngredient` / `PublishedRecipe` / `PublishedSupplier`) held as `jsonb` (`inventory_items`,
-//! migration 0037). The three entity kinds share one shape, so they share one table discriminated by
+//! `PublishedIngredient` / `PublishedRecipe` / `PublishedSupplier`) held as `jsonb` (`inventory_items`).
+//! The three entity kinds share one shape, so they share one table discriminated by
 //! `kind`. This adapter keeps only the SQL and hands back the raw JSON text; `pos-cloud` implements its
 //! `InventoryStore` seam over this type and does the (de)serialisation, so no cloud-domain type leaks
 //! into the adapter — the same split `campaigns` and the config-tree tables use. Tenant scoping is an
@@ -68,7 +68,7 @@ impl PostgresInventory {
 
     /// One record by `(kind, entity_id)`, or `None` if the tenant has none.
     ///
-    /// `(tenant_id, kind, entity_id)` is the table's primary key (migration 0037), so this is an
+    /// `(tenant_id, kind, entity_id)` is the table's primary key, so this is an
     /// index lookup of one row — which is the point. The nine `/admin/inventory` handlers that need
     /// one record used to read the tenant's whole list of that kind and scan it in the cloud, which
     /// grew with the tenant's catalogue on every read, edit and delete of a single ingredient.

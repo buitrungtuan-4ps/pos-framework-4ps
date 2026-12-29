@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The custom-value projection (ADR-0194 decision 3, migration 0092).
+//! The custom-value projection (ADR-0194 decision 3).
 
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;

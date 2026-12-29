@@ -434,7 +434,7 @@ fn ids_of(rows: Vec<store_postgres::AssignmentRow>) -> Vec<String> {
     ids
 }
 
-/// The wider scopes of migration 0077
+/// The wider scopes
 /// ([ADR-0158](../../../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md)
 /// decision 3). An assignment to a store group or to every store is a row of
 /// `employee_scope_assignments`, and every assignment read lists it beside the one-store rows. A

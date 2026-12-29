@@ -38,7 +38,7 @@ async fn the_in_memory_people_republish_queue_holds_the_contract() {
     people_republish_contract::holds(&InMemoryPeopleRepublishes::new(), 0).await;
 }
 
-/// The reason migration 0083 queues every store under.
+/// A reason a migration queues a store under.
 const REPUBLISH_REASON: &str = "0083_people_republishes";
 
 /// A second store of the tenant.
@@ -75,7 +75,7 @@ fn people_before_the_grant(store: StoreId) -> serde_json::Value {
     serde_json::json!({ "store_id": store.to_string(), "staff": [] })
 }
 
-/// Queues a store as migration 0083 queues it, at `ms`.
+/// Queues a store as a migration queues it, at `ms`.
 async fn queue_store(queue: &InMemoryPeopleRepublishes, store: StoreId, ms: i64) {
     queue
         .enqueue(&PeopleRepublish {

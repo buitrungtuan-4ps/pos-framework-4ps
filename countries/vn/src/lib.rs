@@ -20,10 +20,11 @@
 #![doc(test(attr(deny(warnings))))]
 
 pub mod einvoice;
+mod starter;
 
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
-use pos_country::{CountryModule, SettingDefault, SettingDefaultValue};
+use pos_country::{CountryModule, SettingDefault, SettingDefaultValue, StarterContent};
 use pos_proto::SalesChannel;
 use pos_proto::locale::{
     CountryCode, DateFormat, DateOrder, LocalePack, NumberFormat, SymbolPosition, TaxRate,
@@ -160,6 +161,11 @@ impl CountryModule for Vietnam {
                 value: SettingDefaultValue::Choice("EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC"),
             },
         ]
+    }
+
+    /// The standing VAT class, the reasons staff give and two stations (ADR-0375).
+    fn starter(&self) -> StarterContent {
+        starter::content()
     }
 
     /// An e-invoice is issued by the end of the sale's calendar day, whatever the schedule

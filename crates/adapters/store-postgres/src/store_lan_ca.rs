@@ -2,8 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The store-LAN certificate authority over PostgreSQL
-//! ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md),
-//! migration 0112). The root's private key is stored only wrapped by the environment key; the
+//! ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
+//! The root's private key is stored only wrapped by the environment key; the
 //! adapter stores and returns the wrapped bytes and never sees a key.
 
 use deadpool_postgres::Pool;
@@ -194,7 +194,7 @@ impl PostgresStoreLanCa {
 }
 
 impl crate::PostgresStore {
-    /// The store-LAN CA over this pool (ADR-0281, migration 0112). Here rather than in `store.rs`,
+    /// The store-LAN CA over this pool (ADR-0281). Here rather than in `store.rs`,
     /// which is at its size baseline.
     #[must_use]
     pub fn store_lan_ca(&self) -> PostgresStoreLanCa {

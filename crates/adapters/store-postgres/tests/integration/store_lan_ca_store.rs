@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The store-LAN CA's rows (ADR-0281, migration 0112).
+//! The store-LAN CA's rows (ADR-0281).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

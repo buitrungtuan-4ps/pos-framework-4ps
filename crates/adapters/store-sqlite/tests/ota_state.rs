@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The store's OTA self-test, across the restart an install performs (migration 0006, ADR-0048's
+//! The store's OTA self-test, across the restart an install performs (ADR-0048's
 //! rollback rule).
 //!
 //! Like the receipt and queue counters, this is edge-local durable state rather than a port, so it

@@ -673,7 +673,7 @@ mod role_ceilings;
 mod role_templates_and_assignments;
 
 // ---------------------------------------------------------------------------
-// The stores whose people the cloud publishes again by itself (migration 0083, ADR-0158).
+// The stores whose people the cloud publishes again by itself (ADR-0158).
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -755,7 +755,7 @@ mod catalog_option_groups;
 mod catalog_price_rules;
 
 /// The lease bump against the real column, real default and real `CHECK`
-/// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md), migration 0052).
+/// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
 ///
 /// The unit tests upstream run against a fake that *mirrors* the `COALESCE` semantics, which proves
 /// the callers agree with the fake and nothing about whether the fake agrees with PostgreSQL. The
@@ -800,7 +800,7 @@ mod chain_anchors;
 mod chain_window;
 
 // ---------------------------------------------------------------------------
-// A tenant's vendor connections (ADR-0153, migration 0070).
+// A tenant's vendor connections (ADR-0153).
 // ---------------------------------------------------------------------------
 
 /// The connection table's per-record shape against a real PostgreSQL: a taken id is refused, an
@@ -809,28 +809,28 @@ mod chain_window;
 #[path = "integration/integration_connections.rs"]
 mod integration_connections;
 
-/// The gateway endpoint table (ADR-0198, migration 0098): the same per-record shape and tenant
+/// The gateway endpoint table (ADR-0198): the same per-record shape and tenant
 /// isolation as the connections above.
 #[path = "integration/gateway_endpoints_store.rs"]
 mod gateway_endpoints_store;
 
-/// The gateway's idempotency record (ADR-0198, migration 0099): a key recalled for a day, never
+/// The gateway's idempotency record (ADR-0198): a key recalled for a day, never
 /// overwritten inside it, and forgotten after it.
 #[path = "integration/gateway_calls_store.rs"]
 mod gateway_calls_store;
 
-/// The e-invoice symbol ledger (ADR-0240, migration 0105): a symbol stays with its first store.
+/// The e-invoice symbol ledger (ADR-0240): a symbol stays with its first store.
 #[path = "integration/einvoice_symbols_store.rs"]
 mod einvoice_symbols_store;
 
-/// The e-invoice submissions (ADR-0241, migration 0106): recorded once, moved through their states.
+/// The e-invoice submissions (ADR-0241): recorded once, moved through their states.
 #[path = "integration/einvoice_submissions_store.rs"]
 mod einvoice_submissions_store;
 
 #[path = "integration/einvoice_correction_requests_store.rs"]
 mod einvoice_correction_requests_store;
 
-/// Tenant keys (ADR-0217, migration 0100): a version is stored once, read oldest first, kept
+/// Tenant keys (ADR-0217): a version is stored once, read oldest first, kept
 /// apart per tenant, and out of reach of the tenant-scoped role.
 #[path = "integration/store_lan_ca_store.rs"]
 mod store_lan_ca_store;
@@ -838,7 +838,7 @@ mod store_lan_ca_store;
 mod tenant_keys_store;
 
 // ---------------------------------------------------------------------------
-// A tenant's fee rules (ADR-0159, migration 0075).
+// A tenant's fee rules (ADR-0159).
 // ---------------------------------------------------------------------------
 
 /// The fee-rule table against a real PostgreSQL, held to the rules `pos-cloud`'s `FeeRuleStore`
@@ -850,7 +850,7 @@ mod tenant_keys_store;
 mod fee_rules;
 
 // ---------------------------------------------------------------------------
-// A tenant's setting values (ADR-0160, migration 0072).
+// A tenant's setting values (ADR-0160).
 // ---------------------------------------------------------------------------
 
 /// The setting table against a real PostgreSQL: a second write to a slot replaces the first, a
@@ -860,12 +860,12 @@ mod fee_rules;
 mod setting_values;
 
 /// The custom-value projection: writes and their cursor land together, a cleared value removes its
-/// row, and a tenant reads only its own rows (ADR-0194, migration 0092).
+/// row, and a tenant reads only its own rows (ADR-0194).
 #[path = "integration/custom_values.rs"]
 mod custom_values;
 
 /// The rollup kept in rows: a pass's rows and cursor land together, a row created but present
 /// already or a moved cursor writes nothing, reads select a column by range, and retention deletes
-/// kept rows by business date (ADR-0305, migration 0124).
+/// kept rows by business date (ADR-0305).
 #[path = "integration/rollup_rows.rs"]
 mod rollup_rows;

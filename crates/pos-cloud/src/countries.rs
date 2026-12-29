@@ -30,3 +30,81 @@ pub fn registry() -> CountryRegistry {
         #[cfg(feature = "country-in")] pos_country_in::India,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use pos_country::StarterName;
+    use pos_proto::SalesChannel;
+    use pos_proto::reason_codes::ReasonAction;
+
+    use super::registry;
+
+    /// The channels the console writes a class's rate on.
+    const CHANNELS: [SalesChannel; 5] = [
+        SalesChannel::DineIn,
+        SalesChannel::Takeaway,
+        SalesChannel::Delivery,
+        SalesChannel::Qr,
+        SalesChannel::Api,
+    ];
+
+    fn named(country: &str, name: &StarterName) {
+        let mut languages = BTreeSet::from(["en"]);
+        assert!(
+            !name.en.trim().is_empty(),
+            "{country}: a name has no English"
+        );
+        for (language, text) in name.translations {
+            assert!(languages.insert(language), "{country}: {language} twice");
+            assert!(
+                !text.trim().is_empty(),
+                "{country}: {} in {language}",
+                name.en
+            );
+        }
+    }
+
+    #[test]
+    fn every_starter_takes_its_rates_from_its_pack_and_names_acts_that_exist() {
+        // ADR-0375 decision 3: a starter class is one the pack's own rate table charges, at that
+        // rate on every channel, so the console never offers a rate the pack does not state.
+        for module in registry().modules() {
+            let country = module.display_name();
+            let table = module.locale_pack().tax_rate_table;
+            let starter = module.starter();
+            for class in &starter.tax_classes {
+                named(country, &class.name);
+                assert!(
+                    table.rows().iter().any(|row| CHANNELS
+                        .iter()
+                        .all(|channel| table.rate_for(row.tax_class_id, *channel)
+                            == Some(class.rate))),
+                    "{country}: {} is at {}, which no class of the pack is charged on every channel",
+                    class.name.en,
+                    class.rate
+                );
+            }
+            let mut codes = BTreeSet::new();
+            for reason in &starter.reason_codes {
+                named(country, &reason.name);
+                assert!(
+                    codes.insert(reason.code),
+                    "{country}: {} twice",
+                    reason.code
+                );
+                assert!(!reason.applies_to.is_empty(), "{country}: {}", reason.code);
+                assert!(
+                    !reason.applies_to.contains(&ReasonAction::Unspecified),
+                    "{country}: {} names no act",
+                    reason.code
+                );
+            }
+            starter
+                .stations
+                .iter()
+                .for_each(|name| named(country, name));
+        }
+    }
+}

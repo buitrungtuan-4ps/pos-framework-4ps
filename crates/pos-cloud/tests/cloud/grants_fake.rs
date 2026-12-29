@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The grants half of the in-memory assignment store (ADR-0296): what `PostgresPeople` keeps in
-//! `grants` and `tenant_grant_resolution` (migration 0118), as plain lists.
+//! `grants` and `tenant_grant_resolution`, as plain lists.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

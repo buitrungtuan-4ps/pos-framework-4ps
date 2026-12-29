@@ -563,7 +563,7 @@ fn a_tills_receipts_round_trip_as_tokens_and_a_terminal_nobody_set_has_none() {
     });
 }
 
-/// A till's own float is written and read back through the column migration 0085 adds, under
+/// A till's own float is written and read back through its column, under
 /// the receipts' conditional write, kept across the next boot, and cleared with a null
 /// (ADR-0167 decision 4).
 ///
@@ -646,7 +646,7 @@ fn a_tills_float_round_trips_through_the_next_boot_and_a_terminal_nobody_set_has
     });
 }
 
-/// A till's device class is written and read back through the column migration 0095 adds,
+/// A till's device class is written and read back through its column,
 /// under the same conditional write, kept across the next boot, and cleared with a null
 /// (ADR-0201 decision 3). A terminal nobody set reads none, which is published as nothing.
 #[test]

@@ -251,8 +251,7 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
         // Activation and claims, which hand a store server its store-LAN intermediate (ADR-0281).
         .merge(super::store_lan::activation_and_claim_routes(deps))
         // The org registry (ADR-0065): named Tenant/Brand/Store/Device under the super-admin session,
-        // the source of the dashboard's named pickers. Its tables are backfilled from `config_trees`
-        // by migration 0011, so an existing cell's fleet appears here on the first boot after upgrade.
+        // the source of the dashboard's named pickers.
         .merge(http::registry_router(
             store.registry(),
             store.admin(),
