@@ -347,6 +347,7 @@ export function Pay() {
   onMount(() => {
     acts.resume();
     shape.resume();
+    if (billId() !== null) waiveAct.resume(billId() ?? "");
   });
   // The bill on screen settled or voided on another till; not asked while this till's own act is out.
   const ended = () => (done() === null && !voided() && paying.busy() === null ? endedElsewhere(params.id, billId()) : null);
@@ -640,6 +641,7 @@ export function Pay() {
             act={waiveAct}
             waiveFeeReason={waiveFeeReason}
             closeWaive={closeWaive}
+            leave={() => navigate("/")}
           />
           <Show when={waivedFee()}>
             {(name) => (

@@ -1,67 +1,53 @@
-// Waiving a fee from the order screen's check (ADR-0159 decision 5, `../screens/Order.tsx`): the
-// reasons the store publishes for a waive, and the manager's badge and PIN where the person needs an
-// approver, the reasons disabled until it is typed — the void's shape, beside the check it changes.
-// The pay screen's own is `./FeeWaivePanel.tsx`, which also follows the act's phase.
+// Waiving a fee from the order screen's check (ADR-0159 decision 5, `../screens/Order.tsx`), on the
+// one bill open on it: the pay screen's own panel and money act (`./FeeWaivePanel`,
+// `../state/reduction-acts`), so a waive the edge did not answer is looked up here too rather than
+// called failed (ADR-0204). Mounted for its bill, panel open or not, so it outlives the panel.
 
-import { For, Show } from "solid-js";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
 
-import type { FeeLine, ReasonCodeEntry } from "../api/schemas";
-import { reveal } from "../lib/reveal";
-import { t } from "../i18n";
-import { ApproverFields } from "./ApproverFields";
+import type { FeeLine } from "../api/schemas";
+import { asksApprover } from "../state/permissions";
+import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
+import { createApprover } from "./ApproverFields";
+import { FeeWaivePanel } from "./FeeWaivePanel";
 
 export function OrderFeeWaive(props: {
-  readonly fee: FeeLine;
-  /** Whether the waive asks for an approver. */
-  readonly asks: boolean;
-  readonly approverCode: string;
-  readonly approverPin: string;
-  readonly onApproverCode: (code: string) => void;
-  readonly onApproverPin: (pin: string) => void;
-  readonly reasons: readonly ReasonCodeEntry[];
-  /** Whether a reason may be chosen: no approver asked for, or one typed. */
-  readonly ready: boolean;
-  readonly waiveFeeReason: (reasonCodeId: string) => void;
+  readonly billId: string;
+  /** The fee whose waive is being reasoned about, or null with the panel shut. */
+  readonly fee: FeeLine | null;
+  /** The edge waived a fee: its name, or undefined for one asked for before the screen was left. */
+  readonly onWaived: (name: string | undefined) => void;
   readonly closeWaive: () => void;
+  readonly leave: () => void;
 }) {
+  const approver = createApprover();
+  let name: string | undefined;
+  // An answer that lands once the screen is on another bill changes nothing there.
+  let here = true;
+  onCleanup(() => (here = false));
+  const act = useWaiveAct(() => here && props.onWaived(name));
+  onMount(() => act.resume(props.billId));
+  // A badge and PIN never outlive the panel they were typed on.
+  createEffect(on(() => props.fee, (fee) => fee === null && approver.clear()));
+  const asks = () => asksApprover("billing.fee.waive");
+  const send = (reasonCodeId: string) => {
+    const fee = props.fee;
+    const approval = asks() ? approver.approval() : undefined;
+    if (fee !== null) {
+      name = fee.display_name;
+      act.send(props.billId, fee.fee_id, reasonCodeId, approval, () => waiveRefusal({ waivable: fee.waivable, asks: asks(), approval }));
+    }
+  };
   return (
-    <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3">
-      <h2 class="font-semibold">{t("order.waive_title", { fee: props.fee.display_name })}</h2>
-      <Show when={props.asks}>
-        <p class="mt-1 text-sm text-ink-muted">{t("order.waive_manager")}</p>
-        <ApproverFields
-          id="waive-fee-approver"
-          code={props.approverCode}
-          pin={props.approverPin}
-          onCode={props.onApproverCode}
-          onPin={props.onApproverPin}
-          codeLabel={t("order.approver_code")}
-          pinLabel={t("order.approver_pin")}
-        />
-      </Show>
-      <p class="mt-3 text-sm text-ink-muted">{t("order.waive_reason")}</p>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <For each={props.reasons}>
-          {(reason) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-              disabled={!props.ready}
-              data-step="waiveFeeReason"
-              onClick={() => void props.waiveFeeReason(reason.reason_code_id)}
-            >
-              {reason.display_name}
-            </button>
-          )}
-        </For>
-      </div>
-      <button
-        type="button"
-        class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
-        onClick={() => props.closeWaive()}
-      >
-        {t("common.cancel")}
-      </button>
-    </div>
+    <FeeWaivePanel
+      fee={props.fee}
+      asks={asks()}
+      ready={!asks() || approver.typed()}
+      approver={approver}
+      act={act}
+      waiveFeeReason={send}
+      closeWaive={props.closeWaive}
+      leave={props.leave}
+    />
   );
 }

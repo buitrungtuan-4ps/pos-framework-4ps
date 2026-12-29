@@ -3204,6 +3204,55 @@ test("a settle answered after the cashier left the pay screen does not pull them
   }
 });
 
+// A fee waived from the order screen is a money act as the pay screen's is (ADR-0204): one the edge
+// did, whose answer was lost, used to be said to have failed, with the reason ready to be tapped again.
+// The example store charges no fee, so one is added to its checks here until the edge is asked to
+// waive it.
+test("a fee waive the edge did not answer is looked up from the order screen, and never sent twice", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    const table = new URL(page.url()).pathname.replace(/\/pay$/, "");
+    let waives = 0;
+    const charged = (currency) => ({
+      fee_id: "01J0000000000000000000FEE1",
+      display_name: "Service charge",
+      amount: { amount_minor: 5_000, currency_code: currency },
+      waivable: true,
+    });
+    await page.route(/\/api\/(tables|bills)\/[^/]+\/check$/, async (route) => {
+      const response = await fetchWhole(route);
+      const check = await response.json();
+      const fees = waives === 0 ? [charged(check.total_due.currency_code)] : [];
+      await route.fulfill({ response, json: { ...check, fee_lines: fees } });
+    });
+    await page.route("**/api/bills/*/fees/*/waive", async (route) => {
+      waives += 1;
+      await route.abort("connectionreset");
+    });
+    await page.locator(`a[href="${table}"]`).first().click();
+    await page.locator('[data-outcome="order-open"]').waitFor();
+    await page.locator('[data-step="askWaiveFee"]').click();
+    if ((await page.locator("#waive-fee-approver-code").count()) > 0) {
+      await page.locator("#waive-fee-approver-code").fill(edge.staffCode);
+      await page.locator("#waive-fee-approver-pin").fill(edge.staffPin);
+    }
+    await page.locator('[data-step="waiveFeeReason"]').first().click();
+    await expect(page.locator('[data-outcome="waive-pending"]')).toBeVisible();
+    await expect(page.locator('[data-step="waiveFeeReason"]').first()).toBeDisabled();
+    await expect(page.locator('[data-outcome="check-fee-waived"]')).toHaveText("Service charge waived");
+    await expect(page.locator('[data-outcome="check-fee"]')).toHaveCount(0);
+    expect(waives).toBe(1);
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A copy of a receipt whose answer is lost is said not confirmed and not sent again; the edge, which
 // made it, counts it, and Today shows the edge's count.
 test("a receipt copy whose answer is lost is said not confirmed, and the edge's count shows it made once", async ({

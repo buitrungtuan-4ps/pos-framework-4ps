@@ -8,7 +8,7 @@ import type { ApproverRequest, CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
-import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import { isRefusal, type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
 import { writesPending } from "./edge-write";
 import { applyDiscount, type DiscountAsk, waiveFee } from "./store";
 
@@ -104,22 +104,36 @@ export interface WaiveAct extends MoneyAct<CheckResponse> {
   ) => void;
 }
 
+// The fee each waive still out is for, by its bill: a screen opened on the bill again, the order's or
+// the pay screen's, picks the act up and has to know what to look for.
+const waivesOut = new Map<string, string>();
+
 /** A screen's fee waive as a money act; `onWaived` takes the bill as the edge now has it. */
 export function useWaiveAct(onWaived: (totals: CheckResponse) => void): WaiveAct {
-  let feeId: string | null = null;
   const recheck = async (billId: string): Promise<Recheck<CheckResponse>> => {
     const bill = await api.billCheck(billId);
-    if (bill.state !== "BILL_STATE_OPEN") {
+    const feeId = waivesOut.get(billId);
+    waivesOut.delete(billId);
+    if (bill.state !== "BILL_STATE_OPEN" || feeId === undefined) {
       return { refused: t("pay.ended_unconfirmed") };
     }
     return bill.fee_lines.some((line) => line.fee_id === feeId)
       ? { refused: t("pay.waive_not_made") }
       : { committed: bill };
   };
-  const act = useMoneyAct<CheckResponse>({ recheck, committed: onWaived });
+  const act = useMoneyAct<CheckResponse>({ act: "waive", recheck, committed: onWaived });
   const send: WaiveAct["send"] = (billId, fee, reasonCodeId, approval, precheck) => {
-    feeId = fee;
-    void act.run(billId, precheck, () => waiveFee(billId, fee, reasonCodeId, approval));
+    void act.run(billId, precheck, async () => {
+      waivesOut.set(billId, fee);
+      try {
+        const totals = await waiveFee(billId, fee, reasonCodeId, approval);
+        waivesOut.delete(billId);
+        return totals;
+      } catch (caught) {
+        if (isRefusal(caught)) waivesOut.delete(billId);
+        throw caught;
+      }
+    });
   };
   return { ...act, send };
 }
