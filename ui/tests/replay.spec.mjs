@@ -10485,6 +10485,42 @@ test("a percentage the edge refuses past the ceiling offers what is left, and se
 // (`POS_DEMO_PROFILE=bar`): a tab opens with the day's number and takes a round, the Tabs screen
 // lists it by that number, it is paid at the counter as any counter order and leaves the list; a
 // second tab is labelled, and closed empty with the store's reason. The label is fake.
+// The list is read again every fifteen seconds, and each read rebuilt every card: a name being typed
+// lost its focus, and the on-screen keyboard with it.
+test("a tab's name being typed keeps its focus when the list is read again", async ({ page }) => {
+  const edge = await startEdge("bar");
+  try {
+    await page.clock.install();
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/tabs");
+    await page.locator('[data-outcome="tab-open"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await navigateTo(page, "/tabs");
+    const tab = page.locator('[data-outcome="tab"]').first();
+    await tab.getByRole("button", { name: "Label" }).click();
+    const name = tab.getByRole("textbox");
+    await name.fill("Fake");
+    await expect(name).toBeFocused();
+
+    let changed = false;
+    await page.route("**/api/tabs", async (route) => {
+      const response = await fetchWhole(route);
+      const tabs = await response.json();
+      changed = true;
+      await route.fulfill({ response, json: tabs.map((each) => ({ ...each, label: "By the door" })) });
+    });
+    await page.clock.fastForward(16_000);
+    await expect.poll(() => changed).toBe(true);
+    // The card shows what the read brought, and the field is where it was.
+    await expect(tab).toContainText("By the door");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Fake");
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a bar opens a tab, lists it by its number, pays it, labels another and closes it empty", async ({ page }) => {
   const edge = await startEdge("bar");
   try {
