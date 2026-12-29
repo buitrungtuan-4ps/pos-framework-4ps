@@ -19,7 +19,7 @@ use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
-use store_postgres::SubmissionRow;
+use store_postgres::{HeldVoidRow, SubmissionRow};
 
 use super::feed::{FeedFuture, STATE_PENDING, SubmissionStore, kind_token};
 use super::symbols::{SymbolLedger, allocate};
@@ -230,6 +230,8 @@ pub struct Corrector {
     pub ledger: Arc<dyn SymbolLedger>,
     /// The correction requests waiting for HQ.
     pub requests: Arc<dyn super::requests::CorrectionRequests>,
+    /// The voids whose bill's invoice has not arrived (ADR-0349).
+    pub voids: Arc<dyn super::held_voids::HeldVoids>,
     /// Where a vendor's number for a pending invoice is written for the store (ADR-0251).
     pub numbers: Arc<dyn super::vendor_numbers::VendorNumbers>,
 }
@@ -240,9 +242,50 @@ impl core::fmt::Debug for Corrector {
     }
 }
 
+/// Applies the void held for a bill whose invoice has now been recorded, if there is one, and lets go of
+/// it. `true` when a correction was recorded. Read again after a failure, it records nothing twice.
+///
+/// # Errors
+///
+/// As [`correct_voided_bill`].
+pub async fn apply_held_void(
+    corrector: &Corrector,
+    submissions: &dyn SubmissionStore,
+    tenant: TenantId,
+    store: StoreId,
+    bill_id: String,
+    now: Timestamp,
+) -> Result<bool, String> {
+    let Some(held) = corrector.voids.held(tenant, store, bill_id.clone()).await? else {
+        return Ok(false);
+    };
+    let void_event = held
+        .void_event_id
+        .parse::<Ulid>()
+        .map_err(|error| error.to_string())?;
+    let applied = match held.applied_kind.as_deref() {
+        Some("ADJUSTMENT") => Some(EInvoiceKind::Adjustment),
+        Some("REPLACEMENT") => Some(EInvoiceKind::Replacement),
+        _ => None,
+    };
+    let corrected = correct_voided_bill(
+        corrector,
+        submissions,
+        tenant,
+        store,
+        bill_id.clone(),
+        (void_event, applied),
+        now,
+    )
+    .await?;
+    corrector.voids.release(tenant, store, bill_id).await?;
+    Ok(corrected)
+}
+
 /// Corrects the invoice of a bill the store voided at the till (ADR-0245): a correction to zero,
-/// recorded as the void event's id so a void read twice is recorded once. `false` when the bill has
-/// no invoice or it already stands at zero.
+/// recorded as the void event's id so a void read twice is recorded once. `false` when the invoice
+/// already stands at zero, or when the bill has none: the void is then held, for the invoice may still
+/// arrive ([`super::held_voids`]).
 ///
 /// Its kind is the one the store applied
 /// ([ADR-0256](../../../../docs/adr/0256-a-voided-bills-invoice-is-corrected-by-the-kind-the-store-applied.md)
@@ -264,9 +307,18 @@ pub async fn correct_voided_bill(
     now: Timestamp,
 ) -> Result<bool, String> {
     let Some(original) = submissions
-        .original_for_bill(tenant, store, bill_id)
+        .original_for_bill(tenant, store, bill_id.clone())
         .await?
     else {
+        let held = HeldVoidRow {
+            tenant_id: tenant.to_string(),
+            store_id: store.to_string(),
+            bill_id,
+            void_event_id: void_event.to_string(),
+            applied_kind: applied.map(|kind| kind_token(kind).to_owned()),
+            held_at_ms: now.as_milliseconds_since_epoch(),
+        };
+        corrector.voids.hold(held).await?;
         return Ok(false);
     };
     if super::vendor_numbers::is_pending(&original.invoice_number) {

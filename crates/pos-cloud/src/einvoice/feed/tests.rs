@@ -25,6 +25,7 @@ use super::{
 use crate::dashboard::projector::StoreCatalog;
 use crate::einvoice::corrections::{Corrector, StoreEInvoice};
 use crate::einvoice::feed::FeedFuture;
+use crate::einvoice::held_voids::InMemoryHeldVoids;
 use crate::einvoice::requests::{CorrectionRequests as _, InMemoryCorrectionRequests};
 use crate::einvoice::sandbox::{SandboxEInvoice, SandboxMode};
 use crate::einvoice::symbols::{
@@ -112,6 +113,7 @@ async fn corrector(kind: &'static str) -> Corrector {
         settings: Arc::new(Node(kind)),
         ledger: Arc::new(ledger),
         requests: Arc::new(InMemoryCorrectionRequests::default()),
+        voids: Arc::new(InMemoryHeldVoids::default()),
         numbers: Arc::new(Recorded::default()),
     }
 }
@@ -247,6 +249,51 @@ async fn a_voided_invoiced_bill_is_corrected_once_under_the_stores_kind() {
             "{kind}: a void read twice is corrected once"
         );
     }
+}
+
+/// A void that arrives before its bill's invoice is applied when the invoice does, once, by the kind the
+/// store applied (ADR-0349 decision 5).
+#[tokio::test]
+async fn a_void_that_arrives_before_its_invoice_corrects_it_once() {
+    let events = FakeStore::new();
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    let mut void = voided(1, u128::MAX);
+    void.data = RawPayload::encode(&BillingBillVoided {
+        bill_id: BillId::new(Ulid::from_u128(1)),
+        reason_code_id: pos_proto::ids::ReasonCodeId::new(Ulid::from_u128(0x5EA)),
+        correction_kind: Some(Open::from_known(EInvoiceKind::Replacement)),
+    })
+    .expect("a payload");
+    let mut recorded = Vec::new();
+    // The void, then its invoice under a lower id, then both again.
+    let again = [void.clone(), log(0, &[1]).remove(0)];
+    for batch in [vec![void], log(0, &[1]), again.to_vec()] {
+        append(&events, &batch).await;
+        recorded
+            .push(feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await);
+    }
+    assert_eq!(recorded, [Ok(0), Ok(2), Ok(0)]);
+
+    let rows = submissions.list(tenant(), None, false).await.expect("list");
+    let corrections: Vec<_> = rows
+        .iter()
+        .filter(|row| row.corrects_invoice_number.is_some())
+        .map(|row| (row.kind.as_str(), row.total_minor))
+        .collect();
+    assert_eq!(corrections, [("REPLACEMENT", 0)]);
+    assert_eq!(
+        corrector
+            .voids
+            .held(
+                tenant(),
+                store(),
+                BillId::new(Ulid::from_u128(1)).to_string()
+            )
+            .await,
+        Ok(None),
+        "the void is let go of once it is applied"
+    );
 }
 
 impl StoreCatalog for Catalog {
