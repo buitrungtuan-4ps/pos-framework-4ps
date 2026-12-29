@@ -57,11 +57,14 @@ export const correctEInvoice = (
   invoiceId: string,
   kind: "ADJUSTMENT" | "REPLACEMENT",
   totalMinor: number,
+  /** The correction's own id, the same on every retry, so one with no answer is recorded once. */
+  correctionId: string,
 ): Promise<EInvoiceView> =>
   requestJson<EInvoiceView>("POST", `/admin/einvoices/${encodeURIComponent(invoiceId)}/correct`, {
     tenant_id: tenantId,
     kind,
     total_minor: totalMinor,
+    correction_id: correctionId,
   });
 
 /** One correction request a store manager sent from the till (ADR-0250). People by id only. */

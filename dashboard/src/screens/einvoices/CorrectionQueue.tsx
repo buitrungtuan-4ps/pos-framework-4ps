@@ -16,6 +16,7 @@ import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { formatInstant, formatMinor } from "../../lib/format";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { exponentFor } from "../../state/money";
 import { tenantId } from "../../state/session";
 import { Banner, Button, StatusBadge } from "../../components/ui";
 import { DataTable, Tabs } from "../../components/kit";
@@ -39,10 +40,6 @@ export function shortId(id: string | null | undefined): string {
 /** The status filter's choice as the route reads it; `ALL` sends none. */
 export function statusFilter(choice: string): Status | undefined {
   return choice === "PENDING" || choice === "APPROVED" || choice === "DECLINED" ? choice : undefined;
-}
-
-function exponentOf(currency: string): number {
-  return currency === "VND" || currency === "JPY" ? 0 : 2;
 }
 
 export function CorrectionQueue() {
@@ -106,7 +103,7 @@ export function CorrectionQueue() {
         columns={[
           { key: "store", header: t("einvoices.colStore"), cell: (row) => <>{read.value()?.stores.get(row.store_id) ?? row.store_id}</> },
           { key: "bill", header: t("einvoices.colBill"), cell: (row) => <span class="font-mono">{shortId(row.bill_id)}</span> },
-          { key: "amount", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.amount_minor, exponentOf(row.currency_code))} {row.currency_code}</> },
+          { key: "amount", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.amount_minor, exponentFor(row.currency_code))} {row.currency_code}</> },
           { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
           { key: "reason", header: t("einvoices.colReason"), cell: (row) => <>{row.reason_code_id ? (read.value()?.reasons.get(row.reason_code_id) ?? shortId(row.reason_code_id)) : "—"}</> },
           { key: "by", header: t("einvoices.colRequestedBy"), cell: (row) => <span class="font-mono">{shortId(row.requested_by)}</span> },
