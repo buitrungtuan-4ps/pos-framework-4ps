@@ -23,14 +23,8 @@ use pos_proto::determinism::ClockSource;
 use super::SettingsState;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
+use crate::catalogues::TILL;
 use crate::http::Json;
-
-/// The till's catalogues, by language.
-const TILL: [(&str, &str); 3] = [
-    ("en", include_str!("../../../../../ui/src/i18n/en.json")),
-    ("vi", include_str!("../../../../../ui/src/i18n/vi.json")),
-    ("ja", include_str!("../../../../../ui/src/i18n/ja.json")),
-];
 
 /// The catalogues parsed once. One that does not parse reads as empty; a test proves none is.
 static PARSED: LazyLock<BTreeMap<String, BTreeMap<String, String>>> = LazyLock::new(|| {

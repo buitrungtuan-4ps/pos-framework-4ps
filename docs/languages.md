@@ -65,10 +65,14 @@ word. A new word is a new entry there, with the catalogues changed in the same p
 
 The guest page's catalogues (`guest/i18n/`) are held to the same register as the two front ends: `cargo
 xtask i18n` fails when a supported language has no guest catalogue or one ships that the register
-does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, or when
-`LANGUAGES` in `crates/pos-cloud/src/qr_http/page.rs` is not the register's list. That is the guest
-page's one list: the cloud compiles in and serves a catalogue for each tag in it, and writes the tags
-into the page's shell, so the page's scripts name no language but English, their fallback.
+does not list, or when a guest catalogue lacks a key `en.json` has or carries one it does not. The cloud
+writes the languages into the page's shell, so the page's scripts name none but English, their fallback.
+
+**The cloud keeps one list**, `languages!` in `crates/pos-cloud/src/catalogues.rs`, and compiles in the
+three front ends' catalogues for each language on it: it serves the guest page's, shows HQ the till's on
+**Languages & wording**, and names a new tenant's roles in the console's. **Paper has words of its own**, a
+`PaperLabels` table for each language in `crates/pos-edge-printing/src/paper_labels.rs`. `cargo xtask i18n`
+fails when the cloud's list is not the register, and when a supported language has no table for paper.
 
 A menu can be in a language the page has no words in, such as a Korean menu under English buttons.
 Each name off it (a dish, a category, a choice, an order's line) then carries the menu's `lang` and
@@ -165,10 +169,24 @@ language; its decision 1 is superseded by ADR-0273:
 
 ## Adding a language
 
-1. Both catalogues, `ui/src/i18n/<language>.json` and `dashboard/src/i18n/<language>.json`, with every
-   key `en.json` has, the settings' words among them.
-2. The language in each front end's `index.ts`: its import, `Locale`, `LOCALES`, `CATALOGUES`, its
-   endonym and, in the till, its `localeTag`.
-3. The language in the register; if an AI drafted the catalogues, in `ai_drafted` and `AI_DRAFTED`
+`cargo xtask i18n` names each of these that is missing, except where the step says so.
+
+1. The register, `packages/shared/i18n/languages.json`; if an AI drafted the catalogues, in `ai_drafted`
    too, so the pickers label it.
-4. A `changes/` file.
+2. Three catalogues, with every key `en.json` has: `ui/src/i18n/<language>.json`,
+   `dashboard/src/i18n/<language>.json` (the settings' words among them) and `guest/i18n/<language>.json`.
+3. In each of `ui/src/i18n/index.ts` and `dashboard/src/i18n/index.ts`: `Locale`, `LOCALES`, its own name in
+   `ENDONYMS`, and `AI_DRAFTED` where it is drafted; in the till's, its tag in `TAGS`, and in the
+   console's, its line in `FETCH`. The type check names what is missing there.
+4. The console's build list, `LANGUAGES` in `dashboard/scripts/filled-catalogues.mjs`. Its build fails
+   without it.
+5. The cloud's list, `languages!` in `crates/pos-cloud/src/catalogues.rs`.
+6. The words paper prints: a `PaperLabels` table, listed in `TABLES`
+   (`crates/pos-edge-printing/src/paper_labels.rs`).
+7. The chosen words in `packages/shared/i18n/terms.json` and the glossary, and the retired names in
+   `xtask/src/checks/i18n_names.rs`. No check asks for these.
+8. For a script the till's own fonts lack, a font and its budget
+   ([ADR-0341](adr/0341-the-till-draws-in-noto-sans-served-by-its-edge.md) decision 5), and a sample in
+   `crates/pos-render/src/sample.rs`, so that a printer's test page shows whether the store PC can draw it.
+   No check asks for these.
+9. A `changes/` file.

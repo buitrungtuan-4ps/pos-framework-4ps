@@ -15,7 +15,7 @@
 //! write, so it must never be the part that stops one printing. When this box has no fonts, the
 //! labels fall back to English and stay printable, whatever the language says.
 //!
-//! A language without a table here reads English too. Adding one is adding a table and a match arm.
+//! A language without a table here reads English too. Adding one is adding a table to [`TABLES`].
 
 /// Every fixed word a bill document or a shift report prints.
 #[derive(Debug, PartialEq, Eq)]
@@ -446,6 +446,9 @@ pub static JAPANESE: PaperLabels = PaperLabels {
     no_font: "この店舗PCにフォントがないため印刷できません",
 };
 
+/// Every table. `cargo xtask i18n` fails when a supported interface language has none.
+static TABLES: [&PaperLabels; 3] = [&ENGLISH, &VIETNAMESE, &JAPANESE];
+
 impl PaperLabels {
     /// The labels for a store printing in `language` (a BCP 47 tag, `vi` or `vi-VN`), on a box that
     /// can or cannot rasterise text its printer has no characters for.
@@ -464,12 +467,9 @@ impl PaperLabels {
             .split(['-', '_'])
             .next()
             .map(str::to_ascii_lowercase);
-        match primary.as_deref() {
-            Some("vi") => Some(&VIETNAMESE),
-            Some("ja") => Some(&JAPANESE),
-            Some("en") => Some(&ENGLISH),
-            _ => None,
-        }
+        TABLES
+            .into_iter()
+            .find(|table| primary.as_deref() == Some(table.language))
     }
 }
 
