@@ -438,7 +438,7 @@ export function Pay() {
 
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
   const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
-    onCaptured: (answer) => (answer.settled ? settled(answer.settled) : void showBill(answer.bill_id)),
+    onChanged: (bill) => (bill.settled ? settled(bill.settled) : void showBill(bill.bill_id)),
     onByHand: () => cardByHand() });
   const payCard = () => void card.take();
   const cardByHand = () =>
