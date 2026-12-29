@@ -118,7 +118,8 @@ async fn stall(
 #[tokio::test]
 async fn a_caller_that_stops_sending_is_answered_rather_than_held() {
     let (state, _) = state_with_paired_device(1).await;
-    let app = pos_edge::http::time_out_for(pos_edge::http::router(state), TEST_BUDGET);
+    let app =
+        pos_edge::http::time_out_for(pos_edge::http::router(state), TEST_BUDGET, || TEST_BUDGET);
     let (addr, server) = serve(app).await;
 
     let status = stall(addr, "/api/pair", None, Duration::from_secs(5)).await;
@@ -152,7 +153,8 @@ async fn without_the_deadline_the_same_caller_holds_the_socket() {
 async fn a_kitchen_display_outlives_the_deadline() {
     let (state, token) = state_with_paired_device(3).await;
     let fanout = state.fanout.clone();
-    let app = pos_edge::http::time_out_for(pos_edge::http::router(state), TEST_BUDGET);
+    let app =
+        pos_edge::http::time_out_for(pos_edge::http::router(state), TEST_BUDGET, || TEST_BUDGET);
     let (addr, server) = serve(app).await;
 
     let mut request = format!("ws://{addr}/ws")
@@ -263,7 +265,10 @@ async fn the_deadline_reaches_a_route_merged_after_it() {
         Arc::new(Sessions::new()),
         &origins,
     ));
-    let (addr, server) = serve(pos_edge::http::time_out_for(app, TEST_BUDGET)).await;
+    let (addr, server) = serve(pos_edge::http::time_out_for(app, TEST_BUDGET, || {
+        TEST_BUDGET
+    }))
+    .await;
 
     let status = stall(
         addr,
