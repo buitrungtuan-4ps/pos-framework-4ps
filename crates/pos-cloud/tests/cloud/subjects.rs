@@ -675,11 +675,7 @@ async fn an_export_says_which_stores_hold_the_person() {
         named: false,
         ..holds(StoreId::new(Ulid::from_u128(0x5702)))
     };
-    holders
-        .rows
-        .lock()
-        .expect("lock")
-        .push((subject_id, asked));
+    holders.rows.lock().expect("lock").push((subject_id, asked));
     let uri = format!("/admin/subjects/{subject_id}/export?tenant_id={}", tenant());
     let export = |subjects: FakeSubjects| {
         let router = subjects_app_with(

@@ -4,9 +4,18 @@
 // and is resolved by asking the terminal again, or cancelled on it. Demo data only. Nothing here is
 // a real terminal: B10.3's adapter waits on the owner's choice of vendor.
 
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
+import { watchPolicy } from "./policy.mjs";
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const nothingRefused = watchPolicy(page);
+    await use(page);
+    nothingRefused();
+  },
+});
 
 /** Pairs and signs the demo employee in. */
 async function signIn(page, edge) {
