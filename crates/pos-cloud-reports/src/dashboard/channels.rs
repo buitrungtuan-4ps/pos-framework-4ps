@@ -289,7 +289,11 @@ fn settle(
 
 /// Takes a bill voided after payment back out of its line, and its in-app payments out of their
 /// days; a bill voided before it settled gives back only the in-app payments it took.
-fn void(kept: &mut KeptChannels, revenue: &mut BTreeMap<String, DailyRevenue>, bill_id: &str) {
+pub(super) fn void(
+    kept: &mut KeptChannels,
+    revenue: &mut BTreeMap<String, DailyRevenue>,
+    bill_id: &str,
+) {
     kept.bills.remove(bill_id);
     let payments = match kept.settled.remove(bill_id) {
         Some(part) => {

@@ -1463,6 +1463,7 @@ CREATE TABLE rollup_heads (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
     cursor_event_id text NOT NULL,
+    cursor_position bigint NOT NULL,
     head jsonb NOT NULL,
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT rollup_heads_pkey PRIMARY KEY (tenant_id, store_id)
