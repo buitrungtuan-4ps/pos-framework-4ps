@@ -115,7 +115,7 @@ pub use config_trees::{
 };
 pub use connections::{ConnectionRow, PostgresConnections};
 pub use custom_values::{
-    CustomValueWrite, PostgresCustomValues, SUBJECT_HOLDERS_MAX, SummaryScope,
+    CustomValueWrite, PostgresCustomValues, SUBJECT_HOLDERS_MAX, SubjectHolderRow, SummaryScope,
 };
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};

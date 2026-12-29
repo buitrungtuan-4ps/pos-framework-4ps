@@ -7,6 +7,7 @@ import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
+import { TicketNote } from "../components/TicketNote";
 import { formatQuantity } from "../lib/money";
 import { moreCue } from "../lib/more-cue";
 import { useDarkTakeover } from "../lib/screen";
@@ -184,23 +185,7 @@ function TicketDishes(props: { lineIds: string[] }) {
               <Show when={modifiers().length > 0}>
                 <TicketChoices rows={modifiers()} />
               </Show>
-              {/* The guest's note, last and the loudest thing under the dish, because
-                  it is the part of a ticket most often about somebody's health
-                  (ADR-0157). One the edge lost to a restart says so in the danger
-                  colour and in words: a cook who reads nothing makes the dish as the
-                  menu describes it. */}
-              <Show when={line()?.note}>
-                {(text) => (
-                  <p class="text-base font-semibold" data-outcome="ticket-note">
-                    ! {text()}
-                  </p>
-                )}
-              </Show>
-              <Show when={lost()}>
-                <p class="text-base font-semibold text-danger" data-outcome="ticket-note-lost">
-                  {t("kds.note_lost")}
-                </p>
-              </Show>
+              <TicketNote note={line()?.note} lost={lost()} />
             </li>
           );
         }}

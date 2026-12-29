@@ -93,7 +93,7 @@ impl Trading {
     }
 
     fn bill(&mut self, bill: u128, order: u128) {
-        let data = json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": [] });
+        let data = json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": [], "tax_terms": fixtures::bill_tax_terms() });
         self.push(EventType::BillingBillOpened, data);
     }
 

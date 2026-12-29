@@ -6,11 +6,12 @@
 
 use pos_core::billing::{BillInput, BillLine, ClassBase};
 use pos_core::error::DomainError;
-use pos_proto::OrderLineState;
+use pos_proto::events::BillTaxTerms;
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{FeeId, OrderId, OrderLineId};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
+use pos_proto::{OrderLineState, SalesChannel};
 
 use crate::app::{AppError, BillRecord, Edge, EdgeSession, LineRecord, OrderSnapshot, ReceiptLine};
 use crate::store::EdgeStore;
@@ -37,7 +38,7 @@ impl<S: EdgeStore> Edge<S> {
         order_id: OrderId,
         session: &EdgeSession,
     ) -> Result<OrderSnapshot, AppError> {
-        self.snapshot_of(order_id, None, session)
+        self.snapshot_of(order_id, None, session, None)
     }
 
     /// The same read, narrowed to the lines **one bill** covers
@@ -55,7 +56,12 @@ impl<S: EdgeStore> Edge<S> {
         bill: &BillRecord,
         session: &EdgeSession,
     ) -> Result<OrderSnapshot, AppError> {
-        self.snapshot_of(bill.order_id, Some(&bill.order_line_ids), session)
+        self.snapshot_of(
+            bill.order_id,
+            Some(&bill.order_line_ids),
+            session,
+            Some(&bill.tax_terms),
+        )
     }
 
     /// One read of an order, optionally narrowed to a set of its lines.
@@ -67,6 +73,7 @@ impl<S: EdgeStore> Edge<S> {
         order_id: OrderId,
         covers: Option<&[OrderLineId]>,
         session: &EdgeSession,
+        terms: Option<&BillTaxTerms>,
     ) -> Result<OrderSnapshot, AppError> {
         // The guard is taken and dropped inside the block: `class_bases` does arithmetic that can
         // fail, and holding the projection lock across a `?` is how a poisoned lock happens.
@@ -83,14 +90,11 @@ impl<S: EdgeStore> Edge<S> {
             };
             (lines, projection.order_channel(order_id))
         };
-        let class_bases = Self::class_bases(&lines)?;
-        let bill_lines = Self::bill_lines(&lines);
-        Ok(OrderSnapshot {
-            lines,
-            class_bases,
-            bill_lines,
-            sales_channel: channel.unwrap_or(session.sales_channel),
-        })
+        let sales_channel = channel.unwrap_or(session.sales_channel);
+        let terms = terms
+            .cloned()
+            .unwrap_or_else(|| session.tax_terms(sales_channel));
+        Self::snapshot_under(lines, sales_channel, terms)
     }
 
     /// A snapshot of lines not yet written, for the total an inbound order answers with before it
@@ -101,7 +105,16 @@ impl<S: EdgeStore> Edge<S> {
     /// [`AppError`] if a line's amounts cannot be summed.
     pub(in crate::app) fn snapshot_of_lines(
         lines: Vec<LineRecord>,
-        sales_channel: pos_proto::SalesChannel,
+        sales_channel: SalesChannel,
+        session: &EdgeSession,
+    ) -> Result<OrderSnapshot, AppError> {
+        Self::snapshot_under(lines, sales_channel, session.tax_terms(sales_channel))
+    }
+
+    fn snapshot_under(
+        lines: Vec<LineRecord>,
+        sales_channel: SalesChannel,
+        terms: BillTaxTerms,
     ) -> Result<OrderSnapshot, AppError> {
         let class_bases = Self::class_bases(&lines)?;
         let bill_lines = Self::bill_lines(&lines);
@@ -110,6 +123,8 @@ impl<S: EdgeStore> Edge<S> {
             class_bases,
             bill_lines,
             sales_channel,
+            rates: terms.rate_table(sales_channel),
+            terms,
         })
     }
 
@@ -192,22 +207,20 @@ impl<S: EdgeStore> Edge<S> {
         Ok(bases)
     }
 
-    /// Builds the bill-assembly input from the session's tax configuration, one read of the lines,
-    /// and the fee rules the bill is computed from. The P5 bootstrap runs with no bill-level
-    /// discount, no service charge and no cash rounding; the cloud config tree (P7) supplies those,
-    /// and the shape here is ready for them.
+    /// Builds the bill-assembly input from one read of the order, the terms it is computed under
+    /// (ADR-0355), and the fee rules the bill is computed from.
     ///
     /// The class bases and the lines the rules match come from the same [`OrderSnapshot`], so
     /// they always describe one bill: [`DomainError::LinesDoNotMatchBases`] cannot follow from a
     /// read, and answers as a server error if it ever does.
     pub(in crate::app) fn bill_input<'a>(
-        session: &'a EdgeSession,
         order: &'a OrderSnapshot,
         fee_rules: &'a [FrozenFee],
         waived_fee_ids: &'a [FeeId],
         reductions: (Money, Money),
     ) -> BillInput<'a> {
-        let currency = session.currency;
+        let terms = &order.terms;
+        let currency = terms.currency_code;
         let (bill_discount, comps) = reductions;
         BillInput {
             currency_code: currency,
@@ -217,15 +230,15 @@ impl<S: EdgeStore> Edge<S> {
             service_charge: Money::zero(currency),
             service_charge_taxable: true,
             service_charge_tax_class: None,
-            rates: &session.tax_rates,
+            rates: &order.rates,
             // The order's channel, from the snapshot — not `session.sales_channel`, which is a
             // store-wide constant and therefore the wrong rate for every order that did not come in
             // on it.
             sales_channel: order.sales_channel,
-            cash_rounding_increment: session.cash_rounding_increment,
-            tax_rounding: session.tax_rounding.rounding(),
-            tax_rounding_scope: session.tax_rounding_scope,
-            prices_include_tax: session.prices_include_tax,
+            cash_rounding_increment: terms.cash_rounding_increment,
+            tax_rounding: terms.tax_rounding.known().rounding(),
+            tax_rounding_scope: terms.tax_rounding_scope.known(),
+            prices_include_tax: terms.prices_include_tax,
             fee_rules,
             waived_fee_ids,
             lines: &order.bill_lines,

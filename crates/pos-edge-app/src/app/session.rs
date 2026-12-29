@@ -120,6 +120,9 @@ pub struct EdgeSession {
     /// Whether tax rounds once per class or once per rate: the law of the country this binary
     /// serves (ADR-0226), applied with the `locale` node.
     pub tax_rounding_scope: pos_proto::locale::TaxRoundingScope,
+    /// Whether an unpaid bill takes a rate published after it opened: the `locale` node's `tax_point`
+    /// (ADR-0355 decision 5), [`TaxPoint::Settled`](pos_proto::locale::TaxPoint) wherever it does not say.
+    pub tax_point: pos_proto::locale::TaxPoint,
     /// What a combo line's tax is computed on, before a combo's own override: the `locale` node's
     /// `combo_tax_mode`
     /// ([ADR-0295](../../../../docs/adr/0295-a-combos-tax-follows-a-configurable-mode-allocated-by-standalone-price.md)

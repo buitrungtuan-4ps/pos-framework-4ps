@@ -159,11 +159,13 @@ export const handOut = () => {
   if (shift === null || (countingOut() && value === null)) {
     return;
   }
-  void acts.out.run(shift.shiftId, () => null, async () => {
-    if (countingOut() && value !== null) {
-      await countShift(shift.shiftId, value.minor, value.breakdown);
+  // Read once: the count's own answer changes it, and sent again the act must make the same requests.
+  const counts = countingOut() && value !== null;
+  void acts.out.run(shift.shiftId, () => null, async (keyed) => {
+    if (counts) {
+      await keyed(() => countShift(shift.shiftId, value.minor, value.breakdown));
     }
-    return sendClose(shift.shiftId);
+    return keyed(() => sendClose(shift.shiftId));
   });
 };
 
