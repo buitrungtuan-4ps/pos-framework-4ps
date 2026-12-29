@@ -57,6 +57,14 @@ describe("a draft walk-in's first open", () => {
     expect(errorMessage(second)).toBe(t("order.draft_unconfirmed"));
   });
 
+  it("given up by the edge's own limit (408), is unanswered and not refused", async () => {
+    draftWalkIn();
+    const sent = opens(new ApiError(408, "Request Timeout"), null);
+    await tap();
+    expect(errorMessage(await tap())).toBe(t("order.draft_unconfirmed"));
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
   it("unanswered, opens again only on a new draft", async () => {
     draftWalkIn();
     const sent = opens(new TypeError("network"), null);

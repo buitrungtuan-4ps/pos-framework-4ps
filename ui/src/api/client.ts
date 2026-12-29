@@ -193,6 +193,26 @@ async function refused(response: Response): Promise<never> {
   );
 }
 
+// How long a request may take, its answer's body included, before the till gives it up as unanswered.
+// A store server that loses its power, or an access point that dies, closes no connection, and the
+// browser alone would wait for minutes: a payment said it was being taken, with no way out.
+export const READ_LIMIT_MS = 10_000;
+// Longer than the 20 s a command waits its turn on the edge (ADR-0346), so its "busy, nothing was
+// changed" still arrives and is not taken for no answer.
+export const WRITE_LIMIT_MS = 25_000;
+// A card waits for its guest and an activation for the cloud. Just past the edge's own 60 s limit, so
+// the edge's answer comes first where there is one.
+export const SLOW_WRITE_LIMIT_MS = 65_000;
+const SLOW_WRITE = /^\/api\/(activate$|bills\/[^/]+\/card(\/|$))/;
+
+/** Gives a request up at its limit. The edge finishes a command it has started all the same (ADR-0346). */
+function timeLimit(method: EdgeMethod, path: string): AbortSignal {
+  if (method === "GET") {
+    return AbortSignal.timeout(READ_LIMIT_MS);
+  }
+  return AbortSignal.timeout(SLOW_WRITE.test(path) ? SLOW_WRITE_LIMIT_MS : WRITE_LIMIT_MS);
+}
+
 // What a read that may be revalidated answered: nothing new, or a body and the tag it carries.
 export type Revalidated<T> =
   | { readonly notModified: true }
@@ -213,7 +233,8 @@ export async function revalidate<T>(
   if (etag !== null) {
     headers["if-none-match"] = etag;
   }
-  const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store" });
+  const signal = timeLimit("GET", path);
+  const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store", signal });
   observeEdgeVersion(response);
   observeLeaseStanding(response);
   if (response.status === 304) {
@@ -248,6 +269,7 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
     // painted a moment before was then lost (`../lib/after-paint.ts`). A `keepalive` request is not
     // cancelled. Writes are small, well inside the browser's 64 KiB for those in flight at once.
     keepalive: method !== "GET",
+    signal: timeLimit(method, path),
   });
   // Which release answered (ADR-0111). Before the `ok` check on purpose: the call that just failed
   // is exactly the one an operator is looking at when they ask which version this box is running.
@@ -735,6 +757,7 @@ export const api = {
       method: "POST",
       headers: authHeaders(true),
       body: JSON.stringify({ code, pin }),
+      signal: timeLimit("POST", "/api/session/sign-in"),
     });
     observeEdgeVersion(response);
     observeLeaseStanding(response);
@@ -769,6 +792,7 @@ export const api = {
     const response = await fetch(edgeBase() + ("/api/session/sign-out" satisfies EdgeUrlFor<"POST">), {
       method: "POST",
       headers: authHeaders(false),
+      signal: timeLimit("POST", "/api/session/sign-out"),
     });
     // The two session calls bypass `request()` on purpose — one reads a structured refusal, the
     // other wants no body at all — so each observes the header at its own call site. A client that

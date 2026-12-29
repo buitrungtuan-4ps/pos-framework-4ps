@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { ApiError, api } from "../api/client";
+import { api } from "../api/client";
 import type { RejectReason, WaitingOrder } from "../api/schemas";
 import { KeyedFor } from "../components/KeyedFor";
 import { ReadFailed } from "../components/StoreData";
@@ -9,6 +9,7 @@ import { TicketNote } from "../components/TicketNote";
 import { parseChoices } from "../state/line-choices";
 import { choiceRowsOf, formatAmount, tableLabel } from "../state/store";
 import { errorMessage } from "../lib/errors";
+import { isRefusal } from "../state/money-act";
 import { can } from "../state/permissions";
 import { createScreenRead } from "../state/screen-read";
 import { confirmGuestOrder, rejectGuestOrder } from "../state/kitchen-writes";
@@ -127,7 +128,7 @@ export function Confirm() {
       .then(() => refresh())
       .catch((caught: unknown) => {
         // A refusal brings the reason picker back; with no answer the queue's read decides.
-        if (caught instanceof ApiError) {
+        if (isRefusal(caught)) {
           onRefused?.();
         }
         explain(caught);

@@ -182,7 +182,8 @@ export function errorMessage(
   if (caught instanceof Unconfirmed) {
     return caught.message;
   }
-  if (!(caught instanceof ApiError)) {
+  // The edge's own request limit (`408`) is no answer either, and carries no sentence.
+  if (!(caught instanceof ApiError) || caught.status === 408) {
     return t("common.store_error");
   }
   // A step of the store's flow comes first (ADR-0192): named, so the operator can do it and a
