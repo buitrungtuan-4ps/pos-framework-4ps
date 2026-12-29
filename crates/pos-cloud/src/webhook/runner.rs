@@ -306,9 +306,10 @@ mod tests {
     use pos_contract_tests::fixtures;
     use pos_fakes::FakeStore;
     use pos_ports::event_store::EventStore;
+    use pos_ports::event_store::LogPosition;
     use pos_ports::{Transactional as _, TxContext as _};
     use pos_proto::determinism::ClockSource;
-    use pos_proto::ids::{EventId, StoreId, TenantId};
+    use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::time::Timestamp;
     use pos_proto::ulid::Ulid;
 
@@ -391,7 +392,7 @@ mod tests {
             }
         }
 
-        fn cursor_of(&self, id: WebhookEndpointId) -> Option<EventId> {
+        fn cursor_of(&self, id: WebhookEndpointId) -> Option<LogPosition> {
             self.rows
                 .lock()
                 .expect("lock")
@@ -435,7 +436,7 @@ mod tests {
         async fn save_cursor(
             &self,
             id: WebhookEndpointId,
-            cursor: EventId,
+            cursor: LogPosition,
         ) -> Result<(), WebhookStoreError> {
             for row in self.rows.lock().expect("lock").iter_mut() {
                 if row.id == id {

@@ -666,6 +666,7 @@ CREATE TABLE custom_value_cursors (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
     event_id text NOT NULL,
+    "position" bigint NOT NULL,
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT custom_value_cursors_pkey PRIMARY KEY (tenant_id, store_id)
 );
@@ -1860,10 +1861,12 @@ CREATE TABLE webhook_endpoints (
     store_id text NOT NULL,
     url text NOT NULL,
     secret text NOT NULL,
-    cursor text,
+    cursor_event_id text,
+    cursor_position bigint,
     disabled boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     event_types text[] DEFAULT '{}'::text[] NOT NULL,
+    CONSTRAINT webhook_endpoints_cursor CHECK (((cursor_event_id IS NULL) = (cursor_position IS NULL))),
     CONSTRAINT webhook_endpoints_pkey PRIMARY KEY (id)
 );
 CREATE INDEX webhook_endpoints_enabled ON webhook_endpoints USING btree (id) WHERE (disabled = false);

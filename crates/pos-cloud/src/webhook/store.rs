@@ -16,7 +16,8 @@
 use core::fmt;
 use core::future::Future;
 
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
 use super::sign::SigningSecret;
@@ -62,8 +63,8 @@ pub struct PersistedWebhook {
     pub url: String,
     /// The per-endpoint HMAC signing secret the cloud signs deliveries with.
     pub secret: SigningSecret,
-    /// How far the endpoint's cursor has advanced, or `None` if it has delivered nothing.
-    pub cursor: Option<EventId>,
+    /// Where the last event it delivered stands in the log, or `None` if it has delivered nothing.
+    pub cursor: Option<LogPosition>,
     /// Whether the endpoint has been auto-disabled (a day of continuous failure) and awaits a human.
     pub disabled: bool,
     /// The event types the endpoint is sent, as `domain.resource.action` tokens, sorted and once
@@ -81,7 +82,7 @@ pub struct WebhookSummary {
     pub store_id: String,
     /// The destination URL.
     pub url: String,
-    /// The cursor position (an event-id ULID string), or `null` if nothing has been delivered.
+    /// The id of the last event delivered (a ULID string), or `null` if nothing has been delivered.
     #[schema(required = true)]
     pub cursor: Option<String>,
     /// Whether the endpoint is auto-disabled.
@@ -149,7 +150,7 @@ pub trait WebhookEndpointStore {
     fn save_cursor(
         &self,
         id: WebhookEndpointId,
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> impl Future<Output = Result<(), WebhookStoreError>> + Send;
 
     /// Sets an endpoint's disabled flag — the delivery task disables one that has failed for a day,
