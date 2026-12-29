@@ -8,22 +8,25 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
-use pos_cloud::audit::NoopAuditRecorder;
+use pos_cloud::audit::{AuditRecorder, AuditSink, NoopAuditRecorder};
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::config_tree::ConfigTreeStore;
 use pos_cloud::erasures::{SubjectHolder, SubjectHolders, prune_answered, requested};
 use pos_cloud::retention::{RetentionError, SubjectRecord, SubjectStore};
 use pos_cloud::{Cloud, http};
+use pos_cloud_people::leavers::{Leavers, StaffErasure};
 use pos_fakes::FakeStore;
 use pos_ports::PortError;
+use pos_ports::dynamic::BoxFuture;
 use pos_proto::ids::{StoreId, SubjectId, TenantId};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    FakeAdmin, FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, NOW_MS, app_all, clock, get,
-    get_with_cookie, json_body, post_with_cookie, provisioned_admin, role_session_cookie, tenant,
+    FakeAdmin, FakeAudit, FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, NOW_MS, app_all,
+    clock, get, get_with_cookie, json_body, post_with_cookie, provisioned_admin,
+    role_session_cookie, tenant,
 };
 
 // --- Subject-request tooling (`/admin/subjects`, owner-only, ADR-0076) ---------------------------
@@ -183,6 +186,39 @@ impl SubjectHolders for FakeHolders {
     }
 }
 
+/// The people of [`tenant`]: each id, and what erasing it finds. Nobody's name is here.
+#[derive(Clone, Default)]
+struct FakeLeavers(Arc<Mutex<Vec<(Ulid, StaffErasure)>>>);
+
+impl Leavers for FakeLeavers {
+    fn erase(&self, of: TenantId, person: Ulid) -> BoxFuture<'_, Result<StaffErasure, PortError>> {
+        let mut rows = self.0.lock().expect("lock");
+        let row = rows
+            .iter_mut()
+            .find(|(id, _)| of == tenant() && *id == person);
+        let found = row.map_or(StaffErasure::Unknown, |row| {
+            let found = row.1;
+            if found == StaffErasure::Masked {
+                row.1 = StaffErasure::AlreadyMasked;
+            }
+            found
+        });
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn would_mask(&self, _of: TenantId, days: u32) -> BoxFuture<'_, Result<u64, PortError>> {
+        Box::pin(async move { Ok(if days < 100 { 3 } else { 1 }) })
+    }
+
+    fn periods(&self) -> BoxFuture<'_, Result<Vec<(TenantId, u32)>, PortError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn mask_due(&self, _of: TenantId, _days: u32) -> BoxFuture<'_, Result<u64, PortError>> {
+        Box::pin(async { Ok(0) })
+    }
+}
+
 /// The main router (for the session guard) plus the subject-request sub-router.
 fn subjects_app(admin: FakeAdmin, subjects: FakeSubjects) -> axum::Router {
     subjects_app_with(
@@ -191,6 +227,24 @@ fn subjects_app(admin: FakeAdmin, subjects: FakeSubjects) -> axum::Router {
         FakeHolders::default(),
         FakeConfigTrees::default(),
     )
+}
+
+/// The subject-request routes over a tenant whose people are `staff`, recording to `audit`.
+fn staff_app(admin: &FakeAdmin, staff: FakeLeavers, audit: Arc<dyn AuditRecorder>) -> axum::Router {
+    let staff: Arc<dyn Leavers> = Arc::new(staff);
+    let holders = (
+        FakeHolders::default(),
+        FakeConfigTrees::default(),
+        Arc::clone(&staff),
+    );
+    http::subjects_router(
+        FakeSubjects::default(),
+        holders,
+        admin.clone(),
+        clock(),
+        audit,
+    )
+    .merge(http::leavers_router(staff, admin.clone(), clock()))
 }
 
 /// [`subjects_app`] with the stores holding subjects and their config trees.
@@ -210,7 +264,7 @@ fn subjects_app_with(
     );
     http::router(app).merge(http::subjects_router(
         subjects,
-        (holders, config_trees),
+        (holders, config_trees, Arc::new(FakeLeavers::default())),
         admin,
         clock(),
         Arc::new(NoopAuditRecorder),
@@ -529,4 +583,80 @@ async fn an_erasure_may_name_the_store_and_shows_what_it_answered() {
         (StatusCode::OK, true.into())
     );
     assert_eq!(on_the_node().await, 0, "a masked subject is final");
+}
+
+/// The Data Protection contact erases one archived person by the subject-request route (ADR-0362
+/// decision 4): owner-only, audited by id, once; and somebody who still works here is refused.
+#[tokio::test]
+async fn an_archived_person_is_erased_by_their_id_and_an_active_one_is_refused() {
+    let admin = provisioned_admin();
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let non_owner = role_session_cookie(&admin, AdminRole::Admin, "admin-token").await;
+    let (left, works) = (Ulid::from_u128(0x0E01), Ulid::from_u128(0x0E02));
+    let staff = FakeLeavers::default();
+    staff.0.lock().expect("lock").extend([
+        (left, StaffErasure::Masked),
+        (works, StaffErasure::StillActive),
+    ]);
+    let audit = FakeAudit::default();
+    let router = staff_app(&admin, staff, Arc::new(AuditSink::new(audit.clone())));
+    let erase = |id: Ulid, cookie: &str| {
+        let uri = format!("/admin/subjects/{id}/erase?tenant_id={}", tenant());
+        router
+            .clone()
+            .oneshot(post_with_cookie(&uri, &serde_json::json!({}), cookie))
+    };
+
+    let denied = erase(left, &non_owner).await.expect("route");
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    for already_masked in [false, true] {
+        let erased = erase(left, &owner).await.expect("route");
+        assert_eq!(erased.status(), StatusCode::OK);
+        let answer = json_body(erased).await;
+        assert_eq!(answer["erased"], true);
+        assert_eq!(answer["already_masked"], already_masked);
+    }
+    let refused = erase(works, &owner).await.expect("route");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(refused).await["error"]["details"][0]["reason"],
+        "STILL_ACTIVE"
+    );
+    let nobody = erase(Ulid::from_u128(0x0E03), &owner).await.expect("route");
+    assert_eq!(nobody.status(), StatusCode::NOT_FOUND);
+
+    let entries = audit.entries.lock().expect("lock").clone();
+    assert_eq!(entries.len(), 2, "only what was done is recorded");
+    for entry in entries {
+        assert_eq!(entry.action, "subject.erase");
+        assert_eq!(entry.entity_type, "employee");
+        assert_eq!(entry.entity_id, left.to_string());
+    }
+}
+
+/// The count read before a period is saved: owner-only, for a period in range, and a number alone.
+#[tokio::test]
+async fn how_many_a_period_would_mask_is_counted_before_it_is_saved() {
+    let admin = provisioned_admin();
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let non_owner = role_session_cookie(&admin, AdminRole::Admin, "admin-token").await;
+    let router = staff_app(&admin, FakeLeavers::default(), Arc::new(NoopAuditRecorder));
+    let count = |days: &str, cookie: &str| {
+        let uri = format!(
+            "/admin/people/leavers?tenant_id={}&archived_kept_days={days}",
+            tenant()
+        );
+        router.clone().oneshot(get_with_cookie(&uri, cookie))
+    };
+    let denied = count("30", &non_owner).await.expect("route");
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let counted = count("30", &owner).await.expect("route");
+    assert_eq!(
+        json_body(counted).await,
+        serde_json::json!({ "archived_kept_days": 30, "would_mask": 3 })
+    );
+    for out in ["0", "36501", "-1", "soon"] {
+        let refused = count(out, &owner).await.expect("route");
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{out}");
+    }
 }

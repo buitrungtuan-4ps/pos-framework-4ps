@@ -9,7 +9,7 @@ use pos_proto::error::ErrorStatus;
 use store_postgres::EmployeeOrder;
 
 use super::{TENANT_A, block_on, prepared};
-use store_postgres::RowUpdate;
+use store_postgres::{RowUpdate, StaffErasure};
 
 /// Employees insert and read back tenant-scoped and newest-first; the code is unique within a
 /// tenant but free across tenants; `has_pin` reflects `set_pin` without ever exposing the hash on
@@ -590,5 +590,135 @@ fn the_paged_roster_query_is_served_by_the_index_and_not_by_a_sort() {
             !plan.contains("Sort Key"),
             "an index that carries the order needs no sort step; plan was:\n{plan}"
         );
+    });
+}
+
+/// ADR-0362 decisions 3 and 4: a person archived for longer than the period has their name and code replaced
+/// by their id, in their record and in the audit entries about them, once; nobody else is touched, nobody's
+/// id moves, and a masked person is never written again.
+#[test]
+fn somebody_archived_past_the_period_is_masked_once_with_the_audit_entries_about_them() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let people = store.people();
+        for (id, tenant, code, name, days) in [
+            ("LONG", "tenant-a", "S01", "Fake Long", Some(31)),
+            ("RECENT", "tenant-a", "S02", "Fake Recent", Some(29)),
+            ("WORKS", "tenant-a", "S03", "Fake Works", None),
+            ("OTHER", "tenant-b", "S01", "Fake Other", Some(400)),
+        ] {
+            people.insert(id, tenant, code, name).await.expect("insert");
+            let entry = format!(r#"{{"id":"{id}","code":"{code}","status":"active"}}"#);
+            admin
+                .execute(
+                    "INSERT INTO audit_log (id, tenant_id, actor_admin_id, actor_email, actor_role, \
+                     action, entity_type, entity_id, after, at) VALUES ($1, $2, 'adm', 'a@example.test', \
+                     'owner', 'employee.create', 'employee', $1, $3::text::jsonb, 0)",
+                    &[&id, &tenant, &entry],
+                )
+                .await
+                .expect("an entry");
+            let Some(days) = days else { continue };
+            let at = people
+                .fetch_one(tenant, id)
+                .await
+                .expect("read")
+                .expect("a row")
+                .version;
+            let archived = people.set(tenant, id, name, "archived", &at).await;
+            assert!(
+                matches!(archived, Ok(RowUpdate::Updated(_))),
+                "{archived:?}"
+            );
+            admin
+                .execute(
+                    "UPDATE employees SET archived_at = now() - make_interval(days => $2) WHERE id = $1",
+                    &[&id, &days],
+                )
+                .await
+                .expect("backdate");
+        }
+
+        assert_eq!(
+            people.count_leavers("tenant-a", 30).await.expect("count"),
+            1
+        );
+        assert_eq!(people.mask_leavers("tenant-a", 30).await.expect("mask"), 1);
+        assert_eq!(people.mask_leavers("tenant-a", 30).await.expect("again"), 0);
+        assert_eq!(
+            people.count_leavers("tenant-a", 30).await.expect("count"),
+            0
+        );
+        let rows = admin
+            .query(
+                "SELECT e.id, e.name, e.code, e.masked_at IS NOT NULL, a.after ->> 'code', a.after ->> 'status' \
+                   FROM employees e JOIN audit_log a ON a.entity_id = e.id ORDER BY e.id",
+                &[],
+            )
+            .await
+            .expect("rows");
+        let read: Vec<(String, String, String, bool, String, String)> = rows
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5)))
+            .collect();
+        let row = |id: &str, name: &str, code: &str, masked| {
+            let text = str::to_owned;
+            (
+                text(id),
+                text(name),
+                text(code),
+                masked,
+                text(code),
+                text("active"),
+            )
+        };
+        assert_eq!(
+            read,
+            [
+                row("LONG", "LONG", "LONG", true),
+                row("OTHER", "Fake Other", "S01", false),
+                row("RECENT", "Fake Recent", "S02", false),
+                row("WORKS", "Fake Works", "S03", false),
+            ]
+        );
+
+        // A name put back on the id would say again who it is.
+        let masked = people
+            .fetch_one("tenant-a", "LONG")
+            .await
+            .expect("read")
+            .expect("a row");
+        assert!(masked.masked);
+        let back = people
+            .set("tenant-a", "LONG", "Fake Long", "active", &masked.version)
+            .await
+            .expect("answers");
+        assert_eq!(back, RowUpdate::VersionMismatch);
+        people
+            .insert("NEW", "tenant-a", "S01", "Fake New")
+            .await
+            .expect("the code is free again");
+
+        // One person at once, within their own tenant, and only once they have left.
+        for (tenant, id, found) in [
+            ("tenant-a", "OTHER", StaffErasure::Unknown),
+            ("tenant-a", "WORKS", StaffErasure::StillActive),
+            ("tenant-a", "RECENT", StaffErasure::Masked),
+            ("tenant-a", "RECENT", StaffErasure::AlreadyMasked),
+        ] {
+            assert_eq!(
+                people.erase_leaver(tenant, id).await.expect("answers"),
+                found
+            );
+        }
+        let kept: i64 = admin
+            .query_one(
+                "SELECT count(*) FROM audit_log WHERE entity_id = 'RECENT' AND after ->> 'code' <> 'RECENT'",
+                &[],
+            )
+            .await
+            .expect("count")
+            .get(0);
+        assert_eq!(kept, 0);
     });
 }

@@ -712,6 +712,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
         PublishedConfigHistory::NODE => read_back_config_history(field, &document),
+        crate::archived_people::PublishedPeople::NODE => read_back_people(field, document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
         crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
         _ => None,
@@ -777,6 +778,12 @@ fn read_back_backup(field: &str, document: Value) -> Option<Value> {
         )),
         _ => None,
     }
+}
+
+/// [`read_back`] for the `people` node (ADR-0362): no period reads as `0`, which is off.
+fn read_back_people(field: &str, document: Value) -> Option<Value> {
+    let node: crate::archived_people::PublishedPeople = serde_json::from_value(document).ok()?;
+    (field == "archived_kept_days").then(|| json!(node.archived_kept_days().unwrap_or_default()))
 }
 
 /// [`read_back`] for the `store_lan` node: its one field, `mode`.

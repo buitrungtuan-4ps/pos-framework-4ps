@@ -109,6 +109,8 @@ pub const NODES: &[ConfigNode] = &[
     authored("order_channels", ConsolePermission::PublishConfig),
     authored("origins", ConsolePermission::PublishConfig),
     authored("package", ConsolePermission::ManagePackages),
+    // Its one setting asks the Data Protection contact's permission as well (ADR-0362).
+    authored("people", ConsolePermission::PublishConfig),
     compiled("permissions", ConsolePermission::ManagePeople),
     authored("printing", ConsolePermission::PublishConfig),
     authored("qr", ConsolePermission::PublishConfig),

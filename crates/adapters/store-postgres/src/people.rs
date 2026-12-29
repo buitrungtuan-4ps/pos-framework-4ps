@@ -23,8 +23,10 @@ use crate::store::{
     RowUpdate, already_exists_or_unavailable, pool_unavailable, unavailable, window_total,
 };
 
+mod leavers;
 mod role_writes;
 
+pub use leavers::StaffErasure;
 pub use role_writes::RoleTemplateWrite;
 
 /// An employee as listed — identity, code, status, and whether a PIN is set. Never the PIN hash.
@@ -42,6 +44,8 @@ pub struct EmployeeRow {
     pub status: String,
     /// Whether a sign-in PIN is set (`pin_phc IS NOT NULL`).
     pub has_pin: bool,
+    /// Whether the name and the code were masked, for good (ADR-0362): both then read as the id.
+    pub masked: bool,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
     /// `xmin::text`, and nothing above this crate may assume that.
@@ -50,8 +54,8 @@ pub struct EmployeeRow {
 
 /// The columns a read returns, in a stable order matching [`employee_row`]. `pin_phc` is deliberately
 /// absent — reads expose only `pin_phc IS NOT NULL AS has_pin`, never the hash.
-const EMPLOYEE_COLUMNS: &str =
-    "id, tenant_id, code, name, status, (pin_phc IS NOT NULL) AS has_pin, xmin::text";
+const EMPLOYEE_COLUMNS: &str = "id, tenant_id, code, name, status, (pin_phc IS NOT NULL) AS has_pin, xmin::text, \
+     (masked_at IS NOT NULL) AS masked";
 
 /// The order every employee read imposes, newest first — and *total*, because it ends in `id`, the
 /// table's primary key.
@@ -284,7 +288,8 @@ impl PostgresPeople {
     }
 
     /// Renames an employee and sets their status, within their tenant. Applies only if the row is still at `expected`.
-    /// Archiving drops the PIN's hash in the same write (ADR-0362 decision 1).
+    /// Archiving drops the PIN's hash in the same write (ADR-0362 decision 1) and notes when. A masked
+    /// person is never written again.
     ///
     /// # Errors
     ///
@@ -301,9 +306,11 @@ impl PostgresPeople {
         let updated = connection
             .query_opt(
                 "UPDATE employees SET name = $3, status = $4, \
-                 pin_phc = CASE WHEN $4 = 'active' THEN pin_phc END, updated_at = now() \
+                 pin_phc = CASE WHEN $4 = 'active' THEN pin_phc END, \
+                 archived_at = CASE WHEN $4 = 'archived' THEN COALESCE(archived_at, now()) END, \
+                 updated_at = now() \
                  WHERE tenant_id = $1 AND id = $2 \
-                 AND xmin::text = $5 RETURNING xmin::text",
+                 AND xmin::text = $5 AND masked_at IS NULL RETURNING xmin::text",
                 &[&tenant_id, &id, &name, &status, &expected],
             )
             .await
@@ -378,6 +385,7 @@ fn employee_row(row: &tokio_postgres::Row) -> EmployeeRow {
         status: row.get(4),
         has_pin: row.get(5),
         version: row.get(6),
+        masked: row.get(7),
     }
 }
 

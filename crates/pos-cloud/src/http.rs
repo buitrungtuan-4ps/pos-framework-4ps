@@ -252,8 +252,8 @@ pub(crate) use packages::{
     __path_admin_publish_package_version,
 };
 pub use people::{
-    capabilities_router, config_capabilities_router, people_publish_router, people_router,
-    permissions_readiness_router,
+    capabilities_router, config_capabilities_router, leavers_router, people_publish_router,
+    people_router, permissions_readiness_router,
 };
 pub(crate) use reason_codes::{
     __path_admin_create_reason_code, __path_admin_delete_reason_code, __path_admin_get_reason_code,

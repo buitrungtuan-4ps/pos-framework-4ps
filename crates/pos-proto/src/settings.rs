@@ -35,6 +35,7 @@ mod legal_nodes;
 mod locale_nodes;
 mod menu_screen_nodes;
 mod nodes;
+mod people_nodes;
 mod print_nodes;
 mod recipient_nodes;
 mod store_lan_nodes;
@@ -341,6 +342,8 @@ pub struct Confirm {
 /// against.
 pub const OWN_PERMISSIONS: &[(&str, &str)] = &[
     ("receipt.print_bindings", "console.print_bindings.manage"),
+    // Masking somebody for good is the Data Protection contact's act (ADR-0076, ADR-0362).
+    ("people.archived_kept_days", "console.subjects.manage"),
     (
         "receipt.document_templates",
         "console.print_templates.manage",
@@ -666,6 +669,7 @@ pub fn register() -> Vec<Setting> {
         nodes::tabs_settings(),
         nodes::backup_settings(),
         config_history_nodes::config_history_settings(),
+        people_nodes::people_settings(),
         nodes::billing_settings(),
         discount_nodes::discount_settings(),
         einvoice_nodes::einvoice_settings(),
