@@ -13,6 +13,7 @@ import type { OtaPlacement, OtaRollout } from "../api/types";
 import { t, type MessageKey } from "../i18n";
 import { formatCount, formatRelativeAge } from "../lib/format";
 import { onlineVerdict } from "../lib/posture";
+import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { storeId, storeName, tenantId } from "../state/session";
@@ -51,11 +52,6 @@ const RING_LABEL: Record<RingWire, MessageKey> = {
   fleet: "ota.ring.fleet",
 };
 
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
-
 export function Ota() {
   // The progress pane: a tenant-wide read of something that moves, which is the case
   // `createAdminResource` was written for. It owns the poll and the focus revalidation that this
@@ -63,8 +59,7 @@ export function Ota() {
   // be read no longer renders as a fleet with no stores in it (D5).
   const fleet = createAdminResource((tenant) => api.listFleet(tenant), {
     scope: "tenant",
-    revalidateOnFocus: true,
-    intervalMs: POLL_MS,
+    revalidateOnFocus: true, intervalMs: POLL_MS, rowKey: "store_id",
   });
   const [rollout, setRollout] = createSignal<OtaRollout | null>(null);
   const [rolloutLoaded, setRolloutLoaded] = createSignal(false);
@@ -304,7 +299,7 @@ export function Ota() {
         <span class="text-sm text-ink-muted">
           {row.reported_at_ms === null
             ? t("ota.never")
-            : formatRelativeAge(ageSeconds(row.reported_at_ms))}
+            : formatRelativeAge(ageAt(row.reported_at_ms))}
         </span>
       ),
     },
@@ -422,7 +417,7 @@ export function Ota() {
                             {currentRow(t("ota.hostedSize"), formatCount(artifact.size_bytes))}
                             {currentRow(
                               t("ota.hostedRecorded"),
-                              formatRelativeAge(ageSeconds(artifact.recorded_at_ms)),
+                              formatRelativeAge(ageAt(artifact.recorded_at_ms)),
                             )}
                           </>
                         )}

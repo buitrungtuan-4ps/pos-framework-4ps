@@ -380,7 +380,7 @@ async fn a_release_is_still_scheduled_for_a_store_that_runs_it() {
             &format!("/admin/config-releases/{release_id}/schedule"),
             &serde_json::json!({
                 "tenant_id": tenant,
-                "nodes": [{ "node": "campaigns", "arguments": {} }],
+                "nodes": [{ "node": "inventory", "arguments": {} }],
             }),
             &cookie,
         ))

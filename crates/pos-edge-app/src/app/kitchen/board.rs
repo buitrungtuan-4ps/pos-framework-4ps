@@ -13,6 +13,7 @@ use pos_proto::events::KitchenTicketBumped;
 use pos_proto::ids::{OrderId, OrderLineId, StationId};
 use pos_proto::text::DisplayName;
 
+use crate::app::records::attach_bumped_time;
 use crate::app::{
     AppError, BumpView, Edge, LiveOrderLine, LiveOrderView, LiveSnapshot, Projection,
 };
@@ -43,10 +44,15 @@ impl<S: EdgeStore> Edge<S> {
         let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::BumpTicket)?;
+        // What this bump changes: a line another board bumped first keeps that bump, and one with
+        // nothing left to change records nothing (ADR-0364 decision 5).
         let mut by_station: BTreeMap<StationId, Vec<OrderLineId>> = BTreeMap::new();
         {
             let projection = self.lock_projection();
             for line_id in &order_line_ids {
+                if projection.bumped_lines.contains_key(line_id) {
+                    continue;
+                }
                 let fired_to = projection.line(*line_id).and_then(|line| line.station_id);
                 by_station
                     .entry(fired_to.unwrap_or(station_id))
@@ -54,23 +60,27 @@ impl<S: EdgeStore> Edge<S> {
                     .push(*line_id);
             }
         }
-        let mut envelopes = Vec::with_capacity(by_station.len());
-        let mut messages = Vec::with_capacity(by_station.len());
-        for (station_id, order_line_ids) in by_station {
-            let (envelope, message) = self.prepare(
-                &ctx,
-                &KitchenTicketBumped {
-                    order_id,
-                    station_id,
-                    order_line_ids,
-                },
-            )?;
-            envelopes.push(envelope);
-            messages.push(message);
+        if !by_station.is_empty() {
+            let mut envelopes = Vec::with_capacity(by_station.len());
+            let mut messages = Vec::with_capacity(by_station.len());
+            for (station_id, order_line_ids) in by_station {
+                let (envelope, mut message) = self.prepare(
+                    &ctx,
+                    &KitchenTicketBumped {
+                        order_id,
+                        station_id,
+                        order_line_ids,
+                    },
+                )?;
+                attach_bumped_time(&mut message, ctx.now);
+                envelopes.push(envelope);
+                messages.push(message);
+            }
+            self.append_and_publish(envelopes, messages).await?;
+            self.lock_projection().mark_bumped(&order_line_ids, ctx.now);
         }
-        self.append_and_publish(envelopes, messages).await?;
-        self.lock_projection().mark_bumped(&order_line_ids);
-        // A paid order's note is kept for the kitchen only until the line is made (ADR-0161).
+        // A paid order's note is kept only until its line is made and past recalling (ADR-0161,
+        // ADR-0364).
         self.forget_notes_off_screen();
         Ok(BumpView {
             order_id,
@@ -122,6 +132,7 @@ impl<S: EdgeStore> Edge<S> {
     #[must_use]
     pub fn kitchen_orders(&self) -> Vec<LiveOrderView> {
         let session = self.session();
+        let window = self.recall_window();
         let today = derive_business_date(self.clock.now(), &session.timezone, session.cutoff);
         let snapshot = {
             let mut projection = self.lock_projection();
@@ -131,7 +142,10 @@ impl<S: EdgeStore> Edge<S> {
                         .is_ok_and(|day| day == today)
                 });
             }
-            let waiting: Vec<OrderId> = projection.cooking.keys().copied().collect();
+            // And each whose bump can still be recalled, so a board that reloads can offer it
+            // (ADR-0364 decision 7).
+            let mut waiting = projection.recallable_paid_orders(window);
+            waiting.extend(projection.cooking.keys().copied());
             let mut orders = projection.open_orders();
             orders.extend(waiting);
             Self::live_snapshot_of(&projection, orders)
@@ -152,6 +166,8 @@ impl<S: EdgeStore> Edge<S> {
                 sales_channel: projection.order_channel(order_id),
                 guest_count: projection.guest_count(order_id),
                 vendor_id: projection.vendor(order_id),
+                owes: projection.live.contains(&order_id),
+                told_ready: projection.told_ready.contains(&order_id),
                 lines: projection
                     .identified_lines_for_order(order_id)
                     .into_iter()
@@ -159,8 +175,8 @@ impl<S: EdgeStore> Edge<S> {
                     // screen shows it, where a void stays struck through with its reason.
                     .filter(|(_, record)| !record.removed)
                     .map(|(id, record)| {
-                        let bumped = projection.bumped_lines.contains(&id);
-                        (id, record, bumped)
+                        let bumped_time = projection.bumped_lines.get(&id).copied();
+                        (id, record, bumped_time)
                     })
                     .collect(),
             })
@@ -182,10 +198,11 @@ impl<S: EdgeStore> Edge<S> {
                 sales_channel: order.sales_channel,
                 guest_count: order.guest_count,
                 vendor_name: self.vendor_name(order.vendor_id),
+                told_ready: order.told_ready,
                 lines: order
                     .lines
                     .into_iter()
-                    .map(|(order_line_id, record, bumped)| LiveOrderLine {
+                    .map(|(order_line_id, record, bumped_time)| LiveOrderLine {
                         component_shares: record.component_shares_now(),
                         menu_item_id: record.menu_item_id,
                         order_line_id,
@@ -196,7 +213,8 @@ impl<S: EdgeStore> Edge<S> {
                         quantity: record.quantity,
                         line_total: record.line_total,
                         state: record.state,
-                        bumped,
+                        bumped: bumped_time.is_some(),
+                        bumped_time,
                         fired_time: record.fired_time,
                         modifier_menu_item_ids: record.modifier_menu_item_ids,
                         modifier_choices: record.modifier_choices,
@@ -204,7 +222,12 @@ impl<S: EdgeStore> Edge<S> {
                         course_id: record.course_id,
                         station_id: record.station_id,
                         note_present: record.note_present,
-                        note: notes.get(order_line_id).cloned(),
+                        // A paid order's note is held past its bump only for a recall, and is on
+                        // no screen meanwhile (ADR-0364 decision 8).
+                        note: notes
+                            .get(order_line_id)
+                            .filter(|_| order.owes || bumped_time.is_none())
+                            .cloned(),
                     })
                     .collect(),
             })

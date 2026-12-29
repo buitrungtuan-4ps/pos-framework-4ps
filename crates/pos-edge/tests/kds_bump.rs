@@ -189,3 +189,124 @@ fn a_bump_of_a_whole_table_names_each_lines_own_station() {
         assert_eq!(edge.bumped_line_ids().len(), 3, "the whole table is made");
     });
 }
+
+/// A second board's bump of a ticket already bumped changes nothing: it is answered as done, writes
+/// no event, and the ticket keeps the time of its first bump, which every read and frame names
+/// (ADR-0364 decision 5).
+#[tokio::test]
+async fn a_line_bumped_again_keeps_its_first_time_and_records_nothing() {
+    let edge = Edge::new(
+        FakeStore::default(),
+        StoreIdentity::for_store(StoreId::new(Ulid::from_u128(1))),
+        EdgeSession::bootstrap(),
+        Arc::new(InMemoryReceipts::new()),
+    )
+    .expect("seed");
+    let station = StationId::new(Ulid::from_u128(9));
+    let table = TableId::new(Ulid::from_u128(900));
+    edge.seat_table(device(), table, None).await.expect("seats");
+    let line = edge
+        .add_line(device(), table, a_pizza(500))
+        .await
+        .expect("adds a line");
+    edge.fire_line(device(), line.order_line_id, Some(station))
+        .await
+        .expect("fires it");
+    let bumped_time = || {
+        edge.kitchen_orders()
+            .into_iter()
+            .flat_map(|order| order.lines)
+            .find(|read| read.order_line_id == line.order_line_id)
+            .and_then(|read| read.bumped_time)
+    };
+    assert_eq!(bumped_time(), None);
+    let mut boards = edge.fanout().subscribe();
+
+    let lines = vec![line.order_line_id];
+    edge.bump_ticket(device(), line.order_id, station, lines.clone())
+        .await
+        .expect("bumps it");
+    let first = bumped_time().expect("the read says when");
+    let frame: serde_json::Value =
+        serde_json::from_str(&boards.try_recv().expect("the boards hear it")).expect("JSON");
+    assert_eq!(frame["payload"]["bumped_time"], serde_json::json!(first));
+
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let again = edge
+        .bump_ticket(device(), line.order_id, station, lines.clone())
+        .await
+        .expect("is answered as done");
+    assert_eq!(again.order_line_ids, lines);
+    assert_eq!(bumped_time(), Some(first), "the first bump stands");
+    assert!(boards.try_recv().is_err(), "nothing was recorded");
+}
+
+/// Two boards and one mistake (ADR-0364 decision 5): the first recall brings the ticket back, the
+/// second is answered as done, and after the ticket is bumped again a tap on the first bump's stale
+/// entry leaves the second bump alone. A table whose order has left the boards comes back no more.
+#[tokio::test]
+async fn a_recall_undoes_the_bump_it_names_and_no_other() {
+    let edge = Edge::new(
+        FakeStore::default(),
+        StoreIdentity::for_store(StoreId::new(Ulid::from_u128(1))),
+        EdgeSession::bootstrap(),
+        Arc::new(InMemoryReceipts::new()),
+    )
+    .expect("seed");
+    let (grill, bar) = (
+        StationId::new(Ulid::from_u128(9)),
+        StationId::new(Ulid::from_u128(10)),
+    );
+    let table = TableId::new(Ulid::from_u128(900));
+    edge.seat_table(device(), table, None).await.expect("seats");
+    let mut lines = Vec::new();
+    let mut order_id = None;
+    for (item, station) in [(500, grill), (501, bar)] {
+        let line = edge
+            .add_line(device(), table, a_pizza(item))
+            .await
+            .expect("adds a line");
+        edge.fire_line(device(), line.order_line_id, Some(station))
+            .await
+            .expect("fires it");
+        order_id = Some(line.order_id);
+        lines.push(line.order_line_id);
+    }
+    let order_id = order_id.expect("two lines were added");
+    let bumped_time = || {
+        edge.kitchen_orders()
+            .into_iter()
+            .flat_map(|order| order.lines)
+            .find_map(|line| line.bumped_time)
+    };
+    let bump = || edge.bump_ticket(device(), order_id, grill, lines.clone());
+    let recall = |at| edge.recall_ticket(device(), order_id, grill, lines.clone(), at);
+
+    bump().await.expect("all away, by mistake");
+    let first = bumped_time().expect("bumped");
+    let mut boards = edge.fanout().subscribe();
+    recall(first).await.expect("one board brings it back");
+    assert!(edge.bumped_line_ids().is_empty());
+    let mut stations = Vec::new();
+    while let Ok(frame) = boards.try_recv() {
+        let frame: serde_json::Value = serde_json::from_str(&frame).expect("a frame is JSON");
+        assert_eq!(frame["event_type"], "kitchen.ticket.recalled");
+        assert!(frame["payload"].get("notes").is_none(), "no note to bring");
+        stations.push(frame["payload"]["station_id"].clone());
+    }
+    assert_eq!(
+        stations,
+        vec![serde_json::json!(grill), serde_json::json!(bar)]
+    );
+    recall(first).await.expect("the other is told it is done");
+    assert!(boards.try_recv().is_err(), "and nothing more is recorded");
+
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    bump().await.expect("made, and sent away again");
+    let second = bumped_time().expect("bumped again");
+    assert_ne!(first, second);
+    recall(first)
+        .await
+        .expect("a stale entry is answered as done");
+    assert_eq!(bumped_time(), Some(second), "and leaves the later bump");
+}

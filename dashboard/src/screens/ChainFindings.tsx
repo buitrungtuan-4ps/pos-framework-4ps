@@ -23,6 +23,7 @@ import { Show } from "solid-js";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { formatRelativeAge } from "../lib/format";
+import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { storeName, storeId } from "../state/session";
@@ -35,11 +36,6 @@ const POLL_MS = 30_000;
 
 /** How much of a 64-character digest is enough to tell two apart on a row. */
 const DIGEST_PREVIEW = 12;
-
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
 
 /** The head of a digest, for a table cell. The full value is on the row's title attribute. */
 function shortDigest(digest: string): string {
@@ -87,7 +83,7 @@ function chainColumns(storeLabel: (id: string) => string): Column<ChainFinding>[
       header: t("chain.when"),
       sortValue: (row) => row.noticed_at_ms,
       cell: (row) => (
-        <span class="text-sm text-ink-muted">{formatRelativeAge(ageSeconds(row.noticed_at_ms))}</span>
+        <span class="text-sm text-ink-muted">{formatRelativeAge(ageAt(row.noticed_at_ms))}</span>
       ),
     },
   ];
@@ -123,7 +119,7 @@ export function ChainFindings() {
         names: new Map(stores.map((row: Store) => [row.store_id, row.name])),
       };
     },
-    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true },
+    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "finding_id" },
   );
 
   // A store's name if the registry knows it, else its raw id — a finding against an archived store

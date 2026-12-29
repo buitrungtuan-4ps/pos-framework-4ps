@@ -36,7 +36,8 @@ use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_proto::SalesChannel;
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxComponent, TaxRate, TaxRateTable,
+    CountryCode, DateFormat, DateOrder, LocalePack, NumberFormat, SymbolPosition, TaxComponent,
+    TaxRate, TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
@@ -94,6 +95,13 @@ impl CountryModule for India {
                 currency_symbol: None,
                 symbol_position: Open::from_known(SymbolPosition::Unspecified),
                 ..NumberFormat::default()
+            },
+            // 28/12/2026 (ADR-0370). Not yet confirmed by an accountant for a tax invoice, so a receipt
+            // keeps `YYYY-MM-DD` until it is.
+            date_format: DateFormat {
+                date_order: DateOrder::DayMonthYear,
+                separator: '/',
+                invoice_confirmed: false,
             },
             // English, which is what an Indian tax invoice is written in and what the console and the
             // receipt default to. A store serving guests in Hindi, Tamil or Kannada publishes that as

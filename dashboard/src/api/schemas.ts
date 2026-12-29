@@ -46,8 +46,6 @@ export type TaxRate = Schemas["TaxRateView"];
 export type TaxComponent = Schemas["TaxComponentView"];
 export type ActivationCode = Schemas["IssueActivationResponse"];
 
-export type ScheduledPublish = Schemas["ScheduledPublishView"];
-export type ScheduledPublishCreated = Schemas["CampaignsScheduled"];
 export type Release = Schemas["ReleaseView"];
 export type ReleasePair = Schemas["ReleasePairView"];
 export type ReleaseReport = Schemas["ReleaseReport"];
@@ -180,20 +178,10 @@ export type ReactionVariant = Schemas["Variant_Reaction"];
 export type Reaction = ReactionVariant["body"];
 export type PackageData = Schemas["PackageData"];
 
-// Campaigns, vouchers and inventory (ADR-0077, ADR-0079). A write's body is
+// Inventory (ADR-0079). A write's body is
 // the document's request less `tenant_id`, which the client adds.
 /** An exact rational rate (`pos-proto` `Ratio`): 10 % is `{ numerator: 10, denominator: 100 }`. */
 export type Ratio = Schemas["Ratio"];
-export type CampaignKind = Schemas["PublishedCampaignKind"];
-export type CampaignAction = Schemas["PublishedAction"];
-export type CampaignSchedule = Schemas["PublishedSchedule"];
-export type CampaignConditions = Schemas["PublishedConditions"];
-export type Campaign = Schemas["Versioned_PublishedCampaign"];
-export type CampaignInput = Omit<Schemas["CampaignRequest"], "tenant_id">;
-export type VoucherStatus = Schemas["VoucherStatus"];
-export type Voucher = Schemas["VoucherView"];
-/** A publish dry-run: the merge patch a publish would apply, and the version it diffs against. */
-export type ConfigPreview = Schemas["ConfigPreview"];
 export type IngredientInput = Omit<Schemas["IngredientRequest"], "tenant_id">;
 export type RecipeLine = Schemas["PublishedRecipeLine"];
 export type Recipe = Schemas["Versioned_PublishedRecipe"];

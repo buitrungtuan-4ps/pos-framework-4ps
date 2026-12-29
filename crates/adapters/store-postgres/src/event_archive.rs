@@ -328,12 +328,17 @@ impl PostgresStore {
     /// A row arriving between the check and the create makes PostgreSQL refuse the create; that
     /// answers [`PortError::unavailable`], and the next run finds the row and skips the month.
     ///
+    /// The create locks the whole log, and every append queues behind one that waits for a long read to end.
+    /// So it waits at most `lock_timeout_ms`: partitions are made months ahead, and the next run tries again.
+    ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or refuses the create.
+    /// [`PortError::unavailable`] if the database cannot be reached or refuses the create, or the lock was not
+    /// had in time.
     pub async fn ensure_month_partition(
         &self,
         month: ArchiveMonth,
+        lock_timeout_ms: u32,
     ) -> Result<PartitionEnsured, PortError> {
         if self.month_partition_state(month).await? != PartitionState::Absent {
             return Ok(PartitionEnsured::Present);
@@ -341,14 +346,18 @@ impl PostgresStore {
         if self.default_holds_month(month).await? {
             return Ok(PartitionEnsured::DefaultHoldsRows);
         }
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        connection
-            .execute(
-                "SELECT create_events_partition(to_date($1, 'YYYY-MM-DD'))",
-                &[&month.first_day()],
-            )
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let tx = connection.transaction().await.map_err(unavailable)?;
+        tx.batch_execute(&format!("SET LOCAL lock_timeout = {lock_timeout_ms}"))
             .await
             .map_err(unavailable)?;
+        tx.execute(
+            "SELECT create_events_partition(to_date($1, 'YYYY-MM-DD'))",
+            &[&month.first_day()],
+        )
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
         Ok(PartitionEnsured::Created)
     }
 

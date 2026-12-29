@@ -23,6 +23,8 @@ import type {
   BindResponse,
   BumpRequest,
   BumpResponse,
+  RecallRequest,
+  RecallResponse,
   CashMovementRequest,
   SafeDropRequest,
   CheckResponse,
@@ -135,11 +137,12 @@ export class ApiError extends Error {
     return this.status === 401;
   }
 
-  // The device is paired but nobody is signed in: the edge refuses a command until an employee signs
-  // in (S0b, ADR-0084). Distinct from `isUnauthorized` so the app shows the sign-in screen rather than
-  // sending the operator back to pair.
+  // The device is paired but nobody is signed in, or the sign-in lapsed (ADR-0091): the edge refuses a
+  // command until an employee signs in (S0b, ADR-0084). Distinct from `isUnauthorized` so the app asks
+  // for a PIN rather than sending the operator back to pair. The one `403` with no reason: a refusal of
+  // the person, not of nobody, always names one.
   get needsSignIn(): boolean {
-    return this.status === 403;
+    return this.status === 403 && this.reason === null;
   }
 }
 
@@ -180,12 +183,24 @@ function jsonOf(text: string): unknown {
   }
 }
 
+/** Which of the edge's two gates turned a request away, and whether the request was an act or a read. */
+export type GateRefusal = { readonly gate: "paired" | "signed_in"; readonly act: boolean };
+
+// Who moves the person to where they can pair or sign in: one listener
+// (`../state/turned-away.ts`). The kiosk sets none, because it signs itself in again.
+let gateListener: ((refusal: GateRefusal) => void) | null = null;
+
+/** Sets, or with `null` clears, what hears that the edge turned this device or its person away. */
+export function whenTurnedAway(listener: ((refusal: GateRefusal) => void) | null): void {
+  gateListener = listener;
+}
+
 // The `ApiError` a refused answer becomes.
 //
 // A `401` means the device token is stale or missing — this device must pair again, so drop the
-// token and let the app route to pairing. A `403` means the token is fine but nobody is signed in
-// (S0b): keep the token, and the app routes to sign-in instead.
-async function refused(response: Response): Promise<never> {
+// token and let the app route to pairing. A `403` with no reason means the token is fine but nobody
+// is signed in (S0b): keep the token, and the app asks for a PIN instead.
+async function refused(response: Response, method: EdgeMethod): Promise<never> {
   if (response.status === 401) {
     clearDeviceToken();
   }
@@ -194,12 +209,43 @@ async function refused(response: Response): Promise<never> {
   // That refusal's sentence is its `message`, so a screen that shows the sentence shows a sentence.
   const details = reason === "VARIANCE_REASON_REQUIRED" ? jsonOf(text) : undefined;
   const said = (details as { message?: unknown } | undefined)?.message;
-  throw new ApiError(
+  const refusal = new ApiError(
     response.status,
     (typeof said === "string" ? said : text.trim()) || response.statusText,
     reason,
     details,
   );
+  // A `401` that names a reason is an answer about something else: an activation code the cloud refused.
+  if ((refusal.isUnauthorized && reason === null) || refusal.needsSignIn) {
+    gateListener?.({ gate: refusal.needsSignIn ? "signed_in" : "paired", act: method !== "GET" });
+  }
+  throw refusal;
+}
+
+// How long a request may take, its answer's body included, before the till gives it up as unanswered.
+// A store server that loses its power, or an access point that dies, closes no connection, and the
+// browser alone would wait for minutes: a payment said it was being taken, with no way out.
+export const READ_LIMIT_MS = 10_000;
+// Longer than the 20 s a command waits its turn on the edge (ADR-0346), so its "busy, nothing was
+// changed" still arrives and is not taken for no answer.
+export const WRITE_LIMIT_MS = 25_000;
+// An activation waits for the cloud. Just past the edge's own 60 s limit, so the edge's answer comes
+// first where there is one.
+export const ACTIVATION_LIMIT_MS = 65_000;
+// A card waits for its guest: past the 120 s a terminal is given unless the store says otherwise
+// (ADR-0353), so a guest still at the terminal is not told the result is unknown.
+export const CARD_LIMIT_MS = 130_000;
+const CARD = /^\/api\/bills\/[^/]+\/card(\/|$)/;
+
+/** Gives a request up at its limit. The edge finishes a command it has started all the same (ADR-0346). */
+function timeLimit(method: EdgeMethod, path: string): AbortSignal {
+  if (method === "GET") {
+    return AbortSignal.timeout(READ_LIMIT_MS);
+  }
+  if (CARD.test(path)) {
+    return AbortSignal.timeout(CARD_LIMIT_MS);
+  }
+  return AbortSignal.timeout(path === "/api/activate" ? ACTIVATION_LIMIT_MS : WRITE_LIMIT_MS);
 }
 
 // What a read that may be revalidated answered: nothing new, or a body and the tag it carries.
@@ -222,13 +268,14 @@ export async function revalidate<T>(
   if (etag !== null) {
     headers["if-none-match"] = etag;
   }
-  const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store" });
+  const signal = timeLimit("GET", path);
+  const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store", signal });
   observe(response);
   if (response.status === 304) {
     return { notModified: true };
   }
   if (!response.ok) {
-    return refused(response);
+    return refused(response, "GET");
   }
   return { notModified: false, body: (await response.json()) as T, etag: response.headers.get("etag") };
 }
@@ -287,12 +334,13 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
     // painted a moment before was then lost (`../lib/after-paint.ts`). A `keepalive` request is not
     // cancelled. Writes are small, well inside the browser's 64 KiB for those in flight at once.
     keepalive: method !== "GET",
+    signal: timeLimit(method, path),
   });
   // Which release answered (ADR-0111). Before the `ok` check on purpose: the call that just failed
   // is exactly the one an operator is looking at when they ask which version this box is running.
   observe(response);
   if (!response.ok) {
-    return refused(response);
+    return refused(response, method);
   }
   // A `204` has nothing to read, and reading nothing as JSON throws: retiring a device, and sending
   // or refusing a guest's order, each reported "the store did not respond" after the store had done
@@ -478,6 +526,8 @@ export const api = {
     request<LineResponse[]>("POST", `/api/orders/${orderId}/fire/${courseId}`, fire),
   bumpTicket: (bump: BumpRequest) =>
     request<BumpResponse>("POST", "/api/kds/bump", bump),
+  recallTicket: (recall: RecallRequest) =>
+    request<RecallResponse>("POST", "/api/kds/recall", recall),
 
   // The guest orders waiting for a member of staff, and the reasons a refusal may cite
   // (ADR-0116). Before these three the hold was reported and never enforced — there was nothing
@@ -779,6 +829,7 @@ export const api = {
       method: "POST",
       headers: authHeaders(true),
       body: JSON.stringify({ code, pin }),
+      signal: timeLimit("POST", "/api/session/sign-in"),
     });
     observe(response);
     if (response.ok) {
@@ -812,6 +863,7 @@ export const api = {
     const response = await fetch(edgeBase() + ("/api/session/sign-out" satisfies EdgeUrlFor<"POST">), {
       method: "POST",
       headers: authHeaders(false),
+      signal: timeLimit("POST", "/api/session/sign-out"),
     });
     // The two session calls bypass `request()` on purpose — one reads a structured refusal, the
     // other wants no body at all — so each observes the answer at its own call site. A client that

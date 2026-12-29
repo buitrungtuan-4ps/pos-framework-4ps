@@ -14,6 +14,8 @@ use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{
     api_error, api_error_with_details, parse_ulid_fields, service_unavailable,
 };
+use pos_cloud_config::node_register::is_withdrawn;
+use pos_cloud_config::publish::not_applied;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
@@ -151,6 +153,9 @@ fn read_batch_request<'a, Grp, Reg, Cfg, A, C>(
     else {
         return Err(unknown_batch_node(&state.nodes, &request.node));
     };
+    if is_withdrawn(node.key()) {
+        return Err(not_applied(node.key()));
+    }
     Ok(BatchRequest {
         tenant_id: TenantId::new(tenant_id),
         group_id: StoreGroupId::new(group_id),
@@ -328,6 +333,7 @@ pub(in crate::http) fn unknown_batch_node(nodes: &[Arc<dyn BatchNode>], asked: &
     let known = nodes
         .iter()
         .map(|node| node.key())
+        .filter(|key| !is_withdrawn(key))
         .collect::<Vec<_>>()
         .join(", ");
     api_error_with_details(

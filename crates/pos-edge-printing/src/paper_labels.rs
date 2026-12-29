@@ -15,7 +15,7 @@
 //! write, so it must never be the part that stops one printing. When this box has no fonts, the
 //! labels fall back to English and stay printable, whatever the language says.
 //!
-//! A language without a table here reads English too. Adding one is adding a table and a match arm.
+//! A language without a table here reads English too. Adding one is adding a table to [`TABLES`].
 
 /// Every fixed word a bill document or a shift report prints.
 #[derive(Debug, PartialEq, Eq)]
@@ -446,6 +446,10 @@ pub static JAPANESE: PaperLabels = PaperLabels {
     no_font: "この店舗PCにフォントがないため印刷できません",
 };
 
+/// Every table: one for each of [`pos_proto::printing::PaperLanguage::ALL`] (ADR-0371). `cargo xtask
+/// i18n` fails when a supported interface language has none.
+static TABLES: [&PaperLabels; 3] = [&ENGLISH, &VIETNAMESE, &JAPANESE];
+
 impl PaperLabels {
     /// The labels for a store printing in `language` (a BCP 47 tag, `vi` or `vi-VN`), on a box that
     /// can or cannot rasterise text its printer has no characters for.
@@ -464,18 +468,40 @@ impl PaperLabels {
             .split(['-', '_'])
             .next()
             .map(str::to_ascii_lowercase);
-        match primary.as_deref() {
-            Some("vi") => Some(&VIETNAMESE),
-            Some("ja") => Some(&JAPANESE),
-            Some("en") => Some(&ENGLISH),
-            _ => None,
-        }
+        TABLES
+            .into_iter()
+            .find(|table| primary.as_deref() == Some(table.language))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ENGLISH, JAPANESE, PaperLabels, VIETNAMESE};
+    use std::collections::BTreeSet;
+
+    use pos_proto::printing::PaperLanguage;
+
+    use super::{ENGLISH, JAPANESE, PaperLabels, TABLES, VIETNAMESE};
+
+    #[test]
+    fn a_store_may_choose_exactly_the_languages_paper_has_words_in() {
+        let tables: BTreeSet<_> = TABLES.iter().map(|table| table.language).collect();
+        let choices: BTreeSet<_> = PaperLanguage::ALL
+            .iter()
+            .map(|language| language.tag())
+            .collect();
+        assert_eq!(tables, choices);
+    }
+
+    /// The languages stores launch with, which every release prints. Before one joins them, HQ needs a
+    /// way to hide it from a store whose release has no words for it (ADR-0371 decision 4).
+    #[test]
+    fn no_language_is_added_before_an_older_store_can_be_spared_it() {
+        let tags: Vec<_> = PaperLanguage::ALL
+            .iter()
+            .map(|language| language.tag())
+            .collect();
+        assert_eq!(tags, ["vi", "en", "ja"]);
+    }
 
     #[test]
     fn a_vietnamese_store_prints_vietnamese_only_where_the_box_can_draw_it() {

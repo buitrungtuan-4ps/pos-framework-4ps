@@ -70,7 +70,6 @@ describe("a screen that publishes a config node", () => {
     "screens/Inventory.tsx",
     "screens/integrations/PublishIntegrations.tsx",
     "screens/StoreSettings.tsx",
-    "screens/Campaigns.tsx",
   ];
 
   it("renders the shared publish bar, so it says where the shop stands", () => {
@@ -83,8 +82,8 @@ describe("a screen that publishes a config node", () => {
 
   // A screen that adopted the bar and was then removed from the console leaves the list for this
   // one, and only if its file is really gone: an entry cannot leave both lists while its screen
-  // stays. Channels & payments was removed in UI standard v2 step 4.9.
-  const REMOVED = ["screens/Channels.tsx"];
+  // stays. Channels & payments was removed in UI standard v2 step 4.9, Campaigns by ADR-0366.
+  const REMOVED = ["screens/Channels.tsx", "screens/Campaigns.tsx"];
 
   it("stays on the list, so an adopted screen cannot quietly un-adopt", () => {
     // The list is the record of what has moved. Shrinking it is how a migration gets reverted one

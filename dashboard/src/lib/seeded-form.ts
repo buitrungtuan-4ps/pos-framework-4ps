@@ -13,6 +13,7 @@
 import { type Accessor, createEffect, createSignal, on, untrack } from "solid-js";
 
 import { storeId } from "../state/session";
+import { useUnsaved } from "./unsaved";
 
 export type SeededForm<T> = {
   /** What the form shows. */
@@ -34,6 +35,7 @@ export function createSeededForm<T>(seed: () => T, ready: () => boolean = () => 
   const [value, setValue] = createSignal<T>(untrack(seed));
   let edited = false;
   createEffect(on(storeId, () => (edited = false), { defer: true }));
+  useUnsaved(() => edited);
   createEffect(() => {
     const next = seed();
     if (ready() && !edited) {

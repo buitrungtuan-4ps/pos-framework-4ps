@@ -650,6 +650,8 @@ pub fn register() -> Vec<Setting> {
         print_nodes::document_template_settings(),
         nodes::qr_settings(),
         kitchen_nodes::kitchen_release_settings(),
+        guest_nodes::ordering_hours_settings(),
+        kitchen_nodes::kitchen_settings(),
         guest_nodes::guest_menu_settings(),
         guest_nodes::guest_status_settings(),
         guest_nodes::silent_store_settings(),

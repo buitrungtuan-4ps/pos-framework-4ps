@@ -8,7 +8,7 @@
 // Field names match the server's serde structs exactly (ADR-0060). `xtask hand-types` holds the
 // count of these to its baseline, which only falls.
 
-import type { AdminRole, CampaignKind } from "./schemas";
+import type { AdminRole } from "./schemas";
 
 // Named in `schemas.ts`; re-exported for the screens that still import them from here.
 export type { AdminRole, ETag, SettingPublishOutcome, SettingScope } from "./schemas";
@@ -24,15 +24,6 @@ export type Json =
 
 /** The key `DailyCash.by_drawer` files the store's one drawer under (ADR-0167 decision 5). */
 export const STORE_DRAWER = "store";
-
-/** The campaign kinds (ADR-0077) in authoring order, for the form's select. */
-export const CAMPAIGN_KINDS: readonly CampaignKind[] = [
-  "item_level",
-  "combo",
-  "bill_level",
-  "voucher",
-  "manual",
-];
 
 /** The roles, in privilege order, for the console's role pickers. */
 export const ADMIN_ROLES: readonly AdminRole[] = ["owner", "admin", "ops", "viewer"];

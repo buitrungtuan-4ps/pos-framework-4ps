@@ -94,7 +94,7 @@ async fn one_wall_clock_release_becomes_one_instant_per_store_timezone() {
             &format!("/admin/config-releases/{release_id}/schedule"),
             &serde_json::json!({
                 "tenant_id": tenant,
-                "nodes": [{ "node": "campaigns", "arguments": {} }],
+                "nodes": [{ "node": "inventory", "arguments": {} }],
             }),
             &cookie,
         ))
@@ -168,7 +168,7 @@ async fn a_store_with_no_published_timezone_refuses_a_wall_clock_release_by_name
             &format!("/admin/config-releases/{release_id}/schedule"),
             &serde_json::json!({
                 "tenant_id": tenant,
-                "nodes": [{ "node": "campaigns", "arguments": {} }],
+                "nodes": [{ "node": "inventory", "arguments": {} }],
             }),
             &cookie,
         ))
@@ -240,7 +240,7 @@ async fn an_instant_release_needs_no_timezone_and_cancels_back_to_a_draft() {
             &format!("/admin/config-releases/{release_id}/schedule"),
             &serde_json::json!({
                 "tenant_id": tenant,
-                "nodes": [{ "node": "campaigns", "arguments": {} }],
+                "nodes": [{ "node": "inventory", "arguments": {} }],
                 "store_ids": [being_set_up.as_ulid().to_string()],
             }),
             &cookie,
@@ -386,7 +386,7 @@ async fn a_release_report_shows_only_its_own_pairs() {
                 &format!("/admin/config-releases/{id}/schedule"),
                 &serde_json::json!({
                     "tenant_id": tenant,
-                    "nodes": [{ "node": "campaigns", "arguments": {} }],
+                    "nodes": [{ "node": "inventory", "arguments": {} }],
                     "store_ids": [store_id.as_ulid().to_string()],
                 }),
                 &cookie,

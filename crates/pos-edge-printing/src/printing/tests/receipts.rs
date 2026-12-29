@@ -10,7 +10,7 @@ use pos_proto::fees::{FeeCode, PublishedFees};
 use pos_proto::ids::{FeeId, MenuItemId};
 use pos_proto::menu::{MenuCatalog, MenuEntry};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::{PublishedPrinting, ReceiptLanguage};
+use pos_proto::printing::{PaperLanguage, PublishedPrinting, ReceiptLanguage};
 use pos_proto::quantity::Quantity;
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::text::DisplayName;
@@ -52,7 +52,7 @@ fn a_receipt_follows_the_display_language_until_the_store_chooses_its_own() {
         ..EdgeSession::bootstrap()
     };
     assert_eq!(receipt_language(&session, &STORE).as_deref(), Some("vi"));
-    session.printing = printing_in(ReceiptLanguage::English);
+    session.printing = printing_in(ReceiptLanguage::In(PaperLanguage::EN));
     assert_eq!(receipt_language(&session, &STORE).as_deref(), Some("en"));
     session.printing = printing_in(ReceiptLanguage::Country);
     assert_eq!(
@@ -106,7 +106,7 @@ fn a_receipt_in_another_language_names_what_the_menu_translates_and_keeps_the_re
             .with(entry(1, "Phở bò đặc biệt", Some("Beef pho")))
             .with(entry(2, "Cơm tấm", None))
             .with(entry(3, "Trứng", Some("Egg"))),
-        printing: printing_in(ReceiptLanguage::English),
+        printing: printing_in(ReceiptLanguage::In(PaperLanguage::EN)),
         ..EdgeSession::bootstrap()
     };
     let price = Money::new(CurrencyCode::VND, 65_000);
@@ -290,7 +290,7 @@ fn a_fee_prints_in_the_receipts_language_where_its_rule_translates_it() {
         ["Phí phục vụ", "Cover charge", "Bag"]
     );
     // In English nothing is translated, so the receipt prints the names the bill froze.
-    session.printing = printing_in(ReceiptLanguage::English);
+    session.printing = printing_in(ReceiptLanguage::In(PaperLanguage::EN));
     assert!(matches!(
         printed_totals(&session, &STORE, &totals),
         std::borrow::Cow::Borrowed(same) if same == &totals

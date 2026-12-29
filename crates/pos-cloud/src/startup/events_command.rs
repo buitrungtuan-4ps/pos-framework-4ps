@@ -47,7 +47,8 @@ async fn restore(
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
     super::bring_schema_up(&store).await?;
     let now = SystemClock.now().as_milliseconds_since_epoch();
-    let restored = restore_month(&store, &blobs, month, hold_until, now).await?;
+    let lock = config.event_archive.lock_timeout_ms;
+    let restored = restore_month(&store, &blobs, month, hold_until, now, lock).await?;
     tracing::info!(
         month = %month.first_day(),
         hold_until = %hold_until,

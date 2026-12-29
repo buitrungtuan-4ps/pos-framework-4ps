@@ -2,10 +2,11 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The kitchen: firing a line, an order or a course to the stations that make it, bumping a ticket
-//! when it is ready, and the live orders the floor and the kitchen display read.
+//! when it is ready and bringing one back, and the live orders the floor and the kitchen display read.
 
 mod board;
 mod fire;
+mod recall;
 
 pub(in crate::app) use fire::PreparedFires;
 

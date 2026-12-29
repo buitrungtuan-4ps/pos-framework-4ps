@@ -33,12 +33,13 @@ import {
   setApplyScope, storesIn,
 } from "../lib/apply-scope";
 import { type PackOutcome, toastPackOutcome } from "../lib/country-pack";
+import { copiedMenu } from "../lib/copied-menu";
 import { countryName } from "../lib/setting-source";
-import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
-import { stagedFor } from "../lib/staged";
+import { menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
+import { ChangeList } from "./pending/ChangeList";
 import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
@@ -51,12 +52,14 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   menu: "pending.node.menu",
   channels: "pending.node.channels",
   tender: "pending.node.tender",
+  qr: "settings.nodes.node.qr",
+  vendors: "settings.nodes.node.vendors",
+  origins: "settings.nodes.node.origins",
   settings: "pending.node.settings",
   reason_codes: "pending.node.reason_codes",
   inventory: "pending.node.inventory",
   floor: "pending.node.floor",
   permissions: "pending.node.permissions",
-  campaigns: "pending.node.campaigns",
 };
 
 
@@ -104,7 +107,7 @@ export function pendingNodeName(node: PendingNode): string {
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
-  "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings", "settingsArea",
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "channels", "settings", "settingsArea",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
 
@@ -120,32 +123,15 @@ function refusalOf(outcomes: readonly PairOutcome[], pair: PendingPair): string 
   return found?.outcome === "waiting" ? t("pending.waitsFor", { node: t(NODE_NAME[found.waitsFor]) }) : null;
 }
 
-/**
- * Re-checks a moment after a form's body changes, so typing does not send a dry run per key, and
- * asks before the page is left while a form's edit is pending: it lives in this page only.
- */
-function useFormChecks(check: () => Promise<void>, pairs: () => readonly PendingPair[]): void {
-  let pause: ReturnType<typeof setTimeout> | undefined;
-  createEffect(
-    on(
-      () => stagedFor(storeId()),
-      () => {
-        clearTimeout(pause);
-        pause = setTimeout(() => void check(), 800);
-      },
-      { defer: true },
-    ),
-  );
+/** Asks before the page is left while a menu copied for a new store waits: it lives in this page only. */
+function useLeaveGuard(pairs: () => readonly PendingPair[]): void {
   const guard = (event: BeforeUnloadEvent) => {
-    if (pairs().some((pair) => heldArgs(pair.node, pair.storeId) !== undefined)) {
+    if (pairs().some((pair) => pair.node === "menu" && copiedMenu(pair.storeId) !== undefined)) {
       event.preventDefault();
     }
   };
   window.addEventListener("beforeunload", guard);
-  onCleanup(() => {
-    clearTimeout(pause);
-    window.removeEventListener("beforeunload", guard);
-  });
+  onCleanup(() => window.removeEventListener("beforeunload", guard));
 }
 
 /** What a check of one scope found, and how many stores that scope holds. */
@@ -186,7 +172,7 @@ function createCheck(targets: () => readonly string[]) {
       return;
     }
     const total = targets().length;
-    const checked = await findPending(targets(), (node, at) => previewPair(calls, tenant, node, at), wanted);
+    const checked = await findPending(targets(), (at) => listConfigDrafts(tenant, at), (node, at) => previewPair(calls, tenant, node, at), wanted);
     const unknown = await bounded(checked.stores, PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at), wanted);
     // A newer check, of this scope or another, has the answer; an older one stops asking.
     if (wanted()) {
@@ -229,7 +215,7 @@ export function PendingBar() {
   createEffect(
     on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role, pendingRevision], () => void check()),
   );
-  useFormChecks(check, pairs);
+  useLeaveGuard(pairs);
 
   const applyAll = async () => {
     setBusy(true);
@@ -254,6 +240,7 @@ export function PendingBar() {
         title={t("pending.title")}
         closeLabel={t("action.close")}
         onClose={() => setOpen(false)}
+        asks={false}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>
@@ -268,23 +255,14 @@ export function PendingBar() {
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
         <Show when={partOf(found())}>{(part) => <div class="mb-3"><Banner tone="danger" message={part()} /></div>}</Show>
         <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={notePendingChange} />
-        <ul class="flex flex-col gap-2" data-testid="pending-list">
-          <For each={pairs()}>
-            {(pair) => (
-              <li class="rounded-token border border-line p-2 text-sm">
-                <span class="font-medium text-ink">{t(NODE_NAME[pair.node])}</span>
-                <span class="text-ink-muted"> · {nameOf(pair.storeId)} · {t("pending.fields", { count: pair.fields })}</span>
-                <Show when={refusalOf(outcomes(), pair)}>
-                  {(reason) => (
-                    <div class="mt-1">
-                      <Banner tone="danger" message={reason()} />
-                    </div>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+        <ChangeList
+          tenant={tenantId()}
+          pairs={pairs()}
+          nodeName={(pair) => t(NODE_NAME[pair.node])}
+          storeName={nameOf}
+          refusal={(pair) => refusalOf(outcomes(), pair)}
+          onChanged={() => void check()}
+        />
       </Drawer>
     </Show>
   );

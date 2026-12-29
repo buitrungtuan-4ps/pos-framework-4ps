@@ -1,16 +1,17 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 
 import type { MenuItemResponse } from "../api/schemas";
-import { storeTime } from "../api/storeClock";
 import { PageHeader } from "../components/ui";
 import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
+import { useStoreNow } from "../lib/store-now";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
-import { TicketNote } from "../components/TicketNote";
+import { TicketNote, ToldReady } from "../components/TicketNote";
 import { formatQuantity } from "../lib/money";
 import { moreCue } from "../lib/more-cue";
+import { ticketName } from "../lib/ticket-name";
 import { useDarkTakeover } from "../lib/screen";
 import { fold, matches } from "../lib/search";
 import { can } from "../state/permissions";
@@ -24,6 +25,7 @@ import {
   type KitchenTicket,
 } from "../state/store";
 import { createBumper } from "../state/kitchen-writes";
+import { BumpedStrip } from "../components/BumpedStrip";
 import { WriteRefused } from "../components/WriteRefused";
 import { setItemSoldOut } from "../state/floor-writes";
 import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
@@ -50,17 +52,6 @@ import { Ticket } from "../kit/Ticket";
 // and a full second on a cheap tablet (finding F3) — and a cook's tap could land on a card in the
 // middle of being replaced. Cards are keyed by the ticket's stable key now, and each one reads its
 // lines out of the store, so a change updates the card it touches and nothing else.
-
-/// The board's clock, ticking once a second: the store server's, which dated the tickets.
-///
-/// One timer for the whole screen rather than one per ticket: the tickets all age together, and a
-/// board with twenty timers redraws twenty times a second for no more information.
-function useNow(): () => number {
-  const [now, setNow] = createSignal(Date.now());
-  const timer = setInterval(() => setNow(Date.now()), 1000);
-  onCleanup(() => clearInterval(timer));
-  return () => storeTime(now());
-}
 
 /// Seconds between a fired time and now, or `null` for a line the edge did not date.
 function waitedSeconds(firedTime: string | undefined, now: number): number | null {
@@ -121,23 +112,12 @@ function rememberSound(on: boolean): void {
   }
 }
 
-// A counter ticket's heading: the guest's queue number, or the order's last four characters until
-// the counter list has numbered it.
-function counterLabel(orderId: string): string {
-  const number = queueNumberFor(orderId);
-  return number === undefined
-    ? t("kds.counter_order", { ref: orderId.slice(-4) })
-    : t("counter.queue_number", { number });
-}
-
 // A ticket's heading: its table, or a counter order's number with the vendor's badge on a delivery
 // order (ADR-0248 decision 5).
 function TicketHeading(props: { ticket: KitchenTicket }) {
   return (
     <>
-      {props.ticket.tableLabel === ""
-        ? counterLabel(props.ticket.orderId)
-        : t("common.table", { label: props.ticket.tableLabel })}
+      {ticketName(props.ticket.orderId, props.ticket.tableLabel)}
       <VendorBadge vendor={orderVendor(props.ticket.orderId)} />
     </>
   );
@@ -202,7 +182,7 @@ function TicketDishes(props: { lineIds: string[] }) {
 
 export function Kds() {
   useDarkTakeover();
-  const now = useNow();
+  const now = useStoreNow();
 
   // Which station this screen is for, from `?station=` so a board mounted over the grill can be
   // bookmarked as the grill's. Absent means every station — the screen a single-kitchen store has,
@@ -483,7 +463,7 @@ export function Kds() {
       </div></div>
     </Show>,
     kds_tickets: () => <>
-    <BumpNotAllowed tickets={shownKeys().length} />
+    <><BumpNotAllowed tickets={shownKeys().length} /><BumpedStrip station={station()} recall={bumper.recall} /></>
     <Board columns={4}>
       <For
         each={shownKeys()}
@@ -546,7 +526,7 @@ export function Kds() {
                     </Show>
                   }
                 >
-                  <TicketDishes lineIds={current().lineIds} />
+                  <><ToldReady orderId={current().orderId} /><TicketDishes lineIds={current().lineIds} /></>
                 </Ticket>
               )}
             </Show>

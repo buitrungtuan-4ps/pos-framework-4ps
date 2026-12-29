@@ -179,7 +179,7 @@ CI enforces the mechanical part: a pull request that changes `crates/**`, `ui/**
 | Unit — pure domain | every PR | seconds | All business rules with in-memory fakes: **no database, no network, no hardware** |
 | Port contract tests | every PR | tens of seconds | Every implementation of a port passes the same suite |
 | Integration | on main | minutes | Real PostgreSQL and NATS in containers |
-| Fleet simulator | on main and nightly | long | Virtual stores: order load, network loss, OTA rings, nightly reconciliation |
+| Fleet simulator | on main and nightly | long | Virtual stores: order load, network loss, OTA rings, the reconciliation diff |
 | Template-by-country matrix | a pull request touching a template or a country pack (its row or column), and nightly (all) | minutes | Each business-type template sold end to end in each country pack through an in-process edge (ADR-0200; `templates.yml`) |
 | Hardware | manual, by matrix | — | Printer models, payment terminals, sudden power loss |
 
@@ -271,7 +271,7 @@ AI agents follow the same rules as humans, with three additional guardrails matc
 | Risk | Guardrail |
 |---|---|
 | Licence contamination (a model reproducing code of unknown origin) | Review rule: no unexplained large blocks without provenance. `cargo-deny` cannot catch this — humans must. |
-| Subtle bugs that are syntactically correct and semantically wrong | The net is contract tests, the fleet simulator, and nightly reconciliation — not reading diffs |
+| Subtle bugs that are syntactically correct and semantically wrong | The net is contract tests and the fleet simulator — not reading diffs |
 | Prompt injection through issues or third-party content | Agents run without secrets and hold least privilege; one merges only under the owner's written authorisation, on green CI, and never a keys, cryptography or permissions change without a human reviewer. The release path is immune because signing keys are offline. |
 
 Pull requests with AI assistance carry the `ai-assisted` label — for traceability, not for a lower bar. A human merges, or an agent under the owner's written authorisation on green CI (AGENTS.md §6).

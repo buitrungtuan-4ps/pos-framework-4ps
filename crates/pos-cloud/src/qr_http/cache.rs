@@ -102,8 +102,8 @@ impl Built {
 pub(crate) struct MenuKey {
     pub(crate) tenant: TenantId,
     pub(crate) store: StoreId,
-    /// The store's published configuration version, `None` when it has none.
-    pub(crate) version: Option<ConfigVersionId>,
+    /// The store's published configuration version.
+    pub(crate) version: ConfigVersionId,
     /// The language asked for, when it is well formed (anything else reads as the store's).
     pub(crate) language: Option<String>,
     /// What the store's till has sold out, sorted.
@@ -143,14 +143,14 @@ impl<K: Clone + Eq + core::hash::Hash> MenuCache<K> {
         }
     }
 
+    /// The menu held for `key`.
+    pub(crate) fn get(&self, key: &K) -> Option<Arc<Built>> {
+        self.held.lock().ok()?.0.get(key).cloned()
+    }
+
     /// The menu held for `key`, or the one `build` makes, which is then held.
     pub(crate) fn get_or_build(&self, key: K, make: impl FnOnce() -> Built) -> Arc<Built> {
-        if let Some(found) = self
-            .held
-            .lock()
-            .ok()
-            .and_then(|held| held.0.get(&key).cloned())
-        {
+        if let Some(found) = self.get(&key) {
             return found;
         }
         let fresh = Arc::new(make());
@@ -181,7 +181,7 @@ impl<K: Clone + Eq + core::hash::Hash> MenuCache<K> {
 #[cfg(test)]
 mod tests {
     use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-    use pos_proto::ids::{StoreId, TenantId};
+    use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
     use pos_proto::ulid::Ulid;
 
     use super::{Built, MenuCache, MenuKey, still_fresh};
@@ -190,7 +190,7 @@ mod tests {
         MenuKey {
             tenant: TenantId::new(Ulid::from_u128(1)),
             store: StoreId::new(Ulid::from_u128(2)),
-            version: None,
+            version: ConfigVersionId::new(Ulid::from_u128(3)),
             language: Some("en".to_owned()),
             sold_out: Vec::new(),
             minute,
