@@ -140,6 +140,20 @@ fn insert_scoped_pin_round_trip_and_grant() {
         assert_eq!(archived.name, "Alice Nguyen");
         assert_eq!(archived.status, "archived");
 
+        // Archiving dropped the PIN's hash, an archived person takes none, and one restored has none until
+        // it is set (ADR-0362 decision 1).
+        let (tenant, id) = ("tenant-a", "01EMP0000000000000000000A1");
+        assert_eq!(people.pin_phc(tenant, id).await.expect("reads"), None);
+        let set = people.set_pin(tenant, id, "argon2id$phc$new").await;
+        assert!(!set.expect("asks"), "an archived person takes no PIN");
+        let restored = people
+            .set(tenant, id, "Alice Nguyen", "active", &archived.version)
+            .await;
+        assert!(matches!(restored, Ok(RowUpdate::Updated(_))));
+        assert_eq!(people.pin_phc(tenant, id).await.expect("reads"), None);
+        let set = people.set_pin(tenant, id, "argon2id$phc$new").await;
+        assert!(set.expect("sets"));
+
         // Append-only-ish grant: app_tenant may SELECT/INSERT/UPDATE but never DELETE.
         let can_delete: bool = admin
             .query_one(

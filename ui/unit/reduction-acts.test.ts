@@ -4,7 +4,7 @@
 import { createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../src/api/client";
+import { ApiError, api } from "../src/api/client";
 import type { BillCheckResponse } from "../src/api/schemas";
 import { isUnconfirmed } from "../src/state/money-act";
 import { discountRefusal, useWaiveAct, waiveRefusal } from "../src/state/reduction-acts";
@@ -39,10 +39,13 @@ describe("a waive the edge did not answer", () => {
 
   const bill = (fees: readonly string[]) =>
     ({ state: "BILL_STATE_OPEN", fee_lines: fees.map((fee_id) => ({ fee_id })) }) as unknown as BillCheckResponse;
-  /** Sends a waive of `fee-1` whose answer is lost, leaves the screen, and opens another on the bill. */
+  /**
+   * Sends a waive of `fee-1` whose answer is lost, leaves the screen, and opens another on the bill,
+   * which sends the same request again; the edge did it once and no longer has the answer.
+   */
   async function leftAndOpenedAgain(billId: string, fees: readonly string[]) {
     vi.useFakeTimers();
-    vi.spyOn(api, "waiveFee").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(api, "waiveFee").mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValue(new ApiError(409, "", "REQUEST_DONE_ANSWER_NOT_KEPT"));
     vi.spyOn(api, "billCheck").mockResolvedValue(bill(fees));
     const screen = () => {
       const waived = vi.fn();

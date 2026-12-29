@@ -70,6 +70,11 @@ To find the files a change touches, start from the **[repository map](repository
 | [real-hardware-gates.md](real-hardware-gates.md) | The pilot's real-hardware gates (P13 to P17): the kiosk lockdown, 10 ms on the NUC and on phones, resource ceilings and peak load, with how to run each. Awaiting hardware |
 | [wcag-contrast-audit.md](wcag-contrast-audit.md) | The measured contrast ratio of every design token |
 | [metrics/baseline-2026-10.md](metrics/baseline-2026-10.md) | The size and shape of the code before the standardisation work |
+| [metrics/pilot-2026-10.md](metrics/pilot-2026-10.md) | What the reporting pilot, phase 4 of the standardisation work, cost and changed |
+| [metrics/crates-2026-10.md](metrics/crates-2026-10.md) | What the first crates of phase 6 cost and changed |
+| [metrics/crates-2026-10-close.md](metrics/crates-2026-10-close.md) | The same for phase 6's whole crate split, at its close |
+| [metrics/till-latency-2026-10.md](metrics/till-latency-2026-10.md) | Tap to paint in the till, and the edge round trip, before ADR-0173 |
+| [metrics/till-latency-2026-10-after.md](metrics/till-latency-2026-10-after.md) | The same figures after it |
 | [metrics/ci-2026-10-phase3.md](metrics/ci-2026-10-phase3.md) | What CI costs after phase 3 (CI runs what a change affects), against the baseline |
 | [metrics/till-latency-2026-11-baseline.md](metrics/till-latency-2026-11-baseline.md) | Every till act against 10 ms, at full speed and with the CPU slowed 4× (emulated), and where the slowest three spend their time |
 | [metrics/package-push-2026-11-phase-1-exit.md](metrics/package-push-2026-11-phase-1-exit.md) | Phases 0 and 1's exit record: the decisions and baselines, and a package version pinned in the console running on a real edge in 118 ms at p95, timed on every merge |
@@ -100,7 +105,7 @@ To find the files a change touches, start from the **[repository map](repository
 | [architecture.md](architecture.md) | How the system is built, and why each choice was made |
 | [design-principles.md](design-principles.md) | SOLID, KISS, DRY and YAGNI as checkable rules for this codebase |
 | [engineering-guide.md](engineering-guide.md) | The machinery behind the rules: branching, CI, releases, testing, governance |
-| [plans/README.md](plans/README.md) | What a plan is, and its template; [plans/standardisation.md](plans/standardisation.md) is the active one |
+| [plans/README.md](plans/README.md) | What a plan is, and its template; [plans/standardisation.md](plans/standardisation.md) is the active one, and [plans/till-store-data.md](plans/till-store-data.md) is done |
 | [adr/README.md](adr/README.md) | Every architecture decision with its reasoning, numbered in the order taken, and the status rules |
 | [roadmap-v4.md](roadmap-v4.md) | The current roadmap: the customization overhaul, its phases, decisions and gates |
 | [roadmap-v3.md](roadmap-v3.md) | The previous roadmap: what it delivered; its open items moved to v4 |

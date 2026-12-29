@@ -8,8 +8,8 @@ import { expect, test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
 
-/** Pairs, signs the demo employee in, seats a table, rings one dish, sends it and opens payment. */
-async function aBillToPay(page, edge) {
+/** Pairs and signs the demo employee in. */
+async function signIn(page, edge) {
   await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
   await page.locator("#pair-submit").click();
   await expect(page).toHaveURL(/\/signin$/);
@@ -17,17 +17,37 @@ async function aBillToPay(page, edge) {
   await page.locator("#signin-pin").fill(edge.staffPin);
   await page.locator('[data-step="submit"]').click();
   await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
-  await page.locator('[data-step="onCard"]').first().click();
-  await page.locator('[data-outcome="guest-pad"] [data-step="seatWithGuests"]').nth(1).click();
-  await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+}
+
+/** Rings one dish on the open order and sends it. */
+async function ringAndSend(page) {
   await page.locator('[data-step="onItem"]').first().click();
   await expect(page.locator('[data-outcome="line-added"]').first()).toBeAttached();
   await expect(page.locator("[data-link]")).toHaveAttribute("data-link", "open");
   await page.locator('[data-step="fireOrder"]').click();
   await expect(page.locator('[data-outcome="line-fired"]').first()).toBeVisible();
   await expect(page.locator('[data-outcome="writes-pending"]')).toHaveCount(0);
+}
+
+/** Signs in, seats a table, rings one dish, sends it and opens payment. */
+async function aBillToPay(page, edge) {
+  await signIn(page, edge);
+  await page.locator('[data-step="onCard"]').first().click();
+  await page.locator('[data-outcome="guest-pad"] [data-step="seatWithGuests"]').nth(1).click();
+  await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+  await ringAndSend(page);
   await page.locator('[data-step="takePayment"]').click();
   await expect(page).toHaveURL(/\/pay$/);
+}
+
+/** Signs in, opens a walk-in, rings one dish, sends it and opens the counter's pad on it. */
+async function aCounterOrderToPay(page, edge) {
+  await signIn(page, edge);
+  await page.locator('a[href="/counter"]').first().click();
+  await page.locator('[data-step="newOrder"]').click();
+  await ringAndSend(page);
+  await page.locator('a[href="/counter"]').first().click();
+  await page.locator('[data-step="charge"]').first().click();
 }
 
 test("a card the terminal takes settles the bill", async ({ page }) => {
@@ -136,6 +156,43 @@ test("a card confirmed from the terminal's slip waits for a manager (ADR-0243)",
     await page.locator("#card-confirm-approver-code").fill(edge.staffCode);
     await page.locator("#card-confirm-approver-pin").fill(edge.staffPin);
     await page.locator('[data-step="cardConfirmApproved"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0353 decision 10. Only the terminal's silence is substituted; the record by hand is the edge's own.
+test("a card is recorded by hand with a manager when the terminal is not reached", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await aBillToPay(page, edge);
+    await page.route("**/api/bills/*/card", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      return route.fulfill({ status: 503, headers: { "pos-error-reason": "CARD_TERMINAL_UNAVAILABLE" }, body: "not reached" });
+    });
+    await expect(page.locator('[data-step="cardByHand"]')).toHaveCount(0);
+    await page.locator('[data-step="payCard"]').click();
+    await page.locator('[data-step="cardByHand"]').click();
+    await expect(page.locator('[data-outcome="card-confirm-approver"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="settled"]')).toHaveCount(0);
+    await page.locator("#card-confirm-approver-code").fill(edge.staffCode);
+    await page.locator("#card-confirm-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="cardConfirmApproved"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("the counter takes its card through the terminal, and waits on one it does not know", async ({ page }) => {
+  const edge = await startEdge(undefined, { POS_DEMO_CARD: "UNKNOWN" });
+  try {
+    await aCounterOrderToPay(page, edge);
+    await page.locator('[data-step="payCard"]').click();
+    await expect(page.locator('[data-outcome="card-unknown"]')).toBeVisible();
+    await expect(page.locator('[data-step="payCard"]')).toHaveCount(0);
+    await page.locator('[data-step="cardLookUp"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
   } finally {
     await edge.stop();

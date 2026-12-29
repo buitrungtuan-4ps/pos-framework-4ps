@@ -106,7 +106,8 @@ impl<S: EdgeStore> Edge<S> {
 
     /// Opens the transaction a command commits in: the one way the application writes to the store.
     /// Without the turn it stops a debug build, so the command's first test finds it, and is logged by a
-    /// shipped one, which writes all the same.
+    /// shipped one, which writes all the same. The first one of a request that carries a key uses the key
+    /// (ADR-0354 decision 3).
     ///
     /// # Errors
     ///
@@ -119,6 +120,12 @@ impl<S: EdgeStore> Edge<S> {
             );
             tracing::error!("a command wrote without its turn");
         }
-        Ok(self.store.begin().await?)
+        let mut tx = self.store.begin().await?;
+        if let Some((key, request)) = super::requests::take_for_commit() {
+            self.store
+                .use_key(&mut tx, self.identity.store_id, &key, &request)
+                .await?;
+        }
+        Ok(tx)
     }
 }
