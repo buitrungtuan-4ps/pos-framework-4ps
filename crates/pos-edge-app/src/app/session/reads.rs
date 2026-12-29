@@ -111,6 +111,7 @@ impl EdgeSession {
             // Half-up until the `locale` node says otherwise, as every bill was before the setting.
             tax_rounding: TaxRounding::HalfUp,
             tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
+            tax_point: pos_proto::locale::TaxPoint::Settled,
             combo_tax_mode: pos_proto::locale::ComboTaxMode::AllocateByStandalonePrice,
             combo_component_void: pos_proto::locale::ComboComponentVoid::Refuse,
             // A year, matching `LocalePack::default` — chosen rather than left unbounded, because
@@ -301,6 +302,7 @@ impl EdgeSession {
             cash_rounding_increment: self.cash_rounding_increment,
             tax_rounding: Open::from_known(self.tax_rounding),
             tax_rounding_scope: Open::from_known(self.tax_rounding_scope),
+            tax_point: Open::from_known(self.tax_point),
         }
     }
 

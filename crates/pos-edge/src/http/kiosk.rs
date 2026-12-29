@@ -171,10 +171,10 @@ pub(super) async fn refuse_kiosk_exit<S>(
         .staff
         .grants(employee_id, Permission::ExitKiosk)
     {
-        tracing::info!(target: LOG_TARGET, %employee_id, device_id = %device, "kiosk left with a PIN");
+        tracing::info!(target: LOG_TARGET, device_id = %device, "kiosk left with a PIN");
         return None;
     }
-    tracing::warn!(target: LOG_TARGET, %employee_id, "leaving a kiosk refused: not permitted");
+    tracing::warn!(target: LOG_TARGET, device_id = %device, "leaving a kiosk refused: not permitted");
     Some(super::refusal(
         StatusCode::FORBIDDEN,
         "KIOSK_EXIT_NOT_ALLOWED",

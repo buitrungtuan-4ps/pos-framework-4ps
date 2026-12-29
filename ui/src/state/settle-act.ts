@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
 import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import { notingRates } from "./retax";
 import { writesPending } from "./edge-write";
 import { applySettled, settle, state } from "./store";
 
@@ -134,7 +135,7 @@ export function useSettleAct(onSettled: (bill: BillResponse) => void): SettleAct
     act.run(
       billId,
       () => settleRefusal(payments, due, printed),
-      () => settle(billId, payments, buyer),
+      () => notingRates(billId, settle(billId, payments, buyer)),
     );
   return { ...act, pay };
 }

@@ -10,9 +10,10 @@
 //
 // A subject whose personal values stay on the store that collected them (ADR-0206) is not in the
 // cloud: a lookup that finds nothing asks which stores hold it. Erasing it sends its id to each
-// store, and the screen shows the erasure pending until every store confirms.
+// store, and the screen shows the erasure pending until every store answers. What a till typed and no event
+// names is erased by naming its store (ADR-0359).
 
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 import { api, ApiError } from "../api/client";
 import type { SubjectExport, SubjectMeta, SubjectStores } from "../api/schemas";
@@ -25,6 +26,8 @@ import { ConfirmDialog } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { Icon } from "../components/icons";
+import { EraseAtStore } from "./subjects/EraseAtStore";
+import { ExportedFields } from "./subjects/ExportedFields";
 import { HeldAtStores } from "./subjects/HeldAtStores";
 
 export function Subjects() {
@@ -35,6 +38,10 @@ export function Subjects() {
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [pendingErase, setPendingErase] = createSignal(false);
+  // The store the contact named, where they named one.
+  const [oneStore, setOneStore] = createSignal<string | undefined>();
+  // The id last looked up and not found in the cloud, which a store may still hold.
+  const [notInCloud, setNotInCloud] = createSignal<string | null>(null);
   const [atStores, setAtStores] = createSignal<SubjectStores | null>(null);
 
   // console.subjects.manage → owner only (mirrors the backend; the server re-checks every route).
@@ -52,6 +59,7 @@ export function Subjects() {
     setAtStores(null);
     setExported(null);
     setNotFound(false);
+    setNotInCloud(null);
     setError("");
   });
 
@@ -64,6 +72,7 @@ export function Subjects() {
     setExported(null);
     setNotFound(false);
     setAtStores(null);
+    setNotInCloud(null);
     setBusy(true);
     try {
       setMeta(await api.lookupSubject(tenantId(), id));
@@ -72,6 +81,7 @@ export function Subjects() {
       if (caught instanceof ApiError && caught.status === 404) {
         // Not in the cloud: the stores whose events name it, if any (ADR-0206 decision 4).
         const held = await api.subjectStores(tenantId(), id).catch(fail);
+        setNotInCloud(held ? id : null);
         setNotFound(held?.stores.length === 0);
         setAtStores(held && held.stores.length > 0 ? held : null);
       } else {
@@ -97,14 +107,20 @@ export function Subjects() {
     }
   };
 
+  const target = () => meta()?.subject_id ?? atStores()?.subject_id ?? notInCloud() ?? "";
+  const askErase = (storeId?: string) => {
+    setOneStore(storeId);
+    setPendingErase(true);
+  };
+
   const doErase = async () => {
-    const id = meta()?.subject_id ?? atStores()?.subject_id;
+    const id = target();
     if (!id) {
       return;
     }
     setBusy(true);
     try {
-      const waiting = (await api.eraseSubject(tenantId(), id)).pending_store_ids?.length ?? 0;
+      const waiting = (await api.eraseSubject(tenantId(), id, oneStore())).pending_store_ids?.length ?? 0;
       setPendingErase(false);
       setExported(null);
       toast.ok(waiting > 0 ? t("subjects.erasureSent", { count: waiting }) : t("subjects.erased"));
@@ -156,8 +172,12 @@ export function Subjects() {
 
             <Show when={atStores()}>
               {(held) => (
-                <HeldAtStores held={held()} busy={busy()} onErase={() => setPendingErase(true)} />
+                <HeldAtStores held={held()} busy={busy()} onErase={() => askErase()} />
               )}
+            </Show>
+
+            <Show when={notInCloud()}>
+              <EraseAtStore busy={busy()} onErase={askErase} />
             </Show>
 
             <Show when={meta()}>
@@ -185,7 +205,7 @@ export function Subjects() {
                         <Button
                           variant="danger-ghost"
                           disabled={busy()}
-                          onClick={() => setPendingErase(true)}
+                          onClick={() => askErase()}
                         >
                           {t("subjects.erase")}
                         </Button>
@@ -193,40 +213,7 @@ export function Subjects() {
                     </div>
 
                     <Show when={exported()}>
-                      {(data) => (
-                        <div class="flex flex-col gap-2">
-                          <div class="flex items-center justify-between">
-                            <p class="text-sm font-medium text-ink">{t("subjects.fields")}</p>
-                            <Button
-                              variant="secondary"
-                              disabled={busy()}
-                              onClick={() => downloadExport(data())}
-                            >
-                              {t("subjects.downloadJson")}
-                            </Button>
-                          </div>
-                          <div class="overflow-x-auto">
-                            <table class="w-full text-left text-sm">
-                              <thead>
-                                <tr class="border-b border-line text-ink-muted">
-                                  <th class="py-2 pr-4 font-medium">{t("subjects.field")}</th>
-                                  <th class="py-2 font-medium">{t("subjects.value")}</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <For each={Object.entries(data().fields)}>
-                                  {([key, value]) => (
-                                    <tr class="border-b border-line align-top text-ink">
-                                      <td class="py-2 pr-4 font-mono text-xs">{key}</td>
-                                      <td class="py-2 break-all">{value}</td>
-                                    </tr>
-                                  )}
-                                </For>
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
+                      {(data) => <ExportedFields data={data()} busy={busy()} />}
                     </Show>
                   </div>
                 </Card>
@@ -245,27 +232,11 @@ export function Subjects() {
         closeLabel={t("action.close")}
         busy={busy()}
         danger
-        typeToConfirm={meta()?.subject_id ?? atStores()?.subject_id ?? ""}
+        typeToConfirm={target()}
         typePrompt={t("subjects.eraseConfirmPrompt")}
         onConfirm={() => void doErase()}
         onCancel={() => setPendingErase(false)}
       />
     </div>
   );
-}
-
-// The portability payload as a downloaded JSON file — a client-side blob of what the server returned.
-function downloadExport(data: SubjectExport) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `subject-${data.subject_id}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }

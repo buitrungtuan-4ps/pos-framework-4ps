@@ -10,17 +10,17 @@ use pos_core::billing;
 use pos_ports::event_store::LogPosition;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
-    BillingBillMerged, BillingBillOpened, BillingBillSettled, BillingBillSplit, BillingBillVoided,
-    BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied, BillingFeeWaived,
-    BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped, CashDrawerPaidIn,
-    CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened, DataCustomFieldSet,
-    DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
-    FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
-    SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
-    SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
-    SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided, SalesOrderOpened,
-    SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
-    SalesTableTransferred,
+    BillingBillMerged, BillingBillOpened, BillingBillRetaxed, BillingBillSettled, BillingBillSplit,
+    BillingBillVoided, BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied,
+    BillingFeeWaived, BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped,
+    CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened,
+    DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused, DataSubjectMasked,
+    EventType, FiscalInvoiceIssued, FiscalInvoiceScheduled, InventoryItemRestored,
+    InventoryItemSoldOut, KitchenTicketBumped, SalesOrderClosed, SalesOrderConfirmedByStaff,
+    SalesOrderGuestsCounted, SalesOrderLineAdded, SalesOrderLineComponentVoided,
+    SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
+    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
+    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
 };
 use pos_proto::ids::EventId;
 use pos_proto::time::Timestamp;
@@ -197,23 +197,6 @@ impl<S: EdgeStore> Edge<S> {
         known: EventType,
     ) -> Result<(), AppError> {
         match known {
-            EventType::BillingDiscountApplied => {
-                let event: BillingDiscountApplied =
-                    envelope.data.decode().map_err(AppError::Encode)?;
-                // Rebuilt from the log rather than from a stored total, so a store that restarts
-                // mid-service quotes the guest the reduced figure it already quoted them. Without
-                // this arm a discount survived the commit and vanished on the next boot — and the
-                // bill would settle at full price with the guest holding a receipt that said
-                // otherwise.
-                projection
-                    .add_reduction(event.bill_id, event.kind.known(), event.amount)
-                    .map_err(AppError::Domain)?;
-            }
-            EventType::BillingFeeWaived => {
-                let event: BillingFeeWaived = envelope.data.decode().map_err(AppError::Encode)?;
-                // So a restart charges what the till showed: the fee stays off the bill.
-                projection.waive_fee_record(event.bill_id, event.fee_id);
-            }
             EventType::BillingBillOpened => {
                 let event: BillingBillOpened = envelope.data.decode().map_err(AppError::Encode)?;
                 // The bill is recorded whether or not a table is found. A bill event names its
@@ -286,7 +269,41 @@ impl<S: EdgeStore> Edge<S> {
                     envelope.data.decode().map_err(AppError::Encode)?;
                 projection.record_copy(event.bill_id, event.copy_number);
             }
-            // Unreachable: `fold` delegates only the arms above.
+            _ => Self::fold_adjustment(projection, envelope, known)?,
+        }
+        Ok(())
+    }
+
+    /// Folds what changes an open bill's figures without paying it: a reduction, a fee waived, and rates
+    /// taken again.
+    fn fold_adjustment(
+        projection: &mut Projection,
+        envelope: &EventEnvelope<RawPayload>,
+        known: EventType,
+    ) -> Result<(), AppError> {
+        match known {
+            EventType::BillingDiscountApplied => {
+                let event: BillingDiscountApplied =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                // Rebuilt from the log rather than from a stored total, so a store that restarts
+                // mid-service quotes the guest the reduced figure it already quoted them. Without
+                // this arm a discount survived the commit and vanished on the next boot — and the
+                // bill would settle at full price with the guest holding a receipt that said
+                // otherwise.
+                projection
+                    .add_reduction(event.bill_id, event.kind.known(), event.amount)
+                    .map_err(AppError::Domain)?;
+            }
+            EventType::BillingBillRetaxed => {
+                let event: BillingBillRetaxed = envelope.data.decode().map_err(AppError::Encode)?;
+                projection.set_bill_rates(event.bill_id, event.tax_rates);
+            }
+            EventType::BillingFeeWaived => {
+                let event: BillingFeeWaived = envelope.data.decode().map_err(AppError::Encode)?;
+                // So a restart charges what the till showed: the fee stays off the bill.
+                projection.waive_fee_record(event.bill_id, event.fee_id);
+            }
+            // Unreachable: `fold` delegates only the arms above and `fold_billing`'s own.
             _ => {}
         }
         Ok(())
@@ -488,6 +505,7 @@ impl<S: EdgeStore> Edge<S> {
             | EventType::BillingBillSettled
             | EventType::BillingReceiptReprinted
             | EventType::BillingDiscountApplied
+            | EventType::BillingBillRetaxed
             | EventType::BillingFeeWaived => {
                 if !Self::pays_a_bill_not_open(projection, envelope, known)? {
                     Self::fold_billing(projection, envelope, known)?;
@@ -532,6 +550,32 @@ impl<S: EdgeStore> Edge<S> {
             EventType::InventoryItemSoldOut | EventType::InventoryItemRestored => {
                 Self::fold_sold_out(projection, envelope, known)?;
             }
+            EventType::DataCustomFieldSet
+            | EventType::DataCustomRecordChanged
+            | EventType::DataSubjectMasked
+            | EventType::DataSubjectErasureRefused => {
+                Self::fold_custom_data(projection, envelope, known)?;
+            }
+            EventType::FiscalInvoiceIssued
+            | EventType::FiscalInvoiceScheduled
+            | EventType::FiscalCorrectionRequested
+            | EventType::FiscalCorrectionDecided
+            | EventType::FiscalInvoiceNumbered => {
+                Self::fold_fiscal(projection, envelope, known)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Folds a custom value set (ADR-0194), and what this store answered to an erasure (ADR-0206,
+    /// ADR-0359).
+    fn fold_custom_data(
+        projection: &mut Projection,
+        envelope: &EventEnvelope<RawPayload>,
+        known: EventType,
+    ) -> Result<(), AppError> {
+        match known {
             EventType::DataCustomFieldSet => {
                 let event: DataCustomFieldSet = envelope.data.decode().map_err(AppError::Encode)?;
                 projection.fold_custom_field_set(&event);
@@ -545,12 +589,10 @@ impl<S: EdgeStore> Edge<S> {
                 let event: DataSubjectMasked = envelope.data.decode().map_err(AppError::Encode)?;
                 projection.fold_subject_masked(&event);
             }
-            EventType::FiscalInvoiceIssued
-            | EventType::FiscalInvoiceScheduled
-            | EventType::FiscalCorrectionRequested
-            | EventType::FiscalCorrectionDecided
-            | EventType::FiscalInvoiceNumbered => {
-                Self::fold_fiscal(projection, envelope, known)?;
+            EventType::DataSubjectErasureRefused => {
+                let event: DataSubjectErasureRefused =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.fold_erasure_refused(&event);
             }
             _ => {}
         }
