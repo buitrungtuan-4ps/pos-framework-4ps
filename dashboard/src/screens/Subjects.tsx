@@ -13,7 +13,7 @@
 // store, and the screen shows the erasure pending until every store answers. What a till typed and no event
 // names is erased by naming its store (ADR-0359).
 
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 import { api, ApiError } from "../api/client";
 import type { SubjectExport, SubjectMeta, SubjectStores } from "../api/schemas";
@@ -27,6 +27,7 @@ import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { Icon } from "../components/icons";
 import { EraseAtStore } from "./subjects/EraseAtStore";
+import { ExportedFields } from "./subjects/ExportedFields";
 import { HeldAtStores } from "./subjects/HeldAtStores";
 
 export function Subjects() {
@@ -212,40 +213,7 @@ export function Subjects() {
                     </div>
 
                     <Show when={exported()}>
-                      {(data) => (
-                        <div class="flex flex-col gap-2">
-                          <div class="flex items-center justify-between">
-                            <p class="text-sm font-medium text-ink">{t("subjects.fields")}</p>
-                            <Button
-                              variant="secondary"
-                              disabled={busy()}
-                              onClick={() => downloadExport(data())}
-                            >
-                              {t("subjects.downloadJson")}
-                            </Button>
-                          </div>
-                          <div class="overflow-x-auto">
-                            <table class="w-full text-left text-sm">
-                              <thead>
-                                <tr class="border-b border-line text-ink-muted">
-                                  <th class="py-2 pr-4 font-medium">{t("subjects.field")}</th>
-                                  <th class="py-2 font-medium">{t("subjects.value")}</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <For each={Object.entries(data().fields)}>
-                                  {([key, value]) => (
-                                    <tr class="border-b border-line align-top text-ink">
-                                      <td class="py-2 pr-4 font-mono text-xs">{key}</td>
-                                      <td class="py-2 break-all">{value}</td>
-                                    </tr>
-                                  )}
-                                </For>
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
+                      {(data) => <ExportedFields data={data()} busy={busy()} />}
                     </Show>
                   </div>
                 </Card>
@@ -271,20 +239,4 @@ export function Subjects() {
       />
     </div>
   );
-}
-
-// The portability payload as a downloaded JSON file — a client-side blob of what the server returned.
-function downloadExport(data: SubjectExport) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `subject-${data.subject_id}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
