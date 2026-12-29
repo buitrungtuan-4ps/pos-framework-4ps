@@ -150,19 +150,24 @@ async fn a_rollback_brings_back_choices_and_not_people_or_retired_devices() {
     );
 }
 
-/// ADR-0344, amendment 1: across a symbol change, a rollback brings back when an invoice is issued and
-/// never the symbol the store left. The answer names what stayed, field by field.
+/// ADR-0344, amendment 1: across a symbol change, a rollback brings back when an invoice is issued, and
+/// neither the symbol the store left nor the erasure of invoice buyers it once allowed. The answer names
+/// what stayed, field by field.
 #[tokio::test]
-async fn a_rollback_across_a_symbol_change_keeps_the_current_symbol() {
+async fn a_rollback_across_a_symbol_change_keeps_the_symbol_and_the_refused_erasure() {
     let (router, trees, _admin) = crate::settings_print_bindings::settings_app_with_admin();
     let owner = admin_cookie(&router).await;
     let [store, ..] = settings_stores();
     let mut tree = ConfigTree::new(store, CapabilityValidator);
-    for (n, moment, symbol) in [
-        (1, "E_INVOICE_ISSUE_MOMENT_AT_SETTLE", "1C26MAA"),
-        (2, "E_INVOICE_ISSUE_MOMENT_BATCH_WINDOW", "1C26MAB"),
+    for (n, moment, symbol, erasure) in [
+        (1, "AT_SETTLE", "1C26MAA", "BUYER_ERASURE_ALLOWED"),
+        (2, "BATCH_WINDOW", "1C26MAB", "BUYER_ERASURE_REFUSED"),
     ] {
-        let document = json!({ "einvoice": { "issue_moment": moment, "symbol": symbol } });
+        let document = json!({ "einvoice": {
+            "issue_moment": format!("E_INVOICE_ISSUE_MOMENT_{moment}"),
+            "symbol": symbol,
+            "buyer_erasure": erasure,
+        } });
         tree.publish(ConfigLevel::Store, document, version(n), Vec::new())
             .expect("a coherent document");
     }
@@ -190,7 +195,14 @@ async fn a_rollback_across_a_symbol_change_keeps_the_current_symbol() {
         .expect("route the read");
     assert_eq!(
         json_body(read).await["einvoice"],
-        json!({ "issue_moment": "E_INVOICE_ISSUE_MOMENT_AT_SETTLE", "symbol": "1C26MAB" })
+        json!({
+            "issue_moment": "E_INVOICE_ISSUE_MOMENT_AT_SETTLE",
+            "symbol": "1C26MAB",
+            "buyer_erasure": "BUYER_ERASURE_REFUSED",
+        })
     );
-    assert_eq!(answer["kept_nodes"], json!(["einvoice.symbol"]));
+    assert_eq!(
+        answer["kept_nodes"],
+        json!(["einvoice.buyer_erasure", "einvoice.symbol"])
+    );
 }

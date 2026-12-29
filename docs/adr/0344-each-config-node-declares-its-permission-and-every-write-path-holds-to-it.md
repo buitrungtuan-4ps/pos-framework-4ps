@@ -67,25 +67,33 @@ nodes nobody types; and what a rollback does with nodes that record something ot
 - Built in three pull requests, each in the human-review class: the register with its check and
   snapshot; the layer write and rollback; the other paths.
 
-## Amendment 1, 2026-12-29: a rollback keeps what the cloud wrote on an authored node
+## Amendment 1, 2026-12-29: a rollback keeps what the cloud wrote, and what needs a confirmation
 
 Decision 5 judges a node whole. The `einvoice` node is authored and also carries fields the cloud writes,
 so a rollback brought back the symbol of an earlier version: a store whose symbol had changed since would
 number invoices again in a series it had left.
 
 The register names, beside each authored node, the fields the cloud writes on it. A rollback leaves those as
-they are now, absent ones included, and the answer and the audit entry list each that the earlier version held
-differently, as `node.field`.
+they are now, absent ones included.
+
+A rollback also keeps the current value of a setting whose write needs a recorded confirmation (ADR-0169).
+Changing it is its own act. The settings register marks each such setting, and the rollback reads that mark.
+ADR-0169 decision 3 refused the whole rollback where it would have turned such a value on; it now goes
+through and leaves the setting alone, in either direction.
+
+The answer and the audit entry list each field that stayed and that the earlier version held differently, as
+`node.field`.
 
 | `einvoice` | Fields |
 |---|---|
-| Kept as they are now | `symbol`, `offline_symbol`, `correction_decisions`, `vendor_numbers` |
-| Restored | `issue_moment`, `delay_minutes`, `batch_minute`, `combo_rows`, `correction_kind`, `invoiced_correction`, `manager_correction_limit`, `cancel_window_minutes`, `correction_reason_required`, `symbol_allocation`, `number_source`, `buyer_erasure` |
+| Kept: the cloud writes them | `symbol`, `offline_symbol`, `correction_decisions`, `vendor_numbers` |
+| Kept: a value of theirs needs a confirmation | `number_source`, `buyer_erasure` |
+| Restored | `issue_moment`, `delay_minutes`, `batch_minute`, `combo_rows`, `correction_kind`, `invoiced_correction`, `manager_correction_limit`, `cancel_window_minutes`, `correction_reason_required`, `symbol_allocation` |
 
 A test classes every field of the node, so a new one does not build until it is placed.
 
 `symbol` may also be set by a person in the console. It is kept all the same: it names a place in the cloud's
 ledger of symbols, and is changed through the symbol's own form, which checks that ledger.
 
-**To be confirmed by the accountant, and not decided here:** whether `number_source` or `issue_moment` may go
+**To be confirmed by the accountant, and not decided here:** whether `issue_moment` may go
 back in the middle of a period, and whether a series a store has left may ever be used again.

@@ -351,8 +351,7 @@ where
                                       store pulls on its next sync, and `kept_nodes`, the parts left \
                                       as they were. Audited with both versions and the nodes"),
         (status = 400, description = "An id is absent or not a ULID; If-Match is absent or \
-                                      malformed; or the restored version runs a value that needs a \
-                                      recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
+                                      malformed", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish, or the permission of a \
                                       node the rollback changes: named in `missing_permission`, with \
@@ -372,9 +371,9 @@ where
 /// restored version runs differently from what the settings give the store are written back as the
 /// store's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting
 /// needing a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores
-/// choices: the nodes the cloud compiles from its own records, the software rollout and the fields the
-/// cloud writes on the `einvoice` node, its symbols among them, keep their current value and are named in
-/// the answer (ADR-0344 decision 5 and amendment 1). The action is audited
+/// choices: the nodes the cloud compiles from its own records, the software rollout, the fields the
+/// cloud writes on the `einvoice` node, its symbols among them, and the settings that need a recorded
+/// confirmation (ADR-0169) keep their current value and are named in the answer (ADR-0344 decision 5 and amendment 1). The action is audited
 /// as `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held
 /// and those not held. `404` if the store or the named version is unknown.
 pub(in crate::http) async fn admin_config_rollback<S, R, K, C, A, T, W>(
@@ -442,8 +441,8 @@ where
         Ok(restored) => restored,
         Err(refusal) => return refusal,
     };
-    // A version that ran a value needing a recorded confirmation, which the store no longer runs,
-    // comes back only once it is confirmed on Settings (ADR-0169 decision 3): `save_if_confirmed`.
+    // `restore_choices` left every setting that needs a confirmation as it is; this is the same last check
+    // every write of a store's configuration passes (ADR-0169 decision 3).
     let saved = (tenant_id, store_id, loaded.version.as_ref());
     if let Err(refusal) = save_if_confirmed(&app.config_trees, saved, &before, &tree).await {
         return refusal;
