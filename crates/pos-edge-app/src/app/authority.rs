@@ -9,7 +9,6 @@ use pos_core::business_date::derive_business_date;
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::error::DomainError;
 use pos_core::permission::{KIOSK_GRANTS, Permission, PermissionSet};
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::events::SecurityPermissionOverridden;
 use pos_proto::ids::EmployeeId;
@@ -18,8 +17,9 @@ use pos_proto::text::PermissionKey;
 
 use super::{AppError, Approval, Edge};
 use crate::auth::{LockoutPolicy, SignIn};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Resolves a step-up for one `permission`, returning the approver and whether a PIN was
     /// verified.
     ///

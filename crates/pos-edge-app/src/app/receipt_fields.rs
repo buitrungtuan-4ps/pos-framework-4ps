@@ -13,7 +13,6 @@
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::SalesChannel;
 use pos_proto::events::CustomFieldValue;
@@ -25,6 +24,7 @@ use pos_proto::time::CalendarDate;
 use pos_proto::ulid::Ulid;
 
 use crate::app::{CustomDataView, Edge};
+use crate::store::EdgeStore;
 
 /// What a document is about, whose custom fields it may print.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub struct PrintedField {
     pub value: PrintedValue,
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The sales channel of `order_id`, or `SALES_CHANNEL_UNSPECIFIED` for an order this edge does
     /// not know: what a print binding limited to channels is matched against (ADR-0297).
     #[must_use]
@@ -89,7 +89,7 @@ impl<S: EventStore> Edge<S> {
     }
 }
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// The sales channel a document's template is picked by: its order's, or
     /// `SALES_CHANNEL_UNSPECIFIED` (the base template) for a record, or an order whose channel this
     /// edge does not know.

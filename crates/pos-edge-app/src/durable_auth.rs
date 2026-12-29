@@ -147,7 +147,7 @@ impl<T: DeviceRegistry> DurableAuth for T {
 )]
 pub struct EdgeRegistry<S>(pub std::sync::Arc<Edge<S>>);
 
-impl<S: pos_ports::EventStore + DeviceRegistry + Send + Sync> DurableAuth for EdgeRegistry<S> {
+impl<S: crate::store::EdgeStore + DeviceRegistry + Send + Sync> DurableAuth for EdgeRegistry<S> {
     fn record_pairing(&self, device: PairedDevice) -> BoxFuture<'_, Result<(), PortError>> {
         Box::pin(DeviceRegistry::record_pairing(self.0.store(), device))
     }

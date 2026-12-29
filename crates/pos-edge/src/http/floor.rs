@@ -17,12 +17,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::floor::{FloorPlan, KitchenStation, StationPlan};
 use pos_proto::time::Timestamp;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// The store's floor and kitchen plans, as the in-store UI reads them.
 #[derive(Debug, Serialize)]
@@ -91,7 +91,7 @@ pub(crate) struct FloorResponse {
 /// session (ADR-0072).
 pub(crate) async fn floor_plan<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     // Every table the store published, so a reader never has to tell "free" apart from "this edge

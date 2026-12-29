@@ -29,7 +29,6 @@ use std::sync::Arc;
 
 use pos_core::flow::{FlowConditions, unmet_guard};
 use pos_core::package::{VariantContext, resolve};
-use pos_ports::event_store::EventStore;
 use pos_proto::enums::SalesChannel;
 use pos_proto::flow::Flow;
 use pos_proto::ids::{OrderId, PackageVersionId};
@@ -38,6 +37,7 @@ use pos_proto::wire_enum::{Open, WireEnum};
 use pos_rules::{Condition, Fact, Facts, Rules, Variable};
 
 use super::{AppError, Edge};
+use crate::store::EdgeStore;
 
 /// Conditions compiled by `pos-rules`, answered over `facts`: none when the edge checks a package
 /// on apply, an order's when it re-checks a command.
@@ -205,7 +205,7 @@ fn order_facts(
         .with(Variable::Channel, Fact::Text(token.to_owned()))
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The package version an order opening now runs under, held with its conditions compiled so
     /// a later publish does not change the order's rules. `None` under the default package.
     pub(in crate::app) fn opening_package_version(&self) -> Option<PackageVersionId> {

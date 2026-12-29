@@ -19,12 +19,12 @@ use pos_core::capability::Capability;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::ids::{OrderId, SubjectId};
 use pos_proto::tabs::{GuestLabel, LABEL_MAX_CHARS};
 
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
 /// The subject record's field that holds the label.
 const LABEL_FIELD: &str = "tab_label";
@@ -73,7 +73,7 @@ fn label_subject(order_id: OrderId) -> SubjectId {
     SubjectId::new(order_id.as_ulid())
 }
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// Writes, or with `None` clears, the label on an open tab, in the subject store only.
     ///
     /// # Errors

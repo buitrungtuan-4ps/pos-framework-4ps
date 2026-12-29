@@ -23,9 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use pos_ports::PortError;
-use pos_ports::event_store::EventStore;
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_proto::ids::{StoreId, TenantId};
 
 use crate::types::{AdmittedDevice, DailyCash, DailyRevenue, DailyRollup, XzReport};
 
@@ -33,6 +33,7 @@ use super::channels::{KeptChannels, fold_channels};
 use super::drops::fold_drops;
 use super::floats::{KeptFloats, fold_closed_floats};
 use super::handovers::{KeptHandovers, fold_handovers};
+use super::held_voids::{self, HeldVoids};
 use super::mix::{KeptLines, fold_line_updates};
 use super::sold::{KeptSold, fold_sold};
 use super::tenders::fold_tenders;
@@ -41,97 +42,74 @@ use super::voids::{KeptBills, fold_voids};
 
 use super::rollup::{
     RollupWindow, fold_cash, fold_devices, fold_event, fold_revenue, render_devices,
-    render_revenue_window, render_window,
 };
-use super::rows::DayRow;
 use super::rows::pass::{PassSettings, project_rows};
-use super::rows::store::{DayColumn, HeadCursor, Select};
+use super::rows::store::{DayColumn, Select};
 
 /// One store's materialised rollup: the folded days, and how far into the log they reflect.
 ///
-/// The shape the folds work on. It (de)serialises whole to and from the `state` jsonb column of the
-/// one-blob table (ADR-0036), which is now read only to migrate a store; the store keeps it as
-/// [`RollupRows`](super::rows::RollupRows), split by day and by bill (ADR-0305).
+/// The shape the folds work on. The store keeps it as [`RollupRows`](super::rows::RollupRows), split by
+/// day and by bill (ADR-0305), in the same write as the cursor, so a crash in the middle of a pass can
+/// only fold again, never lose a figure or count one twice.
+///
+/// Each field reads as empty where it is absent. A field added later then holds only what is folded
+/// after it: resetting the rollup folds the whole log again (ADR-0036, ADR-0357).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct StoredRollups {
-    /// The last event folded, or `None` if nothing has been projected yet. Advancing only forward is
+    /// Where the last event folded stands in the log, or `None` if nothing has been projected yet. Advancing only forward is
     /// what keeps each event counted exactly once.
-    pub cursor: Option<EventId>,
+    #[serde(skip)]
+    pub cursor: Option<LogPosition>,
     /// The materialised per-trading-day rollups, keyed by `YYYY-MM-DD`.
     pub days: BTreeMap<String, DailyRollup>,
     /// The materialised per-trading-day **revenue** rollups, keyed by `YYYY-MM-DD` (ADR-0081, O4).
-    /// `#[serde(default)]` so a blob written before O4 loads with an empty revenue map. Revenue then
-    /// accrues from the cursor forward; to backfill a store's historical revenue, reset the rollup
-    /// (the ADR-0036 reset-cursor-and-replay lever) so the projector re-folds the whole log.
-    #[serde(default)]
     pub revenue: BTreeMap<String, DailyRevenue>,
     /// The materialised per-trading-day **cash-drawer** summaries, keyed by `YYYY-MM-DD` (ADR-0081,
-    /// O4). `#[serde(default)]` for the same forward-compatible reason as `revenue`.
-    #[serde(default)]
+    /// O4).
     pub cash: BTreeMap<String, DailyCash>,
     /// The store's **admitted-device roster**, keyed by the edge-minted local device id
     /// ([ADR-0118](../../../../docs/adr/0118-one-credential-per-box-and-the-cloud-learns.md) §4). The
     /// one map here that is not per-trading-day, because *which tills does this store have* is a
     /// question about the present; see [`fold_devices`].
     ///
-    /// `#[serde(default)]` for the same forward-compatible reason as `revenue` and `cash`: a blob
-    /// written before ADR-0118 loads with an empty roster and accrues from the cursor forward. To
-    /// backfill a store's history, reset the rollup (the ADR-0036 reset-cursor-and-replay lever) so
-    /// the projector re-folds the whole log — the admissions are on it, at-least-once and durable.
-    ///
-    /// # Why it lives in this blob rather than in a table of its own
-    ///
-    /// ADR-0118 §4 asks for "a `local_device_id` column". A column on the console's `devices` table
-    /// cannot be it: that table's key is a **console-minted** device id and nothing joins it to an
-    /// edge-minted one, which is the record's own argument (a browser till presents no identity and
-    /// clearing its storage creates a new device). So the roster needs its own home, and this blob is
-    /// the one the tree already keeps per `(tenant, store)` — which buys the property a separate
-    /// table would have to earn: it is saved **in the same write as the cursor**, so a crash mid-pass
-    /// can only re-fold, never lose a row or double-count one.
-    #[serde(default)]
+    /// It is not a column on the console's `devices` table: that table's key is a **console-minted**
+    /// device id and nothing joins it to an edge-minted one (a browser till presents no identity and
+    /// clearing its storage creates a new device).
     pub devices: BTreeMap<String, AdmittedDevice>,
     /// Each day's settled bills, kept so a void after payment takes its figures back out of its
     /// day ([ADR-0184](../../../../docs/adr/0184-a-settled-bill-is-voided-whole-not-refunded.md),
-    /// second amendment); see [`fold_voids`]. In this blob for `devices`' reason: saved in the same
-    /// write as the cursor. `#[serde(default)]`, so a blob written before it loads with none, and
-    /// a void of a bill settled before then changes nothing until the rollup is reset.
-    #[serde(default)]
+    /// second amendment); see [`fold_voids`].
     pub voids: KeptBills,
     /// Each open order's lines, kept so a line's new quantity moves the product mix; see
-    /// [`fold_line_updates`]. In this blob for `devices`' reason. `#[serde(default)]`, so a blob
-    /// written before it loads with none, and an update of a line added before then changes nothing.
-    #[serde(default)]
+    /// [`fold_line_updates`].
     pub lines: KeptLines,
     /// Each open shift's float, kept so its close can set it beside the close's figures; see
-    /// [`fold_closed_floats`]. In this blob for `devices`' reason. `#[serde(default)]`, so a blob
-    /// written before it loads with none, and a shift opened before then adds no closed float.
-    #[serde(default)]
+    /// [`fold_closed_floats`].
     pub floats: KeptFloats,
     /// Each drawer's last close and each open shift that took a drawer over, kept so a handover's
-    /// cash counts once; see [`fold_handovers`]. In this blob for `devices`' reason.
-    /// `#[serde(default)]`, so a blob written before it loads with none, and a handover opened
-    /// before then reads as two shifts until the rollup is reset.
-    #[serde(default)]
+    /// cash counts once; see [`fold_handovers`].
     pub handovers: KeptHandovers,
     /// Each delivery vendor's settled orders by day, and what waits for a settle (ADR-0248
-    /// decision 3). `#[serde(default)]` for the same forward-compatible reason as `revenue`.
-    #[serde(default)]
+    /// decision 3).
     pub vendors: KeptVendors,
     /// Each open order's channel and order type, each open bill's order, and each settled bill's
     /// line, kept so a settle and a void reach the right line (ADR-0259 decision 4); see
-    /// [`fold_channels`]. `#[serde(default)]` for the same forward-compatible reason as `revenue`.
-    #[serde(default)]
+    /// [`fold_channels`].
     pub channels: KeptChannels,
     /// Each open bill's lines and what each settled bill sold, kept so a settle and a void after
     /// payment reach the product mix's sold figures
     /// ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
-    /// decision 3); see [`fold_sold`]. `#[serde(default)]` for the same forward-compatible reason as
-    /// `revenue`.
-    #[serde(default)]
+    /// decision 3); see [`fold_sold`].
     pub sold: KeptSold,
+    /// The voids that arrived before their bill's settle; see [`super::held_voids`].
+    pub held_voids: HeldVoids,
+    /// How many of them this pass let go of, for its report.
+    #[serde(skip)]
+    pub voids_dropped: u64,
 }
 
-pub use super::rows::store::RollupStore;
+pub use super::rows::store::{RollupStore, WholeRollup};
 
 /// Why projecting or reading a rollup failed.
 #[derive(Debug, thiserror::Error)]
@@ -166,6 +144,8 @@ impl RollupError {
 pub struct ProjectReport {
     /// How many new events were folded into the materialised rollup this pass.
     pub folded: u64,
+    /// How many voids kept for a settle that never came were let go of (ADR-0358 decision 3).
+    pub voids_dropped: u64,
 }
 
 /// Brings `store_id`'s materialised rollup up to date by folding every event after its stored cursor.
@@ -204,6 +184,7 @@ where
 /// Folds one event into a rollup with every fold, in the order they depend on each other: the one
 /// sequence both the row projector and a whole-log fold run (ADR-0036).
 pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
+    let early = held_voids::arrives_early(state, event);
     fold_event(&mut state.days, event);
     fold_revenue(&mut state.revenue, event);
     fold_tenders(&mut state.revenue, event);
@@ -217,6 +198,10 @@ pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
     fold_devices(&mut state.devices, event);
     fold_vendors(&mut state.vendors, event);
     fold_channels(&mut state.channels, &mut state.revenue, event);
+    if early {
+        held_voids::hold(state, event);
+    }
+    held_voids::fold_again(state, event);
 }
 
 /// Answers a store's dashboard from the materialised rollup — oldest trading day first, and with no
@@ -237,12 +222,6 @@ pub async fn dashboard<R>(
 where
     R: RollupStore,
 {
-    if !migrated(rollups, tenant, store_id).await? {
-        return Ok(render_window(
-            rollups.load(tenant, store_id).await?.days,
-            window,
-        ));
-    }
     let days = rollups
         .read_days(tenant, store_id, DayColumn::Activity, window)
         .await?;
@@ -278,11 +257,6 @@ pub async fn admitted_devices<R>(
 where
     R: RollupStore,
 {
-    if !migrated(rollups, tenant, store_id).await? {
-        return Ok(render_devices(
-            rollups.load(tenant, store_id).await?.devices,
-        ));
-    }
     Ok(render_devices(
         rollups.load_head(tenant, store_id).await?.devices,
     ))
@@ -306,12 +280,6 @@ pub async fn revenue<R>(
 where
     R: RollupStore,
 {
-    if !migrated(rollups, tenant, store_id).await? {
-        return Ok(render_revenue_window(
-            rollups.load(tenant, store_id).await?.revenue,
-            window,
-        ));
-    }
     let days = rollups
         .read_days(tenant, store_id, DayColumn::Revenue, window)
         .await?;
@@ -337,10 +305,6 @@ pub async fn vendor_days<R>(
 where
     R: RollupStore,
 {
-    if !migrated(rollups, tenant, store_id).await? {
-        let days = rollups.load(tenant, store_id).await?.vendors.days;
-        return Ok(super::vendors::render_window(days, window));
-    }
     let days = rollups
         .read_days(tenant, store_id, DayColumn::Vendors, window)
         .await?;
@@ -372,34 +336,9 @@ where
     R: RollupStore,
 {
     use super::rollup::{empty_activity, empty_cash, empty_revenue};
-    let (latest, row) = if migrated(rollups, tenant, store_id).await? {
-        let latest = rollups
-            .newest_day(tenant, store_id, DayColumn::Activity)
-            .await?;
-        let day = business_date
-            .clone()
-            .or_else(|| latest.clone())
-            .unwrap_or_default();
-        let wanted = BTreeSet::from([day.clone()]);
-        let mut days = rollups
-            .load_days(tenant, store_id, Select::Keys(&wanted))
-            .await?;
-        (latest, days.remove(&day).unwrap_or_default())
-    } else {
-        let mut state = rollups.load(tenant, store_id).await?;
-        let latest = state.days.keys().next_back().cloned();
-        let day = business_date
-            .clone()
-            .or_else(|| latest.clone())
-            .unwrap_or_default();
-        let row = DayRow {
-            activity: state.days.remove(&day),
-            revenue: state.revenue.remove(&day),
-            cash: state.cash.remove(&day),
-            vendors: None,
-        };
-        (latest, row)
-    };
+    let latest = rollups
+        .newest_day(tenant, store_id, DayColumn::Activity)
+        .await?;
     // The latest trading day with any activity is the current (open) day.
     let day = business_date.or_else(|| latest.clone()).unwrap_or_default();
     // Z for a day strictly before the latest (closed); X for the latest, a future date, or no data.
@@ -407,6 +346,12 @@ where
         Some(latest_day) if day.as_str() < latest_day => "Z",
         _ => "X",
     };
+    let wanted = BTreeSet::from([day.clone()]);
+    let row = rollups
+        .load_days(tenant, store_id, Select::Keys(&wanted))
+        .await?
+        .remove(&day)
+        .unwrap_or_default();
     Ok(XzReport {
         kind: kind.to_owned(),
         activity: row.activity.unwrap_or_else(|| empty_activity(&day)),
@@ -423,16 +368,6 @@ where
     })
 }
 
-/// Whether the store's rollup is in rows: a store not projected since rows arrived (an archived
-/// one) is still read from its one blob (ADR-0305 decision 6).
-async fn migrated<R: RollupStore>(
-    rollups: &R,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> Result<bool, RollupError> {
-    Ok(rollups.head_cursor(tenant, store_id).await? != HeadCursor::NoRows)
-}
-
 #[cfg(test)]
 mod tests {
     use core::num::NonZeroU32;
@@ -440,9 +375,10 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        KeptChannels, RollupError, RollupStore, RollupWindow, StoredRollups, dashboard,
-        fold_channels, fold_revenue, project, render_revenue_window, revenue,
+        KeptChannels, RollupError, RollupWindow, StoredRollups, WholeRollup, dashboard,
+        fold_channels, fold_revenue, project, revenue,
     };
+    use crate::dashboard::rollup::render_revenue_window;
 
     use pos_contract_tests::fixtures;
     use pos_fakes::FakeStore;
@@ -555,7 +491,7 @@ mod tests {
         rows: Mutex<HashMap<(TenantId, StoreId), StoredRollups>>,
     }
 
-    impl RollupStore for FakeRollups {
+    impl WholeRollup for FakeRollups {
         async fn load(
             &self,
             tenant: TenantId,
@@ -591,7 +527,7 @@ mod tests {
         saves: Mutex<u32>,
     }
 
-    impl RollupStore for CountedRollups {
+    impl WholeRollup for CountedRollups {
         async fn load(
             &self,
             tenant: TenantId,
@@ -739,7 +675,10 @@ mod tests {
             .as_object_mut()
             .expect("the day");
         assert!(day.remove("by_tax_component").is_some());
-        let older: StoredRollups = serde_json::from_value(older).expect("an older rollup loads");
+        let older = StoredRollups {
+            cursor: stored.cursor,
+            ..serde_json::from_value(older).expect("an older rollup loads")
+        };
         rollups
             .save(tenant(), store_id(), &older)
             .await

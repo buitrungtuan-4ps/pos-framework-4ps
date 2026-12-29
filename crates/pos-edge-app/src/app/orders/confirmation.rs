@@ -6,7 +6,6 @@
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::{
     SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderRejectedByStaff, SalesTableMerged,
@@ -17,8 +16,9 @@ use pos_proto::qr::TableOrder;
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Edge, LineView, StaffDecision, WaitingLine};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Every guest order still waiting for a member of staff, oldest first
     /// ([ADR-0116](../../../../../docs/adr/0116-the-qr-hold-is-derived-and-it-gates-firing.md)).
     ///

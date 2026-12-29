@@ -11,13 +11,13 @@
 
 use pos_core::capability::Capability;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::SalesChannel;
 
 use crate::app::{AppError, CounterOrderOpened, Edge, OrderRecording, TabView};
 use crate::queue::QueueNumberAuthority;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Opens a tab: a counter order, on a store with `tabs_enabled`, numbered by `authority`.
     ///
     /// # Errors

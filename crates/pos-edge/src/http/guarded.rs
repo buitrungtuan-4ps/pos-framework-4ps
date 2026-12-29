@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, post};
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 
 use super::revalidated;
@@ -22,11 +21,12 @@ use super::{
     tables,
 };
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// Every guarded route, before the signed-in gate and the edge they share.
 pub(super) fn guarded_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         .merge(published_reads::<S>())
@@ -42,7 +42,7 @@ where
 /// types, and the per-subject read of personal values, which has no list and no search.
 fn custom_data_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         .route(
@@ -74,7 +74,7 @@ where
 /// What the store published, read for the till, and the 86 that marks an item sold out.
 fn published_reads<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The store's published floor plan + kitchen stations, for the UI to render real tables and
@@ -111,7 +111,7 @@ where
 /// The floor and what is open on it: tables, the check for a table or an order, and the live orders.
 fn floor_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The floor: seat, clean, move the guests to another table, read.
@@ -149,7 +149,7 @@ where
 /// The order: its lines, firing them, the staff-confirmation queue, and the kitchen's bump.
 fn order_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The order: add a line to a table, fire a line to the kitchen.
@@ -182,7 +182,7 @@ where
 /// The bill: opening, settling and reprinting it, its check, voids, reductions, and split and merge.
 fn bill_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The bill: open on a table, open on an order, settle. The order-keyed route is what makes
@@ -267,7 +267,7 @@ where
 /// The cash shifts and their drawers.
 fn shift_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The cash shift: open, blind count, close — and the one that is open, so a device that
@@ -311,7 +311,7 @@ where
 /// The store's link, takings, integrations and printers.
 fn store_routes<S>() -> Router<Arc<Edge<S>>>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     Router::new()
         // The cloud link and the outbox, for the status bar (ADR-0137): "Offline — selling

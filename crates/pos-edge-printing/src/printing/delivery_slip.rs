@@ -11,7 +11,7 @@
 //! new. Nothing reprints it.
 
 use pos_edge_app::app::Edge;
-use pos_ports::event_store::EventStore;
+use pos_edge_app::store::EdgeStore;
 use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::ids::{EventId, OrderId};
@@ -71,7 +71,7 @@ impl Printers {
         printed_at: &str,
     ) -> Option<PrintOutcome>
     where
-        S: EventStore + SubjectStore,
+        S: EdgeStore + SubjectStore,
     {
         let recipient = match edge.delivery_recipient(order_id).await {
             Ok(recipient) => recipient?,

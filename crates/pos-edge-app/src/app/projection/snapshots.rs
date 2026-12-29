@@ -6,7 +6,6 @@
 
 use pos_core::billing::{BillInput, BillLine, ClassBase};
 use pos_core::error::DomainError;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{FeeId, OrderId, OrderLineId};
@@ -14,8 +13,9 @@ use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 
 use crate::app::{AppError, BillRecord, Edge, EdgeSession, LineRecord, OrderSnapshot, ReceiptLine};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Everything a bill and its receipt are made of, from **one** read of the order.
     ///
     /// The channel is here for roadmap **B1.2**'s reason: it comes from the order's own

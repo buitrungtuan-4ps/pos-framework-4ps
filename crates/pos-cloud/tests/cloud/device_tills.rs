@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use pos_cloud::audit::{AuditSink, AuditStore, NoopAuditRecorder};
 use pos_cloud::auth::apikey::Scope;
 use pos_cloud::cloud::{CashTotals, DailyCash, STORE_DRAWER};
-use pos_cloud::dashboard::{RollupStore, StoredRollups};
+use pos_cloud::dashboard::{StoredRollups, WholeRollup};
 use pos_proto::ids::{DeviceId, StationId, StoreId};
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt;

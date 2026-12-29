@@ -5,7 +5,6 @@
 //! hold where the count is not blind, and the till's name.
 
 use pos_core::business_date::{derive_business_date, local_time};
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{DeviceId, ShiftId};
 use pos_proto::money::Money;
 use pos_proto::shift::DrawerDayEnd;
@@ -14,12 +13,13 @@ use pos_proto::{ClockSource, ShiftState};
 
 use crate::app::records::is_till;
 use crate::app::{AppError, Edge, ShiftHeader, ShiftRecord, ShiftView, TillScope};
+use crate::store::EdgeStore;
 
 /// The `tracing` target this module logs under: the path it had in `pos_edge`, kept when it moved
 /// into this crate so log filters and dashboards see the same target.
 const LOG_TARGET: &str = "pos_edge::app::shifts::reads";
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The shift trading now, as a device may see it: its id, its state and — once counted — the
     /// count the cashier entered. `None` when no shift is open.
     ///

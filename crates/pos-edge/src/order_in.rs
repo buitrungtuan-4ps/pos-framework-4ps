@@ -23,7 +23,6 @@ use pos_core::menu::{
     PricedLine, RepriceError, RequestedLine, check_modifier_selection, price_at_source,
     reprice_line,
 };
-use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderAcceptance, OrderIn};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
@@ -40,6 +39,7 @@ use pos_proto::{SalesChannel, StoreId};
 use crate::app::{AppError, Edge, EdgeSession, InboundOrderOpened, IntakeIntent};
 use crate::line_notes::NoteText;
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// The edge's [`OrderIn`]: reprice from the store's menu, open the order in the local log, dedupe on
 /// the caller's reference through the store's durable ledger, and hand a tableless order its daily
@@ -70,7 +70,7 @@ impl<S, Q> EdgeOrderIn<S, Q> {
 
 impl<S, Q> EdgeOrderIn<S, Q>
 where
-    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
+    S: EdgeStore + IntakeLedger + SubjectStore + Send + Sync,
     Q: QueueNumberAuthority,
 {
     /// Rebuilds the acceptance a repeat is owed from its stored record. The queue number is
@@ -286,7 +286,7 @@ where
 
 impl<S, Q> EdgeOrderIn<S, Q>
 where
-    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
+    S: EdgeStore + IntakeLedger + SubjectStore + Send + Sync,
     Q: QueueNumberAuthority,
 {
     /// [`OrderIn::submit`], keeping the recipient the order's `subject_id` names in the order's own
@@ -348,7 +348,7 @@ where
 
 impl<S, Q> OrderIn for EdgeOrderIn<S, Q>
 where
-    S: EventStore + IntakeLedger + SubjectStore + Send + Sync,
+    S: EdgeStore + IntakeLedger + SubjectStore + Send + Sync,
     Q: QueueNumberAuthority,
 {
     async fn submit(&self, order: &InboundOrder) -> Result<OrderAcceptance, PortError> {

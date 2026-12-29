@@ -6,15 +6,15 @@
 use pos_core::billing;
 use pos_core::decision::{Actor, DecisionCtx, TableCommand, decide_table};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::BillingBillOpened;
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{BillId, OrderId, OrderLineId, TableId};
 use pos_proto::{BillState, TableState};
 
 use crate::app::{AppError, BillRecord, BillView, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Opens a bill on the order a table holds (`billing.bill.opened`) and moves the table to
     /// awaiting payment.
     ///

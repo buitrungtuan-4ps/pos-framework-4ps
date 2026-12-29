@@ -1458,7 +1458,8 @@ GRANT SELECT ON TABLE rollup_days TO app_tenant;
 CREATE TABLE rollup_heads (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
-    cursor_event_id text,
+    cursor_event_id text NOT NULL,
+    cursor_position bigint NOT NULL,
     head jsonb NOT NULL,
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT rollup_heads_pkey PRIMARY KEY (tenant_id, store_id)
@@ -1483,20 +1484,6 @@ CREATE INDEX rollup_kept_by_business_date ON rollup_kept USING btree (tenant_id,
 ALTER TABLE rollup_kept ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rollup_kept_tenant_isolation ON rollup_kept USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT ON TABLE rollup_kept TO app_tenant;
-
--- One row per store: its whole rollup as one document, the source for rollup_heads, rollup_days and
--- rollup_kept.
--- ADR-0036, ADR-0305.
-CREATE TABLE rollups (
-    tenant_id text NOT NULL,
-    store_id text NOT NULL,
-    state jsonb NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT rollups_pkey PRIMARY KEY (tenant_id, store_id)
-);
-ALTER TABLE rollups ENABLE ROW LEVEL SECURITY;
-CREATE POLICY rollups_tenant_isolation ON rollups USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
-GRANT SELECT,INSERT,UPDATE ON TABLE rollups TO app_tenant;
 
 -- One row per configuration node to publish to a store at a set time, alone or as part of a release.
 -- ADR-0077, ADR-0125.

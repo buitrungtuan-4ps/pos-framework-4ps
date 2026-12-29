@@ -33,7 +33,7 @@ pub fn registry() -> CountryRegistry {
 
 /// Holds `edge` to what this binary's countries forbid whatever the store's settings say: a weight
 /// typed by hand, where trade law takes a weight from a certified scale only (ADR-0223 decision 3).
-pub(crate) fn apply_law<S: pos_ports::event_store::EventStore>(
+pub(crate) fn apply_law<S: pos_edge_app::store::EdgeStore>(
     countries: &CountryRegistry,
     edge: &crate::app::Edge<S>,
 ) {

@@ -21,9 +21,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
-
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// The till's wording overrides, as the till reads them.
 #[derive(Debug, Serialize)]
@@ -58,7 +57,7 @@ pub(crate) struct WordingResponse {
 /// `GET /api/wording` — the store's published wording overrides for the till.
 pub(crate) async fn till_wording<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     (

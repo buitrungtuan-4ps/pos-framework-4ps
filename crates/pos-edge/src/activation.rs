@@ -40,7 +40,6 @@ use serde::{Deserialize, Serialize};
 use cloud_sync_http::Unreached;
 use pos_core::activation::{ActivationCode, ActivationStanding, device_activation};
 use pos_ports::cloud_sync::CloudSync;
-use pos_ports::event_store::EventStore;
 use pos_ports::key_vault::{KeyVault, SecretName};
 use pos_ports::{PortError, Secret};
 use pos_proto::ErrorStatus;
@@ -50,6 +49,7 @@ use crate::http::ERROR_REASON_HEADER;
 use crate::lease_state::LeaseWatch;
 use crate::ota_client::RestartRequest;
 use crate::state_access::StateAccess;
+use pos_edge_app::store::EdgeStore;
 
 /// The collaborators the activation routes compose: the [`Edge`] (to append the completion event),
 /// the [`CloudSync`] channel (to exchange the code), and the [`KeyVault`] (to store the credential).
@@ -135,7 +135,7 @@ pub fn activation_router<S, C, V>(
     state_dir: Option<PathBuf>,
 ) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     C: CloudSync + Send + Sync + 'static,
     V: KeyVault + Send + Sync + 'static,
 {
@@ -224,7 +224,7 @@ pub(crate) async fn activate_device<S, C, V>(
     Json(request): Json<ActivateRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     C: CloudSync + Send + Sync + 'static,
     V: KeyVault + Send + Sync + 'static,
 {
@@ -339,7 +339,7 @@ pub(crate) async fn activation_standing<S, C, V>(
     State(state): State<ActivationState<S, C, V>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     C: CloudSync + Send + Sync + 'static,
     V: KeyVault + Send + Sync + 'static,
 {

@@ -23,7 +23,6 @@ use axum::response::{IntoResponse, Response};
 
 use pos_core::permission::Permission;
 use pos_ports::PortError;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::devices::{DeviceClass, PublishedDevices};
 use pos_proto::ids::{DeviceId, EmployeeId};
@@ -31,6 +30,7 @@ use pos_proto::ids::{DeviceId, EmployeeId};
 use super::auth::{LOG_TARGET, SignInDeps, SignedIn};
 use crate::clock::SystemClock;
 use crate::printing::{Printers, published_terminals};
+use pos_edge_app::store::EdgeStore;
 
 /// The kiosk terminal `device` is bound to, if it is bound to one the store's `devices` node names
 /// `DEVICE_CLASS_KIOSK`. A binding that cannot be read is no kiosk: the device is then refused,
@@ -99,7 +99,7 @@ pub(crate) async fn kiosk_sign_in<S>(
     extensions: Extensions,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let printers = printers.map(|Extension(printers)| printers);
     let record = match kiosk_terminal_of(&deps, printers.as_ref(), device_id).await {

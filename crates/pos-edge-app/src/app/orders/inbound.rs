@@ -9,7 +9,6 @@ use pos_core::business_date::derive_business_date;
 use pos_core::decision::{DecisionCtx, LineDecision};
 use pos_core::menu::PricedLine;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
@@ -25,8 +24,9 @@ use crate::app::records::attach_note;
 use crate::app::{AppError, Edge, EdgeSession, InboundOrderOpened, IntakeIntent, LineRecord};
 use crate::fanout::ServerMessage;
 use crate::line_notes::NoteText;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Opens an order that arrived from **outside** the store — a marketplace order, the public API,
     /// or a QR guest ([ADR-0064](../../../../../docs/adr/0064-edge-order-in.md)). Emits `sales.order.opened`
     /// (tableless-capable) and one `sales.order_line.added` per already-priced line, in **one**

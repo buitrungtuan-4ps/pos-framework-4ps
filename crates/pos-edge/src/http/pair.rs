@@ -35,7 +35,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::DeviceId;
 use pos_proto::time::Timestamp;
@@ -45,6 +44,7 @@ use crate::clock::SystemClock;
 use crate::http::auth::not_paired;
 use crate::pairing::{Code, Minter, Pairing, Redeemed};
 use crate::state::AppState;
+use pos_edge_app::store::EdgeStore;
 
 /// A device presenting a pairing code.
 #[derive(Debug, Deserialize)]
@@ -301,7 +301,7 @@ pub(crate) async fn revoke_paired_device<S>(
     Json(request): Json<RevokeRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if !may_manage_devices(&deps.edge, actor) {
         return needs_manage_devices("retiring a device needs a manager signed in on this device");
@@ -387,7 +387,7 @@ impl<S> core::fmt::Debug for ManagerDeps<S> {
 /// would silently carry a paired-only gate and read, in the router, exactly like one that did not.
 pub(crate) fn manager_routes<S>(edge: Arc<Edge<S>>, pairing: Arc<Pairing>) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     Router::new()
         .route("/api/pair/codes", post(mint_pairing_code::<S>))
@@ -458,7 +458,7 @@ pub(crate) async fn mint_pairing_code<S>(
     Extension(actor): Extension<Actor>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if !may_manage_devices(&deps.edge, actor) {
         return needs_manage_devices(

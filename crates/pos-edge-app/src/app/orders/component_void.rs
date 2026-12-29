@@ -8,7 +8,6 @@
 use pos_core::decision::{Actor, LineCommand, decide_line};
 use pos_core::menu::component_void;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineComponentVoided;
 use pos_proto::ids::{OrderLineId, ReasonCodeId};
@@ -16,8 +15,9 @@ use pos_proto::locale::ComboComponentVoid;
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Approval, Edge, LineView};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Voids the `component`-th component (counted from 0, in the order chosen) of a combo line,
     /// for a reason from the store's void list, as voiding the line would: a fired line needs
     /// `sales.line.void_fired` and a manager's approval. Voiding the last component voids the

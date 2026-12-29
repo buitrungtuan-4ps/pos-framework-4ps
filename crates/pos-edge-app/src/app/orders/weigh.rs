@@ -16,13 +16,13 @@ use std::pin::Pin;
 
 use pos_core::decision::Actor;
 use pos_core::weighing::{WeighError, net_quantity};
-use pos_ports::event_store::EventStore;
 use pos_ports::scale::{Scale, ScaleReading};
 use pos_ports::{PortError, PortName};
 use pos_proto::ids::{MenuItemId, OrderId};
 use pos_proto::weighing::WeightSource;
 
 use crate::app::{AppError, Edge, LineView, OrderLineChoice};
+use crate::store::EdgeStore;
 
 /// Where a weighed line's weight comes from, as the till asks for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +67,7 @@ impl Scale for NoScale {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// What the scale beside the till says now, for the till to show before it weighs.
     ///
     /// # Errors

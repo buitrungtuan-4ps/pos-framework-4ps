@@ -33,7 +33,9 @@ use pos_proto::wire_enum::WireEnum;
 /// [ADR-0217](../../../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md)
 /// (`KeyKeeper`, the twenty-second) and
 /// [ADR-0223](../../../docs/adr/0223-a-weighed-item-is-priced-by-its-weight.md) (`Scale`, the
-/// twenty-third); a twenty-fourth variant needs an ADR first.
+/// twenty-third) and
+/// [ADR-0354](../../../docs/adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md)
+/// (`RequestLedger`, the twenty-fourth); a twenty-fifth variant needs an ADR first.
 ///
 /// `IntakeLedger` is the odd one: ADR-0064 called it a port when it landed, but it was given no
 /// variant here — so [`crate::IntakeLedger`] had no suite and no row in `docs/architecture.md` §5,
@@ -89,6 +91,8 @@ pub enum PortName {
     KeyKeeper,
     /// [`crate::Scale`].
     Scale,
+    /// [`crate::RequestLedger`].
+    RequestLedger,
 }
 
 impl PortName {
@@ -120,6 +124,7 @@ impl PortName {
         Self::StoreWake,
         Self::KeyKeeper,
         Self::Scale,
+        Self::RequestLedger,
     ];
 
     /// The port's name in `snake_case`, for metric labels and log fields.
@@ -152,6 +157,7 @@ impl PortName {
             Self::StoreWake => "store_wake",
             Self::KeyKeeper => "key_keeper",
             Self::Scale => "scale",
+            Self::RequestLedger => "request_ledger",
         }
     }
 }
@@ -366,12 +372,13 @@ mod tests {
     }
 
     #[test]
-    fn the_port_list_is_the_twenty_three_adr_0021_and_its_amendments_name() {
+    fn the_port_list_is_the_twenty_four_adr_0021_and_its_amendments_name() {
         // Sixteen from ADR-0021, plus `CloudSync` (ADR-0053), `DeviceRegistry` (ADR-0091),
         // `IntakeLedger` (ADR-0064 — a port from the start, registered late), `SubjectStore`
-        // (ADR-0107), `StoreWake` (ADR-0195), `KeyKeeper` (ADR-0217) and `Scale` (ADR-0223). The number is asserted rather than described so that adding a port without its
+        // (ADR-0107), `StoreWake` (ADR-0195), `KeyKeeper` (ADR-0217), `Scale` (ADR-0223) and
+        // `RequestLedger` (ADR-0354). The number is asserted rather than described so that adding a port without its
         // ADR, its suite and its row in `docs/architecture.md` §5 fails here first.
-        assert_eq!(PortName::ALL.len(), 23);
+        assert_eq!(PortName::ALL.len(), 24);
     }
 
     #[test]

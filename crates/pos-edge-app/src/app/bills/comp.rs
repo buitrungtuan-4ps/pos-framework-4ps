@@ -9,7 +9,6 @@ use pos_core::billing::BillTotals;
 use pos_core::decision::{Actor, BillCommand, decide_bill};
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::BillingCompApplied;
 use pos_proto::ids::{BillId, OrderLineId, ReasonCodeId};
 use pos_proto::money::Money;
@@ -18,8 +17,9 @@ use pos_proto::{OrderLineState, ReductionKind};
 
 use super::reductions::reducible_base;
 use crate::app::{AppError, Approval, BillRecord, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Gives one line of an open bill away (ADR-0219 decision 1).
     ///
     /// The amount is the edge's, never the till's: the line's whole total as it was captured, its
