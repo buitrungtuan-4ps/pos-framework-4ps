@@ -2460,6 +2460,16 @@
               }
             }
           },
+          "409": {
+            "description": "Always, until the stores apply campaigns: `CAMPAIGNS_NOT_APPLIED` (ADR-0366)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The campaign store, the voucher store or the entropy source is unavailable",
             "content": {
@@ -8091,6 +8101,16 @@
               }
             }
           },
+          "409": {
+            "description": "Always, until the stores apply campaigns: `CAMPAIGNS_NOT_APPLIED` (ADR-0366)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "412": {
             "description": "Every attempt to publish lost a race with another publish: try again",
             "content": {
@@ -8269,6 +8289,16 @@
           },
           "403": {
             "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Always, until the stores apply campaigns: `CAMPAIGNS_NOT_APPLIED` (ADR-0366)",
             "content": {
               "application/json": {
                 "schema": {
