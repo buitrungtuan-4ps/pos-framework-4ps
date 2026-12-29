@@ -63,8 +63,17 @@
 //! reaches the operator as a JSON parse error naming neither the route nor the release
 //! that moved it. The `pos-edge-version` header that record introduces compares one-sidedly
 //! on the strength of this file; a route is deprecated in place instead.
+//!
+//! # Until launch
+//!
+//! Nothing is published before launch, so a line may be removed until a schema baseline is frozen
+//! ([ADR-0352](../../../docs/adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md)
+//! decision 2). Each removed line is named in `docs/snapshots/removed-before-launch.txt`, so the pull
+//! request shows it to the reviewer who approves it; one that is not named is refused as ever. From
+//! launch the file counts for nothing.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use super::{Error, base_ref, read_at_ref, repo_root};
 use crate::Finding;
@@ -153,11 +162,52 @@ fn hint_for(path: &str) -> &'static str {
     }
 }
 
+/// The lines removed before launch, each as `<snapshot file>: <line>`.
+const REMOVED: &str = "docs/snapshots/removed-before-launch.txt";
+
+/// Where the marker of launch lies, beside either schema baseline (ADR-0350).
+const FROZEN: &[&str] = &[
+    "crates/adapters/store-postgres/migrations/FROZEN",
+    "crates/adapters/store-sqlite/migrations/FROZEN",
+];
+
+/// Whether either baseline is frozen, here or on the base.
+fn launched(root: &Path, base: &str) -> Result<bool, Error> {
+    for marker in FROZEN {
+        if root.join(marker).exists() || read_at_ref(root, base, marker)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The entries of the file of removals: every line that is neither empty nor a comment, and none once
+/// launched.
+fn named(text: &str, launched: bool) -> BTreeSet<String> {
+    if launched {
+        return BTreeSet::new();
+    }
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// How the file of removals names `line` of the snapshot at `path`.
+fn entry(path: &str, line: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    format!("{file}: {line}")
+}
+
 /// Compares each snapshot against the base ref.
 pub fn run(args: &[String]) -> Result<Vec<Finding>, Error> {
     let base = base_ref(args);
     let root = repo_root();
     let mut findings = Vec::new();
+    let named = named(
+        &std::fs::read_to_string(root.join(REMOVED)).unwrap_or_default(),
+        launched(&root, &base)?,
+    );
 
     for path in SNAPSHOTS {
         let Some(previous) = read_at_ref(&root, &base, path)? else {
@@ -171,6 +221,9 @@ pub fn run(args: &[String]) -> Result<Vec<Finding>, Error> {
         let after: BTreeSet<&str> = current.lines().filter(|l| !is_mutable(l)).collect();
 
         for removed in before.difference(&after) {
+            if named.contains(&entry(path, removed)) {
+                continue;
+            }
             findings.push(
                 Finding::new(
                     *path,
@@ -186,7 +239,23 @@ pub fn run(args: &[String]) -> Result<Vec<Finding>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_mutable;
+    use super::{entry, is_mutable, named};
+
+    #[test]
+    fn a_removal_is_named_with_its_file_and_its_whole_line() {
+        let text = "# why\n\nevents.txt: store.chain.anchored\tfield=unchained\n";
+        let named = named(text, false);
+        assert_eq!(named.len(), 1);
+        let line = "store.chain.anchored\tfield=unchained";
+        assert!(named.contains(&entry("docs/snapshots/events.txt", line)));
+        assert!(!named.contains(&entry("docs/snapshots/settings.txt", line)));
+        assert!(!named.contains(&entry("docs/snapshots/events.txt", "store.chain.anchored")));
+    }
+
+    #[test]
+    fn from_launch_a_named_removal_counts_for_nothing() {
+        assert!(named("events.txt: gone\n", true).is_empty());
+    }
 
     #[test]
     fn a_field_line_is_a_contract() {
