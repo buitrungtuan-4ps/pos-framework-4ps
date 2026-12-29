@@ -165,7 +165,9 @@ pub use rollup_rows::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError,
 };
-pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, ScheduledPublishRow};
+pub use scheduling::{
+    NewScheduledPublishRow, PostgresScheduledPublishes, ReleasePairRow, ScheduledPublishRow,
+};
 pub use settings::{PostgresSettings, SettingSlot};
 pub use store::{PostgresStore, RowUpdate};
 pub use store_groups::{BatchResultRow, ConfigBatchRow, PostgresStoreGroups, StoreGroupRow};
