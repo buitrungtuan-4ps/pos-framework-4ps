@@ -1,8 +1,9 @@
-import { For, Show, createSignal, onMount } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 
 import { api } from "../api/client";
 import type { BillResponse, CounterOrder, PaymentRequest, ReprintResponse } from "../api/schemas";
+import { KeyedFor } from "../components/KeyedFor";
 import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
@@ -27,7 +28,7 @@ import { errorMessage } from "../lib/errors";
 import { takeFocus } from "../lib/take-focus";
 import { printOutcomeKey } from "../lib/print";
 import { can } from "../state/permissions";
-import { createScreenRead } from "../state/screen-read";
+import { createCounterList } from "../state/counter-list";
 import { openCounterBill } from "../state/floor-writes";
 import { SendFirst } from "../components/SendFirst";
 import { counterKey, createSendFirst } from "../state/unsent";
@@ -67,6 +68,34 @@ function OrderHeading(props: { order: CounterOrder }) {
   );
 }
 
+// One order waiting to be paid for, opened on the pad by a tap.
+function OrderCard(props: { readonly order: CounterOrder; readonly charge: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        class="min-h-touch w-full rounded-token border border-line bg-surface p-3 text-left disabled:opacity-50"
+        disabled={props.order.bill_id === undefined && !can("billing.bill.open")}
+        data-step="charge"
+        onClick={() => props.charge()}
+      >
+        <span class="flex items-baseline justify-between gap-3">
+          <span class="text-lg font-semibold tabular-nums">
+            <OrderHeading order={props.order} />
+          </span>
+          <span class="text-lg font-semibold tabular-nums">{formatAmount(props.order.total_due)}</span>
+        </span>
+        <span class="mt-1 block text-sm text-ink-muted">
+          {props.order.items.map((line) => `${line.quantity.milli / 1000} × ${line.display_name}`).join(", ")}
+        </span>
+        <Show when={props.order.bill_id !== undefined}>
+          <span class="mt-1 block text-sm text-accent">{t("counter.resume")}</span>
+        </Show>
+      </button>
+    </li>
+  );
+}
+
 // The table pay screen's guard on the cash snap, kept in step with `state/pay-figures.ts` by hand
 // rather than shared: this is its second use, and `docs/design-principles.md` extracts on the third.
 // `state/pay-figures.ts` carries the reasoning. Asked of the store's own keys, in its order, so it compares each key with
@@ -98,7 +127,6 @@ function tipKeysFor(total: number): number[] {
 }
 
 export function Takeaway() {
-  const [orders, setOrders] = createSignal<CounterOrder[] | null>(null);
   const [chosen, setChosen] = createSignal<CounterOrder | null>(null);
   const [tender, setTender] = createSignal<number | null>(null);
   // "Other amount", as on the table pay screen: the figure the guest handed over, typed on the pad.
@@ -120,11 +148,10 @@ export function Takeaway() {
 
   const explain = (caught: unknown) => setError(errorMessage(caught));
 
-  // The counter list, retried with the engine's backoff and shown in place when it fails.
-  const listRead = createScreenRead(
-    () => api.openOrders(),
+  // The counter list, read again as orders move (`../state/counter-list`), and its failure in place.
+  const { orders, read: listRead } = createCounterList(
+    () => chosen() === null,
     (waiting) => {
-      setOrders(waiting);
       const wanted = search.charge;
       if (wanted !== undefined) {
         setSearch({ charge: undefined });
@@ -134,7 +161,6 @@ export function Takeaway() {
         }
       }
     },
-    { onFailure: () => setOrders([]) },
   );
   const refresh = () => listRead.run();
 
@@ -152,7 +178,6 @@ export function Takeaway() {
   // base kind sets the order's channel, and the source is the till's own unless staff pick one.
   const newOrder = () => (walkInAsks() || listsBeyondBuiltIns() ? setAsking(!asking()) : void openWalkIn());
 
-  onMount(() => void refresh());
   // An order on the pad, being charged or just paid, is a sale held: no reload offer over it.
   holdPadWhile(() => chosen() !== null);
 
@@ -349,36 +374,9 @@ export function Takeaway() {
             }
           >
             <ul class="mt-4 flex list-none flex-col gap-2 p-0">
-              <For each={orders() ?? []}>
-                {(order) => (
-                  <li>
-                    <button
-                      type="button"
-                      class="min-h-touch w-full rounded-token border border-line bg-surface p-3 text-left disabled:opacity-50"
-                      disabled={order.bill_id === undefined && !can("billing.bill.open")}
-                      data-step="charge"
-                      onClick={() => void charge(order)}
-                    >
-                      <span class="flex items-baseline justify-between gap-3">
-                        <span class="text-lg font-semibold tabular-nums">
-                          <OrderHeading order={order} />
-                        </span>
-                        <span class="text-lg font-semibold tabular-nums">
-                          {formatAmount(order.total_due)}
-                        </span>
-                      </span>
-                      <span class="mt-1 block text-sm text-ink-muted">
-                        {order.items
-                          .map((line) => `${line.quantity.milli / 1000} × ${line.display_name}`)
-                          .join(", ")}
-                      </span>
-                      <Show when={order.bill_id !== undefined}>
-                        <span class="mt-1 block text-sm text-accent">{t("counter.resume")}</span>
-                      </Show>
-                    </button>
-                  </li>
-                )}
-              </For>
+              <KeyedFor each={orders() ?? []} by={(order) => order.order_id}>
+                {(order) => <OrderCard order={order()} charge={() => void charge(order())} />}
+              </KeyedFor>
             </ul>
           </Show>
         </>

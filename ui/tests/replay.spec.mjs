@@ -6206,6 +6206,39 @@ test("a counter tip on a bill that is not a round number still settles", async (
   }
 });
 
+// The counter's list is a store's home where it has no tables, and an order from a kiosk, a delivery
+// app or another till used to appear on it only once the cashier left the screen and came back. The
+// other till here is a second tab. The read is the live link's event, not the 15-second one: the wait
+// below is shorter than that. A card already listed stays the same element, and a read that fails
+// keeps the list, which it used to empty under "No orders waiting".
+test("an order opened on another till reaches the open counter list, and a failed read keeps it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    const cards = page.locator('[data-step="charge"]');
+    await expect(cards).toHaveCount(1);
+    await cards.first().evaluate((card) => {
+      card.dataset.seen = "yes";
+    });
+
+    const other = await page.context().newPage();
+    await other.goto(`${edge.baseURL}/counter`);
+    await aWalkInToCharge(other);
+    await expect(cards).toHaveCount(2, { timeout: 8_000 });
+    await expect(page.locator('[data-step="charge"][data-seen="yes"]')).toHaveCount(1);
+
+    await page.route("**/api/orders/open", (route) => route.fulfill({ status: 500, body: "" }));
+    await aWalkInToCharge(other);
+    await expect(page.locator('[data-outcome="read-failed"]')).toBeVisible();
+    await expect(cards).toHaveCount(2);
+    await other.close();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's Exact behaves as the table's (ADR-0336 decision 2). It waits until the order's bill
 // is open on the edge, since before that there is nothing to settle and a tap would be lost; with a
 // tip chosen it reads the sale plus the tip and takes exactly that, the tip as its own figure, in its
