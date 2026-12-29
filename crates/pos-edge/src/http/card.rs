@@ -80,7 +80,7 @@ pub(crate) struct CardResponse {
     settled: Option<BillResponse>,
 }
 
-/// The attempt a bill is parked on.
+/// The attempt that holds a bill.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub(crate) struct ParkedCardResponse {
@@ -88,6 +88,9 @@ pub(crate) struct ParkedCardResponse {
     payment_id: PaymentId,
     amount: Money,
     tip: Money,
+    /// `PAYMENT_OUTCOME_REQUESTED` while the terminal is being asked, when a till reads again until it
+    /// answers; `PAYMENT_OUTCOME_UNKNOWN` when a person has to resolve it (ADR-0353 decision 9).
+    outcome: &'static str,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -99,13 +102,14 @@ pub(crate) struct ParkedCardResponse {
     request_body(content = CardRequest, description = "`amount`, with an optional `tip` and `split_ways`", content_type = "application/json"),
     responses(
         (status = 200, body = CardResponse, description = "The terminal answered: captured (and recorded, settling the bill when it \
-                                      covered it), declined (nothing recorded) or unknown (the bill is parked)"),
+                                      covered it), declined (the attempt ends) or unknown (the bill stays held)"),
         (status = 400, description = "The id is not a ULID, `split_ways` is not 2 to 20, or the store takes no card"),
         (status = 401, description = "This device is not paired"),
         (status = 403, description = "Nobody is signed in on this device, or a kiosk outside its own order"),
-        (status = 409, description = "No terminal (`CARD_TERMINAL_NONE`), a parked bill (`CARD_RESULT_UNKNOWN`), \
+        (status = 409, description = "No terminal (`CARD_TERMINAL_NONE`), a bill held by a card being taken \
+                                      (`CARD_IN_PROGRESS`) or not resolved (`CARD_RESULT_UNKNOWN`), \
                                       more than the bill owes, or the refusals a payment makes"),
-        (status = 503, description = "The terminal was not reached (`CARD_TERMINAL_UNAVAILABLE`); nothing was recorded"),
+        (status = 503, description = "The terminal was not reached (`CARD_TERMINAL_UNAVAILABLE`); no money moved"),
     ),
     tag = "bills",
 ))]
@@ -153,11 +157,11 @@ where
     extensions(("x-any-signed-in-person" = json!("the card payment state of a bill being paid at this till"))),
     params(("id" = String, Path, description = "The bill's id, a ULID")),
     responses(
-        (status = 200, body = ParkedCardResponse, description = "The card attempt this bill is parked on"),
+        (status = 200, body = ParkedCardResponse, description = "The card attempt that holds this bill: being asked for, or not resolved"),
         (status = 400, description = "The id is not a ULID"),
         (status = 401, description = "This device is not paired"),
         (status = 403, description = "Nobody is signed in on this device"),
-        (status = 404, description = "The bill is not parked on a card"),
+        (status = 404, description = "No card holds the bill"),
     ),
     tag = "bills",
 ))]
@@ -178,6 +182,11 @@ where
             payment_id: card.payment_id,
             amount: card.amount,
             tip: card.tip,
+            outcome: if edge.card_is_asked(card.payment_id) {
+                "PAYMENT_OUTCOME_REQUESTED"
+            } else {
+                "PAYMENT_OUTCOME_UNKNOWN"
+            },
         })
         .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -250,8 +259,8 @@ where
     }
 }
 
-/// A refused card's answer: `503` where the terminal, not the store, was out of reach and nothing
-/// was recorded, and `409` for every other refusal (ADR-0230).
+/// A refused card's answer: `503` where the terminal, not the store, was out of reach and no money
+/// moved, and `409` for every other refusal (ADR-0230).
 pub(crate) fn refusal_response(card: CardRefusal, reason: &'static str) -> Response {
     let status = if card == CardRefusal::TerminalUnavailable {
         StatusCode::SERVICE_UNAVAILABLE
