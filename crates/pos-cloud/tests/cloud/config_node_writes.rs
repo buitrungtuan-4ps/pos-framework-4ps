@@ -25,8 +25,8 @@ fn version(n: u128) -> ConfigVersionId {
 fn documents() -> (Value, Value) {
     let staff = |id: &str| json!({ "staff": [{ "id": id, "name": "Demo", "code": "9", "pin_phc": "hash" }] });
     (
-        json!({ "tips_enabled": true, "menu": { "items": [] }, "permissions": staff("01LEFT") }),
-        json!({ "tips_enabled": false, "menu": { "items": [] }, "permissions": staff("01STAYS"),
+        json!({ "tips_enabled": true, "campaigns": { "campaigns": [] }, "permissions": staff("01LEFT") }),
+        json!({ "tips_enabled": false, "campaigns": { "campaigns": [] }, "permissions": staff("01STAYS"),
                 "revoked_devices": { "device_ids": ["01J00000000000000000000DEV"] } }),
     )
 }
@@ -78,14 +78,22 @@ async fn a_layer_write_is_refused_at_the_first_node_out_of_the_roles_reach() {
         layer
     };
 
-    let refused = write(with("menu", json!({ "items": [], "note": 1 })), ops.clone()).await;
+    let refused = write(
+        with("campaigns", json!({ "campaigns": [], "note": 1 })),
+        ops.clone(),
+    )
+    .await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     let error = json_body(refused).await["error"].take();
-    assert_eq!(error["missing_permission"], "console.catalog.manage");
-    assert_eq!(error["details"][0]["field"], "menu");
+    assert_eq!(error["missing_permission"], "console.campaigns.manage");
+    assert_eq!(error["details"][0]["field"], "campaigns");
 
     for cookie in [&ops, &owner] {
-        let typed = with("permissions", json!({ "staff": [] }));
+        let mut typed = with("permissions", json!({ "staff": [] }));
+        // The owner is shown the campaigns, so leaving them out would be a write of its own.
+        if cookie == &owner {
+            typed["campaigns"] = json!({ "campaigns": [] });
+        }
         let refused = write(typed, cookie.clone()).await;
         assert_eq!(
             refused.status(),
@@ -105,7 +113,7 @@ async fn a_layer_write_is_refused_at_the_first_node_out_of_the_roles_reach() {
         .expect("route the read");
     let now = json_body(read).await;
     assert_eq!(now["tips_enabled"], true);
-    assert_eq!(now["menu"], json!({ "items": [] }));
+    assert_eq!(now["campaigns"], json!({ "campaigns": [] }));
     assert_eq!(now["permissions"]["staff"][0]["name"], "Demo");
 }
 
