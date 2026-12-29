@@ -18,23 +18,24 @@ use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_ports::fiscalization::{
     CorrectionKind, Fiscalization, InvoiceCorrection, InvoiceNumber, InvoiceRequest,
 };
 use pos_proto::determinism::ClockSource;
 use pos_proto::einvoice::{EInvoiceKind, VendorCode, VendorNumber};
+use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     BillingBillVoided, EventType, FiscalCorrectionRequested, FiscalInvoiceIssued,
 };
 use pos_proto::ids::{BillId, EventId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::time::CalendarDate;
+use pos_proto::time::{CalendarDate, Timestamp};
 use pos_proto::ulid::Ulid;
-use pos_proto::wire_enum::WireEnum as _;
+use pos_proto::wire_enum::{Open, WireEnum as _};
 use store_postgres::SubmissionRow;
 
-use super::corrections::{Corrector, correct_voided_bill};
+use super::corrections::{Corrector, apply_held_void, correct_voided_bill};
 use super::submitter::{retry_wait_seconds, retryable};
 use super::vendor_numbers::VendorNumbers;
 use crate::dashboard::projector::StoreCatalog;
@@ -58,10 +59,10 @@ pub type FeedFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, FeedError>> +
 /// The submissions and the feed's cursors: a table in `store-postgres`, or
 /// [`InMemorySubmissions`] in tests.
 pub trait SubmissionStore: Send + Sync + core::fmt::Debug {
-    /// The last event of the store's log the feed has read.
-    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<EventId>>;
+    /// Where the last event of the store's log the feed has read stands.
+    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<LogPosition>>;
     /// Moves the store's cursor.
-    fn advance(&self, tenant: TenantId, store: StoreId, last: EventId) -> FeedFuture<'_, ()>;
+    fn advance(&self, tenant: TenantId, store: StoreId, last: LogPosition) -> FeedFuture<'_, ()>;
     /// Records a submission unless its invoice is recorded; `true` when it was new.
     fn record(&self, row: SubmissionRow) -> FeedFuture<'_, bool>;
     /// Up to `limit` due submissions across the fleet.
@@ -100,27 +101,19 @@ fn text<E: core::fmt::Display>(error: E) -> FeedError {
 }
 
 impl SubmissionStore for store_postgres::PostgresEInvoiceSubmissions {
-    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<EventId>> {
+    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<LogPosition>> {
         Box::pin(async move {
-            let last = Self::cursor(self, &tenant.to_string(), &store.to_string())
+            Self::cursor(self, &tenant.to_string(), &store.to_string())
                 .await
-                .map_err(text)?;
-            Ok(last
-                .and_then(|id| id.parse::<Ulid>().ok())
-                .map(EventId::new))
+                .map_err(text)
         })
     }
 
-    fn advance(&self, tenant: TenantId, store: StoreId, last: EventId) -> FeedFuture<'_, ()> {
+    fn advance(&self, tenant: TenantId, store: StoreId, last: LogPosition) -> FeedFuture<'_, ()> {
         Box::pin(async move {
-            Self::advance(
-                self,
-                &tenant.to_string(),
-                &store.to_string(),
-                &last.to_string(),
-            )
-            .await
-            .map_err(text)
+            Self::advance(self, &tenant.to_string(), &store.to_string(), last)
+                .await
+                .map_err(text)
         })
     }
 
@@ -208,7 +201,7 @@ pub const IN_MEMORY_LIMIT: usize = 10_000;
 #[derive(Debug, Clone, Default)]
 pub struct InMemorySubmissions {
     rows: Arc<Mutex<Rows>>,
-    cursors: Arc<Mutex<BTreeMap<(TenantId, StoreId), EventId>>>,
+    cursors: Arc<Mutex<BTreeMap<(TenantId, StoreId), LogPosition>>>,
 }
 
 impl InMemorySubmissions {
@@ -218,7 +211,7 @@ impl InMemorySubmissions {
 }
 
 impl SubmissionStore for InMemorySubmissions {
-    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<EventId>> {
+    fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<LogPosition>> {
         let last = self
             .cursors
             .lock()
@@ -227,7 +220,7 @@ impl SubmissionStore for InMemorySubmissions {
         Box::pin(async move { last })
     }
 
-    fn advance(&self, tenant: TenantId, store: StoreId, last: EventId) -> FeedFuture<'_, ()> {
+    fn advance(&self, tenant: TenantId, store: StoreId, last: LogPosition) -> FeedFuture<'_, ()> {
         let done = self
             .cursors
             .lock()
@@ -438,8 +431,9 @@ pub fn issued_row(
     }
 }
 
-/// Reads one store's log after its cursor, records each issued invoice and the correction of each
-/// voided bill's invoice, and moves the cursor. Returns how many invoices were new.
+/// Reads one store's log after its cursor, in the order the events arrived, records each issued invoice
+/// and the correction of each voided bill's invoice, and moves the cursor. Returns how many invoices were
+/// new.
 ///
 /// # Errors
 ///
@@ -453,66 +447,25 @@ pub async fn feed_store<E: EventStore>(
     now_ms: i64,
 ) -> Result<u32, FeedError> {
     let page = NonZeroU32::new(PAGE).ok_or("page")?;
+    let feed = Feed {
+        submissions,
+        corrector,
+        tenant,
+        store,
+        now: Timestamp::from_milliseconds_since_epoch(now_ms).map_err(text)?,
+    };
     let mut cursor = submissions.cursor(tenant, store).await?;
     let mut recorded = 0_u32;
     for _ in 0..PAGES_PER_TICK {
-        let mut query = EventQuery::first(store, page);
-        if let Some(after) = cursor {
-            query = query.after(after);
-        }
-        let read = events.read(&query).await.map_err(text)?;
-        let Some(last) = read.last().map(|event| event.event_id) else {
+        let read = events
+            .read_committed(store, cursor, page)
+            .await
+            .map_err(text)?;
+        let Some(last) = read.last().map(|event| event.position) else {
             break;
         };
         for event in &read {
-            if event.event_type.as_str() == EventType::FiscalCorrectionRequested.as_str() {
-                if let Ok(asked) = event.data.decode::<FiscalCorrectionRequested>() {
-                    let row = super::requests::requested_row(tenant, event, &asked.request);
-                    corrector.requests.record(row).await?;
-                }
-                continue;
-            }
-            if event.event_type.as_str() == EventType::BillingBillVoided.as_str() {
-                let Ok(voided) = event.data.decode::<BillingBillVoided>() else {
-                    continue;
-                };
-                let now = pos_proto::time::Timestamp::from_milliseconds_since_epoch(now_ms)
-                    .map_err(text)?;
-                let bill = voided.bill_id.to_string();
-                let void_event = event.event_id.as_ulid();
-                // The kind the store applied, where its edge wrote one (ADR-0256).
-                let applied = voided
-                    .correction_kind
-                    .map(|kind| kind.known())
-                    .filter(|kind| {
-                        matches!(kind, EInvoiceKind::Adjustment | EInvoiceKind::Replacement)
-                    });
-                if correct_voided_bill(
-                    corrector,
-                    submissions,
-                    tenant,
-                    store,
-                    bill,
-                    (void_event, applied),
-                    now,
-                )
-                .await?
-                {
-                    recorded = recorded.saturating_add(1);
-                }
-                continue;
-            }
-            if event.event_type.as_str() != EventType::FiscalInvoiceIssued.as_str() {
-                continue;
-            }
-            let Ok(issued) = event.data.decode::<FiscalInvoiceIssued>() else {
-                tracing::warn!(store = %store, event_id = %event.event_id, "an issued invoice did not decode; it is not submitted");
-                continue;
-            };
-            let row = issued_row(tenant, store, event.event_id, &issued, now_ms);
-            if submissions.record(row).await? {
-                recorded = recorded.saturating_add(1);
-            }
+            recorded = recorded.saturating_add(feed.take(&event.envelope).await?);
         }
         submissions.advance(tenant, store, last).await?;
         cursor = Some(last);
@@ -521,6 +474,86 @@ pub async fn feed_store<E: EventStore>(
         }
     }
     Ok(recorded)
+}
+
+/// One store's pass over its log.
+struct Feed<'a> {
+    submissions: &'a dyn SubmissionStore,
+    corrector: &'a Corrector,
+    tenant: TenantId,
+    store: StoreId,
+    now: Timestamp,
+}
+
+impl Feed<'_> {
+    /// Takes one event, answering how many invoices it recorded. Taken twice, it records them once.
+    async fn take(&self, event: &EventEnvelope<RawPayload>) -> Result<u32, FeedError> {
+        match event.event_type.known() {
+            Some(EventType::FiscalCorrectionRequested) => {
+                if let Ok(asked) = event.data.decode::<FiscalCorrectionRequested>() {
+                    let row = super::requests::requested_row(self.tenant, event, &asked.request);
+                    self.corrector.requests.record(row).await?;
+                }
+                Ok(0)
+            }
+            Some(EventType::BillingBillVoided) => match event.data.decode() {
+                Ok(voided) => self.void(event.event_id, &voided).await,
+                Err(_) => Ok(0),
+            },
+            Some(EventType::FiscalInvoiceIssued) => {
+                let Ok(issued) = event.data.decode() else {
+                    tracing::warn!(store = %self.store, event_id = %event.event_id, "an issued invoice did not decode; it is not submitted");
+                    return Ok(0);
+                };
+                self.issue(event.event_id, &issued).await
+            }
+            _ => Ok(0),
+        }
+    }
+
+    /// Records the correction of a voided bill's invoice.
+    async fn void(&self, event_id: EventId, voided: &BillingBillVoided) -> Result<u32, FeedError> {
+        // The kind the store applied, where its edge wrote one (ADR-0256).
+        let applied = voided
+            .correction_kind
+            .as_ref()
+            .map(Open::known)
+            .filter(|kind| matches!(kind, EInvoiceKind::Adjustment | EInvoiceKind::Replacement));
+        correct_voided_bill(
+            self.corrector,
+            self.submissions,
+            self.tenant,
+            self.store,
+            voided.bill_id.to_string(),
+            (event_id.as_ulid(), applied),
+            self.now,
+        )
+        .await
+        .map(u32::from)
+    }
+
+    /// Records an issued invoice, and its correction where the bill's void arrived first.
+    async fn issue(
+        &self,
+        event_id: EventId,
+        issued: &FiscalInvoiceIssued,
+    ) -> Result<u32, FeedError> {
+        let now_ms = self.now.as_milliseconds_since_epoch();
+        let row = issued_row(self.tenant, self.store, event_id, issued, now_ms);
+        let new = self.submissions.record(row).await?;
+        // Asked even when the invoice was recorded before: a pass that failed between the two is read
+        // again.
+        let corrected = apply_held_void(
+            self.corrector,
+            self.submissions,
+            self.tenant,
+            self.store,
+            issued.bill_id.to_string(),
+            self.now,
+        )
+        .await?;
+        Ok(u32::from(new).saturating_add(u32::from(corrected)))
+    }
 }
 
 /// The request a stored submission makes: the store's own number, no lines and no buyer. The

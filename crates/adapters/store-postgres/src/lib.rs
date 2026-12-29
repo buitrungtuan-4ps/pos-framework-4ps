@@ -39,6 +39,7 @@ mod custom_values;
 mod data_migrations;
 mod devices;
 mod einvoice_correction_requests;
+mod einvoice_held_voids;
 mod einvoice_submissions;
 mod einvoice_symbols;
 mod event_archive;
@@ -51,10 +52,12 @@ mod grants;
 mod integration_runs;
 mod inventory;
 mod job_lease;
+mod late_events;
 mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;
 mod liveness_wake;
+mod log_position;
 mod media;
 mod operational;
 mod order_queue;
@@ -68,7 +71,6 @@ mod reason_codes;
 mod reconcile;
 mod registry;
 mod rollup_rows;
-mod rollups;
 mod scheduling;
 mod schema;
 mod settings;
@@ -119,6 +121,7 @@ pub use custom_values::{
 pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
+pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use event_archive::{
@@ -137,6 +140,7 @@ pub use grants::GrantRow;
 pub use integration_runs::{IntegrationRunRow, PostgresIntegrationRuns};
 pub use inventory::{InventoryRow, PostgresInventory};
 pub use job_lease::{BootLock, JobLeaseSession, LeaseSessionTimings, PostgresJobLeases};
+pub use late_events::LateEventsRow;
 pub use liveness_store_lan::StoreLanDeviceRow;
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
@@ -153,9 +157,9 @@ pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};
 pub use rollup_rows::{
-    RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite, RollupWriteError,
+    PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    RollupWriteError,
 };
-pub use rollups::PostgresRollups;
 pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, ScheduledPublishRow};
 pub use settings::{PostgresSettings, SettingSlot};
 pub use store::{PostgresStore, RowUpdate};

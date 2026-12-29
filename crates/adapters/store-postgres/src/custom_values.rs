@@ -13,8 +13,10 @@
 use deadpool_postgres::Pool;
 
 use pos_ports::PortError;
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 
+use crate::log_position;
 use crate::store::{pool_unavailable, unavailable};
 
 /// One write to the table, in the order a page's events made it.
@@ -77,7 +79,7 @@ impl PostgresCustomValues {
         Self { pool }
     }
 
-    /// The last event folded for a store, as its id's text, or `None` before the first.
+    /// Where the last event folded for a store stands in the log, or `None` before the first.
     ///
     /// # Errors
     ///
@@ -86,16 +88,16 @@ impl PostgresCustomValues {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<String>, PortError> {
+    ) -> Result<Option<LogPosition>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT event_id FROM custom_value_cursors WHERE tenant_id = $1 AND store_id = $2",
+                "SELECT position, event_id FROM custom_value_cursors WHERE tenant_id = $1 AND store_id = $2",
                 &[&tenant.to_string(), &store_id.to_string()],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| row.get(0)))
+        row.map_or(Ok(None), |row| log_position::read(row.get(0), row.get(1)))
     }
 
     /// Applies `writes` in order and moves the store's cursor to `cursor`, in one transaction.
@@ -109,10 +111,11 @@ impl PostgresCustomValues {
         tenant: TenantId,
         store_id: StoreId,
         writes: &[CustomValueWrite],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), PortError> {
         let tenant = tenant.to_string();
         let store = store_id.to_string();
+        let (position, event_id) = log_position::columns(cursor);
         let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
         let transaction = connection.transaction().await.map_err(unavailable)?;
         for write in writes {
@@ -176,10 +179,11 @@ impl PostgresCustomValues {
         }
         transaction
             .execute(
-                "INSERT INTO custom_value_cursors (tenant_id, store_id, event_id) \
-                 VALUES ($1, $2, $3) ON CONFLICT (tenant_id, store_id) \
-                 DO UPDATE SET event_id = EXCLUDED.event_id, update_time = now()",
-                &[&tenant, &store, &cursor.to_string()],
+                "INSERT INTO custom_value_cursors (tenant_id, store_id, position, event_id) \
+                 VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, store_id) \
+                 DO UPDATE SET position = EXCLUDED.position, event_id = EXCLUDED.event_id, \
+                 update_time = now()",
+                &[&tenant, &store, &position, &event_id],
             )
             .await
             .map_err(unavailable)?;

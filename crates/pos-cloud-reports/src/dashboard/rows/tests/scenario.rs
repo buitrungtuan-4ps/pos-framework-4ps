@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A week of trading across every fold, and the projector's row behaviour: the old blob is read
-//! once, an idle pass reads only the cursor, a conflict redoes the page, and retention follows its
+//! A week of trading across every fold, and the projector's row behaviour: an idle pass reads only the cursor, a conflict redoes the page, and retention follows its
 //! setting.
 
 use core::num::NonZeroU32;
@@ -19,9 +18,9 @@ use pos_proto::ulid::Ulid;
 use serde_json::{Value, json};
 
 use super::{RowFake, as_log, assert_rows_agree, run, store, tenant, whole};
+use crate::dashboard::projection::StoredRollups;
 use crate::dashboard::rows::RollupRows;
 use crate::dashboard::rows::pass::{PassSettings, project_rows};
-use crate::dashboard::rows::store::HeadCursor;
 
 const VENDOR: &str = "01J0000000000000000000CN01";
 
@@ -254,19 +253,14 @@ fn a_week_of_trading_projects_to_the_same_rows_and_reports_as_the_whole_log() {
 }
 
 #[test]
-fn an_old_blob_is_read_once_into_rows_and_projection_continues_from_its_cursor() {
-    let week = a_week();
-    let split = week.len() / 2;
+fn retention_runs_once_after_the_pass_that_folded() {
+    let week = as_log(&a_week());
     run(async {
         let log = FakeStore::new();
         let mut tx = log.begin().await.expect("begin");
-        log.append(&mut tx, &as_log(&week)).await.expect("append");
+        log.append(&mut tx, &week).await.expect("append");
         tx.commit().await.expect("commit");
-        // The blob the one-blob projector left after the first half.
-        let mut blob = whole(&as_log(&week)[..split]);
-        blob.cursor = as_log(&week).get(split - 1).map(|event| event.event_id);
         let rows = RowFake::default();
-        rows.with(|state| state.blob = Some(blob));
         let settings = PassSettings {
             page: NonZeroU32::new(64).expect("a page"),
             kept_days: Some(7),
@@ -277,13 +271,8 @@ fn an_old_blob_is_read_once_into_rows_and_projection_continues_from_its_cursor()
                 .expect("project");
         }
         rows.with(|state| {
-            assert_eq!(state.blob_loads, 1, "the blob is read once");
             assert_eq!(state.rows, RollupRows::from_stored(whole(&week)));
-            assert_eq!(
-                state.pruned,
-                vec![7],
-                "retention runs after the pass that folded"
-            );
+            assert_eq!(state.pruned, vec![7]);
             assert_eq!(state.conflicts, 0);
         });
     });
@@ -295,7 +284,6 @@ fn a_page_that_touches_a_row_it_did_not_load_is_redone_with_every_row() {
     run(async {
         let log = FakeStore::new();
         let rows = RowFake::default();
-        rows.with(|state| state.cursor = HeadCursor::At(None));
         let settings = PassSettings {
             page: NonZeroU32::new(16).expect("a page"),
             kept_days: None,
@@ -321,5 +309,85 @@ fn a_page_that_touches_a_row_it_did_not_load_is_redone_with_every_row() {
                 "and was redone"
             );
         });
+    });
+}
+
+/// One sale on an app, paid part in cash, and its void, with the void arriving at each place in turn.
+fn a_void_at_every_place() -> Vec<Vec<EventEnvelope<RawPayload>>> {
+    let mut trading = Trading {
+        events: Vec::new(),
+        day: 1,
+        shift: 0,
+        till: 0xB1,
+    };
+    trading.open_shift(0x100, None);
+    trading.sale(2, "PAYMENT_METHOD_CASH");
+    trading.void(0x2002);
+    let mut log = trading.events;
+    let void = log.pop().expect("the void");
+    (1..=log.len())
+        .map(|at| {
+            let mut arrived = log.clone();
+            arrived.insert(at, void.clone());
+            arrived
+        })
+        .collect()
+}
+
+/// Wherever a void arrives after its shift opened, the day comes to what it comes to in order: nothing
+/// sold, the bill counted as voided, its cash given back once (ADR-0358).
+#[test]
+fn a_void_that_arrives_early_leaves_the_day_as_one_that_arrives_last() {
+    let places = a_void_at_every_place();
+    let in_order = whole(places.last().expect("the void last"));
+    for (at, arrived) in places.iter().enumerate() {
+        let early = whole(arrived);
+        for (date, day) in &in_order.revenue {
+            let got = &early.revenue[date];
+            assert_eq!(
+                (got.bills, got.net, got.tax, &got.by_tender, &got.by_fee),
+                (day.bills, day.net, day.tax, &day.by_tender, &day.by_fee),
+                "the void at {at}"
+            );
+            assert_eq!(
+                got.voided_after_payment.bills, day.voided_after_payment.bills,
+                "the void at {at}"
+            );
+        }
+        assert_eq!(early.cash, in_order.cash, "the void at {at}");
+        assert_eq!(early.days, in_order.days, "the void at {at}");
+        let gross = |state: &StoredRollups| -> i64 {
+            let vendors = state.vendors.days.values().flat_map(|day| day.values());
+            vendors.map(|vendor| vendor.gross).sum()
+        };
+        assert_eq!(gross(&early), 0, "the void at {at}");
+        assert!(early.held_voids.is_empty(), "its settle let go of it");
+        assert_rows_agree(arrived);
+    }
+}
+
+/// An event that reaches the log after a pass, with an id below the last one folded, is folded once.
+#[test]
+fn an_event_that_arrives_late_is_folded_once() {
+    let mut log = as_log(&a_week());
+    let late = log.remove(20);
+    log.push(late);
+    run(async {
+        let events = FakeStore::new();
+        let rows = RowFake::default();
+        let mut folded = Vec::new();
+        let last = log.len() - 1;
+        for part in [&log[..last], &log[last..], &log[last..]] {
+            let mut tx = events.begin().await.expect("begin");
+            events.append(&mut tx, part).await.expect("append");
+            tx.commit().await.expect("commit");
+            let settings = PassSettings::default();
+            let report = project_rows(&events, &rows, (tenant(), store()), &settings)
+                .await
+                .expect("project");
+            folded.push(report.folded);
+        }
+        assert_eq!(folded, [u64::try_from(last).expect("small"), 1, 0]);
+        rows.with(|state| assert_eq!(state.rows, RollupRows::from_stored(whole(&log))));
     });
 }

@@ -180,7 +180,7 @@ fn settle(kept: &mut KeptVendors, day: String, settled: &BillingBillSettled) {
 
 /// Takes a settled part voided after payment back out of the day it was counted on. A bill voided
 /// before it was paid is only forgotten: its order may yet be billed again.
-fn void(kept: &mut KeptVendors, bill_id: &str) {
+pub(super) fn void(kept: &mut KeptVendors, bill_id: &str) {
     kept.bills.remove(bill_id);
     let Some(part) = kept.settled.remove(bill_id) else {
         return;

@@ -246,7 +246,7 @@ use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
     ConfigTreeStore, PublishedVersion, TreeHead,
 };
-use pos_cloud::dashboard::{RollupError, RollupStore, StoredRollups, project};
+use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup, project};
 use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
 use pos_cloud::devices::{
     DeviceKind, DeviceProposalError, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
@@ -305,7 +305,7 @@ use pos_core::activation::{ActivationCode, CodeStatus};
 use pos_fakes::vendors::{known_menu_item, unknown_menu_item};
 use pos_fakes::{FakeClock, FakeIntake, FakeStore};
 use pos_ports::PortError;
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::{EventQuery, EventStore, LogPosition};
 use pos_proto::BusinessDate;
 use pos_proto::campaign::PublishedCampaign;
 use pos_proto::devices::{DeviceConnection, PaperWidth};
@@ -376,7 +376,7 @@ struct FakeRollups {
     rows: Arc<Mutex<HashMap<(TenantId, StoreId), StoredRollups>>>,
 }
 
-impl RollupStore for FakeRollups {
+impl WholeRollup for FakeRollups {
     async fn load(&self, tenant: TenantId, store: StoreId) -> Result<StoredRollups, RollupError> {
         Ok(self
             .rows
@@ -1639,7 +1639,7 @@ impl WebhookEndpointStore for FakeWebhooks {
                 id: row.id.to_string(),
                 store_id: row.store_id.to_string(),
                 url: row.url.clone(),
-                cursor: row.cursor.as_ref().map(ToString::to_string),
+                cursor: row.cursor.map(|at| at.event_id.to_string()),
                 disabled: row.disabled,
                 event_types: row.event_types.clone(),
             })
@@ -1671,7 +1671,7 @@ impl WebhookEndpointStore for FakeWebhooks {
     async fn save_cursor(
         &self,
         id: WebhookEndpointId,
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), WebhookStoreError> {
         for row in self.rows.lock().expect("lock").iter_mut() {
             if row.id == id {
@@ -2443,7 +2443,10 @@ async fn rollups_reset_clears_the_cursor_so_the_projector_replays() {
     // A rollup seeded with an advanced cursor and a day of activity.
     let rollups = FakeRollups::default();
     let seeded = StoredRollups {
-        cursor: Some(EventId::new(Ulid::from_u128(0x00C0_FFEE))),
+        cursor: Some(LogPosition {
+            position: 9,
+            event_id: EventId::new(Ulid::from_u128(0x00C0_FFEE)),
+        }),
         ..StoredRollups::default()
     };
     rollups

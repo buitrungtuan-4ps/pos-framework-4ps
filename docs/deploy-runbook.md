@@ -375,6 +375,23 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   - **The store's firewall** must allow the HTTPS port (8443/tcp) from the store's devices, as it
     allows 8787.
 
+### Emptying a test cloud (before launch only)
+
+Until launch the schema is corrected in place ([ADR-0350](adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)),
+so a cloud built from an earlier text of it is refused at start: the log names the record and the database is
+not touched. A test cloud is then emptied and built again. **Everything in it is lost**, the tenants, stores
+and people included, and each test store is activated again.
+
+```bash
+cd deploy && docker compose down && docker volume ls --filter name=pgdata
+```
+
+Remove the volume that prints, start again, and enrol yourself as in section 4:
+
+```bash
+docker volume rm <the volume printed> && docker compose up -d
+```
+
 ## 6. The store event bus
 
 An activated store sends its committed events to the cloud over HTTPS with its device credential
