@@ -407,6 +407,13 @@ mod tests {
             Ok(())
         }
 
+        async fn end_of_log(
+            &self,
+            _store_id: StoreId,
+        ) -> Result<Option<LogPosition>, WebhookStoreError> {
+            Ok(None)
+        }
+
         async fn list_for_tenant(
             &self,
             _tenant_id: TenantId,
