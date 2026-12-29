@@ -10,9 +10,17 @@ use std::process::{Command, Stdio};
 
 use pos_simulator::power_cut::{check, sell};
 
+/// The simulator. `CARGO_BIN_EXE_*` is fixed at compile time, so a test run from a nextest archive on
+/// another machine asks nextest where the binary was extracted.
+fn simulator() -> std::ffi::OsString {
+    std::env::var_os("NEXTEST_BIN_EXE_pos-simulator")
+        .or_else(|| std::env::var_os("NEXTEST_BIN_EXE_pos_simulator"))
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_pos-simulator").into())
+}
+
 /// Sells until `lines` answers have come, kills the process, and returns every line it had written.
 fn sell_until_killed(database: &Path, lines: usize) -> String {
-    let mut store = Command::new(env!("CARGO_BIN_EXE_pos-simulator"))
+    let mut store = Command::new(simulator())
         .args(["power-cut", "sell"])
         .arg(database)
         .stdout(Stdio::piped())
