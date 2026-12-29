@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use catalogue::{admin_list_settings, admin_settings_catalogue};
 use effective::admin_effective_settings;
+use lowering::admin_setting_lowering;
 use pos_cloud_catalog::translations::TranslationStore;
 use pos_country::CountryRegistry;
 use pos_proto::WireEnum;
@@ -44,6 +45,7 @@ mod compile;
 mod country_defaults;
 mod country_law;
 mod effective;
+mod lowering;
 mod package_pin;
 mod package_status;
 mod permissions_switch;
@@ -77,6 +79,7 @@ pub(in crate::http) use values::{layer_value_refusal, missing_own_permission_for
 pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // Moved to pos-cloud-config with the tenant layout; imported here, so the settings routes and
 // their callers keep reaching them through `super` and `crate::http`.
+pub(crate) use lowering::__path_admin_setting_lowering;
 use pos_cloud_config::route::setting_scope_refusal;
 pub(in crate::http) use pos_cloud_config::route::settings_store_error_response;
 pub(crate) use values::{__path_admin_clear_setting, __path_admin_put_setting};
@@ -148,6 +151,10 @@ where
     Tr: TranslationStore + Send + Sync + 'static,
 {
     Router::new()
+        .route(
+            "/admin/settings/lowering",
+            get(admin_setting_lowering::<St, Rg, Grp, Cfg, A, C>),
+        )
         .route(
             "/admin/settings/catalogue",
             get(admin_settings_catalogue::<St, Rg, Grp, Cfg, A, C>),

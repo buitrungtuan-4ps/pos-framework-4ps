@@ -244,6 +244,19 @@ pub enum SettingRefusal {
         /// The value that needs confirming.
         value: &'static str,
     },
+    /// The write lowers a number at `stores` stores, each of which then deletes for good what is older, and
+    /// it did not confirm the notice
+    /// ([ADR-0374](../../../docs/adr/0374-event-retention-is-a-setting-of-the-register.md) decision 3).
+    #[error(
+        "this lowers `{setting_key}` at {stores} of the stores it reaches, which is written only with \
+         its notice confirmed: confirm it on Settings, which sends notice_confirmed"
+    )]
+    LoweringUnconfirmed {
+        /// The setting.
+        setting_key: String,
+        /// How many stores would run a smaller number than they run now.
+        stores: usize,
+    },
     /// A wording text the front end's catalogue does not take (ADR-0273 decisions 4 and 5).
     #[error(transparent)]
     Wording(#[from] crate::wording_check::CatalogueRefusal),
@@ -315,7 +328,7 @@ pub fn confirmation(
     } else {
         Err(SettingRefusal::ConfirmationRequired {
             setting_key: setting.key(),
-            value: confirm.value,
+            value: confirm.when.as_str(),
         })
     }
 }

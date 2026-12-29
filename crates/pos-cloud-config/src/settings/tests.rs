@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use pos_proto::ids::TenantId;
 use pos_proto::locale::CountryCode;
-use pos_proto::settings::{Confirm, Setting, SettingScope, SettingShape};
+use pos_proto::settings::{Confirm, ConfirmWhen, Setting, SettingScope, SettingShape};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -114,7 +114,7 @@ fn drawer_owner() -> Setting {
         scopes: &[SettingScope::Tenant, SettingScope::Store],
         since: "0.15.0",
         confirm: Some(Confirm {
-            value: "OWNER_ONE_PERSON",
+            when: ConfirmWhen::Value("OWNER_ONE_PERSON"),
             notice: "settings.item.example.drawer_owner.confirm",
         }),
         summary: "Whose a drawer is.",

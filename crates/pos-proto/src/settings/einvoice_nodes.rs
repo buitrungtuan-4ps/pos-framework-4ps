@@ -11,7 +11,9 @@ use crate::einvoice::{
 };
 use crate::wire_enum::WireEnum;
 
-use super::{Confirm, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices};
+use super::{
+    Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices,
+};
 
 /// The settings on the `einvoice` node (ADR-0229 decision 1, ADR-0240 decision 4). The node's
 /// `symbol` is the cloud's to give each issuing point and is not a setting.
@@ -111,7 +113,7 @@ fn buyer_erasure_setting() -> Setting {
         scopes: STORE_WIDE,
         since: NEXT_RELEASE,
         confirm: Some(Confirm {
-            value: "BUYER_ERASURE_ALLOWED",
+            when: ConfirmWhen::Value("BUYER_ERASURE_ALLOWED"),
             notice: "settings.item.einvoice.buyer_erasure.confirm",
         }),
         summary: "Whether the store masks an issued invoice's buyer when the Data Protection contact \
@@ -146,7 +148,7 @@ pub(super) fn number_source_setting() -> Setting {
         // Allowed only if legal and the vendor confirm, so the cloud writes it only with a recorded
         // confirmation (ADR-0251 decision 6).
         confirm: Some(Confirm {
-            value: "EINVOICE_NUMBER_SOURCE_HYBRID",
+            when: ConfirmWhen::Value("EINVOICE_NUMBER_SOURCE_HYBRID"),
             notice: "settings.item.einvoice.number_source.confirm",
         }),
         summary: "Who numbers the store's e-invoices. `EINVOICE_NUMBER_SOURCE_POS`, the default, \

@@ -361,10 +361,10 @@ async fn locale_publish_validates_and_writes_the_locale_node() {
     }
 }
 
-/// A store's event retention is published as its `retention` node and read back (ADR-0145), and a
-/// figure outside 30..=3650 days is refused, naming the field.
+/// How long a store keeps its events is read here as the store runs it, and written as a setting: the old
+/// write answers where, whatever the figure, and changes nothing (ADR-0374 decision 4).
 #[tokio::test]
-async fn a_store_s_event_retention_is_published_within_its_range() {
+async fn a_store_s_event_retention_is_read_here_and_written_on_settings() {
     let admin = provisioned_admin();
     let trees = FakeConfigTrees::default();
     let router = http::router(app_all(
@@ -376,7 +376,7 @@ async fn a_store_s_event_retention_is_published_within_its_range() {
         FakeWebhooks::default(),
     ))
     .merge(http::config_channels_router(
-        trees,
+        trees.clone(),
         http::DraftNodes::new(Arc::new(
             pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
         )),
@@ -385,50 +385,43 @@ async fn a_store_s_event_retention_is_published_within_its_range() {
         Arc::new(NoopAuditRecorder),
     ));
     let cookie = admin_cookie(&router).await;
-    let publish = |days: u32| {
-        put_with_cookie(
-            "/admin/config/retention",
-            &serde_json::json!({
-                "tenant_id": tenant().as_ulid().to_string(),
-                "store_id": store_id().as_ulid().to_string(),
-                "event_log_days": days,
-            }),
-            &cookie,
-        )
-    };
+    let node = serde_json::json!({ "event_log_days": 120 });
+    pos_cloud_config::publish::publish_config_nodes(
+        &trees,
+        &clock(),
+        tenant(),
+        store_id(),
+        pos_cloud::config_tree::ConfigLevel::Tenant,
+        vec![("retention".to_owned(), node.clone())],
+    )
+    .await
+    .expect("publishes");
 
-    let published = router
-        .clone()
-        .oneshot(publish(45))
-        .await
-        .expect("route the publish");
-    assert_eq!(published.status(), StatusCode::OK);
+    for days in [45, 120, 70_000] {
+        let body = serde_json::json!({
+            "tenant_id": tenant().to_string(),
+            "store_id": store_id().to_string(),
+            "event_log_days": days,
+        });
+        let refused = router
+            .clone()
+            .oneshot(put_with_cookie("/admin/config/retention", &body, &cookie))
+            .await
+            .expect("route the write");
+        assert_eq!(refused.status(), StatusCode::CONFLICT, "{days}");
+        let body = json_body(refused).await;
+        assert_eq!(body["error"]["details"][0]["reason"], "WRITTEN_ON_SETTINGS");
+    }
+    let uri = format!(
+        "/admin/config/retention?tenant_id={}&store_id={}",
+        tenant(),
+        store_id()
+    );
     let read = router
-        .clone()
-        .oneshot(get_with_cookie(
-            &format!(
-                "/admin/config/retention?tenant_id={}&store_id={}",
-                tenant().as_ulid(),
-                store_id().as_ulid()
-            ),
-            &cookie,
-        ))
+        .oneshot(get_with_cookie(&uri, &cookie))
         .await
         .expect("route the read");
-    assert_eq!(read.status(), StatusCode::OK);
-    assert_eq!(json_body(read).await["event_log_days"], 45);
-
-    for refused in [29, 3_651] {
-        let response = router
-            .clone()
-            .oneshot(publish(refused))
-            .await
-            .expect("route the publish");
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused} days");
-        let body = json_body(response).await;
-        assert_eq!(body["error"]["details"][0]["field"], "event_log_days");
-        assert_eq!(body["error"]["details"][0]["reason"], "OUT_OF_RANGE");
-    }
+    assert_eq!(json_body(read).await, node);
 }
 
 /// The cloud's bounds on `event_log_days` are the edge's: both take them from the `retention`
@@ -436,76 +429,6 @@ async fn a_store_s_event_retention_is_published_within_its_range() {
 #[test]
 fn the_cloud_bounds_event_retention_as_the_edge_does() {
     assert_eq!(http::EVENT_LOG_DAYS, 30..=3650);
-}
-
-/// The `retention` node the route publishes reads back through the type the edge reads it with,
-/// at every figure the route takes, its bounds included; and a figure past what the type holds is
-/// refused as one past the bounds is.
-#[tokio::test]
-async fn the_retention_node_reads_back_through_its_type() {
-    let admin = provisioned_admin();
-    let trees = FakeConfigTrees::default();
-    let router = http::router(app_all(
-        Cloud::new(FakeStore::new()),
-        FakeRollups::default(),
-        FakeKeys::default(),
-        admin.clone(),
-        trees.clone(),
-        FakeWebhooks::default(),
-    ))
-    .merge(http::config_channels_router(
-        trees.clone(),
-        http::DraftNodes::new(Arc::new(
-            pos_cloud_config::config_drafts::InMemoryConfigDrafts::new(),
-        )),
-        admin,
-        clock(),
-        Arc::new(NoopAuditRecorder),
-    ));
-    let cookie = admin_cookie(&router).await;
-    let publish = |days: u32| {
-        put_with_cookie(
-            "/admin/config/retention",
-            &serde_json::json!({
-                "tenant_id": tenant().as_ulid().to_string(),
-                "store_id": store_id().as_ulid().to_string(),
-                "event_log_days": days,
-            }),
-            &cookie,
-        )
-    };
-
-    for days in [30_u16, 45, 3650] {
-        let published = router
-            .clone()
-            .oneshot(publish(u32::from(days)))
-            .await
-            .expect("route the publish");
-        assert_eq!(published.status(), StatusCode::OK, "{days}");
-        let tree = trees
-            .load(tenant(), store_id())
-            .await
-            .expect("load")
-            .expect("a tree");
-        let node = &tree.record.layers[2]["retention"];
-        let read = pos_proto::retention::PublishedRetention::read(node).expect("an object");
-        assert_eq!(read.event_log_days(), Some(days));
-        assert_eq!(&serde_json::to_value(read).expect("serialise"), node);
-    }
-    for refused in [70_000, u32::MAX] {
-        let response = router
-            .clone()
-            .oneshot(publish(refused))
-            .await
-            .expect("route the publish");
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused} days");
-        let body = json_body(response).await;
-        assert_eq!(
-            body["error"]["message"],
-            "event_log_days must be between 30 and 3650"
-        );
-        assert_eq!(body["error"]["details"][0]["reason"], "OUT_OF_RANGE");
-    }
 }
 
 /// A store's `origins` node is authored here and refused here, by the very rule the edge applies

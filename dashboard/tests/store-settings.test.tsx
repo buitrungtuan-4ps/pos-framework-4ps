@@ -1,6 +1,5 @@
 // Store settings showed one store's values on every store (Wave 4 · PR-1, V15). Its form is the
-// Settings area's Store profile group since step 4.9, and the screen keeps the event retention card;
-// both are pinned here.
+// Settings area's Store profile group since step 4.9, and it is pinned here.
 //
 // The screen loaded the country registry and nothing else, so it opened on the framework's own
 // defaults — VND, Asia/Ho_Chi_Minh, cutoff 04:00, prices excluding tax — whatever that shop had
@@ -21,11 +20,10 @@
 //     whenever any node is published, so reading it made this screen claim the store's locale had
 //     just been published because somebody had saved a tax rate (Wave 4 · PR-6c-4).
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreProfileEditor } from "../src/screens/settings-area/StoreProfileEditor";
-import { StoreSettings } from "../src/screens/StoreSettings";
 import { selectStore, selectTenant } from "../src/state/session";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
@@ -95,7 +93,6 @@ const OTHER_NODE_AT = Date.UTC(2026, 5, 1);
 
 const effectiveConfig = vi.fn();
 const configNodes = vi.fn();
-const publishRetention = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -104,7 +101,6 @@ vi.mock("../src/api/client", () => ({
     configNodes: (...args: unknown[]) => configNodes(...args),
     publishLocale: vi.fn(),
     publishStoreProfile: vi.fn(),
-    publishRetention: (...args: unknown[]) => publishRetention(...args),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -126,13 +122,6 @@ async function mount() {
   await waitFor(() => expect(effectiveConfig).toHaveBeenCalled());
   // One more turn for the hydrated values to reach the controls.
   await waitFor(() => expect(screen.getByLabelText(/^Currency/)).toBeTruthy());
-}
-
-/** What is left of the Store settings screen: the event retention card. */
-async function mountRetention() {
-  render(() => <StoreSettings />);
-  await waitFor(() => expect(effectiveConfig).toHaveBeenCalled());
-  await waitFor(() => expect(screen.getByLabelText(/^Keep synced events/)).toBeTruthy());
 }
 
 describe("store settings", () => {
@@ -203,66 +192,6 @@ describe("store settings", () => {
   it("treats a null rounding increment as published, because null is what 'do not round' is", async () => {
     await mount();
     expect(field("Cash rounding (minor units)")).toBe("");
-  });
-
-  it("shows the store's event retention, and 90 days when none is published (ADR-0145)", async () => {
-    await mountRetention();
-    expect(field("Keep synced events for (days)")).toBe("90");
-
-    cleanup();
-    effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 180 } });
-    await mountRetention();
-    expect(field("Keep synced events for (days)")).toBe("180");
-  });
-
-  it("publishes the retention as one number for this store", async () => {
-    publishRetention.mockResolvedValue({ config_version_id: "01VERSIONCCCCCCCCCCCCCCCCC" });
-    effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 120 } });
-    await mountRetention();
-    fireEvent.click(screen.getByRole("button", { name: "Publish retention" }));
-    await waitFor(() => expect(publishRetention).toHaveBeenCalledWith(TENANT.id, STORE.id, 120));
-  });
-
-  it("takes a number typed key by key as it is typed, and publishes only one the edge takes", async () => {
-    publishRetention.mockResolvedValue({ config_version_id: "01VERSIONCCCCCCCCCCCCCCCCC" });
-    await mountRetention();
-    const days = screen.getByLabelText(/^Keep synced events/) as HTMLInputElement;
-    const publish = () => screen.getByRole("button", { name: "Publish retention" }) as HTMLButtonElement;
-    // Each key used to be put inside the bounds before the next: 1 became 30, and 180 ended as 3080.
-    for (const typed of ["1", "18"]) {
-      fireEvent.input(days, { target: { value: typed } });
-      expect(days.value).toBe(typed);
-      expect(publish().disabled).toBe(true);
-    }
-    fireEvent.input(days, { target: { value: "180" } });
-    fireEvent.click(publish());
-    await waitFor(() => expect(publishRetention).toHaveBeenCalledWith(TENANT.id, STORE.id, 180));
-  });
-
-  it("offers no retention to publish when the store's own could not be read", async () => {
-    effectiveConfig.mockRejectedValue(new Error("no answer"));
-    render(() => <StoreSettings />);
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
-    expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
-  });
-
-  it("never offers one store's retention under another store's name", async () => {
-    effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 180 } });
-    await mountRetention();
-    effectiveConfig.mockReturnValue(new Promise(() => undefined));
-    selectStore("01STOREBBBBBBBBBBBBBBBBBBB", "Shibuya");
-    await waitFor(() => expect(effectiveConfig).toHaveBeenLastCalledWith(TENANT.id, "01STOREBBBBBBBBBBBBBBBBBBB"));
-    expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
-  });
-
-  it("keeps only the retention card, and links to the Store profile group for the rest (step 4.9)", async () => {
-    await mountRetention();
-    expect(screen.getByRole("heading", { name: "Event retention" })).toBeTruthy();
-    expect(screen.queryByLabelText(/^Currency/)).toBeNull();
-    const link = document.querySelector('[data-moved-to-settings="store"] a');
-    expect(link?.getAttribute("href")).toBe(`/t/${TENANT.id}/settings?store=${STORE.id}&node=store`);
   });
 
   it("dates the line from the locale node, not from whatever moved the tree last", async () => {

@@ -13,6 +13,7 @@ import type { SettingValue } from "../../lib/pending-settings";
 import { boundsOf, takesValue } from "../../lib/settings-edit";
 import { sameValue, valueText } from "../../lib/settings-area";
 import { useUnsaved } from "../../lib/unsaved";
+import { createLowering, LoweringNotice } from "./lowering";
 
 export function SettingEditor(props: {
   setting: SettingDefinition;
@@ -32,13 +33,16 @@ export function SettingEditor(props: {
   const shown = () => (draft() === undefined ? props.start : draft());
   const changed = () => draft() !== undefined && takesValue(props.setting, draft()) && !sameValue(draft(), props.start);
   useUnsaved(changed);
+  const typedNumber = () => (changed() && typeof draft() === "number" ? (draft() as number) : null);
+  const lowering = createLowering(() => props.setting, () => props.place, typedNumber);
+  const waits = () => awaitingConfirmation(props.setting, draft() ?? undefined, ticked()) || lowering.waits();
   const setSettingValue = (value: SettingValue) => setDraft(() => value);
   const saveSetting = async () => {
     const value = draft();
-    if (value === undefined || !changed()) {
+    if (value === undefined || !changed() || waits()) {
       return;
     }
-    if (await props.save(value, confirmation(props.setting, value, ticked()))) {
+    if (await props.save(value, lowering.read() ? lowering.confirmed() : confirmation(props.setting, value, ticked()))) {
       setDraft(undefined);
     }
   };
@@ -89,6 +93,9 @@ export function SettingEditor(props: {
         covers={props.target}
         disabled={props.busy}
       />
+      <Show when={props.setting.confirm?.lowered}>
+        <LoweringNotice setting={props.setting} lowering={lowering} disabled={props.busy} />
+      </Show>
       <Show when={draft() !== undefined && draft() !== null && !takesValue(props.setting, draft())}>
         <p class="text-sm text-danger">{t("settings.refused.value")}</p>
       </Show>
@@ -97,7 +104,7 @@ export function SettingEditor(props: {
         <div>
           <Button
             data-step="saveSetting"
-            disabled={props.busy || awaitingConfirmation(props.setting, draft() ?? undefined, ticked())}
+            disabled={props.busy || waits()}
             onClick={() => void saveSetting()}
           >
             {t("settings.area.save")}

@@ -27,7 +27,7 @@ use serde_json::Value;
 pub struct Unconfirmed {
     /// The setting.
     pub setting_key: String,
-    /// The value that needs confirming.
+    /// The value that needs confirming, or `lowered` for a number that would go down (ADR-0374).
     pub value: &'static str,
 }
 
@@ -44,13 +44,10 @@ pub fn check(register: &[Setting], before: &Value, after: &Value) -> Result<(), 
         let Some(confirm) = setting.confirm else {
             continue;
         };
-        let runs = field(after, setting);
-        if runs.is_some_and(|value| setting.needs_confirming(value))
-            && field(before, setting) != runs
-        {
+        if setting.change_needs_confirming(field(before, setting), field(after, setting)) {
             return Err(Unconfirmed {
                 setting_key: setting.key(),
-                value: confirm.value,
+                value: confirm.when.as_str(),
             });
         }
     }
@@ -64,7 +61,9 @@ fn field<'d>(document: &'d Value, setting: &Setting) -> Option<&'d Value> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use pos_proto::settings::{Confirm, Setting, SettingScope, SettingShape, register};
+    use pos_proto::settings::{
+        Confirm, ConfirmWhen, Setting, SettingScope, SettingShape, register,
+    };
     use serde_json::json;
 
     use super::{Unconfirmed, check};
@@ -84,7 +83,7 @@ pub(crate) mod tests {
             scopes: &[SettingScope::Tenant, SettingScope::Store],
             since: "0.15.0",
             confirm: Some(Confirm {
-                value: "OWNER_ONE_PERSON",
+                when: ConfirmWhen::Value("OWNER_ONE_PERSON"),
                 notice: "settings.item.example.drawer_owner.confirm",
             }),
             summary: "Whose a drawer is.",
@@ -93,6 +92,23 @@ pub(crate) mod tests {
 
     fn running(owner: &str) -> serde_json::Value {
         json!({ "example": { "drawer_owner": owner, "other": 1 } })
+    }
+
+    /// A layer write that would lower how long a store keeps its events, taking the figure away included, is
+    /// refused as one that turns a confirmed value on is (ADR-0374 decision 3).
+    #[test]
+    fn a_write_that_lowers_a_number_confirmed_when_lowered_is_refused() {
+        let register = register();
+        let days = |days: i64| json!({ "retention": { "event_log_days": days } });
+        let refused = Err(Unconfirmed {
+            setting_key: "retention.event_log_days".to_owned(),
+            value: "lowered",
+        });
+        assert_eq!(check(&register, &days(120), &days(60)), refused);
+        assert_eq!(check(&register, &days(120), &json!({})), refused);
+        assert_eq!(check(&register, &json!({}), &days(60)), refused);
+        assert_eq!(check(&register, &days(60), &days(120)), Ok(()));
+        assert_eq!(check(&register, &days(60), &days(60)), Ok(()));
     }
 
     #[test]

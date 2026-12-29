@@ -47,3 +47,23 @@ for each change to the person. No period ends this and no tool erases it.
 - The period, per country. Labour, tax and social-insurance rules may require some records of a person for
   years, and may require them somewhere other than this system.
 - Whether the staff id that stays in the event log is personal data once the name is masked.
+
+## Amendment 1, 2026-12-29: an archived store names no staff
+
+Decision 2 cleans past versions. The current version of an archived store was still its last one, with the
+names, staff codes and PIN hashes of everybody who worked there, and nothing published to it again when they left.
+
+1. **Archiving a store publishes an empty staff list to it**, in the same request. Whatever publishes its people
+   while it is archived publishes nobody.
+2. **Restoring it publishes the live staff list**, in the same request: who is assigned there now, with the PINs
+   they have now, and not who was there before.
+3. **Neither can be forgotten.** The write that changes the store's status also queues its people. If the publish
+   fails, the people republisher (ADR-0158) tries again every few minutes until it succeeds.
+
+Consequences accepted:
+
+- An archived store's server may still ask the cloud for its configuration, and still sends its events. It is
+  told that nobody works there, so nobody can sign in at its tills. A store is archived after its last shift is
+  closed, and the console says so.
+- Between a restore whose publish failed and the next try, nobody can sign in there.
+- A server that is switched off keeps what it last held on its own disk until it connects or is wiped.

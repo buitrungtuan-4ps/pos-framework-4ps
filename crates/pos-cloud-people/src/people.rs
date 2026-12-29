@@ -719,6 +719,21 @@ pub trait AssignmentStore: crate::grants::GrantStore {
         store_id: StoreId,
     ) -> impl Future<Output = Result<Vec<Assignment>, AssignmentStoreError>> + Send;
 
+    /// Whether the store is archived: its `permissions` node then names nobody, whoever is assigned there
+    /// (ADR-0362, amendment 1). The default knows of no archived store.
+    ///
+    /// # Errors
+    ///
+    /// [`AssignmentStoreError`] if the read fails.
+    fn store_is_archived(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> impl Future<Output = Result<bool, AssignmentStoreError>> + Send {
+        let _ = (tenant, store_id);
+        async { Ok(false) }
+    }
+
     /// Lists the assignments that name a store group — the ones a change to its membership moves.
     ///
     /// # Errors

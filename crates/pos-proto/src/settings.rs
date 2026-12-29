@@ -26,6 +26,7 @@ use crate::wire_enum;
 use crate::wire_enum::WireEnum;
 
 mod config_history_nodes;
+mod confirm;
 mod correction_nodes;
 mod discount_nodes;
 mod einvoice_nodes;
@@ -39,8 +40,11 @@ mod order_relay_nodes;
 mod people_nodes;
 mod print_nodes;
 mod recipient_nodes;
+mod retention_nodes;
 mod store_lan_nodes;
 mod wording_nodes;
+
+pub use confirm::{Confirm, ConfirmWhen};
 
 /// The settings on the `order_channels` node (ADR-0260), in the register's order.
 fn order_channel_settings() -> Vec<Setting> {
@@ -318,24 +322,6 @@ pub struct Setting {
     pub summary: &'static str,
 }
 
-/// A value of a setting that the cloud writes only when the person writing it confirms a notice,
-/// and records that they did
-/// ([ADR-0169](../../../docs/adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)
-/// decision 1).
-///
-/// For a value that records something about a person, which data protection law lets a tenant do
-/// only on a lawful basis it has told its staff about. The register says which value; the notice's
-/// wording is its translation's, so nothing here names a country.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Confirm {
-    /// The wire token that needs confirming. Never the setting's default or its preset, so a store
-    /// runs it only after somebody confirmed it.
-    pub value: &'static str,
-    /// The translation key of the sentence the person confirms,
-    /// `settings.item.<node>.<field>.confirm`.
-    pub notice: &'static str,
-}
-
 /// The settings whose write needs a console permission beyond `console.config.publish`, which the
 /// settings routes already ask for, by key
 /// ([ADR-0294](../../../docs/adr/0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md)
@@ -509,7 +495,35 @@ impl Setting {
     #[must_use]
     pub fn needs_confirming(&self, value: &serde_json::Value) -> bool {
         self.confirm
-            .is_some_and(|confirm| value.as_str() == Some(confirm.value))
+            .and_then(|confirm| confirm.when.value())
+            .is_some_and(|confirmed| value.as_str() == Some(confirmed))
+    }
+
+    /// Whether a store that ran `before` and would run `after`, each `None` for a store with no value of
+    /// its own, needs a recorded confirmation for the change: it starts running the value the setting's
+    /// [`Confirm`] names, or a number the setting confirms the lowering of goes down.
+    #[must_use]
+    pub fn change_needs_confirming(
+        &self,
+        before: Option<&serde_json::Value>,
+        after: Option<&serde_json::Value>,
+    ) -> bool {
+        match self.confirm.map(|confirm| confirm.when) {
+            None => false,
+            Some(ConfirmWhen::Value(_)) => {
+                before != after && after.is_some_and(|value| self.needs_confirming(value))
+            }
+            Some(ConfirmWhen::Lowered) => {
+                let default = self.default_value();
+                // A value that is no whole number is one no store reads, so it runs the default.
+                let runs = |value: Option<&serde_json::Value>| {
+                    value
+                        .and_then(serde_json::Value::as_i64)
+                        .or_else(|| default.as_i64())
+                };
+                runs(after) < runs(before)
+            }
+        }
     }
 
     /// What the setting takes, for the sentence a refusal says: its tokens, its bounds, or `true or
@@ -671,6 +685,7 @@ pub fn register() -> Vec<Setting> {
         nodes::tabs_settings(),
         nodes::backup_settings(),
         config_history_nodes::config_history_settings(),
+        retention_nodes::retention_settings(),
         people_nodes::people_settings(),
         nodes::billing_settings(),
         discount_nodes::discount_settings(),
@@ -775,7 +790,7 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
             lines.push(format!("{key}\tscope={scope}"));
         }
         if let Some(confirm) = setting.confirm {
-            lines.push(format!("{key}\tconfirm={}", confirm.value));
+            lines.push(format!("{key}\tconfirm={}", confirm.when.as_str()));
         }
         if let Some(permission) = setting.own_permission() {
             lines.push(format!("{key}\tpermission={permission}"));
@@ -841,7 +856,7 @@ fn render_markdown_of(settings: &[Setting]) -> String {
     // Said only once a setting has such a value, so the page describes the register it prints.
     if settings.iter().any(|setting| setting.confirm.is_some()) {
         out.push_str(
-            "- A value marked **confirmed** is written only when the person writing it confirms \
+            "- A value marked **confirmed**, or a lowering that is, is written only when the person writing it confirms \
              a notice, and the audit trail records who confirmed it and when \
              ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)).\n",
         );
@@ -876,7 +891,10 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::DocumentTemplates => DOCUMENT_TEMPLATES_TAKE.to_owned(),
         };
         let values = match setting.confirm {
-            Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
+            Some(confirm) => match confirm.when {
+                ConfirmWhen::Value(value) => format!("{values}; `{value}` is confirmed"),
+                ConfirmWhen::Lowered => format!("{values}; lowering it is confirmed"),
+            },
             None => values,
         };
         let scopes = setting

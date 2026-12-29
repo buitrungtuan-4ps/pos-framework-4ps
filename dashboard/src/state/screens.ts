@@ -309,13 +309,6 @@ export const SCREENS = {
     inPalette: true,
     icon: "layers",
   },
-  storeSettings: {
-    path: "/store-settings",
-    key: "nav.storeSettings",
-    scope: "store",
-    tenantScoped: true,
-    icon: "settings",
-  },
   // E-invoices (ADR-0225, ADR-0240): the store's invoice symbol, before it trades and after its box
   // is replaced.
   einvoices: {
@@ -466,7 +459,6 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   inventory: "catalog",
   wording: "settingsArea",
   settings: "settingsArea",
-  storeSettings: "settingsArea",
   config: "settingsArea",
 };
 

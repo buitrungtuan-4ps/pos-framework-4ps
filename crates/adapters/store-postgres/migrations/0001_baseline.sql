@@ -1326,8 +1326,8 @@ ALTER TABLE packages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY packages_tenant_isolation ON packages USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT ON TABLE packages TO app_tenant;
 
--- One row per store whose people the cloud is to publish again because role grants changed.
--- ADR-0158.
+-- One row per store whose people the cloud is to publish again: role grants or the store's status changed.
+-- ADR-0158, ADR-0362.
 CREATE TABLE people_republishes (
     tenant_id text NOT NULL,
     store_id text NOT NULL,

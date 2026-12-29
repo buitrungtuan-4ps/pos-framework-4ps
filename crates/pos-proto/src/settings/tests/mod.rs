@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::{
-    Confirm, DOC_PATH, SNAPSHOT_PATH, Setting, SettingKind, SettingScope, SettingShape,
-    SettingUnit, ValueRefusal, register, render_markdown, render_markdown_of, render_snapshot,
-    render_snapshot_of,
+    Confirm, ConfirmWhen, DOC_PATH, SNAPSHOT_PATH, Setting, SettingKind, SettingScope,
+    SettingShape, SettingUnit, ValueRefusal, register, render_markdown, render_markdown_of,
+    render_snapshot, render_snapshot_of,
 };
 use crate::backup::{DEFAULT_INTERVAL_HOURS, PublishedBackup};
 use crate::billing::PublishedBilling;
@@ -85,7 +85,7 @@ fn confirmed_choice() -> Setting {
         scopes: &[SettingScope::Tenant, SettingScope::Store],
         since: "0.15.0",
         confirm: Some(Confirm {
-            value: "OWNER_ONE_PERSON",
+            when: ConfirmWhen::Value("OWNER_ONE_PERSON"),
             notice: "settings.item.example.drawer_owner.confirm",
         }),
         summary: "Whose a drawer is.",
@@ -373,7 +373,23 @@ fn assert_well_formed(setting: &Setting) {
         "{key} names an unspecified scope"
     );
     if let Some(confirm) = setting.confirm {
-        let value = json!(confirm.value);
+        assert_eq!(
+            confirm.notice,
+            format!("settings.item.{key}.confirm"),
+            "{key}: the notice is not under the setting's own translation key"
+        );
+        if confirm.when == ConfirmWhen::Lowered {
+            assert_eq!(
+                setting.kind(),
+                SettingKind::Int,
+                "{key} is no number to lower"
+            );
+            // A new store would be given a smaller number than the default, and nobody asked.
+            assert_eq!(setting.preset_value(), None, "{key} has a preset");
+        }
+    }
+    if let Some(value) = setting.confirm.and_then(|confirm| confirm.when.value()) {
+        let value = json!(value);
         assert_eq!(
             setting.check(&value),
             Ok(()),
@@ -390,11 +406,6 @@ fn assert_well_formed(setting: &Setting) {
             Some(value),
             setting.preset_value(),
             "{key}: a new store would be given a value nobody confirmed"
-        );
-        assert_eq!(
-            confirm.notice,
-            format!("settings.item.{key}.confirm"),
-            "{key}: the notice is not under the setting's own translation key"
         );
     }
     assert!(!setting.since.is_empty(), "{key} names no release");
@@ -701,6 +712,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
         PublishedConfigHistory::NODE => read_back_config_history(field, &document),
+        crate::retention::PublishedRetention::NODE => read_back_retention(field, document),
         PublishedOrderRelay::NODE => read_back_order_relay(field, document),
         crate::archived_people::PublishedPeople::NODE => read_back_people(field, document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
@@ -768,6 +780,14 @@ fn read_back_backup(field: &str, document: Value) -> Option<Value> {
         )),
         _ => None,
     }
+}
+
+/// [`read_back`] for the `retention` node (ADR-0374): an unset figure reads as the default.
+fn read_back_retention(field: &str, document: Value) -> Option<Value> {
+    let node: crate::retention::PublishedRetention = serde_json::from_value(document).ok()?;
+    let days = node.event_log_days();
+    (field == "event_log_days")
+        .then(|| json!(days.unwrap_or(crate::retention::DEFAULT_EVENT_LOG_DAYS)))
 }
 
 /// [`read_back`] for the `people` node (ADR-0362): no period reads as `0`, which is off.
@@ -933,4 +953,36 @@ fn every_own_permission_names_a_setting_and_a_console_permission() {
         .find(|setting| setting.key() == "receipt.templates")
         .expect("in the register");
     assert_eq!(templates.own_permission(), None);
+}
+
+/// ADR-0374 decision 3: a number confirmed when lowered needs it for any smaller number, from the default
+/// where a store runs none, and for nothing else.
+#[test]
+fn a_lowered_number_needs_confirming_whichever_it_is() {
+    let register = register();
+    let setting = register
+        .iter()
+        .find(|setting| setting.key() == "retention.event_log_days")
+        .expect("in the register");
+    for (before, after, lowers) in [
+        (Some(120), Some(119), true),
+        (Some(120), Some(120), false),
+        (Some(120), Some(121), false),
+        (None, Some(89), true),
+        (None, Some(90), false),
+        (Some(120), None, true),
+        (Some(60), None, false),
+        (None, None, false),
+    ] {
+        let (before, after) = (before.map(Value::from), after.map(Value::from));
+        assert_eq!(
+            setting.change_needs_confirming(before.as_ref(), after.as_ref()),
+            lowers,
+            "{before:?} to {after:?}"
+        );
+    }
+    assert!(
+        !setting.needs_confirming(&json!(30)),
+        "no value of its own is confirmed"
+    );
 }

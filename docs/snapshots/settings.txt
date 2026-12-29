@@ -796,6 +796,19 @@ receipt.templates	scope=SETTING_SCOPE_STORE
 receipt.templates	scope=SETTING_SCOPE_STORE_GROUP
 receipt.templates	scope=SETTING_SCOPE_TENANT
 receipt.templates	since=0.14.1
+retention.event_log_days
+retention.event_log_days	confirm=lowered
+retention.event_log_days	default=90
+retention.event_log_days	kind=SETTING_KIND_INT
+retention.event_log_days	max=3650
+retention.event_log_days	min=30
+retention.event_log_days	scope=SETTING_SCOPE_BRAND
+retention.event_log_days	scope=SETTING_SCOPE_COUNTRY
+retention.event_log_days	scope=SETTING_SCOPE_STORE
+retention.event_log_days	scope=SETTING_SCOPE_STORE_GROUP
+retention.event_log_days	scope=SETTING_SCOPE_TENANT
+retention.event_log_days	since=0.0.0
+retention.event_log_days	unit=SETTING_UNIT_DAYS
 scan.keystroke_window_ms
 scan.keystroke_window_ms	default=50
 scan.keystroke_window_ms	kind=SETTING_KIND_INT
