@@ -2908,7 +2908,7 @@
   "storeSettings.legalName": "登録名称",
   "storeSettings.linesHint": "印刷する1行につき1行。空行は除かれます。",
   "storeSettings.locale": "ロケール",
-  "storeSettings.nothingPublished": "この店舗にはまだ何も適用されていません — フレームワークの初期値を表示しています。適用するとこのフォームの内容がそのまま送られます。",
+  "storeSettings.nothingPublished": "この店舗にはまだ何も適用されていません。先に国を選ぶと、通貨、タイムゾーン、レジの現金設定が入力されます。適用するとこのフォームの内容がそのまま送られます。",
   "storeSettings.pricesIncludeTax": "価格の表示方法",
   "storeSettings.pricesIncludeTaxHint": "メニューの価格がお客様の支払額である場合にチェックしてください（日本の税込やインドのMRP）。チェックしない場合は税を上乗せします（ベトナムの表示方法）。",
   "storeSettings.pricesIncludeTaxLabel": "メニュー価格は税込",

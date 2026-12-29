@@ -2908,7 +2908,7 @@
   "storeSettings.legalName": "Tên đăng ký",
   "storeSettings.linesHint": "Mỗi dòng nhập là một dòng in. Dòng trống được bỏ qua.",
   "storeSettings.locale": "Bản địa",
-  "storeSettings.nothingPublished": "Cửa hàng này chưa nhận gì — đang hiển thị giá trị mặc định của nền tảng. Khi áp dụng sẽ gửi đúng những gì đang có trên biểu mẫu này.",
+  "storeSettings.nothingPublished": "Cửa hàng này chưa nhận gì. Hãy chọn quốc gia trước: tiền tệ, múi giờ và tiền mặt tại quầy sẽ được điền theo. Khi áp dụng sẽ gửi đúng những gì đang có trên biểu mẫu này.",
   "storeSettings.pricesIncludeTax": "Cách niêm yết giá",
   "storeSettings.pricesIncludeTaxHint": "Đánh dấu khi giá trên thực đơn đã là số khách trả — 税込 của Nhật và MRP của Ấn Độ. Không đánh dấu là cộng thuế lên trên, cách Việt Nam niêm yết.",
   "storeSettings.pricesIncludeTaxLabel": "Giá thực đơn đã bao gồm thuế",

@@ -2908,7 +2908,7 @@
   "storeSettings.legalName": "Registered name",
   "storeSettings.linesHint": "One line per printed line. Blank lines are dropped.",
   "storeSettings.locale": "Locale",
-  "storeSettings.nothingPublished": "Nothing published for this store yet — the framework's defaults are shown. Publishing sends exactly what is on this form.",
+  "storeSettings.nothingPublished": "Nothing published for this store yet. Choose its country first: it fills in the currency, the time zone and the till's money. Publishing sends exactly what is on this form.",
   "storeSettings.pricesIncludeTax": "How prices are quoted",
   "storeSettings.pricesIncludeTaxHint": "Tick where the menu price is what the guest pays — Japan's 税込 and India's MRP. Unticked adds tax on top, which is how Vietnam quotes.",
   "storeSettings.pricesIncludeTaxLabel": "Menu prices already include tax",
