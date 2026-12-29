@@ -262,7 +262,7 @@ Guide: [add a country module](guides/add-a-country-module.md). Law-specific beha
 | Step | Files | Checked by |
 |---|---|---|
 | Cloud | a new numbered file in `crates/adapters/store-postgres/migrations/`, and one `migration!("<stem>")` line at the end of `MIGRATIONS` in `crates/adapters/store-postgres/src/migrations.rs` | `every_migration_file_is_applied_exactly_once` and `the_runner_applies_migrations_in_numeric_order`; `xtask migrations --base` (a shipped file is immutable, no `DROP` or `RENAME`, [ADR-0017](adr/0017-migrations.md)); `postgres` job |
-| Store | a new numbered file in `crates/adapters/store-sqlite/migrations/` | the same gate; `store-sqlite` tests |
+| Store | until launch, `crates/adapters/store-sqlite/migrations/0001_baseline.sql`; from launch, a new numbered file beside it and one entry at the end of `FILES` in `crates/adapters/store-sqlite/src/schema.rs` | `the_list_is_the_directory_in_order`; `store-sqlite` tests |
 
 ## CI job
 
