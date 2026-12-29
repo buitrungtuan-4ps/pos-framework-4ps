@@ -177,6 +177,7 @@ test.describe("guest page", () => {
     await page.locator(".choices").getByRole("button", { name: "Add" }).click();
     await expect(page.getByText("Estimated total: 109.000₫")).toBeVisible();
     await page.getByRole("button", { name: "Send order" }).click();
+    await expect(page.getByText("Your order is sent.")).toBeVisible();
     expect(orders[0].lines).toEqual([{ menu_item_id: SET, quantity_milli: 1000, modifier_menu_item_ids: [SALAD] }]);
   });
 
