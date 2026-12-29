@@ -317,7 +317,9 @@ describe("fillFromPack", () => {
     const fill = fillFromPack(current, pack, false);
     expect(fill.next.rounding).toBe("500");
     expect(fill.kept).toEqual(["rounding"]);
-    expect(fill.filled).toEqual(["displayLanguage", "notes", "countNotes", "registrationLabel"]);
+    expect(fill.filled).toEqual([
+      "currency", "displayLanguage", "notes", "countNotes", "timezone", "registrationLabel",
+    ]);
   });
 
   it("treats a published value as the store's answer, even when it is the framework default", () => {

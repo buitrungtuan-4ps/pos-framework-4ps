@@ -194,7 +194,6 @@ export function AccountMenu(props: { onSignOut: () => void }) {
       <button
         ref={trigger}
         type="button"
-        aria-label={t("account.open")}
         title={t("account.open")}
         aria-expanded={open()}
         aria-haspopup="true"
@@ -221,6 +220,7 @@ export function AccountMenu(props: { onSignOut: () => void }) {
         <span aria-hidden="true" class="text-ink-muted">
           ▾
         </span>
+        <span class="sr-only">{t("account.open")}</span>
       </button>
 
       <Show when={open()}>

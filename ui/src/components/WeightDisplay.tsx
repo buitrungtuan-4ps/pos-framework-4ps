@@ -36,7 +36,7 @@ export function WeightDisplay() {
   onCleanup(() => clearInterval(timer));
   const settled = () => reading()?.state === "SCALE_STATE_STABLE";
   const grams = () => (typed() === "" ? null : Number.parseInt(typed(), 10));
-  const send = (typedGrams: number | null) => {
+  const sellWeighed = (typedGrams: number | null) => {
     const item = weighingItem();
     if (item === null || sending()) return;
     setRefusal(null);
@@ -78,7 +78,8 @@ export function WeightDisplay() {
               class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
               disabled={sending() || sell.disabled() || !sell.weighable() || (grams() === null && !settled())}
               aria-busy={sending()}
-              onClick={() => send(grams())}
+              data-step="sellWeighed"
+              onClick={() => sellWeighed(grams())}
             >
               {t(grams() === null ? "order.weigh_add" : "order.weigh_add_typed")}
             </button>
