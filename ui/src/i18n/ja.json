@@ -962,5 +962,8 @@
   "weekday.sat": "土",
   "weekday.sun": "日",
   "sale_windows.every_day": "毎日",
-  "sale_windows.window": "{days} {start}–{end}"
+  "sale_windows.window": "{days} {start}–{end}",
+  "pay.comping": "商品を無償にしています…",
+  "order.repricing": "価格を変更しています…",
+  "pay.waits_for": "{act, select, settle {お支払い} take {お支払い} void {伝票の取消} void_settled {伝票の取消} split {伝票の分割} merge {伝票の統合} waive {料金の免除} discount {値引き} comp {商品の無償提供} retax {新しい税率} other {前の操作}}について、ストアサーバーからまだ応答がありません。応答があるまでこの操作はできません。少し待ってからもう一度お試しください。"
 }

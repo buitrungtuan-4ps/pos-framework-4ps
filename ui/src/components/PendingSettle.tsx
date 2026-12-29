@@ -11,13 +11,15 @@ import { holdsOwn } from "../state/permissions";
 import type { MoneyPhase } from "../state/money-act";
 
 /** What each act says while it is out, and once the store server cannot be reached. */
-export type PendingActKind = "settle" | "take" | "void" | "discount" | "waive" | "split" | "merge" | "open" | "count" | "close" | "paid_in" | "paid_out" | "safe_drop";
+export type PendingActKind = "settle" | "take" | "void" | "discount" | "comp" | "reprice" | "waive" | "split" | "merge" | "open" | "count" | "close" | "paid_in" | "paid_out" | "safe_drop";
 
 const ACTS: Readonly<Record<PendingActKind, { doing: MessageKey; unreachable: MessageKey; outcome: string }>> = {
   settle: { doing: "pay.paying", unreachable: "pay.unreachable", outcome: "settle-pending" },
   take: { doing: "pay.paying", unreachable: "pay.unreachable", outcome: "take-pending" },
   void: { doing: "pay.voiding", unreachable: "pay.void_unreachable", outcome: "void-pending" },
   discount: { doing: "pay.discounting", unreachable: "pay.reduction_unreachable", outcome: "discount-pending" },
+  comp: { doing: "pay.comping", unreachable: "pay.reduction_unreachable", outcome: "comp-pending" },
+  reprice: { doing: "order.repricing", unreachable: "pay.reduction_unreachable", outcome: "reprice-pending" },
   waive: { doing: "pay.waiving", unreachable: "pay.reduction_unreachable", outcome: "waive-pending" },
   split: { doing: "pay.splitting", unreachable: "pay.reduction_unreachable", outcome: "split-pending" },
   merge: { doing: "pay.merging", unreachable: "pay.reduction_unreachable", outcome: "merge-pending" },

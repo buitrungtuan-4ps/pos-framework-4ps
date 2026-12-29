@@ -138,17 +138,19 @@ export function useDiscount(options: {
   // override, sent without a manager, keeps its reason, so "apply what is left instead" can send
   // the smaller amount with it (ADR-0325 decision 3).
   let sentWithout = false;
-  const act = useDiscountAct(
-    (totals) => {
+  const act = useDiscountAct({
+    on: options.billId,
+    resumed: askDiscount,
+    onApplied: (totals) => {
       options.onApplied(totals);
       closeDiscount();
     },
-    (caught) => {
+    refusalMessage: (caught) => {
       const forManager = caught.reason === "PERMISSION_DENIED" && sentWithout;
       bill.refused(forManager);
       return forManager && optional() ? t("error.approval_required") : errorMessage(caught);
     },
-  );
+  });
   const discountReason = (reasonCodeId: string) => {
     const id = options.billId();
     const asked = ask();

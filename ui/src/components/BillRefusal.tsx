@@ -22,6 +22,7 @@ export function BillRefusal(props: {
 }) {
   const act = useMoneyAct<CheckResponse>({
     act: "retax",
+    on: () => props.billId,
     // The bill's figures as they are: where its old rates still stand, the edge refuses payment again.
     recheck: async (billId) => ({ committed: await api.billCheck(billId) }),
     committed: (totals) => {

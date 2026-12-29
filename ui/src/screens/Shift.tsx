@@ -230,11 +230,6 @@ export function Shift() {
     setFloatTyped(false);
     setCounted(EMPTY_COUNT);
   });
-  onMount(() => {
-    acts.resume();
-    const shiftId = state.shift?.shiftId;
-    if (shiftId !== undefined) movements.resume(shiftId);
-  });
   const ownBusy = () =>
     acts.pending() !== null || movements.pending() !== null || noSale.sending();
 
@@ -295,7 +290,7 @@ export function Shift() {
   const noSale = useNoSaleAct((outcome) => {
     setDrawer(outcome);
     closeDrawerPanel();
-  });
+  }, () => setOpeningDrawer(true));
   const openDrawer = (reasonCodeId: string) => {
     const approval = drawerAsks()
       ? { approver_code: approverCode(), approver_pin: approverPin() }

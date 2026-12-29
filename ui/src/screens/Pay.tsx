@@ -221,11 +221,6 @@ export function Pay() {
     },
   });
   const paying = { busy: acts.busy };
-  onMount(() => {
-    acts.resume();
-    shape.resume();
-    if (billId() !== null) waiveAct.resume(billId() ?? "");
-  });
   // The bill on screen settled or voided on another till; not asked while this till's own act is out.
   const ended = () => (done() === null && !voided() && paying.busy() === null ? endedElsewhere(params.id, billId()) : null);
   // Records one payment. Outside a split, or on a split's last share, that settles the bill, which
@@ -448,7 +443,7 @@ export function Pay() {
   // The second tap: waive it, citing this reason, as a money act (`../state/reduction-acts`). The
   // edge answers with the whole bill as it now stands and the screen takes that figure.
   let waivingName = "";
-  const waiveAct = useWaiveAct((totals) => (setCheck(totals), setWaivedFee(waivingName), closeWaive()));
+  const waiveAct = useWaiveAct(billId, (totals) => (setCheck(totals), setWaivedFee(waivingName), closeWaive()));
   const waiveFeeReason = (reasonCodeId: string) => {
     const id = billId();
     const fee = waiving();
