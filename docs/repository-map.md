@@ -28,7 +28,8 @@ How to read the **Checked by** column:
 Every change also needs a `changes/<topic>.md` file ([`changes/README.md`](../changes/README.md),
 checked by `xtask changelog --check` in `docs-gate`). It also needs the spec section it changes,
 usually in [`pos-spec.md`](pos-spec.md). A citation of an ADR must name one that exists, which
-`xtask gen-docs --check` enforces. To find the code an ADR governs, run
+`xtask gen-docs --check` enforces, and it holds each record's row in
+[`adr/README.md`](adr/README.md) to the status in the record's own header. To find the code an ADR governs, run
 `cargo xtask gen-docs --adr-citations ADR-NNNN`.
 
 ## Domain rule, calculation or state machine
