@@ -137,7 +137,7 @@ export function mountMenu(region) {
     rows = new Map();
     if (!menu) {
       const phase = get("phase");
-      if (drawn && !phase.error) return;
+      if (drawn && (!phase.error || phase.retry)) return;
       const said = el("p", { class: phase.error ? "error" : "muted", role: phase.error ? "alert" : "status", text: t(phase.key) });
       return paint(region, get("uiReady") ? [said] : []);
     }

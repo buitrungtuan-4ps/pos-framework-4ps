@@ -1,9 +1,73 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
+use pos_proto::CountryCode;
 use pos_proto::einvoice::EInvoiceKind;
+use pos_proto::time::Timestamp;
+use pos_proto::ulid::Ulid;
+use store_postgres::SubmissionRow;
 
-use super::{Correction, utc_date, void_correction};
+use super::{Correction, record_correction, utc_date, void_correction};
+use crate::einvoice::feed::{InMemorySubmissions, SubmissionStore as _};
+use crate::einvoice::symbols::InMemorySymbolLedger;
+
+fn an_invoice() -> SubmissionRow {
+    let id = |n| Ulid::from_u128(n).to_string();
+    SubmissionRow {
+        tenant_id: id(1),
+        invoice_id: id(2),
+        store_id: id(3),
+        bill_id: id(4),
+        invoice_number: "1C23MAA/00000001".to_owned(),
+        kind: "ORIGINAL".to_owned(),
+        issued_on: "2023-11-14".to_owned(),
+        total_minor: 165_000,
+        currency: "VND".to_owned(),
+        buyer_subject_id: None,
+        connection_id: None,
+        corrects_invoice_number: None,
+        state: "SUBMITTED".to_owned(),
+        failed_attempts: 0,
+        next_attempt_ms: 0,
+        authority_reference: None,
+        refusal: None,
+        recorded_at_ms: 1,
+        updated_at_ms: 1,
+    }
+}
+
+/// Two requests with one id that both pass the check before either is recorded: the second is answered
+/// with the first's row, said not to be new, and is not refused for the first's amount.
+#[tokio::test]
+async fn a_correction_recorded_twice_at_once_is_one_row() {
+    let submissions = InMemorySubmissions::default();
+    let ledger = InMemorySymbolLedger::default();
+    let countries = crate::countries::registry();
+    let vietnam = countries.get(CountryCode::parse("VN").expect("a country"));
+    let original = an_invoice();
+    assert!(submissions.record(original.clone()).await.expect("records"));
+    let to_nothing = Correction {
+        kind: EInvoiceKind::Adjustment,
+        total_minor: -165_000,
+    };
+    let ask = || {
+        record_correction(
+            &submissions,
+            &ledger,
+            vietnam,
+            &original,
+            to_nothing,
+            Ulid::from_u128(9),
+            Timestamp::from_milliseconds_since_epoch(1_700_000_000_000).expect("an instant"),
+        )
+    };
+    let (first, new) = ask().await.expect("records");
+    assert!(new);
+    let (again, new) = ask().await.expect("answers the one recorded");
+    assert!(!new);
+    assert_eq!(again.invoice_number, first.invoice_number);
+    assert!(to_nothing.is_recorded_as(&original, &again));
+}
 
 #[test]
 fn a_utc_date_is_written_as_the_calendar_writes_it() {

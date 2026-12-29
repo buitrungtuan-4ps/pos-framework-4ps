@@ -40,6 +40,7 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         let session = self.session();
         let (record, channel) = {
             let projection = self.lock_projection();

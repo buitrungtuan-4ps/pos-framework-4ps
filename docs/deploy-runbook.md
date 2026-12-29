@@ -320,7 +320,7 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   `RCLONE_REMOTE` bucket is in. `bootstrap.sh` records it with the cell's home country in `.env`,
   and every off-box backup then logs `region   backups rest in VN`, or warns when that country is
   not the cell's home country or was never recorded (ADR-0179). A warning never stops a backup.
-- **Backups**: set `RCLONE_REMOTE` so the daily dump and WAL ship off-box, and let the nightly
+- **Backups**: set `RCLONE_REMOTE` so the daily dump ships off-box (the WAL does not, and recovery is to the last dump: `deploy/README.md`), and let the nightly
   `restore-drill` prove they restore ([ADR-0046](adr/0046-backups-and-restore.md)).
 - **Certificate export cron (the two `acme-*` modes)**: add the line below so renewals reach
   `secrets/tls/`, which is the path other services read

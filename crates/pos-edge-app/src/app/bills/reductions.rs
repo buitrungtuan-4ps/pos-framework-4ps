@@ -74,6 +74,7 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<BillTotals, AppError> {
+        let _turn = self.turn().await?;
         self.discount_bill_as(
             actor,
             bill_id,
@@ -126,12 +127,14 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<BillTotals, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let bill = self
             .lock_projection()
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
+        self.refuse_parked(bill_id)?;
         discount_reason_accepted(&session, reason_code_id)?;
 
         let order = self.bill_snapshot(&bill, &session)?;
@@ -316,12 +319,14 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<BillTotals, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let bill = self
             .lock_projection()
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
+        self.refuse_parked(bill_id)?;
         if !session
             .reason_codes
             .accepts(reason_code_id, ReasonAction::WaiveFee)

@@ -42,6 +42,7 @@ impl<S: EventStore> Edge<S> {
         order_id: OrderId,
         pre_bills: &[PreBill],
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::OpenBill)?;
         let mut envelopes = Vec::with_capacity(pre_bills.len());

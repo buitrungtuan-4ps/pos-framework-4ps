@@ -38,6 +38,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        let _turn = self.turn().await?;
         let Some(vendor) = self.order_vendor(order_id) else {
             return Ok(None);
         };

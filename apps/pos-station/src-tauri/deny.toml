@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Pizza 4P's. All rights reserved.
+# Proprietary and confidential. Internal use only. See LICENSE.
+
+# The advisory check for POS Desktop's own lockfile. The app is outside the workspace (ADR-0147), so
+# the root deny.toml, whose licences and bans are the workspace's, does not see it.
+[advisories]
+version = 2
+yanked = "deny"
+# As in the root file, every entry has an expiry. Each of these is "no longer maintained", none is a
+# vulnerability, and none has a release to move to: they come in through Tauri 2.11 and the notification
+# plugin's D-Bus client. Expires 2027-06-30, or with the move to a Tauri whose tree no longer holds them.
+ignore = [
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, build time only, through Tauri's GTK macros" },
+    { id = "RUSTSEC-2025-0075", reason = "unic-char-range, through Tauri's urlpattern" },
+    { id = "RUSTSEC-2025-0080", reason = "unic-common, through Tauri's urlpattern" },
+    { id = "RUSTSEC-2025-0081", reason = "unic-char-property, through Tauri's urlpattern" },
+    { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version, through Tauri's urlpattern" },
+    { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident, through Tauri's urlpattern" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5, through the notification plugin, Linux only" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4, through the notification plugin, Linux only" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5, through the notification plugin, Linux only" },
+]
