@@ -30,6 +30,7 @@ import {
 } from "../state/store";
 import { createPrint } from "../state/print-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 
@@ -192,21 +193,14 @@ function VoidPaidBill(props: {
           />
         </Show>
         <p class="mt-3 text-sm text-ink-muted">{t("pay.void_reason")}</p>
-        <div class="mt-2 grid grid-cols-2 gap-2">
-          <For each={reasons()}>
-            {(reason) => (
-              <button
-                type="button"
-                class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                disabled={(asks() && !typed()) || voiding.phase() !== "idle" || voiding.refusal() !== null}
-                data-step="voidPaidBillReason"
-                onClick={() => voidPaidBillReason(reason.reason_code_id)}
-              >
-                {reason.display_name}
-              </button>
-            )}
-          </For>
-        </div>
+        <ReasonList
+          class="mt-2"
+          label={t("pay.void_reason")}
+          reasons={reasonChoices(reasons())}
+          disabled={(asks() && !typed()) || voiding.phase() !== "idle" || voiding.refusal() !== null}
+          data-step="voidPaidBillReason"
+          onChange={(reason) => voidPaidBillReason(reason)}
+        />
         <Show when={voiding.phase() !== "idle"}>
           <PendingSettle act="void" phase={voiding.phase()} amount="" onLeave={() => setOpen(false)} />
         </Show>

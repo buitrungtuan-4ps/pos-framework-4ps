@@ -3,9 +3,10 @@
 // store counts so, else typed as one amount; then one tap records it, on a reason from the store's
 // list for a drop (ADR-0186 amendment) or on the plain button, since a reason is not required.
 
-import { For, Show, createSignal, on, createEffect } from "solid-js";
+import { Show, createSignal, on, createEffect } from "solid-js";
 
 import type { CountBreakdown } from "../api/schemas";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import { EMPTY_COUNT, fieldAmount } from "../state/cash-count";
@@ -67,21 +68,14 @@ export function SafeDrop(props: {
         />
         <Show when={reasonsFor(CASH_DROPPED).length > 0}>
           <p class="mt-3 text-sm text-ink-muted">{t("shift.drop_reason")}</p>
-          <div class="mt-2 grid grid-cols-2 gap-2">
-            <For each={reasonsFor(CASH_DROPPED)}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-                  disabled={dropped() === null || props.busy}
-                  data-step="dropReason"
-                  onClick={() => drop(reason.reason_code_id)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
+          <ReasonList
+            class="mt-2"
+            label={t("shift.drop_reason")}
+            reasons={reasonChoices(reasonsFor(CASH_DROPPED))}
+            disabled={dropped() === null || props.busy}
+            data-step="dropReason"
+            onChange={(reason) => drop(reason)}
+          />
         </Show>
         <div class="mt-3 grid grid-cols-2 gap-2">
           <button

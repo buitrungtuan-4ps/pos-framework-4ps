@@ -3,9 +3,10 @@
 // rather than tapped, so the act is three taps from the order screen — pay, waive, reason — as the
 // discount is. The reasons stay disabled until the approver is typed.
 
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import type { FeeLine } from "../api/schemas";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { t } from "../i18n";
 import { WAIVE_FEE } from "../state/pay-figures";
 import type { WaiveAct } from "../state/reduction-acts";
@@ -44,21 +45,14 @@ export function FeeWaivePanel(props: {
             />
           </Show>
           <p class="mt-3 text-sm text-ink-muted">{t("pay.waive_reason")}</p>
-          <div class="mt-2 grid grid-cols-2 gap-2">
-            <For each={reasonsFor(WAIVE_FEE)}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                  disabled={!props.ready || props.act.phase() !== "idle" || props.act.refusal() !== null}
-                  data-step="waiveFeeReason"
-                  onClick={() => props.waiveFeeReason(reason.reason_code_id)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
+          <ReasonList
+            class="mt-2"
+            label={t("pay.waive_reason")}
+            reasons={reasonChoices(reasonsFor(WAIVE_FEE))}
+            disabled={!props.ready || props.act.phase() !== "idle" || props.act.refusal() !== null}
+            data-step="waiveFeeReason"
+            onChange={(reason) => props.waiveFeeReason(reason)}
+          />
           <Show when={props.act.phase() !== "idle"}><PendingSettle act="waive" phase={props.act.phase()} amount="" onLeave={props.closeWaive} /></Show>
           <RefusalPanel message={props.act.refusal()} onDismiss={props.act.dismiss} />
           <button
