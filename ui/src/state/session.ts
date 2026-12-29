@@ -26,19 +26,30 @@ const [employeeId, setEmployeeId] = createSignal<string | null>(null);
 const [idleLockSeconds, setIdleLockSeconds] = createSignal(0);
 const [openingFloatMinor, setOpeningFloatMinor] = createSignal(0);
 const [locked, setLocked] = createSignal(false);
+// The store server says nobody is signed in on this device, and the person did not sign out
+// (`./turned-away.ts`).
+const [signInLapsed, setSignInLapsed] = createSignal(false);
 // Equal by content, so a session read that brings the same roles back redraws no screen.
 const [roleIds, setRoleIds] = createSignal<readonly string[]>([], {
   equals: (held, next) => held.length === next.length && held.every((id, index) => id === next[index]),
 });
 let staffCode: string | null = null;
 
-export { employeeId, idleLockSeconds, locked, openingFloatMinor, roleIds, signedIn };
+export { employeeId, idleLockSeconds, locked, openingFloatMinor, roleIds, signedIn, signInLapsed };
 
 // Takes what a session read says: who is signed in, the store's idle lock and opening float, this
 // device's class where its till names one (`../lib/device-class.ts`), the roles the person holds,
 // and what the person may do. An edge too old to send `role_ids` reads as no role: the base. An edge too old to send `idle_lock_seconds` never locks, and one too old
 // to send `opening_float_minor` fills in no float, which is what every till did before the settings.
+//
+// A read that says the person's sign-in has gone changes nothing they hold: the lock takes it from them
+// as it covers the screen, and a board, which is never covered, goes on taking the tap that leads to
+// sign-in. The store server refuses the act whatever the till shows.
 export function takeSession(session: SessionState): void {
+  if (signedIn() && !session.signed_in) {
+    setSignInLapsed(true);
+    return;
+  }
   setSignedIn(session.signed_in);
   setEmployeeId(session.employee_id ?? null);
   setIdleLockSeconds(session.idle_lock_seconds ?? 0);
@@ -58,6 +69,7 @@ export function loadSession(): Promise<void> {
 export function signedInAs(code: string, employee: string): void {
   staffCode = code;
   setEmployeeId(employee);
+  setSignInLapsed(false);
   setSignedIn(true);
   setLocked(false);
 }
@@ -79,6 +91,8 @@ export function lockTill(): void {
 // A person signed out on this device: they hold nothing, and the store's configuration goes with
 // them (ADR-0173). The idle lock, which keeps the device in the same service, does not call this.
 export async function signedOut(): Promise<void> {
+  // First, so a read refused meanwhile is not taken for a sign-in that lapsed (`./turned-away.ts`).
+  setSignedIn(false);
   setRoleIds([]);
   forgetPermissions();
   await clearSnapshot();

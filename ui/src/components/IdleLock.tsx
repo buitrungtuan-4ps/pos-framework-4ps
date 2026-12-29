@@ -1,7 +1,7 @@
 import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { useLocation } from "@solidjs/router";
 
-import { ApiError, api } from "../api/client";
+import { ApiError, api, type SignInResult } from "../api/client";
 import { CodePad } from "./CodePad";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
@@ -15,6 +15,7 @@ import {
   signedIn,
   signedInAs,
 } from "../state/session";
+import { BEFORE_PAIRING, BOARDS, useTurnedAway } from "../state/turned-away";
 
 // The till's idle lock (ADR-0160 decision 2, `docs/pos-spec.md` §16 "device screen lock after N idle
 // minutes, unlocked by PIN"). After `session.idle_lock_seconds` with no touch, key, click or scroll,
@@ -34,6 +35,8 @@ import {
 // board that locked mid-service would hide the food. The screens before anyone signs in have nobody
 // to lock out. A store that publishes `0`, the default, never locks.
 //
+// The same lock covers a till whose sign-in lapsed on the store server (`../state/turned-away.ts`).
+//
 // # Why it is a modal dialog, opened last
 //
 // A sheet or dialog the screen had open (the item chooser, a void's sheet) is a native `<dialog>`
@@ -47,7 +50,7 @@ import {
 // (ADR-0321 decision 10).
 
 /** The screens nobody stands at, or where nobody is signed in yet. */
-const NEVER_LOCKS: readonly string[] = ["/kds", "/expo", "/pair", "/signin", "/setup", "/claim"];
+const NEVER_LOCKS: readonly string[] = [...BOARDS, ...BEFORE_PAIRING, "/signin"];
 
 /** Whether the idle lock applies on `pathname`. */
 export function locksHere(pathname: string): boolean {
@@ -64,6 +67,16 @@ function openModal(dialog: HTMLDialogElement): void {
       dialog.showModal();
     }
   });
+}
+
+/** What the lock says of a PIN that did not open it. */
+function whyRefused(result: Extract<SignInResult, { ok: false }>): string {
+  if (result.outcome === "locked_out") {
+    return t("signin.locked");
+  }
+  return typeof result.remaining === "number"
+    ? t("signin.wrong_remaining", { count: result.remaining })
+    : t("signin.wrong");
 }
 
 /** What says a person is at the till. A scroll counts: someone reading a long order is using it. */
@@ -148,7 +161,7 @@ export function IdleLock() {
     }
   });
 
-  const lock = async () => {
+  const cover = () => {
     lockedFor = employeeId();
     lockTill();
     if (document.activeElement instanceof HTMLElement) {
@@ -156,11 +169,17 @@ export function IdleLock() {
     }
     setCode(rememberedCode() ?? "");
     setFilling(rememberedCode() === null ? "code" : "pin");
+  };
+
+  const lock = async () => {
+    cover();
     // Signed out on the store server, so nothing can be done from this device without a PIN. A
     // sign-out that does not arrive leaves the screen locked all the same, and the edge's own idle
     // window then signs the device out.
     await api.signOut().catch(() => undefined);
   };
+
+  useTurnedAway(() => location.pathname, locksHere, cover);
 
   // Whether the person's code is known, so the lock asks for their PIN alone.
   const knowsCode = () => rememberedCode() !== null;
@@ -186,13 +205,7 @@ export function IdleLock() {
         setPin("");
         return;
       }
-      if (result.outcome === "locked_out") {
-        setError(t("signin.locked"));
-      } else if (typeof result.remaining === "number") {
-        setError(t("signin.wrong_remaining", { count: result.remaining }));
-      } else {
-        setError(t("signin.wrong"));
-      }
+      setError(whyRefused(result));
       if (pin() === attempted) {
         setPin("");
       }

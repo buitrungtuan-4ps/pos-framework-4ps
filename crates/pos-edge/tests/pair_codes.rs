@@ -319,6 +319,41 @@ async fn a_waiter_on_a_paired_till_cannot_mint() {
 }
 
 #[tokio::test]
+async fn a_refusal_of_the_person_names_its_reason_and_the_sign_in_gate_none() {
+    // The till reads a `403` with no reason as "nobody is signed in" and asks for a PIN, so a waiter
+    // refused for want of a permission must be told apart from one whose sign-in lapsed.
+    let (app, _pairing, _edge, token) = paired().await;
+    let reason = async |uri: &str| {
+        let request = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"));
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::from("{}")).expect("request builds"))
+            .await
+            .expect("route the request");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+        response
+            .headers()
+            .get("pos-error-reason")
+            .map(|value| value.to_str().expect("ascii").to_owned())
+    };
+    for uri in ["/api/pair/codes", "/api/pair/revoke"] {
+        assert_eq!(reason(uri).await, None, "{uri} with nobody signed in");
+    }
+    sign_in(&app, &token, WAITER_CODE).await;
+    for uri in ["/api/pair/codes", "/api/pair/revoke"] {
+        assert_eq!(
+            reason(uri).await.as_deref(),
+            Some("PERMISSION_DENIED"),
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_unpaired_caller_is_refused_before_the_handler() {
     // The outer gate. A laptop plugged into the store switch gets `401` from the paired-device
     // middleware and never reaches the permission check.

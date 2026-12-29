@@ -31,6 +31,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { PAPER_WIDTHS, type KnownPaperWidth } from "../lib/paper-widths";
+import { createPaperLanguages, languageTokens, RECEIPT_LANGUAGE, RECEIPT_SECOND_LANGUAGE } from "../lib/paper-languages";
 import type { Json } from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { storeCurrency } from "../lib/fees";
@@ -63,6 +64,7 @@ import { StoreLanCard } from "./devices/StoreLanCard";
 import { ActivationPanel } from "./Activation";
 import { AuditTrail } from "../components/AuditTrail";
 import { apiMessage } from "../lib/errors";
+import { createAdminResource, failureOf } from "../lib/resource";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { createDeviceForm, type Device, type DeviceList } from "./devices/device-form";
@@ -116,20 +118,6 @@ function publishedStoreFloat(config: Json): number {
     : FLOAT_MIN_MINOR;
 }
 
-// A till's receipt languages: the receipt language setting's own choices, and the second
-// language's, each beside "the store's", which is the empty choice.
-const RECEIPT_LANGUAGES = [
-  "RECEIPT_LANGUAGE_DISPLAY",
-  "RECEIPT_LANGUAGE_COUNTRY",
-  "RECEIPT_LANGUAGE_VI",
-  "RECEIPT_LANGUAGE_EN",
-];
-const RECEIPT_SECOND_LANGUAGES = [
-  "RECEIPT_SECOND_LANGUAGE_NONE",
-  "RECEIPT_SECOND_LANGUAGE_VI",
-  "RECEIPT_SECOND_LANGUAGE_EN",
-];
-
 // A language token in words: the store's when nobody has said, and the token itself for one a newer
 // cloud knows and this console does not.
 const languageLabel = (token: string | null) =>
@@ -150,6 +138,7 @@ export function Devices() {
   // operator reads "Bến Thành" rather than a raw `01J9…`. Fetched alongside the proposals.
   const [names, setNames] = createSignal<Map<string, string>>(new Map());
   const [error, setError] = createSignal("");
+  const paperLanguages = createPaperLanguages();
   // Four lifecycles, one per thing an operator can be in the middle of, so a slow approval does not
   // grey out the terminal card underneath it (ADR-0121 §3).
   //
@@ -167,11 +156,13 @@ export function Devices() {
   // The chosen store's *approved* devices — terminals and printers in one read, because a binding
   // needs both sides and they come from the same list (ADR-0112). `null` is "not loaded yet", which
   // is not the same as a store with no devices.
-  const [fleet, setFleet] = createSignal<DeviceProposalSummary[] | null>(null);
+  const devices = createAdminResource((tenant, store) => api.listStoreDevices(tenant, store, "approved"), { scope: "store" });
+  const fleet = devices.value;
+  const loadFleet = devices.refetch;
   const [terminalName, setTerminalName] = createSignal("");
   // Every form below is over one device, saved at the version it was read at, so a stale pick fails
   // loudly rather than quietly overwriting a colleague's (ADR-0094; `./devices/device-form.ts`).
-  const list: DeviceList = { rows: () => fleet(), reload: () => loadFleet() };
+  const list: DeviceList = { rows: fleet, reload: loadFleet };
   const [agentChoice, setAgentChoice] = createSignal("");
   const agentForm = createDeviceForm(list, [
     formField<Device, string>("devices.agentLabel", agentChoice, setAgentChoice, (row) => row.agent_device_id ?? "", (id) => agentLabel(id || null)),
@@ -232,14 +223,6 @@ export function Devices() {
   // Load on open and whenever the tenant changes — never with an empty context (F0).
   onScopedContext("tenant", () => void load());
 
-  const loadFleet = async () => {
-    try {
-      setFleet(await api.listStoreDevices(tenantId(), storeId(), "approved"));
-    } catch (caught) {
-      setError(apiMessage(caught));
-    }
-  };
-
   // Which release the chosen store runs. A fleet that cannot be read costs the release note and not
   // the screen: the store then reads as unknown, which hides nothing, as on Settings.
   const loadRelease = async () => {
@@ -275,7 +258,6 @@ export function Devices() {
   // terminal standing in the same shop, so a tenant-wide list would offer picks the publish gate
   // will refuse.
   onScopedContext("store", () => {
-    void loadFleet();
     void loadRelease();
     void loadStoreConfig();
   });
@@ -630,6 +612,7 @@ export function Devices() {
           title={t("devices.pending")}
         >
           <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={failureOf(devices)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={rows()} fallback={<Skeleton label={t("common.loading")} rows={4} />}>
             {(loaded) => (
               <DataTable
@@ -756,10 +739,7 @@ export function Devices() {
                 actionsHeader={t("common.actions")}
                 actions={(row) => (
                   <div class="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => agentForm.open(row)}
-                    >
+                    <Button variant="secondary" onClick={() => agentForm.open(row)}>
                       {t("devices.chooseAgent")}
                     </Button>
                     <Show when={offersPaper()}>
@@ -917,20 +897,20 @@ export function Devices() {
           <SelectField
             label={t("devices.receiptLanguage")}
             value={receiptLanguageChoice()}
-            options={RECEIPT_LANGUAGES.map((token) => ({ value: token, label: languageLabel(token) }))}
+            options={languageTokens(paperLanguages.value(), RECEIPT_LANGUAGE, receiptLanguageChoice()).map((token) => ({ value: token, label: languageLabel(token) }))}
             onChange={setReceiptLanguageChoice}
             placeholder={t("devices.receiptLanguageStore")}
           />
           <SelectField
             label={t("devices.receiptSecondLanguage")}
             value={secondLanguageChoice()}
-            options={RECEIPT_SECOND_LANGUAGES.map((token) => ({
+            options={languageTokens(paperLanguages.value(), RECEIPT_SECOND_LANGUAGE, secondLanguageChoice()).map((token) => ({
               value: token,
               label: languageLabel(token),
             }))}
             onChange={setSecondLanguageChoice}
             placeholder={t("devices.receiptLanguageStore")}
-            hint={t("devices.receiptSecondLanguageHint")}
+            hint={failureOf(paperLanguages) || t("devices.receiptSecondLanguageHint")}
           />
         </FormPanel>
 

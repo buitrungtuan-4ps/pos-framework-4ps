@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone};
-use pos_core::campaign::{Campaign, Connectivity};
+use pos_core::campaign::Connectivity;
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::RecipeBook;
 use pos_core::lease::LeaseGeneration;
@@ -21,7 +21,7 @@ use pos_proto::fees::PublishedFees;
 use pos_proto::floor::{FloorPlan, StationPlan};
 use pos_proto::ids::MenuItemId;
 use pos_proto::integrations::PublishedIntegrations;
-use pos_proto::locale::{NumberFormat, TaxRateTable, TaxRounding};
+use pos_proto::locale::{DateFormat, NumberFormat, TaxRateTable, TaxRounding};
 use pos_proto::menu::{MenuBook, MenuCatalog};
 use pos_proto::money::CurrencyCode;
 use pos_proto::package::PackageContent;
@@ -158,6 +158,10 @@ pub struct EdgeSession {
     /// dollars. The till and the printed receipt each drew their own answer before this — `en-US` on
     /// the screen, a comma on the paper — so a Vietnamese store's own convention appeared nowhere.
     pub number_format: NumberFormat,
+    /// How this store's paper writes a date
+    /// ([ADR-0370](../../../../docs/adr/0370-a-country-says-how-a-date-is-written.md)). Read it
+    /// through [`EdgeSession::written_time`].
+    pub date_format: DateFormat,
     /// The notes a guest hands over, ascending, in minor units — the till's quick-cash keys.
     ///
     /// Empty means "offer the exact amount only", which is the honest answer for a store whose
@@ -274,13 +278,6 @@ pub struct EdgeSession {
     /// that already has an open order. The defaults in the bootstrap, which are what the edge did
     /// before the node carried them.
     pub qr: PublishedQr,
-    /// The store's authored promotions — the runtime `Campaign`s converted from the `campaigns`
-    /// config node ([ADR-0077](../../../../docs/adr/0077-campaigns-and-scheduling.md)), which
-    /// `pos_core::campaign::evaluate` prices a bill against. Empty in the bootstrap: a store runs no
-    /// promotions until the console publishes them, the same safe default as the menu. (The node is
-    /// delivered to the session here; wiring `evaluate` into the live bill flow is the flagged M3
-    /// follow-up.)
-    pub campaigns: Vec<Campaign>,
     /// The per-item auto-86 threshold (§8) from the `inventory` config node
     /// ([ADR-0079](../../../../docs/adr/0079-inventory-and-suppliers.md), M6): an item is 86'd at or below
     /// this many makeable. Empty in the bootstrap, and an item absent here defaults to `0` (86 only when
@@ -330,6 +327,10 @@ pub struct EdgeSession {
     /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)): 120
     /// seconds in the bootstrap and wherever the node sets none.
     pub kiosk: pos_proto::kiosk::PublishedKiosk,
+    /// How long after a bump its ticket can be brought back, from the `kitchen` node
+    /// ([ADR-0364](../../../../docs/adr/0364-a-bumped-ticket-comes-back-for-a-minute.md)): 60
+    /// seconds in the bootstrap and wherever the node sets none.
+    pub kitchen: pos_proto::kitchen::PublishedKitchen,
     /// The display category the order screen opens on and the one drawn as its favourites row,
     /// from the `menu_screen` node
     /// ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)

@@ -8,6 +8,8 @@
 
 import { IntlMessageFormat } from "intl-messageformat";
 
+import { type Parse, textFault } from "../../../packages/shared/i18n/wording";
+
 /** Texts by language, then by message key. */
 export type Texts = Record<string, Record<string, string>>;
 
@@ -17,8 +19,6 @@ export type Texts = Record<string, Record<string, string>>;
  * holds this list to that file.
  */
 export const FIXED: readonly string[] = ["language.ai_draft*"];
-
-const MAX_TEXT = 300;
 
 function matches(pattern: string, key: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
@@ -30,48 +30,11 @@ export function isFixed(key: string): boolean {
   return FIXED.some((pattern) => matches(pattern, key));
 }
 
-interface Element {
-  readonly type: number;
-  readonly value?: unknown;
-  readonly options?: Record<string, { readonly value: readonly Element[] }>;
-  readonly children?: readonly Element[];
-}
+const parse: Parse = (message) => new IntlMessageFormat(message, "en").getAst();
 
-function collect(elements: readonly Element[], into: Set<string>): void {
-  for (const element of elements) {
-    // 0 is literal text and 7 a plural's `#`; every other element names an argument.
-    if (element.type !== 0 && element.type !== 7 && typeof element.value === "string") {
-      into.add(element.value);
-    }
-    for (const option of Object.values(element.options ?? {})) {
-      collect(option.value, into);
-    }
-    collect(element.children ?? [], into);
-  }
-}
-
-/** The argument names an ICU message uses, sorted and joined, or `null` when it does not parse. */
-export function argumentsOf(message: string): string | null {
-  try {
-    const names = new Set<string>();
-    collect(new IntlMessageFormat(message, "en").getAst() as unknown as readonly Element[], names);
-    return [...names].sort().join(",");
-  } catch {
-    return null;
-  }
-}
-
-/** Whether `text` is one a till may show in place of `english`. */
-export function soundText(text: unknown, english: string | undefined): text is string {
-  if (typeof text !== "string" || english === undefined) {
-    return false;
-  }
-  // eslint-disable-next-line no-control-regex
-  if (text.length === 0 || text.length > MAX_TEXT || /[<>\u0000-\u001f\u007f]/.test(text)) {
-    return false;
-  }
-  const wanted = argumentsOf(english);
-  return wanted !== null && argumentsOf(text) === wanted;
+/** Whether `text` is one a till may show in place of `english`: the console's own check. */
+function soundText(text: unknown, english: string | undefined): text is string {
+  return typeof text === "string" && english !== undefined && textFault(text, english, parse) === null;
 }
 
 /** The texts of `body` a till may show, against its English catalogue `english`. */

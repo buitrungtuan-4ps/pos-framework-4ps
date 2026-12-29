@@ -38,10 +38,6 @@ export function givenBackLine(voided: VoidBillResponse): string | null {
 // figures are less tidy and strictly more useful, so the snap stands down rather than degrading the
 // row it was meant to improve. Asked of the keys in the store's order, which need not be ascending
 // (ADR-0160), so it compares each key with every other rather than with the one before it.
-//
-// The counter's pay pad (`Takeaway.tsx`) keeps a copy of this guard and of the pay screen's
-// `tipKeys`, in step by hand until a third screen needs them (`docs/design-principles.md`, rule of
-// three).
 export function distinctAndSpendable(keys: readonly number[]): boolean {
   return keys.every((amount, index) => amount > 0 && keys.indexOf(amount) === index);
 }
@@ -49,7 +45,7 @@ export function distinctAndSpendable(keys: readonly number[]): boolean {
 // The tip keys the row offers, given each key's exact whole-minor-unit share of the bill and the
 // store's cash rounding increment, null where its country does not round cash. Snapped to the
 // increment where there is one, unless the snap would leave a dead or a duplicate key; then the
-// exact shares stand. The pay screen's `tipKeys` says why.
+// exact shares stand. `./pay-pad`'s `tipKeys` says why.
 export function spendableTipKeys(exact: number[], increment: number | null): number[] {
   if (increment === null) {
     return exact;

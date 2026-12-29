@@ -10,7 +10,7 @@ use pos_proto::floor::{KitchenStation, StationPlan};
 use pos_proto::ids::{MenuItemId, StationId};
 use pos_proto::menu::{MenuCatalog, MenuEntry};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::ReceiptLanguage;
+use pos_proto::printing::{PaperLanguage, ReceiptLanguage};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
@@ -251,7 +251,7 @@ pub(super) fn fired_at(at: StationId, modifiers: Vec<MenuItemId>) -> FiredLine {
 fn a_station_in_english_prints_its_ticket_in_english_while_the_display_language_is_vietnamese() {
     let session = a_kitchen(
         Some("vi"),
-        ReceiptLanguage::English,
+        ReceiptLanguage::In(PaperLanguage::EN),
         ReceiptLanguage::Display,
     );
     let fired = FiredLine {
@@ -294,8 +294,8 @@ async fn a_ticket_that_fails_over_prints_in_the_backup_stations_language() {
     let (printers, recorder) = recorder(true);
     let session = a_kitchen(
         Some("vi"),
-        ReceiptLanguage::English,
-        ReceiptLanguage::Vietnamese,
+        ReceiptLanguage::In(PaperLanguage::EN),
+        ReceiptLanguage::In(PaperLanguage::VI),
     );
     assert_eq!(ticket_language(&session, grill()).as_deref(), Some("vi"));
     assert_eq!(ticket_language(&session, oven()).as_deref(), Some("en"));
@@ -342,7 +342,7 @@ fn a_stations_ticket_language_is_resolved_as_a_receipts_is() {
     // A language from a newer release reads as the display language.
     session.stations = StationPlan::from_parts(
         vec![KitchenStation {
-            ticket_language: Open::parse("RECEIPT_LANGUAGE_JA"),
+            ticket_language: Open::parse("RECEIPT_LANGUAGE_XX"),
             ..session.stations.stations()[0].clone()
         }],
         Vec::new(),

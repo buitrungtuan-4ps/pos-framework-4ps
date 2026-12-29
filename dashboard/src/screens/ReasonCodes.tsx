@@ -110,14 +110,14 @@ export function ReasonCodes() {
   const conditional = <T,>(write: () => Promise<T>) =>
     withStaleReload(write, form.reload(codes.refetch, rows, (row) => row.id), t("reasonCodes.stale"));
 
-  const openCreate = () => {
-    setCode("");
-    setName("");
-    setNameVi("");
-    setActions([]);
-    setActive(true);
-    editor.create();
-  };
+  const openCreate = () =>
+    form.create(() => {
+      setCode("");
+      setName("");
+      setNameVi("");
+      setActions([]);
+      setActive(true);
+    });
 
   const toggleAction = (action: string, on: boolean) => {
     setActions((prev) =>
@@ -373,7 +373,7 @@ export function ReasonCodes() {
           editTitle={t("reasonCodes.edit")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => code() !== "" || name() !== "" || actions().length > 0}
+          dirty={form.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField

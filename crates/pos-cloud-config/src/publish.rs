@@ -11,7 +11,7 @@
 use axum::response::Response;
 use pos_cloud_api::conditional::version_mismatch;
 use pos_cloud_api::refusal::unprocessable_violations;
-use pos_cloud_api::response::{api_error, service_unavailable};
+use pos_cloud_api::response::{api_error, api_error_with_details, service_unavailable};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
@@ -20,7 +20,7 @@ use crate::config_tree::{
     CapabilityValidator, ConfigError, ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore,
     prerequisites_for,
 };
-use crate::node_register::unregistered;
+use crate::node_register::{is_withdrawn, unregistered};
 use crate::route::{config_store_error_response, mint_version_id};
 use crate::setting_refusal::{ConfirmCheck, confirmed};
 use crate::version::{UpdateOutcome, Version, Versioned};
@@ -180,6 +180,35 @@ where
     publish_nodes(config_trees, clock, at, ConfirmCheck::Required, compose).await
 }
 
+/// [`publish_config_nodes_with`] at the Store layer, for what the cloud publishes with no person's act behind
+/// it (ADR-0368 decision 1): the version is not listed and pushes out none that a person published.
+///
+/// # Errors
+///
+/// As [`publish_config_nodes_with`].
+pub async fn publish_automatically<Cfg, C, F>(
+    config_trees: &Cfg,
+    clock: &C,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    compose: F,
+) -> Result<ConfigVersionId, Response>
+where
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+    F: FnMut(Option<&ConfigTreeState>) -> Result<Vec<(String, serde_json::Value)>, Response>,
+{
+    let at = (tenant_id, store_id, ConfigLevel::Store);
+    publish_as(
+        config_trees,
+        clock,
+        at,
+        (ConfirmCheck::Required, true),
+        compose,
+    )
+    .await
+}
+
 /// [`publish_config_nodes_with`], saying whether the write takes ADR-0169 decision 3's check. Only
 /// the settings republish skips it: every value it publishes passed decision 2 when written.
 ///
@@ -189,8 +218,24 @@ where
 pub async fn publish_nodes<Cfg, C, F>(
     config_trees: &Cfg,
     clock: &C,
-    (tenant_id, store_id, level): (TenantId, StoreId, ConfigLevel),
+    at: (TenantId, StoreId, ConfigLevel),
     check: ConfirmCheck,
+    compose: F,
+) -> Result<ConfigVersionId, Response>
+where
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+    F: FnMut(Option<&ConfigTreeState>) -> Result<Vec<(String, serde_json::Value)>, Response>,
+{
+    publish_as(config_trees, clock, at, (check, false), compose).await
+}
+
+/// The publish behind each of the above, `automatic` or a person's.
+async fn publish_as<Cfg, C, F>(
+    config_trees: &Cfg,
+    clock: &C,
+    (tenant_id, store_id, level): (TenantId, StoreId, ConfigLevel),
+    (check, automatic): (ConfirmCheck, bool),
     mut compose: F,
 ) -> Result<ConfigVersionId, Response>
 where
@@ -202,7 +247,10 @@ where
     for _ in 0..CONDITIONAL_WRITE_ATTEMPTS {
         let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
         let nodes = compose(loaded.state.as_ref())?;
-        let (tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
+        let (mut tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
+        if automatic {
+            tree.mark_automatic();
+        }
         match config_trees
             .save(tenant_id, store_id, &tree.state(), loaded.version.as_ref())
             .await
@@ -262,6 +310,9 @@ fn candidate<C: ClockSource>(
         tracing::error!(node = %unknown, "a published node has no entry in the node register");
         return Err(service_unavailable("configuration"));
     }
+    if let Some(key) = node_keys.iter().find(|key| is_withdrawn(key)) {
+        return Err(not_applied(key));
+    }
     let before = tree.effective();
     check_prerequisites(&before, &node_keys)?;
     let id = match tree.publish(level, layer, version_id, node_keys) {
@@ -272,6 +323,17 @@ fn candidate<C: ClockSource>(
     };
     confirmed(check, &before, &tree.effective())?;
     Ok((tree, id))
+}
+
+/// The refusal a write of the withdrawn node `key` earns (ADR-0366): `409`, its reason the key's name
+/// and `_NOT_APPLIED`.
+#[must_use]
+pub fn not_applied(key: &str) -> Response {
+    api_error_with_details(
+        ErrorStatus::FailedPrecondition,
+        format!("the stores do not apply `{key}` yet, so nothing is published"),
+        &[("node", &format!("{}_NOT_APPLIED", key.to_uppercase()))],
+    )
 }
 
 /// Runs every check a Store-layer publish of `nodes` would run against the store's tree as it is

@@ -23,7 +23,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use pos_core::business_date::local_time;
 use pos_core::decision::Actor;
 use pos_core::package::{EnteredValue, Entry, PersonalText};
 use pos_ports::subject_store::SubjectStore;
@@ -533,8 +532,8 @@ where
     let outcome = match printers {
         Some(Extension(printers)) => {
             let session = edge.session();
-            let printed_at = local_time(SystemClock.now(), &session.timezone)
-                .map_or_else(|_| SystemClock.now().to_string(), |local| local.to_string());
+            let now = SystemClock.now();
+            let printed_at = session.written_time(now).unwrap_or_else(|| now.to_string());
             printers
                 .print_record_slip(&edge, actor, custom_record_id, &slip, &printed_at)
                 .await

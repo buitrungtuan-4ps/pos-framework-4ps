@@ -37,7 +37,7 @@ use pos_ports::fiscalization::{
     Fiscalization, InvoiceNumber, InvoiceRange, InvoiceRequest, IssuedInvoice, ReconciliationReport,
 };
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+    CountryCode, DateFormat, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::text::TranslationKey;
@@ -110,6 +110,8 @@ impl CountryModule for Zz {
                 symbol_position: Open::from_known(SymbolPosition::Unspecified),
                 ..NumberFormat::default()
             },
+            // `2026-12-28`, the form for a country that has not said (ADR-0370).
+            date_format: DateFormat::ISO,
             default_language: TranslationKey::new("en"),
             // A default, not a determination. `docs/pos-spec.md` §11 puts the legal judgement on the
             // operator as data controller, and a real country module's value here still needs

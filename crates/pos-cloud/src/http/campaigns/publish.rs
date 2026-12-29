@@ -131,6 +131,8 @@ where
                                       recorded confirmation first", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Always, until the stores apply campaigns: \
+                                      `CAMPAIGNS_NOT_APPLIED` (ADR-0366)", body = crate::openapi_admin::ErrorResponse),
         (status = 412, description = "Every attempt to publish lost a race with another publish: \
                                       try again", body = crate::openapi_admin::ErrorResponse),
         (status = 422, description = "The store's configuration would not validate with the node", body = crate::openapi_admin::ErrorResponse),

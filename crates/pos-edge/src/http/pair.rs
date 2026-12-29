@@ -513,7 +513,13 @@ fn may_manage_devices<S>(edge: &Edge<S>, actor: Actor) -> bool {
 /// The refusal a signed-in person without the permission gets, saying which act it was.
 ///
 /// `403` rather than `401`: the device is paired and somebody *is* signed in, so sending the till
-/// back to the sign-in screen would be the wrong instruction. What is missing is standing.
+/// back to the sign-in screen would be the wrong instruction. What is missing is standing, said by the
+/// `PERMISSION_DENIED` token: a `403` with none is the sign-in gate's, and asks the till for a PIN.
 fn needs_manage_devices(what: &'static str) -> Response {
-    (StatusCode::FORBIDDEN, what).into_response()
+    (
+        StatusCode::FORBIDDEN,
+        [(super::ERROR_REASON_HEADER, "PERMISSION_DENIED")],
+        what,
+    )
+        .into_response()
 }

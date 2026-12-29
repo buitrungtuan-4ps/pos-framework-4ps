@@ -414,7 +414,7 @@ keeping the last-known-good if a version is rejected
 | **Floor** and **Kitchen stations** | areas, tables, stations, and what routes where | Dine-in only |
 | **Settings** › Features | the capability flags, saved as a draft and applied | No |
 | **Settings** › Advanced: the raw configuration | the version history with diff and rollback | No, but it is where you go when a publish went wrong |
-| **Settings** › Sales channels and payment methods, **Inventory**, **Campaigns**, **Reason codes** | their own nodes | No — add them when the shop needs them |
+| **Settings** › Sales channels and payment methods, **Inventory**, **Reason codes** | their own nodes | No — add them when the shop needs them |
 | **Shared settings** | each value a store may run differently ([`configuration.md`](../configuration.md)), written once for every store, a brand, a store group or this store, and published to every store it reaches as it is saved | No — a store runs each default until a value is set, and a store the wizard created already has the owner's new-store values |
 
 Author in that order. Items before Menus (a menu places items that must exist), and tax classes

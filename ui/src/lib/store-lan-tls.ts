@@ -25,6 +25,7 @@
 // carrying it adds no exposure; re-pairing every till of a store on the day it reaches `OFFERED` would
 // cost a manager and a fresh code per device, which decision 3 does not ask for.
 
+import { READ_LIMIT_MS } from "../api/client";
 import { deviceToken, edgeBase, inShell, rememberPairing } from "../api/credentials";
 import type { EdgeUrlFor } from "../api/paths";
 import type { StorePairCa } from "../api/schemas";
@@ -89,7 +90,10 @@ export function decide(facts: {
 /** Reads the store's trust facts. `null` for a store server older than the route (ADR-0281), or a failed read. */
 export async function readStoreTrust(): Promise<StoreTrust | null> {
   try {
-    const response = await fetch(`${edgeBase()}${PAIR_CA}?format=json`, { cache: "no-store" });
+    const response = await fetch(`${edgeBase()}${PAIR_CA}?format=json`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(READ_LIMIT_MS),
+    });
     if (!response.ok) {
       return null;
     }

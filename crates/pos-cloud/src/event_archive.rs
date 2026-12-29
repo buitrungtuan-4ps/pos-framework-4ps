@@ -57,7 +57,7 @@ pub struct EventArchiveConfig {
     pub part_events: u32,
     /// The first segment of every archive key in the object store.
     pub prefix: String,
-    /// How long a detach may wait for its lock before the pass gives up until next time.
+    /// How long making or detaching a partition may wait for its lock before the pass gives up until next time.
     pub lock_timeout_ms: u32,
 }
 

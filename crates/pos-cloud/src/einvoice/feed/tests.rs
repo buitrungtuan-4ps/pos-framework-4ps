@@ -1,29 +1,36 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
+use core::num::NonZeroUsize;
+
 use pos_contract_tests::fixtures;
 use pos_fakes::FakeStore;
 use pos_ports::event_store::EventStore as _;
-use pos_ports::{PortError, Transactional as _, TxContext as _};
+use pos_ports::fiscalization::{
+    Fiscalization, InvoiceNumber, InvoiceRange, InvoiceRequest, IssuedInvoice, ReconciliationReport,
+};
+use pos_ports::{PortError, PortName, Transactional as _, TxContext as _};
 use std::sync::Arc;
 
 use pos_proto::einvoice::{
     EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSymbol, PublishedEInvoice,
+    VendorNumber,
 };
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillVoided, EventType, FiscalInvoiceIssued};
 use pos_proto::ids::{BillId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::time::CalendarDate;
+use pos_proto::time::{CalendarDate, Timestamp};
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
 
 use super::{
     InMemorySubmissions, STATE_PENDING, STATE_REJECTED, STATE_RETRYING, STATE_SUBMITTED,
-    SubmissionStore, SubmitReport, feed_store, pass, submit_due,
+    SubmissionStore, feed_store, is_taken, pass, pass_detail,
 };
 use crate::dashboard::projector::StoreCatalog;
 use crate::einvoice::corrections::{Corrector, StoreEInvoice};
+use crate::einvoice::due::{SubmitReport, submit_due};
 use crate::einvoice::feed::FeedFuture;
 use crate::einvoice::held_voids::InMemoryHeldVoids;
 use crate::einvoice::requests::{CorrectionRequests as _, InMemoryCorrectionRequests};
@@ -31,7 +38,10 @@ use crate::einvoice::sandbox::{SandboxEInvoice, SandboxMode};
 use crate::einvoice::symbols::{
     InMemorySymbolLedger, SymbolLedger as _, SymbolRecord, SymbolSource,
 };
-use crate::einvoice::vendor_numbers::{Recorded, is_pending};
+use crate::einvoice::vendor_numbers::{Recorded, VendorNumbers, is_pending};
+
+/// One invoice of a connection at a time.
+const ONE: NonZeroUsize = NonZeroUsize::MIN;
 
 fn store() -> StoreId {
     StoreId::new(Ulid::from_u128(0x0ADA))
@@ -358,7 +368,7 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
         &Catalog,
         &submissions,
         &corrector("").await,
-        &provider,
+        (&provider, ONE),
         1_000,
     )
     .await;
@@ -366,8 +376,7 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
         report,
         Ok(SubmitReport {
             submitted: 1,
-            rejected: 0,
-            retrying: 0
+            ..SubmitReport::default()
         })
     );
     let rows = submissions.list(tenant(), None, false).await.expect("list");
@@ -388,7 +397,7 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
         &Catalog,
         &submissions,
         &corrector("").await,
-        &provider,
+        (&provider, ONE),
         2_000,
     )
     .await;
@@ -402,19 +411,238 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
     );
     // Not due yet; then due, and refused, which stops it.
     assert_eq!(
-        submit_due(&submissions, &Recorded::default(), &provider, 3_000).await,
+        submit_due(&submissions, &Recorded::default(), &provider, 3_000, ONE).await,
         Ok(SubmitReport::default())
     );
     provider.set_mode(SandboxMode::Refuse);
-    let report = submit_due(&submissions, &Recorded::default(), &provider, 62_000).await;
+    let report = submit_due(&submissions, &Recorded::default(), &provider, 62_000, ONE).await;
     assert_eq!(report.map(|report| report.rejected), Ok(1));
     let refused = submissions.list(tenant(), None, true).await.expect("list");
     assert_eq!(refused[0].state, STATE_REJECTED);
     assert!(refused[0].refusal.is_some());
     assert_eq!(
-        submit_due(&submissions, &Recorded::default(), &provider, 10_000_000).await,
+        submit_due(
+            &submissions,
+            &Recorded::default(),
+            &provider,
+            10_000_000,
+            ONE
+        )
+        .await,
         Ok(SubmitReport::default())
     );
+}
+
+#[tokio::test]
+async fn an_invoice_that_repeats_a_number_is_refused_and_the_ones_after_it_are_recorded() {
+    let events = FakeStore::new();
+    let mut batch = log(0, &[1, 1, 2]);
+    let mut repeated: FiscalInvoiceIssued = batch[1].data.decode().expect("decodes");
+    repeated.bill_id = BillId::new(Ulid::from_u128(9));
+    batch[1].data = RawPayload::encode(&repeated).expect("a payload");
+    batch.push(voided(9, u128::MAX));
+    append(&events, &batch).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    assert_eq!(
+        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await,
+        Ok(3),
+        "the void of the repeated one corrects nothing, for the number is another invoice's"
+    );
+    let provider = SandboxEInvoice::new();
+    let report = submit_due(&submissions, &Recorded::default(), &provider, NOW_MS, ONE).await;
+    assert_eq!(report.map(|report| report.submitted), Ok(2));
+    let open = submissions.list(tenant(), None, true).await.expect("list");
+    assert_eq!(open.len(), 1);
+    assert!(is_taken(&open[0].invoice_number));
+    assert_eq!(open[0].state, STATE_REJECTED);
+    assert_eq!(
+        open[0].refusal.as_deref(),
+        Some("another invoice already has the number 1C26MAA/00000001")
+    );
+}
+
+/// Numbers that cannot be published.
+struct Refuses;
+
+impl VendorNumbers for Refuses {
+    fn write(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        _entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
+        Box::pin(async move { Err("not published".to_owned()) })
+    }
+}
+
+#[tokio::test]
+async fn an_outcome_that_cannot_be_written_waits_and_the_rest_are_submitted() {
+    let events = FakeStore::new();
+    let mut batch = log(0, &[1, 2, 3]);
+    batch.splice(..2, vendor_log(&[1, 2]));
+    append(&events, &batch).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let provider = SandboxEInvoice::new();
+    let report = submit_due(&submissions, &Refuses, &provider, NOW_MS, ONE)
+        .await
+        .expect("a pass");
+    assert_eq!((report.submitted, report.unwritten), (1, 2));
+    let open = submissions.list(tenant(), None, true).await.expect("list");
+    assert_eq!(open.len(), 2);
+    for row in open {
+        assert!(is_pending(&row.invoice_number));
+        assert_eq!(
+            (row.state.as_str(), row.next_attempt_ms),
+            (STATE_RETRYING, NOW_MS + 60_000)
+        );
+    }
+}
+
+/// How many entries each publish carried.
+#[derive(Default)]
+struct Publishes(std::sync::Mutex<Vec<usize>>);
+
+impl VendorNumbers for Publishes {
+    fn write(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
+        self.0.lock().expect("lock").push(entries.len());
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+/// ADR-0368 decision 4: a pass publishes a store's new numbers once, and no more of them than the store has
+/// time to read before newer ones take their place.
+#[tokio::test]
+async fn a_pass_publishes_a_stores_numbers_once_and_leaves_the_rest_for_the_next() {
+    let events = FakeStore::new();
+    let bills: Vec<u32> = (1..=60).collect();
+    append(&events, &vendor_log(&bills)).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let (numbers, provider) = (Publishes::default(), SandboxEInvoice::new());
+    for (at, submitted) in [(NOW_MS, 50), (NOW_MS + 30_000, 10)] {
+        let report = submit_due(&submissions, &numbers, &provider, at, ONE).await;
+        assert_eq!(report.map(|report| report.submitted), Ok(submitted));
+    }
+    assert_eq!(*numbers.0.lock().expect("lock"), [50, 10]);
+}
+
+#[test]
+fn a_pass_is_well_only_when_it_read_every_store_and_wrote_every_outcome() {
+    let ok = |report: Option<SubmitReport>| pass_detail(report.as_ref())["ok"] == true;
+    let well = SubmitReport {
+        submitted: 3,
+        rejected: 1,
+        retrying: 2,
+        ..SubmitReport::default()
+    };
+    assert!(ok(Some(well)));
+    assert!(!ok(Some(SubmitReport {
+        unwritten: 1,
+        ..well
+    })));
+    assert!(!ok(Some(SubmitReport {
+        stores_failed: 1,
+        ..well
+    })));
+    assert!(!ok(None));
+}
+
+/// A provider that holds each answer until `together` invoices are asked for at once.
+struct Together(tokio::sync::Barrier);
+
+impl Fiscalization for Together {
+    async fn issue(&self, request: &InvoiceRequest) -> Result<IssuedInvoice, PortError> {
+        self.0.wait().await;
+        Ok(IssuedInvoice {
+            bill_id: request.bill_id,
+            issued_at: Timestamp::from_milliseconds_since_epoch(NOW_MS).expect("a time"),
+            submitted: true,
+            invoice_number: request
+                .issued_number
+                .clone()
+                .unwrap_or_else(|| InvoiceNumber::new("none")),
+            authority_reference: None,
+        })
+    }
+
+    async fn allocate_range(
+        &self,
+        _store: StoreId,
+        _count: core::num::NonZeroU32,
+    ) -> Result<InvoiceRange, PortError> {
+        Err(PortError::unavailable(PortName::Fiscalization, "not asked"))
+    }
+
+    async fn look_up(&self, _number: &InvoiceNumber) -> Result<Option<IssuedInvoice>, PortError> {
+        Err(PortError::unavailable(PortName::Fiscalization, "not asked"))
+    }
+
+    async fn reconcile(
+        &self,
+        _store: StoreId,
+        _on: CalendarDate,
+    ) -> Result<ReconciliationReport, PortError> {
+        Err(PortError::unavailable(PortName::Fiscalization, "not asked"))
+    }
+}
+
+#[tokio::test]
+async fn a_backlog_longer_than_a_batch_is_submitted_in_one_pass_several_at_once() {
+    let events = FakeStore::new();
+    let sequences: Vec<u32> = (1..=404).collect();
+    append(&events, &log(0, &sequences)).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let provider = Together(tokio::sync::Barrier::new(4));
+    let four = NonZeroUsize::new(4).expect("not zero");
+    let numbers = Recorded::default();
+    let pass = submit_due(&submissions, &numbers, &provider, NOW_MS, four);
+    let report = tokio::time::timeout(core::time::Duration::from_secs(60), pass)
+        .await
+        .expect("four are asked for at once, or the provider never answers");
+    assert_eq!(report.map(|report| report.submitted), Ok(404));
+}
+
+#[tokio::test]
+async fn a_correction_waits_until_the_invoice_it_corrects_is_with_the_provider() {
+    let events = FakeStore::new();
+    let mut batch = log(0, &[1]);
+    batch.push(voided(1, u128::MAX));
+    append(&events, &batch).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let provider = SandboxEInvoice::new();
+    provider.set_mode(SandboxMode::TimeOut);
+    let numbers = Recorded::default();
+    let report = submit_due(&submissions, &numbers, &provider, NOW_MS, ONE).await;
+    assert_eq!(
+        report.map(|report| report.retrying),
+        Ok(1),
+        "the correction is not asked for while its invoice is open"
+    );
+    provider.set_mode(SandboxMode::Accept);
+    let later = NOW_MS + 60_000;
+    let report = submit_due(&submissions, &numbers, &provider, later, ONE).await;
+    assert_eq!(report.map(|report| report.submitted), Ok(2));
 }
 
 /// One invoice per `bills`, each issued "number pending" for the vendor (ADR-0251).
@@ -447,7 +675,7 @@ async fn a_pending_invoice_is_numbered_by_the_vendor_and_its_number_written_for_
 
     let written = Recorded::default();
     let provider = SandboxEInvoice::new();
-    let report = submit_due(&submissions, &written, &provider, NOW_MS).await;
+    let report = submit_due(&submissions, &written, &provider, NOW_MS, ONE).await;
     assert_eq!(report.map(|report| report.submitted), Ok(2));
 
     let mut rows = submissions.list(tenant(), None, false).await.expect("list");
@@ -489,6 +717,27 @@ async fn a_pending_invoice_is_numbered_by_the_vendor_and_its_number_written_for_
 }
 
 #[tokio::test]
+async fn a_void_of_an_invoice_refused_before_it_had_a_number_does_not_hold_the_log() {
+    let events = FakeStore::new();
+    append(&events, &vendor_log(&[1])).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let mut refused = submissions.list(tenant(), None, true).await.expect("list");
+    let mut refused = refused.remove(0);
+    refused.state = STATE_REJECTED.to_owned();
+    submissions.settle(refused).await.expect("settle");
+    append(&events, &[voided(1, u128::MAX)]).await;
+    assert_eq!(
+        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await,
+        Ok(0),
+        "it will never have a number, so the void does not wait for one"
+    );
+}
+
+#[tokio::test]
 async fn a_void_of_a_pending_invoice_is_corrected_once_the_vendor_has_numbered_it() {
     let events = FakeStore::new();
     let mut batch = vendor_log(&[1]);
@@ -503,7 +752,7 @@ async fn a_void_of_a_pending_invoice_is_corrected_once_the_vendor_has_numbered_i
         "a correction names the number it corrects, so it waits"
     );
     let provider = SandboxEInvoice::new();
-    submit_due(&submissions, &Recorded::default(), &provider, NOW_MS)
+    submit_due(&submissions, &Recorded::default(), &provider, NOW_MS, ONE)
         .await
         .expect("numbers the original");
     assert_eq!(

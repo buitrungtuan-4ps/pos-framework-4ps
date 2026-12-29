@@ -26,6 +26,14 @@
 // say how many guests sat at a table with nothing ordered yet (the live read lists orders with
 // lines), so the till never asked for the count its flow requires.
 
+// # A link that dies without closing
+//
+// An access point that loses its power closes nothing, and the browser would go on calling the socket
+// open for minutes: a kitchen board showed an old board as a live one. The edge sends a `heartbeat`
+// every five seconds (ADR-0365), so a link that brings nothing for ten is given up and made again, and
+// so is a connection attempt that takes as long. A tablet that slept hears of it late, and is asked
+// again as it wakes; the new connection starts its count afresh, so it never goes round in circles.
+
 import { deviceToken, liveSocketUrl } from "./credentials";
 
 // The subprotocol name the edge selects. It must match `pos_edge::http::ws::SUBPROTOCOL`.
@@ -120,12 +128,19 @@ function socketUrl(position: Position | null): string {
 // read is made again once it settles, since a read that starts later covers them.
 const HELD_LIMIT = 1024;
 
+// How long a socket may bring nothing, not even a heartbeat, before it is given up: two heartbeats
+// (`crates/pos-edge/src/http/ws.rs`, `HEARTBEAT_INTERVAL`).
+export const SILENCE_LIMIT_MS = 10_000;
+
 export class LiveLink {
   #socket: WebSocket | null = null;
   #closed = false;
   #retry = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #position: Position | null = null;
+  // When this socket was made or last brought a frame, and the timer that looks at it again.
+  #heardAt = 0;
+  #watch: ReturnType<typeof setTimeout> | null = null;
   // While a resync's read is out, the frames that arrive are held here and applied once it settles:
   // the read may have been served before them, and applied after them it would undo them. `null`
   // when nothing is being caught up.
@@ -141,6 +156,8 @@ export class LiveLink {
 
   start(): void {
     this.#closed = false;
+    window.addEventListener("online", this.#awake);
+    document.addEventListener("visibilitychange", this.#awake);
     this.#connect();
   }
 
@@ -166,10 +183,55 @@ export class LiveLink {
       clearTimeout(this.#timer);
       this.#timer = null;
     }
-    this.#socket?.close();
-    this.#socket = null;
+    window.removeEventListener("online", this.#awake);
+    document.removeEventListener("visibilitychange", this.#awake);
+    this.#letGo();
     this.#held = null;
     this.#again = false;
+  }
+
+  // The page is visible again, or the device is back on a network: look now, not at the next timer.
+  readonly #awake = (): void => {
+    if (document.visibilityState === "visible") {
+      this.reconnectNow();
+      this.#listen();
+    }
+  };
+
+  // Gives the socket up if it has been silent too long, and looks again when it next could have been.
+  #listen(): void {
+    if (this.#watch !== null) {
+      clearTimeout(this.#watch);
+      this.#watch = null;
+    }
+    if (this.#socket === null) {
+      return;
+    }
+    // A clock set back makes this negative: the count then starts over.
+    const silent = Date.now() - this.#heardAt;
+    if (silent >= SILENCE_LIMIT_MS) {
+      this.#letGo();
+      this.#lost();
+      return;
+    }
+    if (silent < 0) {
+      this.#heardAt = Date.now();
+    }
+    this.#watch = setTimeout(() => this.#listen(), SILENCE_LIMIT_MS - Math.max(silent, 0));
+  }
+
+  // Closes the socket and hears it no more. A dead path never answers the close, so its `close` event
+  // may be a minute away.
+  #letGo(): void {
+    const socket = this.#socket;
+    this.#socket = null;
+    this.#listen();
+    socket?.close();
+  }
+
+  #lost(): void {
+    this.#handlers.onStatus("closed");
+    this.#scheduleReconnect();
   }
 
   // Reads again what is open, holding the frames that arrive until the read settles.
@@ -224,13 +286,23 @@ export class LiveLink {
     // not beside the token: it is not a secret, and the edge logs the path, never the query.
     const socket = new WebSocket(socketUrl(this.#position), protocols);
     this.#socket = socket;
+    this.#heardAt = Date.now();
+    this.#listen();
 
     socket.addEventListener("open", () => {
+      if (this.#socket !== socket) {
+        return;
+      }
+      this.#heardAt = Date.now();
       this.#retry = 0;
       this.#handlers.onStatus("open");
     });
 
     socket.addEventListener("message", (event: MessageEvent<unknown>) => {
+      if (this.#socket !== socket) {
+        return;
+      }
+      this.#heardAt = Date.now();
       if (typeof event.data !== "string") {
         return;
       }
@@ -238,6 +310,10 @@ export class LiveLink {
       try {
         message = JSON.parse(event.data) as TaggedMessage;
       } catch {
+        return;
+      }
+      // Not part of the stream: it says the link is alive, and moves no position.
+      if (message.type === "heartbeat") {
         return;
       }
       const next = positionOf(message);
@@ -265,9 +341,11 @@ export class LiveLink {
     });
 
     socket.addEventListener("close", () => {
-      this.#handlers.onStatus("closed");
-      this.#socket = null;
-      this.#scheduleReconnect();
+      if (this.#socket !== socket) {
+        return;
+      }
+      this.#letGo();
+      this.#lost();
     });
 
     // An error is always followed by a close, which is where the reconnect is scheduled.
@@ -278,8 +356,9 @@ export class LiveLink {
     if (this.#closed) {
       return;
     }
-    // Back off to a ceiling, so a store that has lost its edge does not spin.
-    const delay = Math.min(500 * 2 ** this.#retry, 5000);
+    // Back off to a ceiling, so a store that has lost its edge does not spin. A random part, up to
+    // half, so the tills of a store do not all come back to a restarted edge at the same moment.
+    const delay = Math.min(500 * 2 ** this.#retry, 5000) * (1 - Math.random() / 2);
     this.#retry += 1;
     this.#timer = setTimeout(() => this.#connect(), delay);
   }

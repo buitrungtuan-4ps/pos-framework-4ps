@@ -172,7 +172,8 @@ impl PostgresOrderQueue {
             let expired = connection
                 .execute(
                     &format!(
-                        "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb \
+                        "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
+                         payload = '{{}}'::jsonb \
                          WHERE tenant_id = $1 AND queued_id = $2 AND {OVERDUE}"
                     ),
                     &[&tenant_id, &queued_id, &EXPIRED_OUTCOME],
@@ -216,7 +217,8 @@ impl PostgresOrderQueue {
         transaction
             .execute(
                 &format!(
-                    "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb \
+                    "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
+                         payload = '{{}}'::jsonb \
                      WHERE tenant_id = $1 AND store_id = $2 AND {OVERDUE}"
                 ),
                 &[&tenant_id, &store_id, &EXPIRED_OUTCOME],
@@ -280,7 +282,7 @@ impl PostgresOrderQueue {
 
     /// Records the device's outcome for a pending order and marks it reported, returning whether a
     /// pending row matched — a second report for the same order finds nothing pending and returns
-    /// `false`.
+    /// `false`. The order's content goes with it: nothing reads it again (ADR-0367 decision 1).
     ///
     /// A store that answers [`EXPIRED`] holds no such order, so the row reads as one never handed over and
     /// the guest may send it again.
@@ -304,6 +306,7 @@ impl PostgresOrderQueue {
         let updated = connection
             .execute(
                 "UPDATE order_queue SET status = 'reported', outcome = $4::text::jsonb, \
+                     payload = '{}'::jsonb, \
                      handed_at = CASE WHEN $4::text::jsonb ->> 'status' = 'expired' \
                                       THEN NULL ELSE handed_at END \
                  WHERE tenant_id = $1 AND store_id = $2 AND queued_id = $3 AND status = 'pending'",
@@ -312,6 +315,98 @@ impl PostgresOrderQueue {
             .await
             .map_err(unavailable)?;
         Ok(updated > 0)
+    }
+}
+
+/// What a sweep of the queue removed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrunedOrders {
+    /// Orders the store had answered, or whose time had passed before the store was handed them.
+    pub answered: u64,
+    /// Orders that were still waiting: nobody served them.
+    pub unserved: u64,
+    /// The first hundred of those, by the cloud's own id for each.
+    pub unserved_ids: Vec<String>,
+}
+
+/// One store whose waiting orders a sweep removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnservedOrdersRow {
+    /// The tenant.
+    pub tenant_id: String,
+    /// The store.
+    pub store_id: String,
+    /// How many the last such sweep removed.
+    pub orders: i64,
+    /// When it did, in Unix milliseconds.
+    pub last_ms: i64,
+}
+
+impl PostgresOrderQueue {
+    /// Deletes every order queued before `cutoff_ms`, across tenants, and notes against its store each one
+    /// that was still waiting (ADR-0367 decision 2).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached; nothing is then deleted.
+    pub async fn prune(&self, cutoff_ms: i64) -> Result<PrunedOrders, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_one(
+                &format!(
+                    "WITH gone AS ( \
+                         DELETE FROM order_queue \
+                         WHERE created_at < to_timestamp($1::bigint::double precision / 1000.0) \
+                         RETURNING tenant_id, store_id, queued_id, \
+                             (status = 'pending' AND ({OVERDUE}) IS NOT TRUE) AS unserved \
+                     ), noted AS ( \
+                         INSERT INTO unserved_orders (tenant_id, store_id, orders, last_time) \
+                         SELECT tenant_id, store_id, count(*), now() FROM gone WHERE unserved \
+                         GROUP BY tenant_id, store_id \
+                         ON CONFLICT (tenant_id, store_id) \
+                         DO UPDATE SET orders = EXCLUDED.orders, last_time = EXCLUDED.last_time \
+                     ) SELECT count(*) FILTER (WHERE NOT unserved), count(*) FILTER (WHERE unserved), \
+                           COALESCE((array_agg(queued_id ORDER BY queued_id) \
+                               FILTER (WHERE unserved))[1:100], '{{}}') FROM gone"
+                ),
+                &[&cutoff_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(PrunedOrders {
+            answered: u64::try_from(row.get::<_, i64>(0)).unwrap_or(0),
+            unserved: u64::try_from(row.get::<_, i64>(1)).unwrap_or(0),
+            unserved_ids: row.get(2),
+        })
+    }
+
+    /// The stores whose waiting orders a sweep removed at or after `since_ms`, by tenant and store.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn unserved_since(&self, since_ms: i64) -> Result<Vec<UnservedOrdersRow>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id, orders, \
+                        floor(extract(epoch FROM last_time) * 1000)::bigint \
+                 FROM unserved_orders \
+                 WHERE last_time >= to_timestamp($1::bigint::double precision / 1000.0) \
+                 ORDER BY tenant_id, store_id",
+                &[&since_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| UnservedOrdersRow {
+                tenant_id: row.get(0),
+                store_id: row.get(1),
+                orders: row.get(2),
+                last_ms: row.get(3),
+            })
+            .collect())
     }
 }
 

@@ -269,7 +269,13 @@ export function SelectField(props: {
           {(placeholder) => <option value="">{placeholder()}</option>}
         </Show>
         <For each={props.options}>
-          {(option) => <option value={option.value}>{option.label}</option>}
+          {(option) => (
+            // Said on the option too: choices that arrive after the field is drawn replace these, and
+            // the browser would fall back to the first.
+            <option value={option.value} selected={option.value === props.value}>
+              {option.label}
+            </option>
+          )}
         </For>
       </select>
       <Show when={props.hint}>
@@ -1211,6 +1217,8 @@ export function CellField(props: {
   disabled?: boolean;
   /** The id of the text that says what is wrong with the cell, while it is shown. */
   errorId?: string;
+  /** The id of a note about the cell. */
+  describedBy?: string;
 }) {
   return (
     <input
@@ -1219,7 +1227,7 @@ export function CellField(props: {
       }`}
       aria-label={props.label}
       aria-invalid={props.errorId ? "true" : undefined}
-      aria-describedby={props.errorId}
+      aria-describedby={[props.describedBy, props.errorId].filter(Boolean).join(" ") || undefined}
       placeholder={props.placeholder}
       disabled={props.disabled}
       value={props.value}

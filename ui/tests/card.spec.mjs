@@ -61,6 +61,32 @@ test("a card the terminal takes settles the bill", async ({ page }) => {
   }
 });
 
+// Cash and a transfer stayed live beside a card the terminal was being asked for: a guest who paid cash
+// meanwhile was refused by the edge once the notes were on the counter.
+test("no other tender is offered while the terminal is asked for a card", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await aBillToPay(page, edge);
+    let release = () => {};
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/api\/bills\/[^/]+\/card$/, async (route) => {
+      if (route.request().method() === "POST") await released;
+      await route.continue();
+    });
+    await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
+    await page.locator('[data-step="payCard"]').click();
+    for (const step of ["payCard", "payExact", "payCash", "payQr"]) {
+      await expect(page.locator(`[data-step="${step}"]`)).toBeDisabled();
+    }
+    release();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a declined card charges nothing, and the bill is paid in cash", async ({ page }) => {
   const edge = await startEdge(undefined, { POS_DEMO_CARD: "DECLINED" });
   try {

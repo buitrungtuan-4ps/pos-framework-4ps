@@ -324,11 +324,11 @@ describe("a release to a group or a list of stores", () => {
     await waitFor(() => expect(screen.getByText("the menu names an archived item")).toBeTruthy());
   });
 
-  it("offers the thirteen nodes a release can carry, and none that is per store", async () => {
+  it("offers the twelve nodes a release can carry, and none that is per store", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: messages["releases.new"]! }));
     const offered = screen.getAllByRole("checkbox").map((node) => node.textContent);
-    expect(offered).toHaveLength(13);
+    expect(offered).toHaveLength(12);
     expect(offered).not.toContain(messages["storeSettings.title"]);
     expect(offered).not.toContain(messages["nav.config"]);
   });
