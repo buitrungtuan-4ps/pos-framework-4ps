@@ -360,6 +360,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0360](0360-a-settled-bills-total-is-shown-to-whoever-may-see-the-takings.md) | A settled bill's total is shown to whoever may see the takings: today's list of settled bills gives a bill's total only to a person holding `reports.takings.view`. Amends ADR-0294 decision 3 for one route | Accepted |
 | [0361](0361-a-webhook-does-not-say-who-on-the-staff-did-it.md) | A webhook does not say who on the staff did it: the body leaves out every member of staff's id, and no event field that names staff may be sent. Extends ADR-0032 | Accepted |
 | [0362](0362-what-is-kept-of-a-person-who-has-left.md) | What is kept of a person who has left: archiving a person drops their PIN, past configuration versions keep no names or PIN hashes, and a tenant may set a period after which the person's details are masked. Extends ADR-0035 and ADR-0070 to staff | Accepted |
-| [0366](0366-campaigns-are-not-offered-until-a-till-applies-them.md) | Campaigns are not offered until a till applies them | Proposed |
+| [0366](0366-campaigns-are-not-offered-until-a-till-applies-them.md) | Campaigns are not offered until a till applies them: the cloud refuses to publish the `campaigns` node or mint voucher codes, and the console drops the screen. Amends ADR-0077 | Accepted |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.
