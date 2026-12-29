@@ -8733,6 +8733,54 @@ test("a price book that will not load holds the till behind a Retry, and the Ret
   }
 });
 
+// The very first read, of who is signed in, was made once: when it failed the till drew eight tables the
+// store does not have and an empty menu, and nothing asked again.
+test("a till that cannot read who is signed in waits, and is drawn once it can", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    let busy = true;
+    const refused = await refuseWhile(page, "**/api/session", () => busy);
+    await page.reload();
+    const gate = page.locator('[data-outcome="store-loading"]');
+    await expect(gate).toContainText("Could not load");
+    await expect(gate.locator('[data-step="retryLoad"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="floor"]')).toHaveCount(0);
+    // More than once: it asks again by itself.
+    await expect.poll(() => refused.count).toBeGreaterThan(1);
+    busy = false;
+    await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+    await expect(gate).toHaveCount(0);
+    await expect(page.locator('[data-step="onCard"]').first()).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A language that could not be loaded when the device started was never asked for again, so a kiosk
+// stayed in English until it was restarted.
+test("a till whose language could not be loaded shows it once it can", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.evaluate(() => localStorage.setItem("pos.locale", "vi"));
+    await page.clock.install();
+    let busy = true;
+    await page.route(/\/assets\/vi-[^/]*\.js$/, (route) => (busy ? route.abort() : route.continue()));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator('header nav a[href="/"]')).toHaveText("Floor");
+    busy = false;
+    await page.clock.fastForward(16_000);
+    await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+    await expect(page.locator('header nav a[href="/"]')).not.toHaveText("Floor");
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a read that fails is tried again on its own, and the till is drawn without a tap", async ({
   page,
 }) => {

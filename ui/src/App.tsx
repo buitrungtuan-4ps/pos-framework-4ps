@@ -29,7 +29,7 @@ import { Records } from "./screens/Records";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain, storeLoaded } from "./state/engine";
+import { bootAnswered, bootFailed, prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
@@ -200,6 +200,7 @@ export function App() {
   if (window.location.pathname.startsWith("/claim")) {
     return (
       <main class="flex h-full flex-col" data-outcome="claim">
+        <LanguageNotice />
         <Claim />
       </main>
     );
@@ -252,6 +253,7 @@ export function App() {
     void api
       .session()
       .then((session) => {
+        bootAnswered();
         // A kiosk runs its own screen until a person who may leave it signs in.
         if (session.device_class === "DEVICE_CLASS_KIOSK" && !(session.permissions ?? []).includes("admin.kiosk.exit")) {
           sendTo("/kiosk");
@@ -273,8 +275,11 @@ export function App() {
       })
       .catch((caught) => {
         if (caught instanceof ApiError && caught.isUnauthorized) {
+          bootAnswered();
           sendTo("/pair");
+          return;
         }
+        bootFailed(caught, routeSignedIn);
       });
   };
 
