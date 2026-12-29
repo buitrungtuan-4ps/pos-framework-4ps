@@ -1261,7 +1261,7 @@
   "hub.money.link": "レポートを開く",
   "hub.money.none": "まだなし",
   "hub.money.noneSupport": "この店舗の営業日はまだPOS Cloudに届いていません。",
-  "hub.money.onDate": "{date} の伝票 {bills} 枚。これはPOS Cloudが保持する最新の営業日で、今日とは限りません。",
+  "hub.money.onDate": "{date} の伝票 {bills, number} 枚。これはPOS Cloudが保持する最新の営業日で、今日とは限りません。",
   "hub.money.title": "売上",
   "hub.online.lastSeen": "最終チェックイン {when}。",
   "hub.online.link": "店舗の状態を開く",

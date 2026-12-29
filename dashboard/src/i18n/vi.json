@@ -1261,7 +1261,7 @@
   "hub.money.link": "Mở báo cáo",
   "hub.money.none": "Chưa có",
   "hub.money.noneSupport": "Chưa có ngày kinh doanh nào của cửa hàng này về tới POS Cloud.",
-  "hub.money.onDate": "{bills} hóa đơn ngày {date}. Đây là ngày kinh doanh mới nhất POS Cloud đang có, không phải lúc nào cũng là hôm nay.",
+  "hub.money.onDate": "{bills, number} hóa đơn ngày {date}. Đây là ngày kinh doanh mới nhất POS Cloud đang có, không phải lúc nào cũng là hôm nay.",
   "hub.money.title": "Doanh thu",
   "hub.online.lastSeen": "Lần báo về gần nhất {when}.",
   "hub.online.link": "Mở màn hình hệ thống máy",

@@ -88,6 +88,21 @@ for (const locale of locales) {
   }
 }
 
+// English is the one language here whose nouns change with a count, so a count beside a bare plural
+// reads "1 bills". Vietnamese and Japanese need no other form. The check knows a count by its name,
+// `{count}`, and by the "(s)" a sentence uses to avoid the question.
+const BARE_COUNT = /\{count(?:, number)?\} (?:[a-z]+ )?[a-z]+s\b|[a-z]\(s\)/;
+const english = JSON.parse(readFileSync(join(I18N, `${FLOOR}.json`), "utf8"));
+const bare = Object.keys(english).filter((key) => BARE_COUNT.test(english[key]));
+if (bare.length > 0) {
+  failed = true;
+  console.error(
+    `i18n-parity: ${bare.length} English message(s) hold a count and no singular.\n` +
+      "  Write {count, plural, one {# bill} other {# bills}}:",
+  );
+  for (const key of bare) console.error(`    - ${key}: ${english[key].slice(0, 80)}`);
+}
+
 if (failed) process.exit(1);
 
 const others = locales.filter((locale) => locale !== FLOOR);
