@@ -66,7 +66,7 @@ export function NoteForNext(props: {
       {/* 200 characters is the edge's limit; the field stops there rather than letting the edge
           refuse the add. */}
       <Show when={open()}>
-        <label ref={keepRoomUnder} class="mt-2 block scroll-mb-40 bill-bar:scroll-mb-96">
+        <label ref={keepRoomUnder} class="mt-2 block scroll-mt-1 scroll-mb-40 bill-bar:scroll-mb-96">
           <span class="sr-only">{t("order.note_for_next")}</span>
           <input
             ref={(element) => {
