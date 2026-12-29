@@ -150,7 +150,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The card attempt this bill is parked on",
+            "description": "The card attempt that holds this bill: being asked for, or not resolved",
             "content": {
               "application/json": {
                 "schema": {
@@ -169,7 +169,7 @@
             "description": "Nobody is signed in on this device"
           },
           "404": {
-            "description": "The bill is not parked on a card"
+            "description": "No card holds the bill"
           }
         },
         "security": [
@@ -209,7 +209,7 @@
         },
         "responses": {
           "200": {
-            "description": "The terminal answered: captured (and recorded, settling the bill when it covered it), declined (nothing recorded) or unknown (the bill is parked)",
+            "description": "The terminal answered: captured (and recorded, settling the bill when it covered it), declined (the attempt ends) or unknown (the bill stays held)",
             "content": {
               "application/json": {
                 "schema": {
@@ -228,10 +228,10 @@
             "description": "Nobody is signed in on this device, or a kiosk outside its own order"
           },
           "409": {
-            "description": "No terminal (`CARD_TERMINAL_NONE`), a parked bill (`CARD_RESULT_UNKNOWN`), more than the bill owes, or the refusals a payment makes"
+            "description": "No terminal (`CARD_TERMINAL_NONE`), a bill held by a card being taken (`CARD_IN_PROGRESS`) or not resolved (`CARD_RESULT_UNKNOWN`), more than the bill owes, or the refusals a payment makes"
           },
           "503": {
-            "description": "The terminal was not reached (`CARD_TERMINAL_UNAVAILABLE`); nothing was recorded"
+            "description": "The terminal was not reached (`CARD_TERMINAL_UNAVAILABLE`); no money moved"
           }
         },
         "security": [
@@ -9749,7 +9749,7 @@
       },
       "ParkedCardResponse": {
         "type": "object",
-        "description": "The attempt a bill is parked on.",
+        "description": "The attempt that holds a bill.",
         "required": [
           "bill_id",
           "payment_id",
