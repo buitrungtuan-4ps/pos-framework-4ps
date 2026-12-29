@@ -19,6 +19,9 @@
 // The reverse direction matters too, if less urgently: a key in `vi.json` that `en.json` has dropped
 // is dead weight and usually the leftover half of a rename.
 //
+// It also holds the messages to what the code asks for: one that nothing names is translated three
+// times and offered on the wording screen, where changing it does nothing.
+//
 // Run by `pnpm i18n:parity`, which `pnpm build` invokes.
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -101,6 +104,42 @@ if (bare.length > 0) {
       "  Write {count, plural, one {# bill} other {# bills}}:",
   );
   for (const key of bare) console.error(`    - ${key}: ${english[key].slice(0, 80)}`);
+}
+
+// A key is used when the source holds it whole outside a comment, or builds it: a template that starts
+// with a prefix of it. The server builds the rest, by these prefixes.
+const BUILT_BY_THE_SERVER = [
+  "people.standardRole.", // crates/pos-cloud/src/standard_roles.rs
+  "people.startingRole.", // crates/pos-cloud/src/starting_roles.rs
+  "provider.", // the label keys of an adapter's fields, in the provider registry
+];
+
+function sourceText(dir) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.name !== "generated")
+    .map((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return sourceText(path);
+      return /\.(ts|tsx|js)$/.test(entry.name) ? readFileSync(path, "utf8") : "";
+    })
+    .join("\n");
+}
+
+const source = [join(process.cwd(), "src"), join(process.cwd(), "..", "packages", "shared")]
+  .map(sourceText)
+  .join("\n")
+  .replace(/^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*$)/gm, "");
+const named = new Set(source.match(/[A-Za-z0-9_.]+/g));
+const built = [...source.matchAll(/[`"']([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\.)(?:\$\{|["']\s*\+)/g)].map((match) => match[1]);
+const prefixes = [...new Set([...built, ...BUILT_BY_THE_SERVER])];
+const unused = [...floor].filter((key) => !named.has(key) && !prefixes.some((prefix) => key.startsWith(prefix)));
+if (unused.length > 0) {
+  failed = true;
+  console.error(
+    `i18n-parity: ${unused.length} message(s) nothing uses.\n` +
+      "  Delete them from every catalogue. One the server names belongs in BUILT_BY_THE_SERVER:",
+  );
+  for (const key of unused) console.error(`    - ${key}`);
 }
 
 if (failed) process.exit(1);
