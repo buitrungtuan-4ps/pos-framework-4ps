@@ -135,3 +135,22 @@ async fn task_health_needs_a_session() {
         "the health view is behind the admin session guard"
     );
 }
+
+/// `/ready` follows the database, and one that never answers makes the node not ready rather than the probe
+/// wait.
+#[tokio::test]
+async fn a_node_is_ready_only_while_its_database_answers() {
+    use pos_ports::{PortError, PortName};
+
+    let status = |router: axum::Router| async move {
+        let answer = router.oneshot(get("/ready", None)).await.expect("route");
+        answer.status()
+    };
+    let up = http::ready_router(|| async { Ok(()) });
+    assert_eq!(status(up).await, StatusCode::OK);
+    let down =
+        http::ready_router(|| async { Err(PortError::unavailable(PortName::EventStore, "gone")) });
+    assert_eq!(status(down).await, StatusCode::SERVICE_UNAVAILABLE);
+    let silent = http::ready_router(core::future::pending::<Result<(), PortError>>);
+    assert_eq!(status(silent).await, StatusCode::SERVICE_UNAVAILABLE);
+}

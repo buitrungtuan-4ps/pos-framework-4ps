@@ -22,16 +22,21 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0012](0012-qr-ordering-via-cloud.md) | QR ordering is a cloud module reusing `OrderIn` | Accepted |
 | [0013](0013-async-strategy.md) | Sans-I/O domain core; `pos-core` and `pos-ports` as siblings; async ports | Accepted |
 | [0014](0014-datetime-library.md) | Date, time, and timezone library | Accepted |
-| [0021](0021-corrected-port-list.md) | The sixteen ports, superseding 0006 | Accepted |
-| [0024](0024-protocol-version-negotiation.md) | `PROTOCOL_VERSION` negotiation | Accepted |
-| [0026](0026-port-shapes.md) | Port shapes: one failure type, one transaction handle, three corrections to 0013 | Accepted |
-| [0027](0027-country-modules.md) | Country modules are bundles at `countries/<cc>/`, selected by Cargo feature | Accepted |
-| [0025](0025-receipt-number-authority.md) | Receipt number gapless only while one store authority is reachable; authority is configuration | Accepted |
-| [0028](0028-settlement-and-payment-invariant.md) | What "payments sum to the bill" means; tendered vs applied, tips a separate ledger, explicit rounding | Accepted |
-| [0029](0029-append-command-merge-semantics.md) | Line merge: terminal states win, other fields last-writer-wins on (event_time, device_id) | Accepted |
 | [0015](0015-sqlite-access.md) | SQLite at the edge: `rusqlite` behind one single-writer thread | Accepted |
+| [0016](0016-postgres-access.md) | Cloud PostgreSQL access: `tokio-postgres` behind a pool, SQL by hand, RLS per transaction | Accepted |
 | [0017](0017-migrations.md) | Migrations: forward-only, additive, enforced by an `xtask` gate | Accepted |
 | [0018](0018-http-websocket-stack.md) | Edge HTTP/WebSocket stack: axum, a broadcast fan-out, an embedded UI | Accepted |
+| [0019](0019-openapi-generation.md) | OpenAPI generated from the handlers with `utoipa`; a CI drift check fails on divergence | Accepted |
+| [0020](0020-i18n-runtime.md) | i18n runtime: ICU MessageFormat over the platform `Intl`, `en` the enforced fallback | Accepted |
+| [0021](0021-corrected-port-list.md) | The sixteen ports, superseding 0006 | Accepted |
+| [0022](0022-events-partition-strategy.md) | Events partitioned monthly by business date; tenant isolation by RLS, not by the partition key | Accepted |
+| [0023](0023-tenant-hostname-and-slug.md) | Flat per-tenant subdomains; DNS is the slug-uniqueness ledger; redirect never proxy | Accepted |
+| [0024](0024-protocol-version-negotiation.md) | `PROTOCOL_VERSION` negotiation | Accepted |
+| [0025](0025-receipt-number-authority.md) | Receipt number gapless only while one store authority is reachable; authority is configuration | Accepted |
+| [0026](0026-port-shapes.md) | Port shapes: one failure type, one transaction handle, three corrections to 0013 | Accepted |
+| [0027](0027-country-modules.md) | Country modules are bundles at `countries/<cc>/`, selected by Cargo feature | Accepted |
+| [0028](0028-settlement-and-payment-invariant.md) | What "payments sum to the bill" means; tendered vs applied, tips a separate ledger, explicit rounding | Accepted |
+| [0029](0029-append-command-merge-semantics.md) | Line merge: terminal states win, other fields last-writer-wins on (event_time, device_id) | Accepted |
 | [0030](0030-pairing-and-offline-auth.md) | Edge discovery, pairing, and offline device & user authentication | Accepted |
 | [0031](0031-cloud-adapter-transports.md) | Cloud adapter transports: async-nats for the link, hand-rolled S3 and VictoriaMetrics HTTP | Accepted |
 | [0032](0032-webhooks.md) | Webhooks: a signed, SSRF-guarded cursor over the event log, with a per-endpoint circuit breaker | Accepted |
@@ -40,11 +45,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0035](0035-retention-and-pii-masking.md) | Retention is enforced by masking the subject store (not deleting it), on a configured period; idempotent daily sweep; rights requests stay escalated | Accepted |
 | [0036](0036-materialised-rollups.md) | Dashboards answer from a materialised rollup maintained by a projector cursor (each event folded once, one shared fold); the read takes no `EventStore`, so it never scans the log | Accepted |
 | [0037](0037-api-keys.md) | Scoped per-tenant API keys: `pos_<id>_<secret>` bearer tokens, SHA-256-hashed (not Argon2), tenant-bound and deny-by-default by scope, revocable and shown once | Accepted |
-| [0020](0020-i18n-runtime.md) | i18n runtime: ICU MessageFormat over the platform `Intl`, `en` the enforced fallback | Accepted |
-| [0016](0016-postgres-access.md) | Cloud PostgreSQL access: `tokio-postgres` behind a pool, SQL by hand, RLS per transaction | Accepted |
-| [0022](0022-events-partition-strategy.md) | Events partitioned monthly by business date; tenant isolation by RLS, not by the partition key | Accepted |
-| [0023](0023-tenant-hostname-and-slug.md) | Flat per-tenant subdomains; DNS is the slug-uniqueness ledger; redirect never proxy | Accepted |
-| [0019](0019-openapi-generation.md) | OpenAPI generated from the handlers with `utoipa`; a CI drift check fails on divergence | Accepted |
 | [0038](0038-webhook-tls-sender.md) | The webhook TLS sender reuses the tree's rustls stack, and owns its dial | Accepted |
 | [0039](0039-config-delivery.md) | Config reaches the store by authenticated pull on a store-facing `/sync` surface | Accepted |
 | [0040](0040-reconciliation.md) | Reconciliation is an edge-initiated missing-id diff on the internal surface | Accepted |
@@ -74,7 +74,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0064](0064-edge-order-in.md) | Edge `OrderIn`: the store reprices from its menu, opens a tableless order in its local log, and dedupes on the caller's reference | Accepted |
 | [0065](0065-cloud-org-registry.md) | The cloud org registry: named Tenant/Brand/Store/Device, RLS by tenant, backfilled from config_trees; identity and naming distinct from configuration | Accepted |
 | [0066](0066-cloud-catalog.md) | The cloud catalog: a normalized 12-entity authoring model (items, menus with inheritance, channel price lists, tax classes, display taxonomy, layouts) compiled per store×channel to a flat `MenuBook`/`DisplayPlan` and pushed via the config tree | Accepted |
-
 | [0067](0067-multi-admin-console-rbac.md) | Multi-admin console identities with role-based access | Accepted |
 | [0068](0068-fleet-liveness.md) | Fleet liveness: last-seen + config-version-held from the store pull | Accepted |
 | [0069](0069-audit-trail.md) | Console audit trail: an append-only record of who changed what | Accepted |
@@ -361,5 +360,12 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0361](0361-a-webhook-does-not-say-who-on-the-staff-did-it.md) | A webhook does not say who on the staff did it: the body leaves out every member of staff's id, and no event field that names staff may be sent. Extends ADR-0032 | Accepted |
 | [0362](0362-what-is-kept-of-a-person-who-has-left.md) | What is kept of a person who has left: archiving a person drops their PIN, past configuration versions keep no names or PIN hashes, and a tenant may set a period after which the person's details are masked. Extends ADR-0035 and ADR-0070 to staff | Accepted |
 | [0364](0364-a-bumped-ticket-comes-back-for-a-minute.md) | A bumped ticket can be brought back for a minute by default, on any board, with one tap: the event names its lines, a recall names the bump it undoes, and a paid order's guest note is kept that long. Amends ADR-0161 decisions 3 and 4 | Accepted |
+| [0365](0365-the-live-link-carries-a-heartbeat.md) | The live link carries a heartbeat, and a till that hears nothing for ten seconds connects again | Accepted |
+| [0367](0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md) | A queued order's content is dropped once the store has answered, and its row after the operational window | Accepted |
+| [0368](0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md) | A version the cloud wrote by itself does not push out one HQ published | Accepted |
+| [0369](0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md) | The QR ordering hours are minutes of the day in the store's time zone: `qr.open_from_minute` and `qr.open_until_minute` replace `qr.business_hours` and its offset | Accepted |
+| [0370](0370-a-country-says-how-a-date-is-written.md) | A country says how a date is written: the pack and the `locale` node gain `date_format` (order and separator), for paper, the till and the guest page | Accepted |
+| [0371](0371-paper-prints-in-any-language-it-has-labels-in.md) | Paper prints in any language it has labels in: one list in `pos-proto` gives the tokens, the settings register's choices and the console's | Accepted |
+| [0375](0375-a-new-stores-starter-content-comes-from-its-country-pack.md) | A new store's starter content comes from its country pack: `CountryModule` states tax classes, reason codes and stations, `GET /admin/countries` answers them, and the console's own preset goes | Accepted |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.

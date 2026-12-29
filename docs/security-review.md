@@ -56,6 +56,7 @@ anywhere except the two bootstrap exchanges, which are single-use by constructio
 | `/admin/*` (console) | Session cookie → admin identity → **per-route permission**, named on each operation of `docs/openapi-admin.json` as `x-permission` and held to the handler's `require_permission` call by a test ([ADR-0177](adr/0177-openapi-is-the-route-map.md)) | `auth/session.rs`, `auth/console_rbac.rs` — 180 `require_permission` call sites |
 | `/internal/*` (ingest) | A shared secret in a header, ≥32 chars, refused at boot if short | [ADR-0097](adr/0097-internal-route-authentication.md), `config.rs` |
 | `/health` | None, by design — a liveness probe with no data in it | `health.rs` |
+| `/ready` | None, by design: whether the database answers, and nothing else. One `SELECT 1` a call | `http/health.rs` |
 | `POST /admin/login`, `/admin/setup` | Credential exchange (see below) | `auth/admin.rs` |
 
 ### Store server

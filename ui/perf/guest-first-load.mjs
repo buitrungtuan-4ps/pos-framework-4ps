@@ -93,8 +93,9 @@ function pageTables(source) {
     scripts: [...block("const SCRIPTS:").matchAll(/\(\s*"([^"]+)",\s*include_str!\("([^"]+)"\),?\s*\)/g)].map(([, name, path]) => ({ name, file: [fromPageRs(path), scriptType] })),
     // The shell is served through `index()`, which writes the languages into `INDEX`.
     page: new Map([...source.matchAll(/static (\w+_FILE):[^;]*?PageFile::new\("([^"]+)",\s*(\w+(?:\(\))?)\)/g)].map(([, held, type, name]) => [held, [consts.get(name === "index()" ? "INDEX" : name) ?? unread(name), type]])),
-    languages: (/languages!\[([^\]$]+)\]/.exec(source)?.[1] ?? unread("the languages")).split(",").map((tag) => tag.trim().replaceAll('"', "")),
-    stringsType: /PageFile::new\(\s*"([^"]+)",\s*include_str!\(concat!\("\.\.\/\.\.\/\.\.\/\.\.\/guest\/i18n\/"/.exec(source)?.[1] ?? unread("the strings' content type"),
+    // The languages are the register's, which `cargo xtask i18n` holds the cloud's list to.
+    languages: JSON.parse(readFileSync(join(ROOT, "packages/shared/i18n/languages.json"), "utf8")).supported,
+    stringsType: /PageFile::new\("([^"]+)", body\)/.exec(source)?.[1] ?? unread("the strings' content type"),
   };
 }
 

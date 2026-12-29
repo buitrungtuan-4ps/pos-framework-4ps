@@ -103,6 +103,13 @@ skeleton's `Ingress` carries placeholder annotations to fill in.
 kubectl apply -f k8s/pos-cloud.yaml
 ```
 
+## Size
+
+The limits and claims in `pos-cloud.yaml` suit a cell of a few dozen stores. For a larger one take the figures
+of size `a` or `b` from [`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §2, and add
+`shared_buffers` and `effective_cache_size` from [`deploy/sizes/`](../deploy/sizes/) to the `postgres` arguments. A volume claim
+grows only where the storage class allows it, so size `pgdata` for the fleet you expect.
+
 ## More than one `pos-cloud` replica
 
 `replicas` may be raised above one ([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
@@ -110,10 +117,13 @@ Every replica serves HTTP behind the Service; each background job (the projector
 dispatcher, the alert evaluator and the rest) runs on whichever replica holds its PostgreSQL lease,
 and another replica takes it over within about 25 seconds when that one dies (65 seconds if it
 dies silently). Replicas started together migrate one after the other. `cloud.toml`'s optional
-`[job_lease]` table sets `heartbeat_secs` (5) and `lease_secs` (20). Two things to know first:
+`[job_lease]` table sets `heartbeat_secs` (5) and `lease_secs` (20). Three things to know first:
 
 - `database_url` must reach PostgreSQL directly, or through a pooler in **session** mode. A
   transaction-mode pooler (PgBouncer's default for many charts) breaks the leases.
+- Each replica keeps up to 28 PostgreSQL connections, `request_connections` (16) and `job_connections` (12)
+  under `[database]` in `cloud.toml`, so three replicas come close to PostgreSQL's default `max_connections`
+  of 100.
 - The rate limits and the relay wake are counted per replica, so two replicas allow up to twice
   each limit; [`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §10 lists them.
 

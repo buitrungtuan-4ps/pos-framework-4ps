@@ -227,6 +227,8 @@
   "error.flow_prerequisite_unmet": "The store's way of working puts another step first ({step}). Do that step, then try again.",
   "error.split_not_a_partition": "Each item must be on exactly one part of the split.",
   "error.store_unavailable": "The store could not save that. Try again; if it keeps happening, restart the POS Store Server or call support.",
+  "error.device_not_paired": "This device is no longer paired with the store. Pair it again.",
+  "error.sign_in_ended": "Your sign-in had ended, so this was not done. Sign in, then try again.",
   "error.store_busy": "The POS Store Server is busy. Nothing was changed: try again.",
   "error.bill_terms_differ": "These bills were opened under different tax rates and cannot be put together. Take payment for each one.",
   "error.bill_rates_changed": "The tax rate has changed since this bill was opened. Take the new rate and show the guest the new total before taking payment.",

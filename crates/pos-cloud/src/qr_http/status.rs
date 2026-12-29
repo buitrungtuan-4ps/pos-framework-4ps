@@ -222,15 +222,15 @@ impl Follow {
         lang: Option<&str>,
         state: &super::GuestServices,
     ) -> Self {
-        let effective = admitted.effective.as_ref();
-        let qr: PublishedQr = qr_node(effective);
-        let reasons = effective
-            .and_then(|document| document.get("reason_codes"))
+        let nodes = admitted.published.nodes.as_ref();
+        let qr: PublishedQr = qr_node(Some(nodes));
+        let reasons = nodes
+            .get("reason_codes")
             .and_then(|node| serde_json::from_value::<PublishedReasonCodes>(node.clone()).ok())
             .filter(|codes| !codes.is_empty())
             .unwrap_or_else(PublishedReasonCodes::framework_default);
-        let store_language = effective
-            .and_then(|document| document.get("locale"))
+        let store_language = nodes
+            .get("locale")
             .and_then(|locale| locale.get("display_language"))
             .and_then(serde_json::Value::as_str);
         let language = lang
@@ -328,7 +328,7 @@ async fn read_order_status_for<X, T, C>(
     query: &StatusQuery,
 ) -> Response
 where
-    T: ConfigTreeStore,
+    T: ConfigTreeStore + Sync,
     C: ClockSource,
 {
     if !reference_shaped(&query.reference) {
@@ -466,7 +466,7 @@ where
         Ok(admitted) => admitted,
         Err(refused) => return refused,
     };
-    let qr = qr_node(admitted.effective.as_ref());
+    let qr = qr_node(Some(&admitted.published.nodes));
     let follow = Follow::new(
         &admitted,
         &query.reference,

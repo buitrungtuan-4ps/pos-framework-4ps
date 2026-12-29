@@ -12,14 +12,14 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { UNITS, type KnownUnitOfMeasure } from "../lib/units";
-import { type ETag } from "../api/types";
 import { type MessageKey, t } from "../i18n";
-import { apiMessage, isStale } from "../lib/errors";
+import { apiMessage, isStale, withStaleReload } from "../lib/errors";
 import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
+import { createEditForm, type EditForm, formField } from "../lib/edit-form";
+import { type EntityCrud, useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { createScreenError } from "../lib/screen-error";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
@@ -35,12 +35,12 @@ import {
   type Column,
   ConfirmDialog,
   DataTable,
-  Drawer,
   EmptyState,
+  FormPanel,
   PublishBar,
 } from "../components/kit";
-import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import type {
   Ingredient,
   Supplier,
@@ -48,7 +48,6 @@ import type {
   Recipe,
   RecipeInput,
   RecipeLine,
-  SupplierInput,
 } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { technicalColumn } from "../components/technical-column";
@@ -101,29 +100,25 @@ export function Inventory() {
   const published = usePublishedNodes();
   // The form's own complaints, and the stale-write notice — what the operator can act on. The
   // read's refusal is `failureOf(inventory)`; they are different failures with different fixes.
-  const { pageError, panelError, setError } = createScreenError(() => ingOpen() || recOpen() || supOpen());
+  const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
-  // Ingredient drawer.
-  const [ingOpen, setIngOpen] = createSignal(false);
-  // Each editing target is the key *and* the version the row was read at: an update is conditional
-  // on that version (ADR-0095), so the two travel together rather than in signals that could drift.
-  const [ingEditing, setIngEditing] = createSignal<{ id: string; etag: ETag } | null>(null);
+  // One lifecycle per kind of row (ADR-0121 §3). Its subject is the whole row, so the version an
+  // update is conditional on (ADR-0095) travels with it.
+  const ingCrud = useEntityCrud<Ingredient>();
   const [ingName, setIngName] = createSignal("");
   const [ingUnit, setIngUnit] = createSignal<string>("UNIT_OF_MEASURE_GRAM");
   const [pendingIngDelete, setPendingIngDelete] = createSignal<Ingredient | null>(null);
 
   // Recipe drawer (keyed by item; the item is chosen on create, fixed on edit).
-  const [recOpen, setRecOpen] = createSignal(false);
-  const [recEditing, setRecEditing] = createSignal<{ item: string; etag: ETag } | null>(null);
+  const recCrud = useEntityCrud<Recipe>();
   const [recItem, setRecItem] = createSignal("");
   const [recThreshold, setRecThreshold] = createSignal("0");
   const [recLines, setRecLines] = createSignal<LineDraft[]>([]);
   const [pendingRecDelete, setPendingRecDelete] = createSignal<Recipe | null>(null);
 
   // Supplier drawer.
-  const [supOpen, setSupOpen] = createSignal(false);
-  const [supEditing, setSupEditing] = createSignal<{ id: string; etag: ETag } | null>(null);
+  const supCrud = useEntityCrud<Supplier>();
   const [supName, setSupName] = createSignal("");
   const [pendingSupDelete, setPendingSupDelete] = createSignal<Supplier | null>(null);
 
@@ -158,46 +153,36 @@ export function Inventory() {
   /** The name of a menu item by id, falling back to the id when the catalog has no such item. */
   const itemName = (id: string): string => itemMap().get(id) ?? id;
 
+  /** Saves one form: closes it, says so and reads again, or keeps it open over the row as it is now. */
+  const saveOver = async <T,>(row: EntityCrud<T>, form: EditForm<T>, id: (row: T) => string, rows: () => readonly T[] | null, write: () => Promise<unknown>, done: string) => {
+    if (await row.run(() => withStaleReload(write, form.reload(inventory.refetch, rows, id), t("inventory.stale")))) {
+      toast.ok(done);
+      await inventory.refetch();
+    }
+  };
+
   // --- Ingredients ---
 
-  const openIngCreate = () => {
-    setIngEditing(null);
-    setIngName("");
-    setIngUnit("UNIT_OF_MEASURE_GRAM");
-    setIngOpen(true);
-  };
-
-  const openIngEdit = (row: Ingredient) => {
-    setIngEditing({ id: row.id, etag: row.etag });
-    setIngName(row.name);
-    setIngUnit(row.unit);
-    setIngOpen(true);
-  };
+  const ingForm = createEditForm(ingCrud, [
+    formField<Ingredient, string>("inventory.name", ingName, setIngName, (row) => row.name),
+    formField<Ingredient, string>("inventory.unit", ingUnit, setIngUnit, (row) => row.unit, (unit) => tokenLabel(UNIT_LABEL, unit)),
+  ]);
+  const openIngCreate = () =>
+    ingForm.create(() => {
+      setIngName("");
+      setIngUnit("UNIT_OF_MEASURE_GRAM");
+    });
 
   const saveIngredient = async () => {
     const name = ingName().trim();
     if (!name) {
-      setError(t("inventory.nameRequired"));
+      ingCrud.refuse(t("inventory.nameRequired"));
       return;
     }
     const input: IngredientInput = { name, unit: ingUnit() };
-    setBusy(true);
-    try {
-      const target = ingEditing();
-      if (target) {
-        await api.updateIngredient(tenantId(), target.id, target.etag, input);
-        toast.ok(t("inventory.ingredientSaved"));
-      } else {
-        await api.createIngredient(tenantId(), input);
-        toast.ok(t("inventory.ingredientSaved"));
-      }
-      setIngOpen(false);
-      await inventory.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
-    }
+    const row = ingCrud.subject();
+    const write = () => (row ? api.updateIngredient(tenantId(), row.id, row.etag, input) : api.createIngredient(tenantId(), input));
+    await saveOver(ingCrud, ingForm, (entry) => entry.id, ingredients, write, t("inventory.ingredientSaved"));
   };
 
   const removeIngredient = async () => {
@@ -220,71 +205,51 @@ export function Inventory() {
 
   // --- Recipes ---
 
-  const openRecCreate = () => {
-    setRecEditing(null);
-    setRecItem(items()[0]?.menu_item_id ?? "");
-    setRecThreshold("0");
-    setRecLines([]);
-    setRecOpen(true);
-  };
-
-  const openRecEdit = (row: Recipe) => {
-    setRecEditing({ item: row.item, etag: row.etag });
-    setRecItem(row.item);
-    setRecThreshold(String(row.auto_86_threshold ?? 0));
-    setRecLines(
-      (row.lines ?? []).map((line) => ({
-        ingredient: line.ingredient,
-        amount: milliToAmount(line.per_unit.milli),
-      })),
-    );
-    setRecOpen(true);
-  };
+  const recForm = createEditForm(recCrud, [
+    formField<Recipe, string>("inventory.item", recItem, setRecItem, (row) => row.item, itemName),
+    formField<Recipe, string>("inventory.threshold", recThreshold, setRecThreshold, (row) => String(row.auto_86_threshold ?? 0)),
+    formField<Recipe, LineDraft[]>("inventory.bom", recLines, setRecLines, (row) =>
+      (row.lines ?? []).map((line) => ({ ingredient: line.ingredient, amount: milliToAmount(line.per_unit.milli) })),
+      (lines) => lines.map((line) => `${ingredients()?.find((row) => row.id === line.ingredient)?.name ?? line.ingredient} ${line.amount}`).join(", "),
+    ),
+  ]);
+  const openRecCreate = () =>
+    recForm.create(() => {
+      setRecItem(items()[0]?.menu_item_id ?? "");
+      setRecThreshold("0");
+      setRecLines([]);
+    });
 
   const saveRecipe = async () => {
     const item = recItem().trim();
     if (!item) {
-      setError(t("inventory.itemRequired"));
+      recCrud.refuse(t("inventory.itemRequired"));
       return;
     }
     const threshold = Number(recThreshold().trim());
     if (!Number.isInteger(threshold) || threshold < 0) {
-      setError(t("inventory.thresholdInvalid"));
+      recCrud.refuse(t("inventory.thresholdInvalid"));
       return;
     }
     const lines: RecipeLine[] = [];
     for (const draft of recLines()) {
       if (!draft.ingredient) {
-        setError(t("inventory.lineIngredientRequired"));
+        recCrud.refuse(t("inventory.lineIngredientRequired"));
         return;
       }
       const milli = amountToMilli(draft.amount);
       if (milli === null) {
-        setError(t("inventory.lineAmountInvalid"));
+        recCrud.refuse(t("inventory.lineAmountInvalid"));
         return;
       }
       lines.push({ ingredient: draft.ingredient, per_unit: { milli } });
     }
     const input: RecipeInput = { lines, auto_86_threshold: threshold };
-    setBusy(true);
-    try {
-      const target = recEditing();
-      if (target) {
-        await api.updateRecipe(tenantId(), target.item, target.etag, input);
-      } else {
-        // A recipe is keyed by the item it makes, and that id comes from this form — so a create for
-        // an item that already has one is refused rather than replacing its bill of materials
-        // (ADR-0095). The editor reaches the update path instead.
-        await api.createRecipe(tenantId(), item, input);
-      }
-      toast.ok(t("inventory.recipeSaved"));
-      setRecOpen(false);
-      await inventory.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
-    }
+    const row = recCrud.subject();
+    // A recipe is keyed by the item it makes, and that id comes from this form, so a create for an
+    // item that already has one is refused rather than replacing its bill of materials (ADR-0095).
+    const write = () => (row ? api.updateRecipe(tenantId(), row.item, row.etag, input) : api.createRecipe(tenantId(), item, input));
+    await saveOver(recCrud, recForm, (entry) => entry.item, recipes, write, t("inventory.recipeSaved"));
   };
 
   const removeRecipe = async () => {
@@ -307,42 +272,18 @@ export function Inventory() {
 
   // --- Suppliers ---
 
-  const openSupCreate = () => {
-    setSupEditing(null);
-    setSupName("");
-    setSupOpen(true);
-  };
-
-  const openSupEdit = (row: Supplier) => {
-    setSupEditing({ id: row.id, etag: row.etag });
-    setSupName(row.name);
-    setSupOpen(true);
-  };
+  const supForm = createEditForm(supCrud, [formField<Supplier, string>("inventory.name", supName, setSupName, (row) => row.name)]);
+  const openSupCreate = () => supForm.create(() => setSupName(""));
 
   const saveSupplier = async () => {
     const name = supName().trim();
     if (!name) {
-      setError(t("inventory.nameRequired"));
+      supCrud.refuse(t("inventory.nameRequired"));
       return;
     }
-    const input: SupplierInput = { name };
-    setBusy(true);
-    try {
-      const target = supEditing();
-      if (target) {
-        await api.updateSupplier(tenantId(), target.id, target.etag, input);
-        toast.ok(t("inventory.supplierSaved"));
-      } else {
-        await api.createSupplier(tenantId(), input);
-        toast.ok(t("inventory.supplierSaved"));
-      }
-      setSupOpen(false);
-      await inventory.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
-    }
+    const row = supCrud.subject();
+    const write = () => (row ? api.updateSupplier(tenantId(), row.id, row.etag, { name }) : api.createSupplier(tenantId(), { name }));
+    await saveOver(supCrud, supForm, (entry) => entry.id, suppliers, write, t("inventory.supplierSaved"));
   };
 
   const removeSupplier = async () => {
@@ -440,7 +381,7 @@ export function Inventory() {
           <Show when={failureOf(inventory)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           {/* Ingredients */}
           <Card
@@ -455,7 +396,7 @@ export function Inventory() {
           >
             <Show
               when={ingredients()}
-              fallback={<p class="text-sm text-ink-muted">{t("inventory.loadHint")}</p>}
+              fallback={<Waiting of={inventory} />}
             >
               {(loaded) => (
                 <DataTable
@@ -472,7 +413,7 @@ export function Inventory() {
                   actionsHeader={t("common.actions")}
                   actions={(row) => (
                     <div class="flex flex-wrap gap-2">
-                      <Button variant="secondary" disabled={busy()} onClick={() => openIngEdit(row)}>
+                      <Button variant="secondary" disabled={busy()} onClick={() => ingForm.open(row)}>
                         {t("action.edit")}
                       </Button>
                       <Button
@@ -520,7 +461,7 @@ export function Inventory() {
                 actionsHeader={t("common.actions")}
                 actions={(row) => (
                   <div class="flex flex-wrap gap-2">
-                    <Button variant="secondary" disabled={busy()} onClick={() => openRecEdit(row)}>
+                    <Button variant="secondary" disabled={busy()} onClick={() => recForm.open(row)}>
                       {t("action.edit")}
                     </Button>
                     <Button
@@ -559,7 +500,7 @@ export function Inventory() {
               actionsHeader={t("common.actions")}
               actions={(row) => (
                 <div class="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={busy()} onClick={() => openSupEdit(row)}>
+                  <Button variant="secondary" disabled={busy()} onClick={() => supForm.open(row)}>
                     {t("action.edit")}
                   </Button>
                   <Button
@@ -592,13 +533,13 @@ export function Inventory() {
         </div>
 
         {/* Ingredient drawer */}
-        <Drawer
-          open={ingOpen()}
-          title={ingEditing() ? t("inventory.editIngredient") : t("inventory.newIngredient")}
-          closeLabel={t("action.close")}
-          onClose={() => setIngOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setIngOpen(false)} onSave={() => void saveIngredient()} />}
-          error={panelError()}
+        <FormPanel
+          crud={ingCrud}
+          createTitle={t("inventory.newIngredient")}
+          editTitle={t("inventory.editIngredient")}
+          submitLabel={t("action.save")}
+          onSubmit={() => void saveIngredient()}
+          dirty={ingForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -614,16 +555,16 @@ export function Inventory() {
               onChange={setIngUnit}
             />
           </div>
-        </Drawer>
+        </FormPanel>
 
         {/* Recipe drawer */}
-        <Drawer
-          open={recOpen()}
-          title={recEditing() ? t("inventory.editRecipe") : t("inventory.newRecipe")}
-          closeLabel={t("action.close")}
-          onClose={() => setRecOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setRecOpen(false)} onSave={() => void saveRecipe()} />}
-          error={panelError()}
+        <FormPanel
+          crud={recCrud}
+          createTitle={t("inventory.newRecipe")}
+          editTitle={t("inventory.editRecipe")}
+          submitLabel={t("action.save")}
+          onSubmit={() => void saveRecipe()}
+          dirty={recForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <ComboboxField
@@ -640,8 +581,8 @@ export function Inventory() {
               emptyLabel={t("picker.noMatch")}
               // Which item a recipe is for is fixed once it exists; the hint says so rather than
               // leaving a disabled control with no explanation.
-              disabled={recEditing() !== null}
-              hint={recEditing() !== null ? t("inventory.itemFixed") : undefined}
+              disabled={recCrud.mode() === "editing"}
+              hint={recCrud.mode() === "editing" ? t("inventory.itemFixed") : undefined}
             />
 
             <TextField
@@ -718,16 +659,16 @@ export function Inventory() {
               </Show>
             </fieldset>
           </div>
-        </Drawer>
+        </FormPanel>
 
         {/* Supplier drawer */}
-        <Drawer
-          open={supOpen()}
-          title={supEditing() ? t("inventory.editSupplier") : t("inventory.newSupplier")}
-          closeLabel={t("action.close")}
-          onClose={() => setSupOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setSupOpen(false)} onSave={() => void saveSupplier()} />}
-          error={panelError()}
+        <FormPanel
+          crud={supCrud}
+          createTitle={t("inventory.newSupplier")}
+          editTitle={t("inventory.editSupplier")}
+          submitLabel={t("action.save")}
+          onSubmit={() => void saveSupplier()}
+          dirty={supForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -738,7 +679,7 @@ export function Inventory() {
             />
             <p class="text-sm text-ink-muted">{t("inventory.supplierHint")}</p>
           </div>
-        </Drawer>
+        </FormPanel>
 
         <ConfirmDialog
           open={pendingIngDelete() !== null}

@@ -104,6 +104,7 @@ pub use documents::{
     VoidSlip, combined_shift_report_document, pre_bill_document, receipt_copy_document,
     receipt_document, shift_report_document, test_page_document, void_slip_document,
 };
+use language::LineWidth;
 pub use language::{SecondLanguage, receipt_language, ticket_language};
 pub use order_check::{FiredOrder, OrderCheckStation, order_check_document, order_check_stations};
 pub use plan::{PlannedPrint, PlannedTarget, plan};
@@ -470,15 +471,21 @@ impl Printers {
         captured: &[ReceiptLine],
         printed: &[ReceiptLine],
         totals: &BillTotals,
-    ) -> Option<SecondLanguage> {
+    ) -> Option<SecondLanguage<'_>> {
+        let capabilities = assumed_capabilities(device, self.can_rasterise());
+        let width = LineWidth {
+            columns: usize::from(capabilities.columns.get()),
+            drawn: self.renderer.as_ref().map(|renderer| {
+                let (size, _) = self.font_size(session, renderer);
+                (renderer, capabilities.dots_per_line, size)
+            }),
+        };
         SecondLanguage::for_receipt(
             session,
             till,
             self.receipt_labels_for(session, till),
             self.can_rasterise(),
-            assumed_capabilities(device, self.can_rasterise())
-                .columns
-                .get(),
+            width,
             captured,
             printed,
             totals,

@@ -5,8 +5,16 @@
 
 import { IntlMessageFormat } from "intl-messageformat";
 
+import {
+  type Parse,
+  type TextFault,
+  argumentsOf as argumentsIn,
+  textFault as faultOf,
+} from "../../../packages/shared/i18n/wording";
 import type { WrittenSetting } from "../api/schemas";
 import type { Json, SettingScope } from "../api/types";
+
+export type { TextFault };
 
 /** Texts by language, then by message key. */
 export type Texts = Record<string, Record<string, string>>;
@@ -22,9 +30,6 @@ export const REVIEWED = "wording.reviewed_languages";
 
 /** The most texts one written value holds (the register's `max`). */
 export const MAX_TEXTS = 400;
-
-/** The longest text. */
-export const MAX_TEXT = 300;
 
 /**
  * Key patterns never overridden, and words whose English message the editor warns about, as
@@ -50,48 +55,13 @@ export function isWarned(english: string): boolean {
   return WARNED_WORDS.some((word) => lower.includes(word));
 }
 
-interface Element {
-  readonly type: number;
-  readonly value?: unknown;
-  readonly options?: Record<string, { readonly value: readonly Element[] }>;
-  readonly children?: readonly Element[];
-}
-
-function collect(elements: readonly Element[], into: Set<string>): void {
-  for (const element of elements) {
-    if (element.type !== 0 && element.type !== 7 && typeof element.value === "string") {
-      into.add(element.value);
-    }
-    for (const option of Object.values(element.options ?? {})) {
-      collect(option.value, into);
-    }
-    collect(element.children ?? [], into);
-  }
-}
+const parse: Parse = (message) => new IntlMessageFormat(message, "en").getAst();
 
 /** The argument names an ICU message uses, sorted, or `null` when it does not parse. */
-export function argumentsOf(message: string): string[] | null {
-  try {
-    const names = new Set<string>();
-    collect(new IntlMessageFormat(message, "en").getAst() as unknown as readonly Element[], names);
-    return [...names].sort();
-  } catch {
-    return null;
-  }
-}
+export const argumentsOf = (message: string): string[] | null => argumentsIn(message, parse);
 
-/** What is wrong with `text` as an override of `english`, or `null` when nothing is. */
-export type TextFault = "empty" | "too_long" | "markup" | "not_icu" | "arguments";
-
-export function textFault(text: string, english: string): TextFault | null {
-  if (text.trim().length === 0) return "empty";
-  if (text.length > MAX_TEXT) return "too_long";
-  // eslint-disable-next-line no-control-regex
-  if (/[<>\u0000-\u001f\u007f]/.test(text)) return "markup";
-  const got = argumentsOf(text);
-  if (got === null) return "not_icu";
-  return (argumentsOf(english) ?? []).join(",") === got.join(",") ? null : "arguments";
-}
+/** What is wrong with `text` as an override of `english`: the till's own check, before it is saved. */
+export const textFault = (text: string, english: string): TextFault | null => faultOf(text, english, parse);
 
 /** A value as texts, keeping only string texts under language objects. */
 export function textsOf(value: Json | undefined): Texts {

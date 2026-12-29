@@ -604,6 +604,14 @@ fn device_revoke_and_health_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             expected_tasks.to_vec(),
         ))
+        // Whether this node can serve, for what sends it requests.
+        .merge(http::ready_router({
+            let store = store.clone();
+            move || {
+                let store = store.clone();
+                async move { store.ping().await }
+            }
+        }))
 }
 
 /// The catalog and what it holds: items, tax rates, campaigns, inventory, reason codes, vouchers.

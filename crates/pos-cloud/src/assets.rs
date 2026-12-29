@@ -33,13 +33,14 @@ struct Assets;
 /// Kept as a list rather than derived from the router because axum offers no way to enumerate a
 /// composed `Router`'s routes; `tests::the_api_prefixes_match_the_routers` holds it against the
 /// registrations instead.
-const API_PREFIXES: [&str; 6] = [
+const API_PREFIXES: [&str; 7] = [
     "/admin",
     "/v1",
     "/sync",
     "/internal",
     "/activate",
     "/health",
+    "/ready",
 ];
 
 /// Whether `path` addresses the API rather than the dashboard.

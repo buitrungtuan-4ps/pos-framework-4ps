@@ -25,7 +25,6 @@ import {
   moveRow,
   newGroupDraft,
   newOption,
-  optionLinkBody,
   percentFromBps,
   setsNegativePrice,
   signedAmount,
@@ -33,6 +32,7 @@ import {
 } from "../src/lib/option-groups";
 import { GroupOrder } from "../src/screens/catalog/GroupOrder";
 import { OptionGroupEditor } from "../src/screens/catalog/OptionGroupEditor";
+import { optionLinkBody } from "../src/api/option-group-body";
 
 
 function group(fields: Partial<ModifierGroup>): ModifierGroup {

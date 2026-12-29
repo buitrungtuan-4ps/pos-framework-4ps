@@ -68,9 +68,9 @@ pull-request gate — the split every adapter here follows.
 
    The test beside it fails the build on a malformed descriptor.
 7. **Register it.** Add the crate to `crates/pos-cloud/Cargo.toml` and one line to `registry()` in
-   `crates/pos-cloud/src/providers.rs`. That is the whole of the cloud's change. A driver for a device
-   on the store's network (a card terminal) registers on the edge instead, per
-   [ADR-0154](../../docs/adr/0154-a-card-is-taken-through-the-stores-terminal.md).
+   `crates/pos-cloud/src/providers.rs`. That is the whole of the cloud's change. A driver for a card
+   terminal, on the store's network, is composed into the edge instead (`Edge::with_card_terminal`,
+   [ADR-0230](../../docs/adr/0230-a-card-is-taken-through-the-terminal-port-and-an-unknown-result-parks-the-bill.md)).
 8. **Name it in the console.** Add `provider.<family>.<vendor>`, and the `label_key` of any field that
    is not shared, to `dashboard/src/i18n/en.json` and `vi.json`, in place, with no re-sorting. The
    Integrations screen draws the form from the schema, so nothing else in the console changes.

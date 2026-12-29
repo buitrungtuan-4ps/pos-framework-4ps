@@ -227,6 +227,8 @@
   "error.flow_prerequisite_unmet": "Quy trình của cửa hàng yêu cầu làm bước khác trước ({step}). Hãy làm bước đó rồi thử lại.",
   "error.split_not_a_partition": "Mỗi món phải nằm đúng ở một phần khi tách hóa đơn.",
   "error.store_unavailable": "Cửa hàng chưa lưu được thao tác. Hãy thử lại; nếu vẫn lỗi, khởi động lại máy chủ cửa hàng hoặc gọi hỗ trợ.",
+  "error.device_not_paired": "Thiết bị này không còn được ghép nối với cửa hàng. Hãy ghép nối lại.",
+  "error.sign_in_ended": "Phiên đăng nhập của bạn đã hết, nên thao tác này chưa được thực hiện. Hãy đăng nhập rồi thử lại.",
   "error.store_busy": "Máy chủ cửa hàng đang bận. Chưa có gì thay đổi: hãy thử lại.",
   "error.bill_terms_differ": "Các hóa đơn này được mở theo thuế suất khác nhau nên không gộp được. Hãy thanh toán từng hóa đơn.",
   "error.bill_rates_changed": "Thuế suất đã thay đổi sau khi hóa đơn này được mở. Hãy lấy thuế suất mới và cho khách xem tổng tiền mới trước khi thanh toán.",

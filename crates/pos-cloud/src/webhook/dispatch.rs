@@ -281,11 +281,12 @@ where
     let body = serde_json::to_vec(&events).map_err(WebhookError::Encode)?;
     let signature = sign(&endpoint.secret, now, &body);
     // The page's idempotency key (production-readiness R6). A failure below leaves the cursor where
-    // it is, so the next attempt re-reads this same page and mints this same id — which is exactly
-    // what lets a receiver that answered late recognise the retry instead of processing it twice.
+    // it is, so the next attempt mints this same id for these same events, and another once more have
+    // arrived behind them: a receiver that skips an id it knows then never skips an event it was not sent.
     let delivery_id = batch
         .first()
-        .map(|event| delivery_id(endpoint.store_id, event.event_id));
+        .zip(batch.last())
+        .map(|(first, last)| delivery_id(endpoint.store_id, first.event_id, last.event_id));
 
     if transport
         .deliver(
@@ -737,8 +738,16 @@ mod tests {
         );
         assert_eq!(
             first_page[0].as_deref(),
-            Some(format!("{}.{}", store_id(), events[0].event_id).as_str()),
-            "the key names the store and the page's first event, so an operator can read it"
+            Some(
+                format!(
+                    "{}.{}.{}",
+                    store_id(),
+                    events[0].event_id,
+                    events[1].event_id
+                )
+                .as_str()
+            ),
+            "the key names the store and the page's first and last event, so an operator can read it"
         );
 
         // The cursor has moved, so the next page is a different delivery.
@@ -754,5 +763,27 @@ mod tests {
             first_page[0],
             "a different page is a different delivery, never a repeat of the last key"
         );
+    }
+
+    /// A receiver that took a short page and answered too late is asked again once more events have
+    /// arrived. Under the same id it would skip the page, and the new events with it.
+    #[tokio::test]
+    async fn a_page_that_grew_before_its_retry_carries_another_delivery_id() {
+        let store = FakeStore::new();
+        let mut endpoint =
+            WebhookEndpoint::register(store_id(), destination(), SigningSecret::new("s"));
+        let transport = FakeTransport::down();
+        for seed in [1, 2] {
+            let mut tx = store.begin().await.expect("begin");
+            store
+                .append(&mut tx, &[fixtures::activation(store_id(), seed)])
+                .await
+                .expect("append");
+            tx.commit().await.expect("commit");
+            let sent = deliver_next(&store, &mut endpoint, &transport, now()).await;
+            assert_eq!(sent.expect("deliver"), DeliveryOutcome::Failed);
+        }
+        let ids = transport.delivery_ids();
+        assert_ne!(ids[0], ids[1], "two events are not the page of one");
     }
 }
