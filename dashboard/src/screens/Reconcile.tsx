@@ -11,6 +11,7 @@ import { createSignal, Show } from "solid-js";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { formatCount, formatRelativeAge } from "../lib/format";
+import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { storeId, storeName, tenantId } from "../state/session";
@@ -23,11 +24,6 @@ import { chainStores } from "../lib/registry";
 
 /** How often the history re-reads, so a fresh reconciliation shows without a manual refresh. */
 const POLL_MS = 30_000;
-
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
 
 export function Reconcile() {
   const [rebuilding, setRebuilding] = createSignal(false);
@@ -48,7 +44,7 @@ export function Reconcile() {
         names: new Map(stores.map((row: Store) => [row.store_id, row.name])),
       };
     },
-    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true },
+    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "run_id" },
   );
 
   // A store's name if the registry knows it, else its raw id (a run for an archived store still shows).
@@ -102,7 +98,7 @@ export function Reconcile() {
       header: t("reconcile.when"),
       sortValue: (row) => row.ran_at_ms,
       cell: (row) => (
-        <span class="text-sm text-ink-muted">{formatRelativeAge(ageSeconds(row.ran_at_ms))}</span>
+        <span class="text-sm text-ink-muted">{formatRelativeAge(ageAt(row.ran_at_ms))}</span>
       ),
     },
   ];

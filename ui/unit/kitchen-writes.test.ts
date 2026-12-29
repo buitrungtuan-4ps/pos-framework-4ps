@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, api } from "../src/api/client";
 import type { WaitingOrder } from "../src/api/schemas";
-import { bump, confirmGuestOrder, rejectGuestOrder, takeOff, type WaitingList } from "../src/state/kitchen-writes";
-import { state, updateStore } from "../src/state/store";
+import { bump, confirmGuestOrder, recall, rejectGuestOrder, takeOff, type WaitingList } from "../src/state/kitchen-writes";
+import { bumpedTickets, fold, state, updateStore } from "../src/state/store";
 
 function queue(ids: readonly string[]): WaitingList & { held: () => string[] } {
   let orders: WaitingOrder[] | null = ids.map((order_id) => ({ order_id }) as WaitingOrder);
@@ -64,18 +64,72 @@ describe("a guest order answered from the queue", () => {
   });
 });
 
+const AT = "2026-12-29T12:00:00Z";
+
 describe("a bump", () => {
   it("marks its lines made at once, and its undo unmarks only the ones it marked", async () => {
     updateStore((draft) => {
-      draft.bumped = { "line-1": true };
+      draft.bumped = { "line-1": AT };
     });
     const refusal = new ApiError(409, "not fired", "TRANSITION_REFUSED");
     const send = vi.spyOn(api, "bumpTicket").mockImplementation(() => {
-      expect(state.bumped["line-2"]).toBe(true);
+      expect(state.bumped["line-2"]).toBe("");
       return Promise.reject(refusal);
     });
     await expect(bump("order-1", ["line-1", "line-2"], "station-1")).rejects.toBe(refusal);
-    expect(state.bumped).toEqual({ "line-1": true });
+    expect(state.bumped).toEqual({ "line-1": AT });
     send.mockRestore();
+  });
+});
+
+describe("a bump taken by mistake", () => {
+  const line = (orderLineId: string, stationId: string) =>
+    ({ orderLineId, orderId: "order-1", stationId, name: orderLineId, state: "ORDER_LINE_STATE_FIRED" }) as (typeof state.lines)[string];
+  const noon = Date.parse(AT);
+  const given = (recallSeconds: number) =>
+    updateStore((draft) => {
+      draft.recallSeconds = recallSeconds;
+      draft.kitchenOrders = { "order-1": true };
+      draft.lines = { pizza: line("pizza", "grill"), tea: line("tea", "bar"), soup: line("soup", "grill") };
+      // The pizza and the tea left with one tap, the soup eleven seconds later.
+      draft.bumped = { pizza: AT, tea: AT, soup: "2026-12-29T12:00:11Z" };
+    });
+  const offered = (station: string, now: number) =>
+    bumpedTickets(station, now).map((ticket) => [ticket.lineIds.join("+"), ticket.secondsLeft]);
+
+  it("is offered by the tap, newest first, for the store's seconds and at its own station", () => {
+    given(60);
+    expect(offered("", noon + 20_000)).toEqual([["soup", 51], ["pizza+tea", 40]]);
+    expect(offered("bar", noon + 20_000)).toEqual([["tea", 40]]);
+    expect(offered("", noon + 60_000)).toEqual([["soup", 11]]);
+    expect(offered("", noon - 1_000)).toEqual([["soup", 60], ["pizza+tea", 60]]);
+    given(0);
+    expect(offered("", noon)).toEqual([]);
+  });
+
+  it("is back on the tap, names the bump it undoes, and is off again when the edge refuses", async () => {
+    given(60);
+    const [, ticket] = bumpedTickets("", noon);
+    if (ticket === undefined) throw new Error("two are offered");
+    const refusal = new ApiError(409, "too late", "RECALL_TOO_LATE");
+    const send = vi.spyOn(api, "recallTicket").mockImplementation((request) => {
+      expect(request.bumped_time).toBe(AT);
+      expect(Object.keys(state.bumped)).toEqual(["soup"]);
+      return Promise.reject(refusal);
+    });
+    await expect(recall(ticket)).rejects.toBe(refusal);
+    expect(state.bumped).toEqual({ pizza: AT, tea: AT, soup: "2026-12-29T12:00:11Z" });
+    send.mockRestore();
+  });
+
+  it("comes back from another board with its note, and says when the rider was called", () => {
+    given(60);
+    fold({
+      eventType: "kitchen.ticket.recalled",
+      payload: { order_id: "order-1", order_line_ids: ["pizza"], notes: { pizza: "No peanuts" }, told_ready: true },
+    });
+    expect(state.bumped["pizza"]).toBeUndefined();
+    expect(state.lines["pizza"]?.note).toBe("No peanuts");
+    expect(state.toldReady["order-1"]).toBe(true);
   });
 });

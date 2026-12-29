@@ -235,12 +235,7 @@ impl KitchenStation {
     /// language its device shows.
     #[must_use]
     pub fn ticket_language(&self) -> ReceiptLanguage {
-        match self.ticket_language.known() {
-            ReceiptLanguage::Unspecified | ReceiptLanguage::Display => ReceiptLanguage::Display,
-            ReceiptLanguage::Country => ReceiptLanguage::Country,
-            ReceiptLanguage::Vietnamese => ReceiptLanguage::Vietnamese,
-            ReceiptLanguage::English => ReceiptLanguage::English,
-        }
+        self.ticket_language.known().or_display()
     }
 }
 
@@ -371,7 +366,7 @@ mod tests {
     };
     use crate::display::GridPosition;
     use crate::ids::{AreaId, CourseId, MenuItemId, StationId, TableId};
-    use crate::printing::ReceiptLanguage;
+    use crate::printing::{PaperLanguage, ReceiptLanguage};
     use crate::text::DisplayName;
     use crate::ulid::Ulid;
     use crate::wire_enum::Open;
@@ -483,7 +478,7 @@ mod tests {
                 name: DisplayName::new("Oven"),
                 backup_station_id: Some(station_id(2)),
                 late_after_seconds: Some(240),
-                ticket_language: Open::from_known(ReceiptLanguage::English),
+                ticket_language: Open::from_known(ReceiptLanguage::In(PaperLanguage::EN)),
             })
             .with_station(KitchenStation {
                 station_id: station_id(2),
@@ -568,7 +563,10 @@ mod tests {
         assert_eq!(back, plan);
         let oven = back.station(station_id(1)).expect("the oven");
         assert_eq!(oven.late_after_seconds(), 240);
-        assert_eq!(oven.ticket_language(), ReceiptLanguage::English);
+        assert_eq!(
+            oven.ticket_language(),
+            ReceiptLanguage::In(PaperLanguage::EN)
+        );
         let bar = back.station(station_id(2)).expect("the bar");
         assert_eq!(bar.late_after_seconds(), 600);
         assert_eq!(bar.ticket_language(), ReceiptLanguage::Display);
@@ -582,7 +580,7 @@ mod tests {
         };
         // A language from a newer release is a value: it reads as the display language here, and
         // goes back out as it came, so this release never rewrites what a newer one said.
-        let newer = station_with("RECEIPT_LANGUAGE_JA");
+        let newer = station_with("RECEIPT_LANGUAGE_XX");
         let station: KitchenStation = serde_json::from_str(&newer).expect("the station parses");
         assert!(station.ticket_language.is_unrecognised());
         assert_eq!(station.ticket_language(), ReceiptLanguage::Display);
@@ -600,8 +598,14 @@ mod tests {
         for (token, read) in [
             ("RECEIPT_LANGUAGE_DISPLAY", ReceiptLanguage::Display),
             ("RECEIPT_LANGUAGE_COUNTRY", ReceiptLanguage::Country),
-            ("RECEIPT_LANGUAGE_VI", ReceiptLanguage::Vietnamese),
-            ("RECEIPT_LANGUAGE_EN", ReceiptLanguage::English),
+            (
+                "RECEIPT_LANGUAGE_VI",
+                ReceiptLanguage::In(PaperLanguage::VI),
+            ),
+            (
+                "RECEIPT_LANGUAGE_EN",
+                ReceiptLanguage::In(PaperLanguage::EN),
+            ),
         ] {
             let station: KitchenStation = serde_json::from_str(&format!(
                 r#"{{"station_id":"{id}","name":"Oven","ticket_language":"{token}"}}"#

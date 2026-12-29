@@ -5,8 +5,7 @@
 
 use std::num::NonZeroU32;
 
-use deadpool_postgres::{Manager, Object, Pool, PoolError};
-use tokio_postgres::NoTls;
+use deadpool_postgres::{Object, Pool, PoolError};
 use tokio_postgres::error::SqlState;
 
 use pos_ports::event_store::{
@@ -17,12 +16,10 @@ use pos_ports::{PortError, PortName, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 
+use crate::pool::{PoolSettings, pool};
 use crate::schema;
-use crate::tx::{PgTx, manager_config};
+use crate::tx::PgTx;
 use pos_proto::ids::{EventId, StoreId, TenantId};
-
-/// How many pooled connections the cloud keeps to PostgreSQL.
-const POOL_SIZE: usize = 16;
 
 /// The statement [`EventStore::append`] writes a whole batch with: one statement a batch rather than
 /// two a row. Each `execute` of a text query is a prepare and an execute, so the old per-row loop
@@ -98,18 +95,16 @@ impl PostgresStore {
     /// [`PortError::invalid_argument`] if the connection string does not parse, or
     /// [`PortError::internal`] if the pool cannot be built.
     pub fn connect(database_url: &str) -> Result<Self, PortError> {
-        let config: tokio_postgres::Config = database_url.parse().map_err(|error| {
-            PortError::invalid_argument(PortName::EventStore, "invalid database connection string")
-                .with_source(error)
-        })?;
-        let manager = Manager::from_config(config, NoTls, manager_config());
-        let pool = Pool::builder(manager)
-            .max_size(POOL_SIZE)
-            .build()
-            .map_err(|error| {
-                PortError::internal(PortName::EventStore, "could not build the connection pool")
-                    .with_source(error)
-            })?;
+        Self::connect_with(database_url, PoolSettings::default())
+    }
+
+    /// As [`Self::connect`], over a pool with `settings`' size and limits.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::connect`].
+    pub fn connect_with(database_url: &str, settings: PoolSettings) -> Result<Self, PortError> {
+        let pool = pool(database_url, settings)?;
         Ok(Self {
             pool,
             config_saved: None,

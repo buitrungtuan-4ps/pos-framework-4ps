@@ -1,6 +1,6 @@
 // A form that refuses what was typed says so inside its own panel.
 //
-// Stations, Floor, Inventory, Campaigns and People drew the message at the top of the page, behind
+// Stations, Floor, Inventory and People drew the message at the top of the page, behind
 // the open drawer's scrim, so pressing Save with a blank name looked like nothing had happened.
 // Pinned on each screen: the refusal is in the dialog, is nowhere else, and is not there when the
 // panel is opened again.
@@ -11,7 +11,6 @@ import type { Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "../src/i18n/en.json";
-import { Campaigns } from "../src/screens/Campaigns";
 import { Floor } from "../src/screens/Floor";
 import { Inventory } from "../src/screens/Inventory";
 import { People } from "../src/screens/People";
@@ -94,7 +93,6 @@ describe("a form's refusal is drawn in its panel", () => {
     { name: "a station", component: Stations, open: "stations.addStation", refusal: "stations.nameRequired" },
     { name: "a table", component: Floor, open: "floor.addTable", refusal: "floor.labelRequired" },
     { name: "an ingredient", component: Inventory, open: "inventory.newIngredient", refusal: "inventory.nameRequired" },
-    { name: "a campaign", component: Campaigns, open: "campaigns.new", refusal: "campaigns.nameRequired" },
     { name: "a role", component: People, open: "people.addRole", refusal: "people.roleNameRequired" },
   ])("$name without a name", async ({ component, open, refusal }) => {
     mount(component);

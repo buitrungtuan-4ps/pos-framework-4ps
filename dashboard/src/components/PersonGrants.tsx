@@ -209,7 +209,7 @@ export function PersonGrants(props: {
       <Button variant="secondary" onClick={openPanel}>
         {t("grants.open")}
       </Button>
-      <Drawer open={open()} title={t("grants.title", { name: props.employee.name })} closeLabel={t("action.close")} onClose={() => setOpen(false)}>
+      <Drawer open={open()} title={t("grants.title", { name: props.employee.name })} closeLabel={t("action.close")} onClose={() => setOpen(false)} asks={false}>
         <div class="flex flex-col gap-4">
           <p class="text-sm text-ink-muted">{t("grants.hint")}</p>
           <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>

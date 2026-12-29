@@ -38,6 +38,7 @@ import {
   TechnicalDetails,
 } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { errorMessage, isStale, StatusCell, unsellableMessage } from "./shared";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import type { KnownSalesChannel } from "../../lib/channels";
@@ -620,7 +621,7 @@ export function CatalogMenus() {
       >
         <Show
           when={menus()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable

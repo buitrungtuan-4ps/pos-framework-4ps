@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! Background-task health (`/admin/health/tasks`, ADR-0068 slice 4).
+//! Background-task health (`/admin/health/tasks`, ADR-0068 slice 4), and whether the node can serve
+//! (`/ready`).
 
 use axum::Router;
 use axum::extract::State;
@@ -10,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use pos_cloud_api::console::require_permission;
 use pos_cloud_api::response::api_error;
+use pos_ports::PortError;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 
@@ -125,6 +127,32 @@ where
             clock,
             expected,
         })
+}
+
+/// How long a readiness probe waits for the database before the node is not ready.
+const READY_WITHIN: core::time::Duration = core::time::Duration::from_secs(2);
+
+/// Builds `GET /ready`: `200` while `ping` answers, `503` when it fails or takes longer than
+/// [`READY_WITHIN`]. Beside `/health`, which says only that the process is alive: a node that cannot reach
+/// its database is not dead, and restarting it helps nothing, but no request should be sent to it.
+pub fn ready_router<P, F>(ping: P) -> Router
+where
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = Result<(), PortError>> + Send + 'static,
+{
+    Router::new().route(
+        "/ready",
+        get(move || async move {
+            if let Ok(Ok(())) = tokio::time::timeout(READY_WITHIN, ping()).await {
+                return (StatusCode::OK, "ready");
+            }
+            tracing::warn!("not ready: the database does not answer");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the database does not answer",
+            )
+        }),
+    )
 }
 
 /// Maps a task-health read failure to a retryable `503`, logging the detail rather than leaking it.

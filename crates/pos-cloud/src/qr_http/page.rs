@@ -32,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
 use super::cache::{entity_tag, still_fresh};
+use crate::catalogues::GUEST;
 
 /// The page's shell, as written: [`index`] is what is served.
 const INDEX: &str = include_str!("../../../../guest/index.html");
@@ -59,24 +60,17 @@ struct Language {
     words: OnceLock<BTreeMap<String, String>>,
 }
 
-/// One [`Language`] per tag, its catalogue compiled in from `guest/i18n/<tag>.json`.
-macro_rules! languages {
-    [$($tag:literal),+ $(,)?] => {
-        vec![$(Language {
-            tag: $tag,
-            file: PageFile::new(
-                "application/json",
-                include_str!(concat!("../../../../guest/i18n/", $tag, ".json")),
-            ),
+/// The languages the page has words in ([`GUEST`]). The page is told of them by its shell.
+static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| {
+    GUEST
+        .iter()
+        .map(|(tag, body)| Language {
+            tag,
+            file: PageFile::new("application/json", body),
             words: OnceLock::new(),
-        }),+]
-    };
-}
-
-/// The languages the page has words in, in the order of the register
-/// (`packages/shared/i18n/languages.json`), which `cargo xtask i18n` holds it to. The page is told of
-/// them by its shell, so a new language is its catalogue and one tag here.
-static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| languages!["en", "vi", "ja"]);
+        })
+        .collect()
+});
 
 /// The tags of the languages the page has words in.
 pub(super) fn languages() -> impl Iterator<Item = &'static str> {

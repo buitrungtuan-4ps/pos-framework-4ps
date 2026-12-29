@@ -38,6 +38,9 @@ pub const OPERATIONAL_RETENTION: &str = "operational_retention";
 /// The canonical name of the event partition and archive job
 /// ([ADR-0308](../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
 pub const EVENT_ARCHIVE: &str = "event_archive";
+/// The canonical name of the e-invoice submitter
+/// ([ADR-0241](../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)).
+pub const EINVOICE_SUBMITTER: &str = "einvoice_submitter";
 
 /// Builds a tick's self-describing detail. Every loop records at least `ok` (did this tick's work
 /// succeed) and `interval_secs` (its configured cadence, which the reader compares `now − last_tick`

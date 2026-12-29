@@ -145,13 +145,13 @@ impl EventStoreHarness for StoreHarness {
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
+                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, \
                  employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
                  reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, store_log_heads, \
+                 store_group_members, store_groups, store_lease, store_log_heads, unserved_orders, \
              store_liveness, stores, \
                  subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
             )
@@ -219,13 +219,13 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
+             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, \
              employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
              reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, store_log_heads, \
+                 store_group_members, store_groups, store_lease, store_log_heads, unserved_orders, \
              store_liveness, stores, \
              subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
         )

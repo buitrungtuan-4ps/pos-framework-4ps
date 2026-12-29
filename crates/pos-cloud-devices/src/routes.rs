@@ -269,7 +269,7 @@ mod devices_compile_tests {
     use crate::devices::DeviceProposalSummary;
     use pos_proto::devices::PublishedDevice;
     use pos_proto::ids::DeviceId;
-    use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
+    use pos_proto::printing::{PaperLanguage, ReceiptLanguage, ReceiptSecondLanguage};
     use pos_proto::ulid::Ulid;
 
     /// An approved row of the one store, as the device store lists it.
@@ -334,10 +334,13 @@ mod devices_compile_tests {
             bar.receipt_printer_id,
             Some(DeviceId::new(Ulid::from_u128(2)))
         );
-        assert_eq!(bar.receipt_language(), Some(ReceiptLanguage::English));
+        assert_eq!(
+            bar.receipt_language(),
+            Some(ReceiptLanguage::In(PaperLanguage::EN))
+        );
         assert_eq!(
             bar.receipt_second_language(),
-            Some(ReceiptSecondLanguage::Vietnamese)
+            Some(ReceiptSecondLanguage::In(PaperLanguage::VI))
         );
         let door = serde_json::to_value(compiled(&rows, 8)).expect("json");
         for field in [
@@ -362,10 +365,13 @@ mod devices_compile_tests {
         ] {
             let bar = compiled(&rows, 7);
             assert_eq!(bar.receipt_printer_id, None, "{rows:?}");
-            assert_eq!(bar.receipt_language(), Some(ReceiptLanguage::English));
+            assert_eq!(
+                bar.receipt_language(),
+                Some(ReceiptLanguage::In(PaperLanguage::EN))
+            );
             assert_eq!(
                 bar.receipt_second_language(),
-                Some(ReceiptSecondLanguage::Vietnamese)
+                Some(ReceiptSecondLanguage::In(PaperLanguage::VI))
             );
         }
     }

@@ -13,7 +13,6 @@
 
 use std::sync::Arc;
 
-use pos_core::business_date::local_time;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::{EventId, OrderId, ReasonCodeId};
@@ -155,8 +154,10 @@ where
     S: EdgeStore + SubjectStore,
 {
     let now = SystemClock.now();
-    let printed_at = local_time(now, &edge.session().timezone)
-        .map_or_else(|_| now.to_string(), |local| local.to_string());
+    let printed_at = edge
+        .session()
+        .written_time(now)
+        .unwrap_or_else(|| now.to_string());
     let outcome = printers
         .print_delivery_slip(edge, order_id, &printed_at)
         .await?;

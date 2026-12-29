@@ -5,7 +5,7 @@
 //! and the one-way pending → approved/rejected resolve.
 
 use pos_proto::devices::{DeviceConnection, PaperWidth};
-use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
+use pos_proto::printing::{PaperLanguage, ReceiptLanguage, ReceiptSecondLanguage};
 
 use super::{TENANT_A, block_on, prepared};
 
@@ -518,7 +518,7 @@ fn a_tills_receipts_round_trip_as_tokens_and_a_terminal_nobody_set_has_none() {
                 TENANT_A,
                 "TILL1",
                 Some("PRN2"),
-                Some(ReceiptLanguage::English),
+                Some(ReceiptLanguage::In(PaperLanguage::EN)),
                 Some(ReceiptSecondLanguage::None),
                 &till.version,
             )

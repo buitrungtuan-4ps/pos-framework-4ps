@@ -146,3 +146,13 @@ get it dangerously wrong:
   removed the name from that table because the thing it described did not exist, and said a
   per-attempt id would have to arrive as a real addition rather than a documentation fix. This is
   that addition.
+
+## Amendment, 2026-12-29: the delivery id names the last event too
+
+`pos-delivery-id` was `{store_id}.{first_event_id}`. A retry reads after the same cursor, so a page that was
+not full could come back with more events under the id of the shorter one. A receiver that had handled the
+first page and answered too late would skip the second by its id, answer `2xx`, and never see the added
+events. The id is now `{store_id}.{first_event_id}.{last_event_id}`: one id always means the same events.
+Sending the failed page again exactly as it was would keep the old form, but needs the page's end kept
+with the cursor for every endpoint, and was refused for that. A receiver dedupes on `event_id`; the
+delivery id is only a quick way to know a page it has already recorded.

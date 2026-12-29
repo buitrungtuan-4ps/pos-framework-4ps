@@ -52,9 +52,10 @@ use store_postgres::ORDER_EXPIRED;
 
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::config_tree::ConfigTreeStore;
 use crate::http::{api_error, parse_ulid_fields};
 use crate::orders::StoreDirectory;
+use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
 
 /// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
@@ -281,6 +282,24 @@ pub enum StoreOutcome {
     },
 }
 
+/// The longest refusal sentence kept of a store's answer, in characters.
+const LONGEST_REFUSAL: usize = 300;
+
+impl StoreOutcome {
+    /// The outcome as the queue keeps it: a refusal's sentence cut to [`LONGEST_REFUSAL`], so an answer cannot
+    /// be used to keep more (ADR-0367 decision 3).
+    #[must_use]
+    pub fn kept(self) -> Self {
+        match self {
+            Self::Rejected { status, message } => Self::Rejected {
+                status,
+                message: message.chars().take(LONGEST_REFUSAL).collect(),
+            },
+            accepted @ Self::Accepted(_) => accepted,
+        }
+    }
+}
+
 /// A queued order's current state, as the store persists it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OrderStatus {
@@ -388,6 +407,8 @@ pub trait OrderQueueStore: Send + Sync {
 pub struct OrderRelay<D, T, Q, C, W> {
     directory: D,
     config_trees: T,
+    /// What the relay reads of each store's configuration, held while its version stands.
+    published: PublishedNodes,
     queue: Q,
     clock: C,
     /// The signal a parked `submit` waits on, shared with the store-facing router that raises it
@@ -422,7 +443,7 @@ impl Default for RelayConfig {
 impl<D, T, Q, C, W> OrderRelay<D, T, Q, C, W>
 where
     D: StoreDirectory + Clone,
-    T: ConfigTreeStore + Clone,
+    T: ConfigTreeStore + Clone + Sync,
     Q: OrderQueueStore + Clone,
     C: ClockSource + Clone,
     W: RelayWake,
@@ -432,10 +453,11 @@ where
     ///
     /// The wake must be the **same instance** the store-facing router holds, or a park will only ever
     /// resolve on its fallback timer.
-    pub const fn new(directory: D, config_trees: T, queue: Q, clock: C, wake: W) -> Self {
+    pub fn new(directory: D, config_trees: T, queue: Q, clock: C, wake: W) -> Self {
         Self {
             directory,
             config_trees,
+            published: PublishedNodes::default(),
             queue,
             clock,
             wake,
@@ -458,18 +480,14 @@ where
     /// Reads `store.order_relay.{enabled,wait_ms}` from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
-        let Ok(Some(state)) = self
-            .config_trees
-            .load(tenant, store_id)
+        let Some(published) = self
+            .published
+            .read(&self.config_trees, tenant, store_id)
             .await
-            .map(crate::http::strip_tree_version)
         else {
             return RelayConfig::default();
         };
-        let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-        let Some(effective) = tree.current_effective() else {
-            return RelayConfig::default();
-        };
+        let effective = published.nodes;
         let node = effective.get("order_relay");
         let default = RelayConfig::default();
         RelayConfig {
@@ -885,7 +903,7 @@ where
 
     match state
         .queue
-        .record_outcome(grant.tenant(), store_id, queued_id, &outcome)
+        .record_outcome(grant.tenant(), store_id, queued_id, &outcome.kept())
         .await
     {
         // `204` whether or not it updated a pending row: acking an unknown or already-acked id is an
@@ -931,4 +949,22 @@ pub(crate) fn parse_look_up(
     let external_reference = ExternalReference::parse(&query.external_reference)
         .map_err(|_ignored| "external_reference must be non-empty and at most 128 bytes")?;
     Ok((store_id, sales_channel, external_reference))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StoreOutcome;
+
+    #[test]
+    fn a_refusal_is_kept_at_three_hundred_characters() {
+        let refused = StoreOutcome::Rejected {
+            status: "invalid_argument".to_owned(),
+            message: "ế".repeat(400),
+        };
+        let expected = StoreOutcome::Rejected {
+            status: "invalid_argument".to_owned(),
+            message: "ế".repeat(300),
+        };
+        assert_eq!(refused.kept(), expected);
+    }
 }

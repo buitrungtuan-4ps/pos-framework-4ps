@@ -16,7 +16,7 @@ use crate::printing::{
     FiredTicket, PlannedOutcome, PlannedPrint, PlannedTarget, PrintOutcome, SettledReceipt,
     TillPrinting, plan,
 };
-use pos_proto::printing::ReceiptLanguage;
+use pos_proto::printing::{PaperLanguage, ReceiptLanguage};
 
 fn bindings(value: Value) -> Vec<PrintBinding> {
     serde_json::from_value(value).expect("bindings")
@@ -105,7 +105,11 @@ fn todays_first_copy_keeps_its_job_id_and_every_other_is_its_own_and_stable() {
 }
 
 fn kitchen_with(value: Value) -> EdgeSession {
-    let mut session = a_kitchen(None, ReceiptLanguage::English, ReceiptLanguage::English);
+    let mut session = a_kitchen(
+        None,
+        ReceiptLanguage::In(PaperLanguage::EN),
+        ReceiptLanguage::In(PaperLanguage::EN),
+    );
     session.receipt.print_bindings = bindings(value);
     session
 }

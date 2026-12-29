@@ -344,6 +344,7 @@ fn a_locale_pack_round_trips_and_tolerates_a_field_from_the_future() {
             currency_symbol: Some("₫".to_owned()),
             symbol_position: Open::from_known(SymbolPosition::After),
         },
+        date_format: super::DateFormat::ISO,
         default_language: TranslationKey::new("vi"),
         currency_exponent: 0,
         default_retention_days: 365,
@@ -515,6 +516,7 @@ fn an_absent_field_stays_absent_and_an_unknown_one_is_ignored() {
             cash_count_denominations: Vec::new(),
             default_retention_days: None,
             number_format: None,
+            date_format: None,
             country_language: None,
         }
     );

@@ -95,6 +95,7 @@ use utoipa::{Modify, OpenApi};
         super::lines::fire_course,
         super::lines::fire_line,
         super::kds::bump_ticket,
+        super::kds::recall_ticket,
         super::bills::open_table_bill,
         super::check::bill_check,
         super::check::print_bill_check,

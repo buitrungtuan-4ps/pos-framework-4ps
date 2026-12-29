@@ -12,6 +12,7 @@ import { t } from "../../i18n";
 import type { SettingValue } from "../../lib/pending-settings";
 import { boundsOf, takesValue } from "../../lib/settings-edit";
 import { sameValue, valueText } from "../../lib/settings-area";
+import { useUnsaved } from "../../lib/unsaved";
 
 export function SettingEditor(props: {
   setting: SettingDefinition;
@@ -30,6 +31,7 @@ export function SettingEditor(props: {
   const [ticked, setTicked] = createTick(draft);
   const shown = () => (draft() === undefined ? props.start : draft());
   const changed = () => draft() !== undefined && takesValue(props.setting, draft()) && !sameValue(draft(), props.start);
+  useUnsaved(changed);
   const setSettingValue = (value: SettingValue) => setDraft(() => value);
   const saveSetting = async () => {
     const value = draft();

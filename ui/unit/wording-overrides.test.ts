@@ -3,10 +3,15 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { IntlMessageFormat } from "intl-messageformat";
+
+import { argumentsOf, textFault } from "../../packages/shared/i18n/wording";
 import rules from "../../packages/shared/i18n/wording-rules.json";
 import { applyWording, isReviewed, setLocale, t } from "../src/i18n";
 import en from "../src/i18n/en.json";
-import { FIXED, argumentsOf, soundTexts } from "../src/i18n/overrides";
+import { FIXED, soundTexts } from "../src/i18n/overrides";
+
+const parse = (message: string) => new IntlMessageFormat(message, "en").getAst();
 
 describe("HQ's wording", () => {
   afterEach(() => {
@@ -46,9 +51,23 @@ describe("HQ's wording", () => {
     expect(kept).toEqual({ en: { "nav.floor": "Dining room" } });
   });
 
+  it("drops a text of spaces, as the console refuses to save one", () => {
+    expect(soundTexts({ en: { "nav.floor": "   " } }, en)).toEqual({});
+  });
+
+  it("names what is wrong with a text", () => {
+    const fault = (text: string) => textFault(text, "Table {label}", parse);
+    expect(fault("Tbl {label}")).toBeNull();
+    expect(fault(" ")).toBe("empty");
+    expect(fault(`{label}${"x".repeat(300)}`)).toBe("too_long");
+    expect(fault("<b>{label}</b>")).toBe("markup");
+    expect(fault("{label")).toBe("not_icu");
+    expect(fault("Table")).toBe("arguments");
+  });
+
   it("reads arguments inside plural branches", () => {
-    expect(argumentsOf("{count, plural, one {# item} other {# items on {table}}}")).toBe("count,table");
-    expect(argumentsOf("{")).toBeNull();
+    expect(argumentsOf("{count, plural, one {# item} other {# items on {table}}}", parse)).toEqual(["count", "table"]);
+    expect(argumentsOf("{", parse)).toBeNull();
   });
 
   it("knows the languages HQ marked reviewed", () => {

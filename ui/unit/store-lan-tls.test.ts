@@ -119,7 +119,10 @@ describe("reading the store", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     fetch.mockResolvedValueOnce(new Response(JSON.stringify(trust("STORE_LAN_TLS_MODE_OFFERED")), { status: 200 }));
     expect(await tls.readStoreTrust()).toEqual(trust("STORE_LAN_TLS_MODE_OFFERED"));
-    expect(fetch).toHaveBeenCalledWith("/api/pair/ca?format=json", { cache: "no-store" });
+    expect(fetch).toHaveBeenCalledWith("/api/pair/ca?format=json", {
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
     fetch.mockResolvedValueOnce(new Response("", { status: 404 }));
     expect(await tls.readStoreTrust()).toBeNull();
     fetch.mockRejectedValueOnce(new TypeError("offline"));

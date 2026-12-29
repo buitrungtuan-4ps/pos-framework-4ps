@@ -47,10 +47,10 @@ pub const SIGNATURE_HEADER: &str = "pos-signature";
 /// indistinguishable to a receiver except by hashing the body, so a receiver that had already
 /// processed the page and then failed to answer `2xx` in time would process it twice.
 ///
-/// The value is [`delivery_id`]: the store and the page's **first event id**, which is stable across
-/// every retry of that page and changes the moment the cursor moves. It is **derived from the signed
-/// body**, so it needs no signature of its own — a receiver that does not trust the header can
-/// recompute it from the first event in the batch it just verified, and a forged value disagrees
+/// The value is [`delivery_id`]: the store and the page's **first and last event ids**, which are the
+/// same on every retry of those events and change when the page grows or the cursor moves. It is
+/// **derived from the signed body**, so it needs no signature of its own — a receiver that does not
+/// trust the header can recompute it from the batch it just verified, and a forged value disagrees
 /// with the body.
 pub const DELIVERY_ID_HEADER: &str = "pos-delivery-id";
 
@@ -110,13 +110,13 @@ pub struct Signature {
 
 /// The idempotency key for one page of a store's log — the value of [`DELIVERY_ID_HEADER`].
 ///
-/// `{store}.{first event in the page}`. Stable across every retry, because a failed delivery leaves
-/// the cursor where it was and re-reads the same page; different for the next page, because the
-/// cursor has moved. Readable rather than hashed, so an operator comparing a receiver's log to the
-/// cloud's can see which page a line is about.
+/// `{store}.{first event}.{last event}`. The same on every retry of the same events, and another once more
+/// have arrived behind a short page or the cursor has moved, so one id never stands for two sets of events.
+/// Readable rather than hashed, so an operator comparing a receiver's log to the cloud's can see which page
+/// a line is about.
 #[must_use]
-pub fn delivery_id(store: StoreId, first_event: EventId) -> String {
-    format!("{store}.{first_event}")
+pub fn delivery_id(store: StoreId, first_event: EventId, last_event: EventId) -> String {
+    format!("{store}.{first_event}.{last_event}")
 }
 
 /// Signs `body` for delivery at `timestamp`, returning the header values to send.

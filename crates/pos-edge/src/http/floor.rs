@@ -33,6 +33,9 @@ pub(crate) struct FloorResponse {
     /// The kitchen stations and item→station routing, each station with the threshold its board
     /// marks a ticket late after ([`resolved_thresholds`]).
     stations: StationPlan,
+    /// How long after a bump its ticket can be brought back, in seconds: `kitchen.recall_seconds`
+    /// (ADR-0364). `0` brings nothing back.
+    recall_seconds: u32,
     /// What each table is doing right now, keyed by table id: free, occupied, awaiting payment,
     /// needs cleaning.
     ///
@@ -127,6 +130,7 @@ where
         Json(FloorResponse {
             floor: session.floor.clone(),
             stations: resolved_thresholds(&session.stations),
+            recall_seconds: session.kitchen.recall_seconds(),
             table_states,
             seated_times,
             guest_counts,

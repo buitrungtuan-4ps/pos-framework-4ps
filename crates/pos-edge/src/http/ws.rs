@@ -9,6 +9,9 @@
 //! told to reload ([`ServerMessage::Resync`]) rather than being sent stale frames or making the
 //! server buffer on its behalf.
 //!
+//! Every five seconds each socket also carries a `heartbeat`, which is not part of the stream: a path
+//! can die without closing the socket, and only a frame that stops arriving tells the device so.
+//!
 //! # Resuming after a drop
 //!
 //! A device that reconnects may say where it left off, with the `stream_id` and `sequence` of the
@@ -25,6 +28,7 @@
 //! that it did.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
@@ -35,6 +39,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 use pos_proto::ids::DeviceId;
 
@@ -49,6 +54,11 @@ use crate::state::AppState;
 /// ([`crate::http::auth::require_paired_device_ws`]). The server selects **this name** and never the
 /// token, so the credential does not travel back in the handshake response.
 pub(crate) const SUBPROTOCOL: &str = "pos-edge.v1";
+
+/// How often each live link carries a `heartbeat`, published or not, so a device can tell a quiet
+/// store from a dead path ([ADR-0365](../../../../docs/adr/0365-the-live-link-carries-a-heartbeat.md)).
+/// A device gives the link up after two of them, 10 seconds (`ui/src/api/live.ts`).
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Where a reconnecting device says it left off.
 ///
@@ -191,8 +201,15 @@ async fn pump(mut socket: WebSocket, state: AppState, start: Start) {
         return; // the device went away mid-replay
     }
 
+    let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if send_own(&mut socket, &ServerMessage::Heartbeat).await.is_err() {
+                    break;
+                }
+            }
             // Server → device: forward each broadcast frame.
             received = feed.recv() => match received {
                 Ok(frame) => {
@@ -236,9 +253,15 @@ async fn send_all(socket: &mut WebSocket, frames: &[Frame]) -> Result<(), axum::
 
 /// Sends a resync instruction to a device that fell behind, or that cannot be resumed.
 async fn send_resync(socket: &mut WebSocket) -> Result<(), axum::Error> {
-    // `Resync` is a fixed, always-serialisable message; the fallback literal is defensive only.
-    let json = serde_json::to_string(&ServerMessage::Resync)
-        .unwrap_or_else(|_| "{\"type\":\"resync\"}".to_owned());
+    send_own(socket, &ServerMessage::Resync).await
+}
+
+/// Sends one device a frame of its own, outside the stream, so with no position on it.
+async fn send_own(socket: &mut WebSocket, message: &ServerMessage) -> Result<(), axum::Error> {
+    // Both messages sent this way are fixed and always serialise; telling the device to reload is
+    // the safe answer if one ever did not.
+    let json =
+        serde_json::to_string(message).unwrap_or_else(|_| "{\"type\":\"resync\"}".to_owned());
     socket.send(Message::Text(json.into())).await
 }
 

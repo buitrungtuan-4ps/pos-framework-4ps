@@ -14,10 +14,11 @@
 // found on the People screen, which is behind its own permission and its own audit. That is a
 // deliberate exclusion, not an omission.
 
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type ParentProps } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
+import { topDialog, useDialog } from "../lib/dialog";
 import { t } from "../i18n";
 import { SCREENS, type ScreenId, screenHref, specOf } from "../state/screens";
 import { type IconName, Icon } from "./icons";
@@ -62,11 +63,26 @@ export function openPalette(): void {
   setOpen(true);
 }
 
+/** The palette's modal: the page behind it is inert, and the focus goes back when it closes. */
+function PaletteDialog(props: ParentProps<{ onClose: () => void }>) {
+  const dialog = useDialog(() => props.onClose());
+  return (
+    <dialog
+      {...dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("palette.placeholder")}
+      class="m-0 h-full max-h-none w-full max-w-none items-start justify-center border-0 bg-black/40 p-4 pt-24 text-ink open:flex backdrop:bg-transparent"
+    >
+      {props.children}
+    </dialog>
+  );
+}
+
 export function CommandPalette() {
   const navigate = useNavigate();
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
-  let input: HTMLInputElement | undefined;
   const optionRefs: HTMLButtonElement[] = [];
 
   // Memoize search matching to prevent redundant TARGETS.map, t() translations, and array filter calls on every render / key event
@@ -165,28 +181,17 @@ export function CommandPalette() {
   const onGlobalKey = (event: KeyboardEvent) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
-      setOpen((value) => !value);
-    } else if (event.key === "Escape" && open()) {
-      close();
+      if (open()) {
+        close();
+      } else if (!topDialog()) {
+        // Not over a dialog: the palette leaves the page, and a form in it would go unasked.
+        setOpen(true);
+      }
     }
   };
 
   onMount(() => window.addEventListener("keydown", onGlobalKey));
   onCleanup(() => window.removeEventListener("keydown", onGlobalKey));
-
-  let previousFocus: HTMLElement | null = null;
-
-  // Focus the field on open, and restore focus to the previously active element on close.
-  createEffect(() => {
-    if (open()) {
-      previousFocus = document.activeElement as HTMLElement | null;
-      setActive(0);
-      queueMicrotask(() => input?.focus());
-    } else if (previousFocus) {
-      previousFocus.focus();
-      previousFocus = null;
-    }
-  });
 
   // Ensure active option is scrolled into view when index changes
   createEffect(() => {
@@ -215,19 +220,10 @@ export function CommandPalette() {
 
   return (
     <Show when={open()}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("palette.placeholder")}
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24"
-        onClick={close}
-      >
-        <div
-          class="w-full max-w-lg overflow-hidden rounded-token border border-line bg-surface shadow-overlay"
-          onClick={(event) => event.stopPropagation()}
-        >
+      <PaletteDialog onClose={close}>
+        <div class="w-full max-w-lg overflow-hidden rounded-token border border-line bg-surface shadow-overlay">
           <input
-            ref={input}
+            autofocus
             type="text"
             role="combobox"
             aria-expanded="true"
@@ -278,7 +274,7 @@ export function CommandPalette() {
             </ul>
           </Show>
         </div>
-      </div>
+      </PaletteDialog>
     </Show>
   );
 }

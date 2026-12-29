@@ -24,6 +24,7 @@ use pos_proto::locale::{TaxRate, TaxRateTable};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
+use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use pos_proto::{CurrencyCode, Open, PaymentMethod, SalesChannel};
 
@@ -60,6 +61,41 @@ fn session() -> EdgeSession {
             .with(class, SalesChannel::DineIn, TaxRate::from_percent(10))
             .with(class, SalesChannel::Takeaway, TaxRate::from_percent(10)),
     )
+}
+
+/// [`session`], where a bump can be recalled for `seconds` (ADR-0364).
+fn recalling_for(seconds: i64) -> EdgeSession {
+    let mut session = session();
+    session.kitchen.recall_seconds = Some(seconds);
+    session
+}
+
+/// The one line of a paid counter order, fired and bumped, and the time of its bump.
+async fn a_bumped_counter_line(edge: &Edge<FakeStore>) -> (OrderId, OrderLineId, Timestamp) {
+    let (order_id, line) = a_counter_order(edge).await;
+    edge.fire_line(server(), line, Some(station()))
+        .await
+        .expect("fires");
+    pay(edge, order_id).await;
+    edge.bump_ticket(server(), order_id, station(), vec![line])
+        .await
+        .expect("a wrong tap");
+    let at = in_the_kitchen_read(edge, line)
+        .expect("kept while its bump can be recalled")
+        .bumped_time
+        .expect("bumped");
+    (order_id, line, at)
+}
+
+/// The line with this id, as the kitchen reads it.
+fn in_the_kitchen_read(
+    edge: &Edge<FakeStore>,
+    line: OrderLineId,
+) -> Option<pos_edge::app::LiveOrderLine> {
+    edge.kitchen_orders()
+        .into_iter()
+        .flat_map(|order| order.lines)
+        .find(|kitchen| kitchen.order_line_id == line)
 }
 
 fn edge_over(store: FakeStore) -> Edge<FakeStore> {
@@ -147,11 +183,13 @@ fn note_on_the_board(edge: &Edge<FakeStore>, line: OrderLineId) -> Option<String
 }
 
 /// Paid before the kitchen made it: the order leaves the live read, stays on the kitchen board
-/// with its note, and leaves both only when a station bumps it.
+/// with its note, and leaves both only when a station bumps it. The store here recalls no bump, so
+/// nothing is held past it.
 #[test]
 fn a_paid_counter_order_waits_on_the_board_until_it_is_bumped() {
     run_ready(async {
         let edge = edge_over(FakeStore::default());
+        edge.apply_session(recalling_for(0));
         let (order_id, line) = a_counter_order(&edge).await;
         edge.fire_line(server(), line, Some(station()))
             .await
@@ -311,5 +349,79 @@ fn a_restart_puts_a_paid_order_back_on_the_board() {
             .expect("the ticket is back");
         assert!(waiting.note_present);
         assert_eq!(waiting.note, None, "the text went with the restart");
+    });
+}
+
+/// A paid order's bump by mistake: the kitchen read keeps the order for the recall and says when it
+/// was bumped, with no note; the recall puts the ticket back with its note, on the frame and in the
+/// read (ADR-0364 decisions 7 and 8).
+#[test]
+fn a_paid_orders_ticket_comes_back_with_its_note() {
+    run_ready(async {
+        let edge = edge_over(FakeStore::default());
+        let (order_id, line, at) = a_bumped_counter_line(&edge).await;
+        assert_eq!(
+            note_on_the_board(&edge, line),
+            None,
+            "bumped, so no read carries the note"
+        );
+        assert_eq!(edge.held_note_count(), 1, "held for the recall");
+
+        let mut boards = edge.fanout().subscribe();
+        edge.recall_ticket(server(), order_id, station(), vec![line], at)
+            .await
+            .expect("brings it back");
+        let frame: serde_json::Value =
+            serde_json::from_str(&boards.try_recv().expect("the boards hear it")).expect("JSON");
+        assert_eq!(frame["event_type"], "kitchen.ticket.recalled");
+        assert_eq!(frame["payload"]["notes"][line.to_string()], ALLERGY);
+        let back = in_the_kitchen_read(&edge, line).expect("on the board");
+        assert!(!back.bumped && back.note_present);
+        assert_eq!(note_on_the_board(&edge, line), Some(ALLERGY.to_owned()));
+    });
+}
+
+/// Once its time has passed the order leaves the kitchen read, a recall is refused, and the note is
+/// dropped by the store's own clock, with no act (ADR-0364 decisions 4, 7 and 8).
+#[tokio::test]
+async fn a_bump_past_its_time_is_final_and_its_note_is_dropped_without_an_act() {
+    let edge = edge_over(FakeStore::default());
+    edge.apply_session(recalling_for(1));
+    let (order_id, line, at) = a_bumped_counter_line(&edge).await;
+
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    assert_eq!(edge.held_note_count(), 1, "nothing has happened since");
+    edge.forget_notes_off_screen();
+    assert_eq!(edge.held_note_count(), 0);
+    assert!(!on_the_board(&edge, line));
+    let refused = edge
+        .recall_ticket(server(), order_id, station(), vec![line], at)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(pos_edge::app::AppError::RecallTooLate)
+    ));
+}
+
+/// A restart keeps the time of the bump, so it can still be recalled; the note's text is gone, and
+/// the ticket says one was written (ADR-0364 decision 6, ADR-0157 decision 4).
+#[test]
+fn a_bump_can_be_recalled_after_a_restart() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let (order_id, line, at) = a_bumped_counter_line(&edge_over(store.clone())).await;
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("rebuilds from the log");
+        edge.recall_ticket(server(), order_id, station(), vec![line], at)
+            .await
+            .expect("brings it back");
+        let back = in_the_kitchen_read(&edge, line).expect("on the board");
+        assert!(!back.bumped && back.note_present && back.note.is_none());
+
+        let again = edge_over(store);
+        again.rebuild().await.expect("rebuilds from the log");
+        let still = in_the_kitchen_read(&again, line).expect("still on the board");
+        assert!(!still.bumped, "the recall is folded too");
     });
 }

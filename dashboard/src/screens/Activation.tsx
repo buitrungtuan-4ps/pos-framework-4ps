@@ -41,6 +41,7 @@ import {
 import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import type { Device } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
@@ -100,11 +101,11 @@ export function ActivationPanel() {
   const conditional = <T,>(write: () => Promise<T>) =>
     withStaleReload(write, form.reload(roster.refetch, devices, (row) => row.device_id), t("activation.stale"));
 
-  const openCreate = () => {
-    setName("");
-    setKind("pos");
-    editor.create();
-  };
+  const openCreate = () =>
+    form.create(() => {
+      setName("");
+      setKind("pos");
+    });
 
   const save = () => {
     const trimmed = name().trim();
@@ -305,7 +306,7 @@ export function ActivationPanel() {
           <p class="mb-3 max-w-2xl text-sm text-ink-muted">{t("activation.oneCodeHint")}</p>
           <Show
             when={devices()}
-            fallback={<p class="text-sm text-ink-muted">{t("activation.loadHint")}</p>}
+            fallback={<Waiting of={roster} />}
           >
             {(loaded) => (
               <DataTable
@@ -349,7 +350,7 @@ export function ActivationPanel() {
           editTitle={t("activation.editDevice")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => name() !== "" && editor.mode() === "creating"}
+          dirty={form.dirty}
         >
           <TextField
             label={t("activation.deviceName")}

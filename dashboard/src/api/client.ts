@@ -18,7 +18,7 @@ import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
-import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
+import { type GroupWriteFields, modifierGroupBody } from "./option-group-body";
 import type { SaleWindow } from "../lib/sale-windows";
 import type {
   ActivationCode,
@@ -87,8 +87,6 @@ import type {
   RoleTemplate,
   RoutingRule,
   SampleBill,
-  ScheduledPublish,
-  ScheduledPublishCreated,
   SettingDefinition,
   SettingPresetsReport,
   SettingPublishReport,
@@ -117,9 +115,6 @@ import type {
   PublishedQr, QrGuardrails,
   VendorPolicies, VendorPolicy,
   ReleaseNode,
-  Campaign,
-  CampaignInput,
-  ConfigPreview,
   EntityStatus,
   IngredientInput,
   ItemImportReport,
@@ -127,7 +122,6 @@ import type {
   RecipeInput,
   SupplierInput,
   UploadedMedia,
-  Voucher,
   AdminStatus,
   Page,
   EffectiveFees,
@@ -1455,62 +1449,6 @@ export const api = {
       tenant_id: tenantId,
       store_id: storeId,
     }),
-  // Campaigns & scheduling (ADR-0077, Track M3). Per-campaign CRUD is behind console.campaigns.manage
-  // (read behind console.data.read); the id is server-owned so create/update never send one. The
-  // publish/preview/schedule routes push the tenant's authored campaigns to one store's `campaigns`
-  // config node behind console.config.publish; the edge applies it.
-  listCampaigns: (tenantId: string) =>
-    requestJson<Campaign[]>("GET", `/admin/campaigns?${tenantQuery(tenantId)}`),
-  createCampaign: (tenantId: string, input: CampaignInput) =>
-    requestJson<Campaign>("POST", "/admin/campaigns", { tenant_id: tenantId, ...input }),
-  // The update is conditional (ADR-0095): `etag` is the version the campaign was read at, and the
-  // server applies the write only if it is still the stored one — so two operators editing the same
-  // promotion cannot silently overwrite each other.
-  updateCampaign: (tenantId: string, id: string, etag: ETag, input: CampaignInput) =>
-    requestJsonIfMatch<Campaign>("PUT", `/admin/campaigns/${encodeURIComponent(id)}`, etag, {
-      tenant_id: tenantId,
-      ...input,
-    }),
-  deleteCampaign: (tenantId: string, id: string) =>
-    requestVoid("DELETE", `/admin/campaigns/${encodeURIComponent(id)}?${tenantQuery(tenantId)}`),
-  // Vouchers: mint a batch of codes for a voucher-kind campaign (returned once), or list a campaign's
-  // codes. Both behind console.campaigns.manage — a code carries redeemable value.
-  generateVouchers: (tenantId: string, campaignId: string, count: number) =>
-    requestJson<Voucher[]>("POST", `/admin/campaigns/${encodeURIComponent(campaignId)}/vouchers`, {
-      tenant_id: tenantId,
-      count,
-    }),
-  // A page of a campaign's codes. There is deliberately no unpaged helper here: the *route* still
-  // serves the whole set without `?limit=` and always will (ADR-0098 — an operator printing a flyer
-  // run needs every code), but no console screen asks for it, and a typed helper with no caller is
-  // the shape of finding #273. Add it back the day a screen needs it.
-  listVouchersPage: (tenantId: string, campaignId: string, page: PageRequest) =>
-    requestJson<Page<Voucher>>(
-      "GET",
-      `/admin/campaigns/${encodeURIComponent(campaignId)}/vouchers?${tenantPageQuery(tenantId, page)}`,
-    ),
-  // Preview the merge patch a campaigns publish would apply (no version minted, nothing saved), then
-  // publish, or schedule the snapshot to publish at a future instant (the Tết-menu case).
-  //
-  // `previewCampaigns` is the node-specific route that shipped with ADR-0077; `previewNode` below is
-  // the generic one every publish bar uses now (F11). The old route stays served — a fork may be
-  // calling it — but no console screen does.
-  previewCampaigns: (tenantId: string, storeId: string) =>
-    requestJson<ConfigPreview>("POST", "/admin/config/campaigns/preview", {
-      tenant_id: tenantId,
-      store_id: storeId,
-    }),
-  publishCampaigns: (tenantId: string, storeId: string) =>
-    requestJson<PublishedConfig>("PUT", "/admin/config/campaigns", {
-      tenant_id: tenantId,
-      store_id: storeId,
-    }),
-  scheduleCampaigns: (tenantId: string, storeId: string, effectiveAtMs: number) =>
-    requestJson<ScheduledPublishCreated>("POST", "/admin/config/campaigns/schedule", {
-      tenant_id: tenantId,
-      store_id: storeId,
-      effective_at_ms: effectiveAtMs,
-    }),
   /**
    * What publishing `node` to this store would change, computed and thrown away (F11).
    *
@@ -1531,16 +1469,6 @@ export const api = {
       node,
       arguments: args ?? {},
     }),
-  listScheduled: (tenantId: string, storeId: string) =>
-    requestJson<ScheduledPublish[]>(
-      "GET",
-      `/admin/config/scheduled?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
-    ),
-  cancelScheduled: (tenantId: string, id: string) =>
-    requestVoid(
-      "DELETE",
-      `/admin/config/scheduled/${encodeURIComponent(id)}?${tenantQuery(tenantId)}`,
-    ),
   // Config releases (ADR-0125, Track Wave 4 PR-7): a name over a set of publishes — nodes × stores,
   // timed once. `createRelease` makes a draft and writes nothing else; `scheduleRelease` is the whole
   // decision, and a refusal from it writes nothing at all. The path is `config-releases` and not

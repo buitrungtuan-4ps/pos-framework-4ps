@@ -2,8 +2,6 @@
 // action is an open token (`lib/tokens.ts`): one a newer cloud added reads as a plain string, which a
 // screen shows raw and a form keeps.
 
-import { isKnown } from "./tokens";
-
 /**
  * An action this console can label. One per event field in the catalogue that declares a
  * `reason_code_id`, so an operator can author a reason for each act that must cite one.
@@ -45,7 +43,3 @@ export const REASON_ACTIONS: readonly KnownReasonAction[] = [
   "REASON_ACTION_PRICE_OVERRIDE",
   "REASON_ACTION_CLOSE_ORDER",
 ];
-
-/** Whether `action` is one this console knows. */
-export const isKnownReasonAction = (action: string): action is KnownReasonAction =>
-  isKnown(REASON_ACTIONS, action);

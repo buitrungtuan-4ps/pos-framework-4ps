@@ -10,8 +10,8 @@
 use crate::qr::{
     DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, DEFAULT_OFFLINE_AFTER_SECS,
     DEFAULT_QUEUED_ORDER_EXPIRY_SECS, DEFAULT_STATUS_POLL_SECS, DEFAULT_STATUS_STREAM_IDLE_SECS,
-    DEFAULT_STATUS_STREAMS_PER_STORE, GUEST_READS_PER_WINDOW, MENU_REFRESH_SECS,
-    OFFLINE_AFTER_SECS, PublishedQr, QUEUED_ORDER_EXPIRY_SECS, STATUS_POLL_SECS,
+    DEFAULT_STATUS_STREAMS_PER_STORE, GUEST_READS_PER_WINDOW, LAST_MINUTE_OF_DAY,
+    MENU_REFRESH_SECS, OFFLINE_AFTER_SECS, PublishedQr, QUEUED_ORDER_EXPIRY_SECS, STATUS_POLL_SECS,
     STATUS_STREAM_IDLE_SECS, STATUS_STREAMS_PER_STORE, SoldOutDisplay,
 };
 use crate::wire_enum::WireEnum;
@@ -41,6 +41,29 @@ fn qr_int(
         confirm: None,
         summary,
     }
+}
+
+/// The hours the store takes QR orders in
+/// ([ADR-0369](../../../../docs/adr/0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md)).
+pub(super) fn ordering_hours_settings() -> Vec<Setting> {
+    let minute = |field, summary| {
+        let day = 0..=u32::from(LAST_MINUTE_OF_DAY);
+        qr_int(field, &day, SettingUnit::Minutes, 0, summary)
+    };
+    vec![
+        minute(
+            "open_from_minute",
+            "The minute after the store's local midnight from which guests may order by QR: 630 \
+             is 10:30. The hours run to `open_until_minute`, wrap past midnight when they start \
+             later than they end, and are always open when the two are equal, as both are by \
+             default.",
+        ),
+        minute(
+            "open_until_minute",
+            "The minute after the store's local midnight at which guests may no longer order by \
+             QR: 1320 is 22:00. Outside the hours the guest page says the restaurant is closed.",
+        ),
+    ]
 }
 
 /// The `qr` node's guest-menu settings (ADR-0316 decisions 2, 4 and 5).

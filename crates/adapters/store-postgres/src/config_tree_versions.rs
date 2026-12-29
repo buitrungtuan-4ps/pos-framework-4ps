@@ -24,7 +24,8 @@ use crate::store::{RowUpdate, pool_unavailable, unavailable};
 /// the head. `$3` null names none, which is what a write's load asks for.
 const LOAD_STATE: &str = "SELECT (t.state || jsonb_build_object('history', COALESCE(( \
          SELECT jsonb_agg(jsonb_build_object( \
-                    'id', v.version_id, 'effective', v.effective, 'nodes', v.nodes) \
+                    'id', v.version_id, 'effective', v.effective, 'nodes', v.nodes, \
+                    'automatic', v.automatic) \
                 ORDER BY v.seq) \
            FROM config_tree_versions v \
           WHERE v.tenant_id = t.tenant_id AND v.store_id = t.store_id \
@@ -46,12 +47,25 @@ pub struct StoredVersion {
     pub nodes_json: String,
 }
 
+/// One version of a saved document: id, effective document, node keys, and whether the cloud published it by
+/// itself (ADR-0368).
+type WrittenVersion = (String, Value, Value, bool);
+
+/// Which of a store's versions a save keeps (ADR-0368 decision 2): any other is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeptVersions {
+    /// This many of the newest, whoever published them.
+    pub newest: u32,
+    /// This many of the newest that a person published.
+    pub by_a_person: u32,
+}
+
 /// What a save writes, read out of the `ConfigTreeState` document it was given.
 struct TreeWrite {
     /// The document without its `history`: the layers and *K*.
     state: String,
-    /// Each version in the document, oldest first: id, effective document, node keys.
-    versions: Vec<(String, Value, Value)>,
+    /// Each version in the document, oldest first.
+    versions: Vec<WrittenVersion>,
 }
 
 impl TreeWrite {
@@ -82,7 +96,8 @@ impl TreeWrite {
                 Some(Value::Array(nodes)) => Value::Array(nodes),
                 _ => Value::Array(Vec::new()),
             };
-            versions.push((id, effective, nodes));
+            let automatic = version.get("automatic") == Some(&Value::Bool(true));
+            versions.push((id, effective, nodes, automatic));
         }
         let state = serde_json::to_string(&state).map_err(|_| invalid("not serialisable"))?;
         Ok(Self { state, versions })
@@ -91,7 +106,7 @@ impl TreeWrite {
     /// The versions after the one the table holds as its head, or every version when the head is
     /// not among them (a first save, or a document built rather than loaded): those the table may
     /// not hold yet. A version it does hold is skipped by the insert.
-    fn new_since(&self, head: Option<&str>) -> &[(String, Value, Value)] {
+    fn new_since(&self, head: Option<&str>) -> &[WrittenVersion] {
         let after = head.and_then(|head| self.versions.iter().position(|(id, ..)| id == head));
         after.map_or(&self.versions[..], |index| {
             self.versions.get(index + 1..).unwrap_or(&[])
@@ -105,25 +120,28 @@ struct NewRows {
     ids: Vec<String>,
     effectives: Vec<String>,
     nodes: Vec<String>,
+    automatic: Vec<bool>,
     /// Each node a new version names, with the newest such version.
     dated: Map<String, Value>,
 }
 
 impl NewRows {
     /// `new`, numbered after `head_seq`.
-    fn after(head_seq: i64, new: &[(String, Value, Value)]) -> Self {
+    fn after(head_seq: i64, new: &[WrittenVersion]) -> Self {
         let mut rows = Self {
             seqs: Vec::with_capacity(new.len()),
             ids: Vec::with_capacity(new.len()),
             effectives: Vec::with_capacity(new.len()),
             nodes: Vec::with_capacity(new.len()),
+            automatic: Vec::with_capacity(new.len()),
             dated: Map::new(),
         };
-        for (offset, (id, effective, named)) in (1_i64..).zip(new) {
+        for (offset, (id, effective, named, automatic)) in (1_i64..).zip(new) {
             rows.seqs.push(head_seq.saturating_add(offset));
             rows.ids.push(id.clone());
             rows.effectives.push(effective.to_string());
             rows.nodes.push(named.to_string());
+            rows.automatic.push(*automatic);
             let named = named.as_array().into_iter().flatten();
             for node in named.filter_map(Value::as_str) {
                 rows.dated
@@ -132,6 +150,28 @@ impl NewRows {
         }
         rows
     }
+}
+
+/// Deletes the versions `kept` does not keep, as the store stands with `head_seq` its newest.
+async fn delete_unkept(
+    transaction: &deadpool_postgres::Transaction<'_>,
+    (tenant, store): (&str, &str),
+    head_seq: i64,
+    kept: KeptVersions,
+) -> Result<(), PortError> {
+    let newest = head_seq.saturating_sub(i64::from(kept.newest));
+    transaction
+        .execute(
+            "DELETE FROM config_tree_versions \
+             WHERE tenant_id = $1 AND store_id = $2 AND seq <= $3 \
+               AND seq NOT IN (SELECT seq FROM config_tree_versions \
+                   WHERE tenant_id = $1 AND store_id = $2 AND NOT automatic \
+                   ORDER BY seq DESC LIMIT $4)",
+            &[&tenant, &store, &newest, &i64::from(kept.by_a_person)],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(())
 }
 
 impl PostgresConfigTrees {
@@ -202,7 +242,8 @@ impl PostgresConfigTrees {
         Ok(row.map(|row| row.get(0)))
     }
 
-    /// Every version the table keeps for the store, oldest first, or `None` when it has no row.
+    /// Every version the table keeps for the store that a person published, and the current one, oldest
+    /// first, or `None` when it has no row.
     ///
     /// # Errors
     ///
@@ -218,6 +259,7 @@ impl PostgresConfigTrees {
                 "SELECT v.version_id FROM config_trees t \
                  LEFT JOIN config_tree_versions v \
                    ON v.tenant_id = t.tenant_id AND v.store_id = t.store_id \
+                  AND (NOT v.automatic OR v.seq = t.head_seq) \
                  WHERE t.tenant_id = $1 AND t.store_id = $2 ORDER BY v.seq",
                 &[&tenant.to_string(), &store_id.to_string()],
             )
@@ -233,8 +275,8 @@ impl PostgresConfigTrees {
         ))
     }
 
-    /// One version the table keeps: `None` when the store has no row, `Some(None)` when it keeps
-    /// no version `version_id`.
+    /// One version of [`Self::stored_version_ids`]: `None` when the store has no row, `Some(None)` when it
+    /// lists no version `version_id`.
     ///
     /// # Errors
     ///
@@ -251,7 +293,7 @@ impl PostgresConfigTrees {
                 "SELECT v.version_id, v.effective::text, v.nodes::text FROM config_trees t \
                  LEFT JOIN config_tree_versions v \
                    ON v.tenant_id = t.tenant_id AND v.store_id = t.store_id \
-                  AND v.version_id = $3 \
+                  AND v.version_id = $3 AND (NOT v.automatic OR v.seq = t.head_seq) \
                  WHERE t.tenant_id = $1 AND t.store_id = $2",
                 &[&tenant.to_string(), &store_id.to_string(), &version_id],
             )
@@ -313,7 +355,7 @@ impl PostgresConfigTrees {
     /// (ADR-0306 decision 2): the layers and *K* to the row; each version of the document's
     /// `history` the table does not hold yet to `config_tree_versions`, numbered after the row's
     /// `head_seq`; the head and each named node's newest version to the row; and, when
-    /// `versions_kept` is given, the deletion of every version older than the newest that many.
+    /// `versions_kept` is given, the deletion of every version it does not keep.
     ///
     /// - `expected = None` — the caller read no row, so this must *create* one; another publish
     ///   that created it first is a [`RowUpdate::VersionMismatch`], never an overwrite.
@@ -332,7 +374,7 @@ impl PostgresConfigTrees {
         store_id: StoreId,
         state_json: &str,
         expected: Option<&str>,
-        versions_kept: Option<u32>,
+        versions_kept: Option<KeptVersions>,
     ) -> Result<RowUpdate, PortError> {
         let write = TreeWrite::parse(state_json)?;
         let (tenant_text, store_text) = (tenant.to_string(), store_id.to_string());
@@ -373,6 +415,7 @@ impl PostgresConfigTrees {
             ids,
             effectives,
             nodes,
+            automatic,
             dated,
         } = NewRows::after(head_seq, write.new_since(head_version.as_deref()));
         let new_head_seq = seqs.last().copied().unwrap_or(head_seq);
@@ -381,26 +424,24 @@ impl PostgresConfigTrees {
             transaction
                 .execute(
                     "INSERT INTO config_tree_versions \
-                     (tenant_id, store_id, seq, version_id, effective, nodes) \
-                     SELECT $1, $2, v.seq, v.version_id, v.effective::jsonb, v.nodes::jsonb \
-                       FROM unnest($3::bigint[], $4::text[], $5::text[], $6::text[]) \
-                            AS v(seq, version_id, effective, nodes) \
+                     (tenant_id, store_id, seq, version_id, effective, nodes, automatic) \
+                     SELECT $1, $2, v.seq, v.version_id, v.effective::jsonb, v.nodes::jsonb, v.automatic \
+                       FROM unnest($3::bigint[], $4::text[], $5::text[], $6::text[], $7::bool[]) \
+                            AS v(seq, version_id, effective, nodes, automatic) \
                      ON CONFLICT DO NOTHING",
-                    &[&tenant_text, &store_text, &seqs, &ids, &effectives, &nodes],
+                    &[&tenant_text, &store_text, &seqs, &ids, &effectives, &nodes, &automatic],
                 )
                 .await
                 .map_err(unavailable)?;
         }
         if let Some(kept) = versions_kept {
-            let oldest_kept = new_head_seq.saturating_sub(i64::from(kept));
-            transaction
-                .execute(
-                    "DELETE FROM config_tree_versions \
-                     WHERE tenant_id = $1 AND store_id = $2 AND seq <= $3",
-                    &[&tenant_text, &store_text, &oldest_kept],
-                )
-                .await
-                .map_err(unavailable)?;
+            delete_unkept(
+                &transaction,
+                (&tenant_text, &store_text),
+                new_head_seq,
+                kept,
+            )
+            .await?;
         }
         let dated = Value::Object(dated).to_string();
         let updated = transaction
