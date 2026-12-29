@@ -1,7 +1,7 @@
 // The dashboard shell and routing (ADR-0060). On load we ask the server whether a super-admin
 // session is live (`GET /admin/session`); until that resolves the app shows a neutral loading line,
 // then either the authenticated area (inside the nav Shell) or the public login/setup screens. The
-// guard is reactive: logging in or out flips `authed` and the routes follow.
+// guard is reactive: logging in or out changes `session` and the routes follow.
 //
 // # Every guarded screen is a separate chunk (roadmap v3 Q2)
 //
@@ -31,17 +31,21 @@ import {
   Navigate,
   Route,
   Router,
+  useLocation,
   useParams,
   useSearchParams,
 } from "@solidjs/router";
 
-import { api } from "./api/client";
+import { api, ApiError } from "./api/client";
 import { Shell } from "./components/Shell";
-import { Skeleton } from "./components/ui";
+import { SignInAgain } from "./components/SignInAgain";
+import { Banner, Button, Skeleton } from "./components/ui";
 import { locale, t } from "./i18n";
+import { apiMessage } from "./lib/errors";
 import { useDocumentTitle } from "./lib/page-place";
 import {
-  authed,
+  expired,
+  session,
   setAuthed,
   setStoreId,
   setTenantId,
@@ -191,11 +195,59 @@ const Wording = lazy(() =>
 );
 
 
-// The authenticated area: render the nav Shell around the matched child route, or bounce to login.
-function Guarded(props: ParentProps) {
+// The authenticated area: render the nav Shell around the matched child route, or bounce to login,
+// which comes back here. A session that runs out keeps the page and asks over it. Exported for
+// `tests/session-expiry.test.tsx`.
+export function Guarded(props: ParentProps) {
+  const location = useLocation();
+  const from = () => `${location.pathname}${location.search}${location.hash}`;
   return (
-    <Show when={authed()} fallback={<Navigate href="/login" />}>
-      <Shell>{props.children}</Shell>
+    <>
+      <Show when={session()} keyed fallback={<Navigate href="/login" state={{ from: from() }} />}>
+        {(_person) => <Shell>{props.children}</Shell>}
+      </Show>
+      <Show when={expired()}>
+        <SignInAgain />
+      </Show>
+    </>
+  );
+}
+
+/** Asks who is signed in before anything is drawn. Only a refusal means nobody is: a cloud that is
+ * restarting says so, and is asked again, rather than showing a sign-in page that would fail too. */
+export function Started(props: ParentProps) {
+  const [ready, setReady] = createSignal(false);
+  const [failure, setFailure] = createSignal("");
+  const ask = async () => {
+    setFailure("");
+    try {
+      await api.session();
+      setAuthed(true);
+      setReady(true);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.isUnauthorized) {
+        setReady(true);
+      } else {
+        setFailure(apiMessage(caught));
+      }
+    }
+  };
+  onMount(() => void ask());
+  return (
+    <Show
+      when={ready()}
+      fallback={
+        <Show when={failure()} fallback={<Skeleton label={t("common.loading")} rows={4} class="p-6" />}>
+          {(message) => (
+            <div class="flex flex-col items-start gap-4 p-6">
+              <Banner tone="danger" message={message()} />
+              <Button onClick={() => void ask()}>{t("app.tryAgain")}</Button>
+            </div>
+          )}
+        </Show>
+      }
+    >
+      {props.children}
     </Show>
   );
 }
@@ -306,8 +358,6 @@ export function ConsoleLevelRedirect(props: { screen: ScreenId }) {
 }
 
 export function App() {
-  const [ready, setReady] = createSignal(false);
-
   // Keep the document title and `<html lang>` in step with the active locale — set on first render
   // (not only on a later switch) so a deep-linked, freshly loaded tab is already correct (F1).
   useDocumentTitle();
@@ -315,19 +365,8 @@ export function App() {
     document.documentElement.lang = locale();
   });
 
-  onMount(() => {
-    void api
-      .session()
-      .then(() => setAuthed(true))
-      .catch(() => setAuthed(false))
-      .finally(() => setReady(true));
-  });
-
   return (
-    <Show
-      when={ready()}
-      fallback={<Skeleton label={t("common.loading")} rows={4} class="p-6" />}
-    >
+    <Started>
       <Router>
         <Route path="/login" component={Login} />
         <Route path="/setup" component={Setup} />
@@ -363,6 +402,6 @@ export function App() {
           ))}
         </Route>
       </Router>
-    </Show>
+    </Started>
   );
 }

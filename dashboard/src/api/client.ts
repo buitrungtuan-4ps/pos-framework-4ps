@@ -16,7 +16,7 @@ import type {
 } from "./types";
 import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
-import { setActingAdmin, setAuthed } from "../state/session";
+import { sessionExpired } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
 import { type GroupWriteFields, modifierGroupBody } from "./option-group-body";
 import type { SaleWindow } from "../lib/sale-windows";
@@ -184,7 +184,7 @@ export class ApiError extends Error {
     this.missingPermission = missingPermission;
   }
 
-  /** No session, or it expired — the shell sends the operator back to the login screen. */
+  /** No session, or it expired — the console asks the operator to sign in again. */
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
@@ -205,12 +205,10 @@ export class ApiError extends Error {
 }
 
 async function failure(response: Response): Promise<ApiError> {
-  // A 401 means the session is gone or expired. Drop the client's authed flag so the shell's route
-  // guard sends the operator back to the login screen, rather than stranding them on a view that can
-  // no longer load anything (F0).
+  // A 401 means the session is gone or expired: the console asks to sign in again over the page,
+  // rather than stranding the operator on a view that can no longer load anything (F0).
   if (response.status === 401) {
-    setAuthed(false);
-    setActingAdmin(null);
+    sessionExpired();
   }
   const text = await response.text().catch(() => "");
   const trimmed = text.trim();
