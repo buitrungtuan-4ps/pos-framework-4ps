@@ -109,6 +109,8 @@ pub enum UpdateOutcome {
     Refused,
     /// Not this box's turn, for the given reason.
     Skipped(SkipReason),
+    /// The update is this box's to install, and waits: the store is serving.
+    Waiting,
     /// The box has lost its lease and is read-only; it does not update.
     ReadOnly,
 }
@@ -216,6 +218,10 @@ impl<C, S, I> OtaUpdater<C, S, I> {
 impl<C: CloudSync, S: Signer, I: UpdateInstaller> OtaUpdater<C, S, I> {
     /// Runs one update cycle for `device` against `plan`, given the box's `lease` standing.
     ///
+    /// An install waits while `quiet` says the store is serving, asked before the download and again
+    /// before anything is written, because a download takes minutes. A rollback does not wait: the
+    /// version running failed its own test.
+    ///
     /// # Errors
     ///
     /// [`UpdateError`] if an eligible update could not be fetched, failed verification, or an install
@@ -226,6 +232,7 @@ impl<C: CloudSync, S: Signer, I: UpdateInstaller> OtaUpdater<C, S, I> {
         device: &DeviceState,
         plan: &UpdatePlan<'_>,
         lease: LeaseStanding,
+        quiet: &(dyn Fn() -> bool + Sync),
     ) -> Result<UpdateOutcome, UpdateError> {
         // A box that has lost the store to a replacement is read-only; it must not install anything.
         match lease {
@@ -243,7 +250,8 @@ impl<C: CloudSync, S: Signer, I: UpdateInstaller> OtaUpdater<C, S, I> {
             RolloutDecision::Halt => Ok(UpdateOutcome::Halted),
             RolloutDecision::Refuse => Ok(UpdateOutcome::Refused),
             RolloutDecision::Skip(reason) => Ok(UpdateOutcome::Skipped(reason)),
-            RolloutDecision::Install => self.install(plan).await,
+            RolloutDecision::Install if !quiet() => Ok(UpdateOutcome::Waiting),
+            RolloutDecision::Install => self.install(plan, quiet).await,
         }
     }
 
@@ -252,7 +260,11 @@ impl<C: CloudSync, S: Signer, I: UpdateInstaller> OtaUpdater<C, S, I> {
     /// The signature verified here is the one that came back **with** the bytes, so there is no
     /// arrangement of this function in which unverified bytes reach `apply`: obtaining the artifact
     /// and obtaining the thing that judges it are the same call.
-    async fn install(&self, plan: &UpdatePlan<'_>) -> Result<UpdateOutcome, UpdateError> {
+    async fn install(
+        &self,
+        plan: &UpdatePlan<'_>,
+        quiet: &(dyn Fn() -> bool + Sync),
+    ) -> Result<UpdateOutcome, UpdateError> {
         let fetched = self
             .cloud
             .fetch_update(plan.release)
@@ -260,6 +272,9 @@ impl<C: CloudSync, S: Signer, I: UpdateInstaller> OtaUpdater<C, S, I> {
             .map_err(UpdateError::Fetch)?;
         let artifact = fetched.bytes;
         self.verify(&artifact, &fetched.signature, plan.revoked_keys)?;
+        if !quiet() {
+            return Ok(UpdateOutcome::Waiting);
+        }
 
         self.installer
             .stage_backup()
