@@ -5149,6 +5149,11 @@ test("a guest's QR order shows its table by the floor's label, and the queue ref
                         display_name: "Iced tea",
                         quantity: { milli: 2000 },
                         line_total: money(79_000),
+                        modifier_choices: [
+                          { menu_item_id: "01J0000000000000000000LESS", display_name: "Less ice", quantity: 1 },
+                        ],
+                        note_present: true,
+                        note: "No peanuts",
                       },
                     ],
                     total: money(86_900),
@@ -5166,9 +5171,34 @@ test("a guest's QR order shows its table by the floor's label, and the queue ref
     const card = page.locator('[data-outcome="guest-order"]');
     await expect(card).toHaveCount(1);
     await expect(card.locator("h3")).toHaveText("Table 1");
+    // What staff agree to is the whole of it: the options and the guest's note.
+    await expect(card.locator('[data-outcome="waiting-choices"]')).toHaveText("Less ice");
+    await expect(card.locator('[data-outcome="ticket-note"]')).toHaveText("! No peanuts");
     const accept = card.getByRole("button", { name: "Accept order" });
     const box = await accept.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A guest order waits for somebody to look (ADR-0116), so every screen's bar says how many do, and on a
+// phone the button the destinations fold behind.
+test("the bar says how many guest orders wait for staff", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    const guests = page.locator('header nav a[href="/guests"]');
+    await expect(guests).toHaveText("Guests");
+    await page.route("**/api/sync", async (route) => {
+      const response = await fetchWhole(route);
+      await route.fulfill({ response, json: { ...(await response.json()), guest_orders_waiting: 2 } });
+    });
+    await page.reload();
+    await expect(guests).toHaveText("Guests (2)");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('header button[aria-controls="status-menu"]')).toHaveText("More (2)");
   } finally {
     await edge.stop();
   }
