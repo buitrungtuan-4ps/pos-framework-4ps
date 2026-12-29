@@ -45,7 +45,7 @@ the configuration described.
 | Logs | Must not be: logging PII is forbidden ([`AGENTS.md`](../AGENTS.md) §2) | Store disk; the cell's Docker logs | A fork ships logs abroad |
 | Metrics and alerts | No | Optional metrics host; one alert webhook URL | The metrics host or the alert URL is abroad |
 | Reports, rollups and CSV export | No: counts and money only | The cell; a CSV goes to the admin's browser | An admin downloads from abroad |
-| Tenant webhooks and the `/v1/events` feed | Pseudonymous: they carry the event log, and with it the id of the member of staff who did each act | Any HTTPS destination the tenant registers ([ADR-0032](adr/0032-webhooks.md)) | The destination is abroad |
+| Tenant webhooks | Pseudonymous: they carry the event log without the ids of staff ([ADR-0361](adr/0361-a-webhook-does-not-say-who-on-the-staff-did-it.md)). `subject_id`, a guest, and the device and shift of each act stay | Any HTTPS destination the tenant registers ([ADR-0032](adr/0032-webhooks.md)) | The destination is abroad |
 | Courier booking (recipient name, phone, address) | Yes | Sent from the cell to the courier, a processor; each vendor connection records the country its vendor processes data in (`processing_country`) and flags one outside the cell's | The courier processes abroad |
 | E-invoice submission (buyer fields) | Yes | Sent from the cell to the e-invoice provider ([ADR-0225](adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)) | The provider processes abroad |
 | Hosted edge placement (the whole store) | Yes | Wherever the admin chose; the region is recorded and shown beside the store's country ([ADR-0114](adr/0114-region-is-required-recorded-visible.md)) | The region differs from the store's country |

@@ -1985,7 +1985,7 @@
   "people.addPresetsTitle": "Thêm vai trò mẫu còn thiếu",
   "people.addRole": "Vai trò mới",
   "people.archive": "Lưu trữ",
-  "people.archiveMessage": "Họ vẫn giữ lịch sử nhưng không thể đăng nhập. Bạn có thể khôi phục sau.",
+  "people.archiveMessage": "Người này không thể đăng nhập nữa và mã PIN bị xóa. Tên vẫn còn trên các ca và giao dịch cũ. Bạn có thể khôi phục sau này và đặt mã PIN mới.",
   "people.archiveTitle": "Lưu trữ nhân viên này?",
   "people.archived": "Đã lưu trữ nhân viên.",
   "people.assign": "Phân công",
